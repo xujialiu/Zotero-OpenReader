@@ -12,7 +12,6 @@
 | `08-both.js` | Enable both switches | Six Segments. Speech starts “Keep 1 then here.” | Fixture reader |
 | `09-replacement.js` | Prepare the first sentence with the fixture Replacement described below | “Keep 1 then translator note here.” | Fixture reader and Replacement |
 | `10-word-source.js` | Resolve characters 14 through 17 in the first original Segment | The displayed source range spells exactly “here”. | Open fixture Player |
-| `ef-guard-choices.js` | Not executed as written; the successful note-row check reused the tested guard probes with the row id `ztts-skip-epub-footnotes` | Cancel keeps the pref and the paused player; Close and continue closes the player and writes `true` | `rowIds` |
 | `11-guard-cancel.js` | Cancel a change with the EPUB Player paused | Both values retain their previous state and the Player stays paused and open | `guardRow`, fixture reader |
 | `12-guard-close.js` | Choose Close and continue on the same row | The named checkbox changes, its Player closes and the settings stay open | `guardRow`, fixture reader |
 
