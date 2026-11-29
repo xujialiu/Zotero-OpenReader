@@ -895,6 +895,8 @@ then) and is in the git history before that day.
 
 ### [2026-11-29](NOTES_2026-11-29.md)
 
+- Which EPUB footnote markers reach a Segment (issue #265)
+- PDF footnotes can share a class with equations (issue #265)
 - An EPUB footnote can be identified across unopened chapters (issue #267)
 - Footnote switches retain the ordinary digit in a repeated pair (issue #267)
 - An active jump into the last omitted note closes the EPUB Player (issue #267)

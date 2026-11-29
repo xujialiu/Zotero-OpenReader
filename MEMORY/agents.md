@@ -17,11 +17,10 @@ agent definition/workflow. Shared policy comes from `MEMORY/MEMORY.md`.
 
 Delegation is per agent, not a general license to fan out. Research and
 verification have different drivers (2026-09-14); explicit personal-driving
-requests override verification delegation (2026-09-13). Use configured
-models and effort. On confirmed GLM quota exhaustion, apply the
-[approved fallback](../.agents/README.md). Other model or
-effort changes require the user's explicit request. Platform constraints
-and Codex generic-worker defaults are in [agent-definitions.md](agent-definitions.md).
+requests override verification delegation (2026-09-13). Use the model and
+effort rules in [agent-definitions.md](agent-definitions.md). On confirmed
+GLM quota exhaustion, apply the [approved fallback](../.agents/README.md).
+Other changes to a role's pinned settings require the user's explicit request.
 
 ### A blocked tester keeps ownership
 
