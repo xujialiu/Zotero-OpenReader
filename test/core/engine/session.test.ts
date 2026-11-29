@@ -1088,3 +1088,32 @@ it('finishes a bounded PDF run containing only a note without requesting audio',
   expect(t.session.remainingTime()).toMatchObject({ status: 'finished', scope: 'selection' });
   expect(t.fetch.requests).toHaveLength(0);
 });
+
+it('keeps a known PDF note out of both voices during Prefetch and Handoff', async () => {
+  const t = setup({ texts: ['First paragraph.', 'Skipped note.', 'Next paragraph.'] });
+  const target = voice('system::next');
+  t.session.notePages = { prepare: () => undefined, omitted: i => i === 1, revision: () => 0 };
+  t.open();
+  await flush();
+  t.session.prepareHandoff({
+    target, notice: () => {}, commit: () => true,
+    report: { pending: target.id, stage: '', prepared: [], last: null, wordDecision: null, audioReady: [] },
+  });
+  await t.clock.advance(300);
+  expect(t.fetch.requests.filter(r => r.voice === target.id).map(r => r.text)).toContain('Next paragraph.');
+  expect(t.fetch.requests.map(r => r.text)).not.toContain('Skipped note.');
+});
+
+it('rechecks an in-flight PDF sentence before playing stale audio', async () => {
+  const t = setup({ texts: ['Late note.', 'Still readable.'] });
+  let confirmed = false;
+  t.session.notePages = { prepare: () => undefined, omitted: i => confirmed && i === 0, revision: i => Number(confirmed && i === 0) };
+  t.fetch.hold = true;
+  t.open();
+  confirmed = true;
+  t.session.footnotesChanged(new Set([0]));
+  t.fetch.hold = false;
+  t.fetch.respond('Late note.');
+  await flush();
+  expect(t.audio.started.map(s => s.clip.name)).toEqual([t.v.id + ':Still readable.']);
+});

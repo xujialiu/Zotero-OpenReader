@@ -1,4 +1,4 @@
-[Checklist index](../README.md)
+[Checklist index](../README.md) · [Scripts](../scripts/pdf-footnotes/README.md)
 
 ## PDF footnote markers and note text (issue #268)
 
