@@ -490,7 +490,7 @@ ztts-media-network = a network error
 ztts-media-decode = decoding or output failed
 ztts-media-format = format not supported
 
-## The reading guard's dialog and the favorites-only refusal (ui/reading-guard.ts, ui/voice-list-switches.ts)
+## The reading guard's dialog and the favorites-only refusal (ui/reading-guard.ts, ui/guarded-reading-switches.ts)
 
 # $list is the tabs, one `  • <title>` per line; the blank line before the last sentence is kept
 ztts-reading-tabs =
@@ -691,6 +691,16 @@ ztts-help-key-annotate =
 ztts-action-highlight-sentence = Highlight sentence
 ztts-action-underline-sentence = Underline sentence
 
+ztts-skip-epub-footnote-markers =
+    .label = Skip EPUB footnote markers (beta)
+ztts-help-skip-epub-footnote-markers =
+    .value = ?
+    .help = Skips markers that point to footnotes or endnotes. A Replacement can give a marker a spoken label.
+ztts-skip-epub-footnotes =
+    .label = Skip EPUB footnotes (beta)
+ztts-help-skip-epub-footnotes =
+    .value = ?
+    .help = Skips note text identified by the book, including endnotes. Starting in a skipped note moves to the next passage.
 ztts-strip-angle-brackets =
     .label = Remove enclosing brackets when reading
 ztts-bracket-pairs =

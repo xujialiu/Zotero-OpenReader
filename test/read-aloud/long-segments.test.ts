@@ -1,3 +1,5 @@
+import { prepareSegmentSpeech } from '../../src/core/text-cleaning';
+import { divideLongSegments } from '../../src/read-aloud/long-segments';
 import { describe, expect, it, vi } from 'vitest';
 import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
 import { EngineSession } from '../../src/core/engine/session';
@@ -43,6 +45,18 @@ function setup(raw: string) {
 }
 
 const table = Array.from({ length: 120 }, (_, i) => `Cell ${i} (25%)`).join('  \n ');
+it('retains the original EPUB marker coordinates on each playable piece', () => {
+  const raw = 'A sentence with a long list '.repeat(26) + '1 ends here.';
+  const collection = new Collection();
+  collection.addSegment({ text: raw }, 0, raw.length, 'sentence');
+  const notes = { markers: [raw.indexOf('1')], notes: [] };
+  Object.assign(collection.segments[0], { openReaderFootnotes: notes });
+  divideLongSegments(collection, collection.segments, { textNodeSpansToSourcePosition: () => ({}) });
+  expect(collection.segments.length).toBeGreaterThan(1);
+  const prepared = collection.segments.map(piece => prepareSegmentSpeech(piece, [], {}).text);
+  expect(prepared.join(' ')).toBe(raw.replace('1 ', ''));
+});
+
 describe('long Segments in the reader', () => {
   it('plays the first table piece while later requests are held and continues at its source position without a sentence pause', async () => {
     const t = setup(table);

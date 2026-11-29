@@ -4,10 +4,7 @@ import { PREF_PREFIX, type PrefsBackend } from '../core/settings';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
 
 /**
- * The checkboxes of the pane that edit what the Read Aloud player lists —
- * *Offer only favorite voices*, and nothing else since issue #17 retired
- * *Hide System Local voices* — and the only rows in the pane that own a
- * checkbox instead of binding it.
+ * Reading settings whose writes need the Reading guard.
  *
  * They have to own it. A `preference=`-bound checkbox has already written
  * the pref by the time any listener runs: `_syncToPrefOnModify`
@@ -23,7 +20,7 @@ import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
  * box follows its own pref observer, and `refresh()` repaints on demand.
  */
 
-export interface VoiceListSwitch {
+export interface GuardedReadingSwitch {
   /** The checkbox in addon/content/preferences.xhtml. */
   id: string;
   /** Its pref, without `PREF_PREFIX`. */
@@ -32,11 +29,13 @@ export interface VoiceListSwitch {
   observer: string;
 }
 
-export const VOICE_LIST_SWITCHES: readonly VoiceListSwitch[] = [
+export const GUARDED_READING_SWITCHES: readonly GuardedReadingSwitch[] = [
   { id: 'ztts-favorites-only', pref: 'readAloud.favoritesOnly', observer: FAVORITES_ONLY_OBSERVER },
+  { id: 'ztts-skip-epub-footnote-markers', pref: 'readAloud.skipEpubFootnoteMarkers', observer: 'zotero-tts.readAloud.skipEpubFootnoteMarkers' },
+  { id: 'ztts-skip-epub-footnotes', pref: 'readAloud.skipEpubFootnotes', observer: 'zotero-tts.readAloud.skipEpubFootnotes' },
 ];
 
-export interface VoiceListSwitchesDeps extends ReadingGuardDeps {
+export interface GuardedReadingSwitchesDeps extends ReadingGuardDeps {
   prefs: PrefsBackend;
   /** `Zotero.Prefs.registerObserver` on one pref, returning its unregister. Omitted, the boxes only follow `refresh()`. */
   watch?(observer: string, onChange: () => void): () => void;
@@ -58,16 +57,16 @@ export function unmarkedDefaultMessage(name: string): string {
   return t('ztts-unmarked-default', { name });
 }
 
-export function initVoiceListSwitches(
+export function initGuardedReadingSwitches(
   doc: { getElementById(id: string): any },
-  deps: VoiceListSwitchesDeps,
+  deps: GuardedReadingSwitchesDeps,
 ): { refresh(): void; dispose(): void } {
-  const key = (row: VoiceListSwitch) => PREF_PREFIX + row.pref;
-  const value = (row: VoiceListSwitch) => deps.prefs.get(key(row)) === true;
+  const key = (row: GuardedReadingSwitch) => PREF_PREFIX + row.pref;
+  const value = (row: GuardedReadingSwitch) => deps.prefs.get(key(row)) === true;
 
   /** Every box as its pref says. Setting `checked` fires no command, so this never writes back. */
   function paint(): void {
-    for (const row of VOICE_LIST_SWITCHES) {
+    for (const row of GUARDED_READING_SWITCHES) {
       const box = doc.getElementById(row.id);
       if (box) box.checked = value(row);
     }
@@ -81,7 +80,7 @@ export function initVoiceListSwitches(
    * over a default that is not one — the box goes back to the pref;
    * nothing else moved.
    */
-  async function onCommand(row: VoiceListSwitch): Promise<void> {
+  async function onCommand(row: GuardedReadingSwitch): Promise<void> {
     const box = doc.getElementById(row.id);
     const wanted = !!box?.checked;
     if (wanted === value(row)) return;
@@ -100,7 +99,7 @@ export function initVoiceListSwitches(
   }
 
   const stops: Array<() => void> = [];
-  for (const row of VOICE_LIST_SWITCHES) {
+  for (const row of GUARDED_READING_SWITCHES) {
     doc.getElementById(row.id)?.addEventListener('command', () => onCommand(row));
     const stop = deps.watch?.(row.observer, paint);
     if (stop) stops.push(stop);

@@ -40,7 +40,7 @@ import { renderSectionHeading, type HeadingDoc } from './section-heading';
 import { checkZoteroTier } from './zotero-tier-check';
 import { initZoteroCreditRows } from './zotero-credit-rows';
 import { createSamplePlayer, initVoiceBrowserRows } from './voice-browser-rows';
-import { initVoiceListSwitches } from './voice-list-switches';
+import { initGuardedReadingSwitches } from './guarded-reading-switches';
 import { GLOBAL_SPEED_OBSERVER } from '../read-aloud/default-speed';
 import { SAME_VOICE_OBSERVER } from '../read-aloud/default-voice';
 import { askPaneQuestion, showPaneNotice, type AffectedTab } from './reading-guard';
@@ -580,9 +580,8 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   const replacementsButton = doc.getElementById('ztts-replacements-open');
   const openReplacements = () => { if (win) hooks.openReplacements?.(win); };
   replacementsButton?.addEventListener('command', openReplacements);
-  // The two checkboxes that edit what the Read Aloud player lists: unbound,
-  // written here, and refused while a tab is reading (ui/voice-list-switches.ts)
-  const voiceListSwitches = initVoiceListSwitches(doc, {
+  // Unbound checkboxes write only after the Reading guard allows the change.
+  const guardedReadingSwitches = initGuardedReadingSwitches(doc, {
     prefs,
     ...readingGuard,
     watch: (name, onChange) => {
@@ -682,7 +681,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       followChoice.dispose();
       voiceBrowserRows.dispose();
       prefetchRows.dispose();
-      voiceListSwitches.dispose();
+      guardedReadingSwitches.dispose();
       bracketRows.dispose();
       replacementsButton?.removeEventListener('command', openReplacements);
       highlightRows.dispose();
@@ -794,7 +793,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       shortcutRows.refresh();
       highlightRows.refresh();
       prefetchRows.refresh();
-      voiceListSwitches.refresh();
+      guardedReadingSwitches.refresh();
       bracketRows.refresh();
       voiceBrowserRows.refresh();
       // Provider settings refresh their switches and nested controls together.

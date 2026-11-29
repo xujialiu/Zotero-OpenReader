@@ -19,6 +19,7 @@ export interface ReadingSession {
   /** The reader it runs in, for the guard to close exactly the tabs it listed (issue #160). */
   reader?: unknown;
   uncertain?: boolean;
+  documentType?: string;
   /** The playing voice and any prepared replacement, including paused playback. */
   voices: { id: string; provider: string }[];
 }
@@ -43,10 +44,12 @@ function affectedSessions<S extends ReadingSession>(current: FlatSettings, chang
   const providerKeys = changed.filter(key => (SWITCH_IDS as readonly string[]).includes(sectionOf(key)));
   const protectedProviders = new Set(providerKeys.filter(key => !turnsOn(key, changes[key])).map(sectionOf));
   const playbackChanged = changed.some(key => PLAYBACK_SETTINGS.has(key));
+  const epubNotesChanged = changed.some(key => key === 'readAloud.skipEpubFootnoteMarkers' || key === 'readAloud.skipEpubFootnotes');
   const favoritesEdited = changed.some(key => key === 'readAloud.favoritesOnly' || key === 'readAloud.favoriteVoices');
   const favorites = new Set(next['readAloud.favoritesOnly'] === true && favoritesEdited
     ? parseFavoriteVoices(next['readAloud.favoriteVoices']) : []);
   return sessions.filter(session => {
+    if (epubNotesChanged && session.documentType === 'epub') return true;
     if (playbackChanged || (session.uncertain && protectedProviders.size > 0)) return true;
     if (session.voices.some(voice => protectedProviders.has(voice.provider))) return true;
     if (!favorites.size || !session.voices.some(voice => !favorites.has(voice.id))) return false;
@@ -81,7 +84,7 @@ export function createReadingImpact(deps: {
         for (let i = 0; !tier && i < (m?._allVoices?.length ?? 0); i++) if (m._allVoices[i].id === id) tier = m._allVoices[i].tier;
         return { id, provider: tier === 'standard' || tier === 'premium' ? 'zotero-' + tier : '' };
       });
-      out.push({ title: deps.title(reader), reader, voices, uncertain: !voices.length || voices.some(v => !v.provider) });
+      out.push({ title: deps.title(reader), reader, voices, documentType: reader._internalReader?._type, uncertain: !voices.length || voices.some(v => !v.provider) });
     }
     return out;
   }

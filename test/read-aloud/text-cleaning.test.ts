@@ -37,6 +37,23 @@ function setup(options: {
 }
 
 describe('Text cleaning in voice requests (issue #240)', () => {
+  it('uses EPUB marker offsets for provider and native requests, held audio, forget and word Highlight', async () => {
+    const { remote, synthesize, nativeAudio } = setup();
+    const segment = { text: 'A 1 here.', openReaderFootnotes: { markers: [2], notes: [] } };
+    const voice = { id: 'system::test' };
+    expect((await remote.getAudio(segment, voice)).speechText).toBe('A here.');
+    await remote.getAudio(segment, voice, { held: true });
+    expect(synthesize).toHaveBeenCalledTimes(1);
+    await remote.forget(segment, voice);
+    expect((await remote.getAudio(segment, voice, { held: true })).error).toBe('not-held');
+    await remote.getAudio(segment, voice);
+    expect(synthesize).toHaveBeenCalledTimes(2);
+    nativeAudio.mockResolvedValueOnce({ audio: new Blob(['audio']), timestamps: [{ start: 0, end: 1, charStart: 2, charEnd: 6 }] });
+    const native = await remote.getAudio(segment, { id: 'native-standard' });
+    expect(nativeAudio.mock.calls[0][0]).toMatchObject({ text: 'A here.' });
+    expect(native.timestamps).toEqual([{ start: 0, end: 1, charStart: 4, charEnd: 8 }]);
+  });
+
   it.each(['openai-official', 'mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system'])('gives %s the same cleaned text', async (provider) => {
     const { remote, synthesize } = setup();
     await remote.getAudio(Object.freeze({ text: '中 文' }), { id: `${provider}::voice`, locale: 'en-US' });

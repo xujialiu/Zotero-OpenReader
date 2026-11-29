@@ -2561,6 +2561,11 @@ function startSelectionStart(): void {
 function startSegmentPreparation(): void {
   segmentPreparation?.dispose();
   segmentPreparation = createSegmentPreparation({
+    epubChoices: () => ({
+      markers: prefs.get(PREF_PREFIX + 'readAloud.skipEpubFootnoteMarkers') === true,
+      notes: prefs.get(PREF_PREFIX + 'readAloud.skipEpubFootnotes') === true,
+    }),
+    copyOmissions: (value, win) => Components.utils.cloneInto(value, win),
     exportFunction: (fn, target) => Components.utils.exportFunction(fn, target),
     waiveXrays: (value) => ((value && typeof value === 'object') || typeof value === 'function' ? Components.utils.waiveXrays(value) : value),
     isDead: (value) => Components.utils.isDeadWrapper(value),
@@ -3318,10 +3323,11 @@ async function shutdown(reason?: number): Promise<void> {
   stopHighlightLevels();
   stopSkippedLines();
   stopHtmlDocuments();
-  selectionStart?.dispose();
-  selectionStart = null;
+  // The EPUB note lookup wraps the selection-boundary correction.
   segmentPreparation?.dispose();
   segmentPreparation = null;
+  selectionStart?.dispose();
+  selectionStart = null;
   stopSpeechBackend();
   // The outer shadow first, so the hiding's restore puts Zotero's own method back
   stopProviderTiers();

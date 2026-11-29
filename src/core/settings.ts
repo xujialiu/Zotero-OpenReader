@@ -129,6 +129,8 @@ export interface Settings {
     /** Expand each newly shown player once, leaving manual folding alone. */
     openExpanded: boolean;
     remainingTime: boolean;
+    skipEpubFootnoteMarkers: boolean;
+    skipEpubFootnotes: boolean;
     /** Remove configured enclosing brackets from speech text at the next reading session. */
     stripAngleBrackets: boolean;
     bracketPairs: string;
@@ -332,6 +334,8 @@ export const DEFAULTS: Settings = {
     joinSplitSentences: true,
     openExpanded: true,
     remainingTime: true,
+    skipEpubFootnoteMarkers: false,
+    skipEpubFootnotes: false,
     stripAngleBrackets: true,
     bracketPairs: '<> []',
     replacements: '[]',
@@ -477,6 +481,8 @@ export function loadSettings(prefs: PrefsBackend): Settings {
       restoreSkippedLines: bool(prefs, 'readAloud.restoreSkippedLines', DEFAULTS.readAloud.restoreSkippedLines),
       joinSplitSentences: bool(prefs, 'readAloud.joinSplitSentences', DEFAULTS.readAloud.joinSplitSentences),
       openExpanded: bool(prefs, 'readAloud.openExpanded', DEFAULTS.readAloud.openExpanded),
+      skipEpubFootnoteMarkers: bool(prefs, 'readAloud.skipEpubFootnoteMarkers', DEFAULTS.readAloud.skipEpubFootnoteMarkers),
+      skipEpubFootnotes: bool(prefs, 'readAloud.skipEpubFootnotes', DEFAULTS.readAloud.skipEpubFootnotes),
       remainingTime: bool(prefs, 'readAloud.remainingTime', DEFAULTS.readAloud.remainingTime),
       stripAngleBrackets: bool(prefs, 'readAloud.stripAngleBrackets', DEFAULTS.readAloud.stripAngleBrackets),
       bracketPairs: str(prefs, 'readAloud.bracketPairs', DEFAULTS.readAloud.bracketPairs),

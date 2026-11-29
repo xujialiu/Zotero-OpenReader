@@ -621,6 +621,16 @@ ztts-help-key-annotate =
 ztts-action-highlight-sentence = 高亮句子
 ztts-action-underline-sentence = 下划线句子
 
+ztts-skip-epub-footnote-markers =
+    .label = 跳过 EPUB 脚注标记 (beta)
+ztts-help-skip-epub-footnote-markers =
+    .value = ?
+    .help = 略过正文中指向脚注或尾注的标记。如果为标记设置了替换，仍按指定的读法朗读。
+ztts-skip-epub-footnotes =
+    .label = 跳过 EPUB 脚注 (beta)
+ztts-help-skip-epub-footnotes =
+    .value = ?
+    .help = 略过书中标明的脚注和尾注正文。从注释中开始朗读时，会移到下一段可朗读的文字。
 ztts-strip-angle-brackets =
     .label = 朗读时去掉包围文字的括号
 ztts-bracket-pairs =

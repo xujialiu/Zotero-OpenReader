@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
 import { FAVORITES_ONLY_OBSERVER } from '../../src/read-aloud/favorites';
-import { initVoiceListSwitches, unmarkedDefaultMessage, VOICE_LIST_SWITCHES } from '../../src/ui/voice-list-switches';
+import { initGuardedReadingSwitches, unmarkedDefaultMessage, GUARDED_READING_SWITCHES } from '../../src/ui/guarded-reading-switches';
 
 function fakePrefs(initial: Record<string, unknown> = {}): PrefsBackend & { store: Record<string, unknown> } {
   const store = { ...initial };
@@ -23,7 +23,7 @@ class FakeCheckbox {
   }
 }
 
-const FAVORITES = VOICE_LIST_SWITCHES.find((s) => s.pref === 'readAloud.favoritesOnly')!;
+const FAVORITES = GUARDED_READING_SWITCHES.find((s) => s.pref === 'readAloud.favoritesOnly')!;
 
 function setup(
   options: {
@@ -35,13 +35,13 @@ function setup(
     askToClose?: (message: string) => Promise<boolean>;
   } = {},
 ) {
-  const boxes = new Map(VOICE_LIST_SWITCHES.map((s) => [s.id, new FakeCheckbox()]));
+  const boxes = new Map(GUARDED_READING_SWITCHES.map((s) => [s.id, new FakeCheckbox()]));
   const doc = { getElementById: (id: string) => boxes.get(id) ?? null };
   const prefs = fakePrefs(options.prefs);
   const warn = vi.fn((_message: string) => {});
   const watchers: Array<{ name: string; onChange: () => void }> = [];
   const reading = options.reading ?? [];
-  const rows = initVoiceListSwitches(doc, {
+  const rows = initGuardedReadingSwitches(doc, {
     prefs,
     readingTabs: () => reading,
     warn,
@@ -73,13 +73,26 @@ function setup(
   };
 }
 
-describe('initVoiceListSwitches', () => {
+describe('initGuardedReadingSwitches', () => {
   // Issue #17 retired the second one, *Hide System Local voices*: hiding
   // Zotero's own Local voices is unconditional now and has no setting.
-  it('covers exactly the switches that edit what the player lists, and names their observers as Zotero does', () => {
-    expect(VOICE_LIST_SWITCHES.map((s) => s.pref)).toEqual(['readAloud.favoritesOnly']);
+  it('covers the settings with guarded checkbox writes and names Zotero’s favorites observer', () => {
+    expect(GUARDED_READING_SWITCHES.map((s) => s.pref)).toEqual(['readAloud.favoritesOnly', 'readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes']);
     expect(FAVORITES.observer).toBe(FAVORITES_ONLY_OBSERVER);
     expect('extensions.zotero.' + FAVORITES_ONLY_OBSERVER).toBe(PREF_PREFIX + 'readAloud.favoritesOnly');
+  });
+
+  it.each(GUARDED_READING_SWITCHES.slice(1))('guards $pref before writing and reflects Cancel', async row => {
+    const reading = ['Book'];
+    let close = false;
+    const t = setup({ reading, askToClose: async () => close });
+    await t.box(row.id).click();
+    expect(t.value(row.pref)).toBeUndefined();
+    expect(t.box(row.id).checked).toBe(false);
+    close = true;
+    await t.box(row.id).click();
+    expect(t.value(row.pref)).toBe(true);
+    expect(reading).toEqual([]);
   });
 
   it('paints every box from its pref on load', () => {
@@ -183,7 +196,7 @@ describe('initVoiceListSwitches', () => {
   // a settings restore writes the pref from elsewhere
   it('follows a pref written elsewhere, through the observer and through refresh()', () => {
     const t = setup();
-    expect(t.watchers.map((w) => w.name)).toEqual([FAVORITES_ONLY_OBSERVER]);
+    expect(t.watchers.map((w) => w.name)).toEqual(GUARDED_READING_SWITCHES.map(row => row.observer));
     t.prefs.store[PREF_PREFIX + FAVORITES.pref] = true;
     t.notify(FAVORITES.pref);
     expect(t.box(FAVORITES.id).checked).toBe(true);
@@ -195,14 +208,14 @@ describe('initVoiceListSwitches', () => {
 
   it('dispose unregisters every observer', () => {
     const t = setup();
-    expect(t.watchers).toHaveLength(1);
+    expect(t.watchers).toHaveLength(GUARDED_READING_SWITCHES.length);
     t.rows.dispose();
     expect(t.watchers).toHaveLength(0);
   });
 
   it('works without a watch dep and without the boxes', () => {
     expect(() => setup({ watch: false }).rows.refresh()).not.toThrow();
-    const bare = initVoiceListSwitches({ getElementById: () => null }, { prefs: fakePrefs(), readingTabs: () => [], warn: () => {} });
+    const bare = initGuardedReadingSwitches({ getElementById: () => null }, { prefs: fakePrefs(), readingTabs: () => [], warn: () => {} });
     expect(() => {
       bare.refresh();
       bare.dispose();
@@ -217,7 +230,7 @@ describe('addon/content/preferences.xhtml', () => {
   // A bound checkbox has already written the pref by the time any listener
   // runs (preferences.js:465), so there would be nothing left to refuse
   it('gives each switch its id and leaves it unbound, so the rows own the write', () => {
-    for (const s of VOICE_LIST_SWITCHES) {
+    for (const s of GUARDED_READING_SWITCHES) {
       const box = checkboxes.find((markup) => markup.includes(`id="${s.id}"`));
       expect(box, s.id).toBeDefined();
       expect(box, s.id).not.toContain('preference=');

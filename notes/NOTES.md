@@ -892,3 +892,8 @@ then) and is in the git history before that day.
 ### [2026-11-24](NOTES_2026-11-24.md)
 
 - Windows Zotero can outlive its launcher (issue #264)
+
+### [2026-11-29](NOTES_2026-11-29.md)
+
+- An EPUB footnote can be identified across unopened chapters (issue #267)
+- Footnote switches retain the ordinary digit in a repeated pair (issue #267)

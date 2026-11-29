@@ -30,7 +30,14 @@ export interface PreparedDocumentSpeech extends SpeechText {
   cleaning: Array<{ id: string; removed: number }>;
 }
 
+export interface FootnoteOmissions {
+  /** UTF-16 positions in the original normalized Segment, before long-Segment subdivision. */
+  markers: number[];
+  notes: number[];
+}
+
 export interface SpeechPreparationOptions {
+  footnotes?: FootnoteOmissions;
   stripBrackets?: boolean;
   bracketPairs?: string;
   context?: TextCleaningContext;
@@ -62,6 +69,34 @@ function chineseWhitespace(text: string): number[] {
   return removed;
 }
 
+function footnoteDeletions(text: string, spans: readonly ReplacedSpan[], footnotes: FootnoteOmissions): number[] {
+  const gone = new Set(footnotes.notes);
+  const protectedAt = (i: number) => spans.some(span => i >= span.from && i < span.to);
+  for (const at of footnotes.markers) if (!protectedAt(at)) gone.add(at);
+  // An EPUB can put the brackets around a linked digit outside the link.
+  // Remove the pair only when its entire content is the omitted marker.
+  const closing: Record<string, string> = { '[': ']', '(': ')', '【': '】', '（': '）' };
+  for (let i = 0; i < text.length;) {
+    if (!gone.has(i)) { i++; continue; }
+    let start = i;
+    i++;
+    while (gone.has(i)) i++;
+    if (start > 0 && i < text.length && closing[text[start - 1]] === text[i]
+      && !protectedAt(start - 1) && !protectedAt(i)) {
+      start--;
+      gone.add(start);
+      gone.add(i);
+      i++;
+    }
+    if ((start === 0 || text[start - 1] === ' ') && text[i] === ' ' && !protectedAt(i)) {
+      gone.add(i);
+      i++;
+    }
+    if (i === text.length && text[start - 1] === ' ' && !protectedAt(start - 1)) gone.add(start - 1);
+  }
+  return [...gone];
+}
+
 /** One preparation path, preserving user Read as and the original UTF-16 coordinates. */
 export function prepareDocumentSpeech(
   text: string,
@@ -69,8 +104,18 @@ export function prepareDocumentSpeech(
   options: SpeechPreparationOptions = {},
 ): PreparedDocumentSpeech {
   const brackets = prepareSpeechText(text, options.stripBrackets ?? true, options.bracketPairs);
-  let speech = composeSpeechText(text, spans, brackets.removed);
   const removed = [...brackets.removed];
+  const footnotes = options.footnotes;
+  if (footnotes) {
+    const body = new Set(footnotes.notes);
+    // A skipped body can begin or end inside a sentence. Its text never reaches a voice.
+    spans = spans.filter(span => {
+      for (let at = span.from; at < span.to; at++) if (body.has(at)) return false;
+      return true;
+    });
+    removed.push(...footnoteDeletions(text, spans, footnotes));
+  }
+  let speech = composeSpeechText(text, spans, removed);
   const cleaning: PreparedDocumentSpeech['cleaning'] = [];
   const context = options.context ?? {};
   for (const rule of options.rules ?? TEXT_CLEANING_RULES) {
@@ -106,18 +151,23 @@ export interface SpeechSegment {
   text: string;
   openReaderOriginal?: string;
   openReaderOffset?: number;
+  openReaderFootnotes?: FootnoteOmissions;
 }
 
 /** Capture primitives before a worker or provider await can outlive the reader realm. */
 export function snapshotSpeechSegment(segment: SpeechSegment | string): SpeechSegment {
   if (typeof segment === 'string') return { text: segment };
   const { text, openReaderOriginal, openReaderOffset } = segment;
-  return { text, openReaderOriginal, openReaderOffset };
+  const input: SpeechSegment = { text, openReaderOriginal, openReaderOffset };
+  const notes = segment.openReaderFootnotes;
+  if (notes) input.openReaderFootnotes = { markers: Array.from(notes.markers), notes: Array.from(notes.notes) };
+  return input;
 }
 
 /** Match rules on their original sentence, then express this piece's speech in its own coordinates. */
 export function prepareSegmentSpeech(segment: SpeechSegment, spans: readonly ReplacedSpan[], options: SpeechPreparationOptions): PreparedDocumentSpeech {
   const { text, openReaderOriginal: original, openReaderOffset: start } = segment;
+  if (segment.openReaderFootnotes) options = { ...options, footnotes: segment.openReaderFootnotes };
   if (original === undefined || start === undefined) return prepareDocumentSpeech(text, spans, options);
   const full = prepareDocumentSpeech(original, spans, options);
   const end = start + text.length;

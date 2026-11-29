@@ -4,6 +4,17 @@ import { DEFAULTS } from '../../src/core/settings';
 import { flattenSettings } from '../../src/core/settings-backup';
 
 describe('settings changes during reading', () => {
+  it('guards both EPUB footnote choices only for an open EPUB Player', () => {
+    const reader = (type: string) => ({ _internalReader: { _type: type, _readAloudManager: { active: true } } });
+    const readers = [reader('epub'), reader('pdf'), reader('snapshot')];
+    const impact = createReadingImpact({ readers: () => readers, values: () => flattenSettings(DEFAULTS),
+      pending: () => [], title: item => item._internalReader._type });
+    for (const pref of ['readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes']) {
+      expect(impact.affectedTabs({ [pref]: true })).toEqual(['epub']);
+      expect(impact.affectedTabs({ [pref]: false })).toEqual([]);
+    }
+  });
+
   it('allows another provider to change but protects the provider used by a paused background tab', () => {
     const current = { 'azure.enabled': true, 'local.enabled': true };
     const sessions = [{ title: 'Background paper', voices: [{ id: 'azure::ava', provider: 'azure' }] }];

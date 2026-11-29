@@ -26,6 +26,17 @@ _Avoid_: sentence splitting, chunking
 One unit of reading: a sentence, with its place in the document.
 _Avoid_: chunk
 
+**Footnote marker**:
+A number, symbol or short label in the main text that points to a
+footnote, such as `¹`, `[1]` or an asterisk.
+_Avoid_: footnote (the note text), superscript (a typographic style)
+
+**Footnote**:
+An explanation or source note attached to a passage. For reading, this
+includes notes at the foot of a page and endnotes collected at the end
+of a chapter or book.
+_Avoid_: footnote marker (the reference in the main text)
+
 **Text cleaning**:
 Built-in corrections to the text read aloud, such as removing extra
 whitespace in Chinese, without changing the document. Distinct from the

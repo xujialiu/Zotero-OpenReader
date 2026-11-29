@@ -1916,7 +1916,7 @@ describe('createSamplePlayer', () => {
 });
 
 // The pane's refusal of *Offer only favorite voices* over a default that is
-// not a favorite names the voice as the browser does (ui/voice-list-switches.ts,
+// not a favorite names the voice as the browser does (ui/guarded-reading-switches.ts,
 // issue #35); a voice not listed now is named by its id there, as the status line names it
 describe('labelOf', () => {
   it('names a listed voice by its label, the plugin’s and Zotero’s own alike, and nothing for one not listed', async () => {

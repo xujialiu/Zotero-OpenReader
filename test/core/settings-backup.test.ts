@@ -19,6 +19,15 @@ function fakePrefs(initial: Record<string, unknown> = {}): PrefsBackend & { stor
 const everyKey = Object.keys(flattenSettings(DEFAULTS)).sort();
 
 describe('createBackup', () => {
+  it('backs up the two default-off EPUB note settings independently', () => {
+    const source = fakePrefs({ [PREF_PREFIX + 'readAloud.skipEpubFootnotes']: true });
+    const target = fakePrefs();
+    applyBackup(target, parseBackup(serializeBackup(createBackup(source))));
+    expect(loadSettings(target).readAloud).toMatchObject({ skipEpubFootnoteMarkers: false, skipEpubFootnotes: true });
+    expect(SYNCABLE_KEYS).toContain('readAloud.skipEpubFootnoteMarkers');
+    expect(SYNCABLE_KEYS).toContain('readAloud.skipEpubFootnotes');
+  });
+
   it('enables remaining time by default and retains an opt-out through backup and sync', () => {
     expect(loadSettings(fakePrefs()).readAloud.remainingTime).toBe(true);
     const source = fakePrefs({ [PREF_PREFIX + 'readAloud.remainingTime']: false });
