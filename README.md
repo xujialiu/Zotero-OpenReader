@@ -508,6 +508,11 @@ provider (or Zotero's Standard / Premium), language, voice.
   Starting in a skipped note moves to the next passage, or ends the
   reading if it was the last one. Changing either setting offers to close
   the affected EPUB players first.
+- *Skip PDF footnote markers (beta)* and *Skip PDF footnotes (beta)* both
+  start off. Choose whether to skip identifiable markers and whether to
+  skip confirmed note text. Reading checks the starting page first and
+  checks other pages in the background. A note identified after its
+  sentence starts finishes playing and can be skipped on the next visit.
 - *Remove enclosing brackets when reading* — on by default for every voice,
   with `<> []` as the default pairs. A pair is removed wherever it encloses
   text, and the words inside are read: `He cast [Fireball] at the wolf.` is

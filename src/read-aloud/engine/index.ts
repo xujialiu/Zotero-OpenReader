@@ -50,6 +50,8 @@ import type { EngineClock, EngineSegment, EngineVoice, FetchResult } from '../..
 import { createProtoPatches } from '../proto-patches';
 import { ownerOf } from '../system-voices';
 import type { CatalogVoice, VoiceCatalogSnapshot } from '../voice-catalog';
+import { createPdfFootnotes } from '../pdf-footnotes';
+import type { NoteChoices } from '../epub-footnotes';
 import { createAudioOutput, type AudioOutput, type DecodedClip } from './audio-output';
 import { createEngineController, type EngineController } from './controller';
 
@@ -82,6 +84,7 @@ export interface SegmentAudioSource {
 }
 
 export interface EngineDeps {
+  pdfChoices?(): NoteChoices;
   exportFunction(fn: AnyFn, target: object): AnyFn;
   waiveXrays<T>(value: T): T;
   isDead(value: unknown): boolean;
@@ -118,6 +121,7 @@ export interface EngineDeps {
 
 /** One reader tab. */
 interface Tab {
+  pdfNotes?: ReturnType<typeof createPdfFootnotes>;
   reader: any;
   manager: any;
   window: any;
@@ -356,6 +360,31 @@ export function createEngine(deps: EngineDeps): Engine {
     };
   }
 
+  function attachPdfNotes(tab: Tab, segments: ArrayLike<EngineSegment>): void {
+    if (tab.pdfNotes && tab.session.segments === segments && !tab.session.ended) return;
+    tab.pdfNotes?.dispose();
+    tab.pdfNotes = undefined;
+    tab.session.notePages = undefined;
+    const internal = waive(tab.reader?._internalReader);
+    if (internal?._type !== 'pdf') return;
+    const choices = deps.pdfChoices?.();
+    if (!choices || (!choices.notes && !choices.markers)) return;
+    const collection = waive(internal._readAloudSegments);
+    const sdt = waive(internal._sdt);
+    const pdf = waive(internal._primaryView?._iframeWindow?.PDFViewerApplication?.pdfDocument);
+    if (!pdf || !sdt?.mapper || waive(collection?.segments) !== segments) return;
+    const checks = createPdfFootnotes({
+      pdf, collection, mapper: waive(sdt.mapper), content: sdt.structure.content, choices,
+      clone: value => deps.cloneInto(value, tab.window),
+      changed: indices => tab.session.footnotesChanged(indices),
+      alive: () => !disposed && alive(tab.window) && tab.manager.active && tab.pdfNotes === checks,
+      schedule: fn => { clock.setTimeout(fn, 0); },
+      error: deps.error,
+    });
+    tab.pdfNotes = checks;
+    tab.session.notePages = checks;
+  }
+
   /** The controller for a voice's `getController`: a new one on the tab's session. */
   function controllerFor(tab: Tab, voice: any, segments: ArrayLike<EngineSegment>, backwardStopIndex: unknown, forwardStopIndex: unknown): EngineController {
     tab.controller?.retire();
@@ -363,6 +392,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const id = tabVoice.id;
     const jump = tab.jump;
     tab.jump = false;
+    attachPdfNotes(tab, segments);
     const result = tab.session.bind({
       voice: tabVoice,
       segments,
@@ -408,6 +438,7 @@ export function createEngine(deps: EngineDeps): Engine {
     tab.controller = null;
     microtask(() => {
       if (tab.controller !== null || tab.session.ended) return;
+      tab.pdfNotes?.dispose();
       tab.session.end({ park: true });
       tab.audio.close();
       tab.stats.ended++;
@@ -621,6 +652,7 @@ export function createEngine(deps: EngineDeps): Engine {
   }
 
   function silence(tab: Tab): void {
+    tab.pdfNotes?.dispose();
     tab.controller?.retire();
     tab.controller = null;
     tab.session.end();
@@ -699,6 +731,7 @@ export function createEngine(deps: EngineDeps): Engine {
         controller: held ? { ours: controllers.has(waive(held)), live: !!tab?.controller && tab.controller.object === waive(held) && tab.controller.live } : null,
         session: session
           ? {
+              pdfFootnotes: tab?.pdfNotes?.inspect() ?? null,
               remainingTime: remainingTime(reader),
               remainingCalibration: session.store?.remainingTime.calibration ?? null,
               // The section lookup alone, even before audio allows an estimate (issue #156).

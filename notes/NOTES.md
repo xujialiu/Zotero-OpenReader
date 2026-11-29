@@ -900,3 +900,7 @@ then) and is in the git history before that day.
 - An EPUB footnote can be identified across unopened chapters (issue #267)
 - Footnote switches retain the ordinary digit in a repeated pair (issue #267)
 - An active jump into the last omitted note closes the EPUB Player (issue #267)
+- Two editions of a PDF expose different footnote evidence (issue #268)
+- PDF footnote evidence can be collected ahead of Play (issue #268)
+- PDF.js can inspect the page where reading starts (issue #268)
+- Per-page omission in the installed PDF reader's Segments (issue #268)

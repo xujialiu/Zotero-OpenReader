@@ -1,0 +1,42 @@
+[Checklist index](../README.md)
+
+## PDF footnote markers and note text (issue #268)
+
+Use the [baseline](../baseline.md) and [cleanup](../cleanup.md) on a
+disposable Zotero with WebDAV off and a muted local System voice. Import
+`test/fixtures/pdf-footnotes/pdf-footnotes.pdf`. Restore the two switches,
+fixture voice, position, Replacements, volume and diagnostics after the
+run. Remove files and items imported for the case.
+
+1. Verify both Reading labels end in `(beta)` and both defaults are off.
+   With a paused PDF Player, exercise Cancel and Close and continue.
+   Only an affected PDF Player should require the prompt. Check backup
+   and sync inclusion in the host tests.
+2. Start at page 1 under each switch combination. The native source says
+   “First claim1 follows the regular number 1.” Only the first digit
+   disappears from prepared speech when markers are on. The tagged
+   “1 Supporting note at the bottom.” is spoken with footnote skipping
+   off and skipped with it on. Capture
+   prepared text or actual local requests and identify which was observed.
+   After discovery, the Engine diagnostic's `session.pdfFootnotes` is
+   null with both switches off, and reports three checked pages with
+   either switch on. With note skipping on there are two omitted Segments.
+3. Start or Jump to a confirmed note and check the next spoken sentence,
+   Highlight and source index. In the fixture the page 1 note precedes
+   “Continue with the main text.” Going backward from that passage should
+   land on “An ordinary line continues here.” The manager keeps the
+   complete source list. Confirm omitted notes create no Prefetch or
+   playback requests after identification.
+4. Start directly at the foot of page 2 with note skipping on. The only
+   footnote link to that block comes from page 3. To make arrival order
+   deterministic, the kit may delay page 3's annotation Promise on this
+   fixture and release it after the page 2 sentence starts. Restore the
+   original method afterward. Observe that the currently spoken sentence
+   finishes and a later Jump to it skips ahead. Jumping during an
+   outstanding check must leave the last requested target in effect.
+5. Measure Play to first local audio on a short file and from the middle
+   of a long PDF. Record the page, enabled switches, cache state, and
+   lookup versus first-audio time separately where observable. Unit tests
+   can control a two-page Segment, selection limits, Handoff and
+   per-index audio invalidation. A static lookup time gives no first-audio
+   timing. The listening quality of a particular voice is a human check.

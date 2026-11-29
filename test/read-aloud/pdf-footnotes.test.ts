@@ -1,0 +1,80 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createPdfFootnotes } from '../../src/read-aloud/pdf-footnotes';
+
+function fixture(options: { tagged?: boolean; broken?: boolean } = {}) {
+  const rect = (x: number, y: number) => [x, y, x + 4, y + 8];
+  const digit = rect(50, 100), body = rect(10, 20);
+  const points = [[rect(10, 100), digit], [body, rect(14, 20)], [rect(10, 200)]];
+  const texts = ['44', '4N', 'A'];
+  const segments = texts.map((text, index) => ({ text, sourcePosition: { pageIndex: index, rects: points[index] },
+    position: { start: [index, 0, 0], end: [index, 0, text.length] } }));
+  const collection = { segments, getWordTextSpans: (seg: typeof segments[0], at: number) => [segments.indexOf(seg), at] };
+  const mapper = { textNodeSpansToSourcePosition: ([i, at]: number[]) => ({ pageIndex: i, rects: [points[i][at]] }) };
+  const load = vi.fn(async (num: number) => {
+    const p = num - 1;
+    return {
+      getAnnotations: async () => p === 0 ? [{ subtype: 'Link', dest: 'Hfootnote.1', rect: digit }] : [],
+      getStructTree: async () => p === 1 && options.tagged ? { role: 'Note', children: [{ type: 'content', id: 'note' }] } : null,
+      getTextContent: async () => ({ items: [
+        { type: 'beginMarkedContentProps', id: 'note' },
+        { chars: Array.from(texts[p], (c, i) => ({ c, rect: points[p][i] })) },
+        { type: 'endMarkedContent' },
+      ] }),
+    };
+  });
+  const content = texts.map((t, i) => ({ type: 'paragraph', flowClass: i === 1 ? 'auxiliary' : 'body',
+    anchor: { pageRects: [[i, 10, 20, 18, 28]] }, content: [{ text: t[0], style: { sup: true } }, { text: t.slice(1) }] }));
+  const doc = { numPages: 3, getPage: load, getMetadata: async () => ({ hasStructTree: !!options.tagged }),
+    getDestination: async () => options.broken ? null : [1, { name: 'XYZ' }, 11, 28, null] };
+  const changed = vi.fn();
+  const tasks: Array<() => void> = [];
+  const create = (markers: boolean, notes: boolean) => createPdfFootnotes({ pdf: doc, collection, mapper, content,
+    choices: { markers, notes }, clone: v => v, changed, alive: () => true, schedule: fn => tasks.push(fn), error: e => { throw e; } });
+  return { segments, create, load, changed, tasks };
+}
+
+describe('PDF footnote evidence', () => {
+  it.each([[false, false], [true, false], [false, true], [true, true]])('applies markers %s and notes %s independently', async (markers, notes) => {
+    const f = fixture({ broken: true, tagged: true });
+    const checks = f.create(markers, notes);
+    await checks.prepare(0);
+    expect(f.segments[0]).toMatchObject(markers ? { openReaderFootnotes: { markers: [1] } } : { text: '44' });
+    if (!markers) expect(f.segments[0]).not.toHaveProperty('openReaderFootnotes.markers.0');
+    await checks.prepare(1);
+    expect(checks.omitted(1)).toBe(notes);
+  });
+
+  it('reads an unconfirmed body until another page supplies a matching footnote destination', async () => {
+    const f = fixture();
+    const checks = f.create(true, true);
+    await checks.prepare(1);
+    expect(f.load.mock.calls.map(call => call[0])).toEqual([2]);
+    expect(checks.omitted(1)).toBe(false);
+    await checks.prepare(0);
+    expect(checks.omitted(1)).toBe(true);
+    expect(f.changed).toHaveBeenCalled();
+  });
+
+  it('keeps untagged small print when the link has no destination', async () => {
+    const f = fixture({ broken: true });
+    const checks = f.create(true, true);
+    await checks.prepare(0);
+    await checks.prepare(1);
+    expect(checks.omitted(1)).toBe(false);
+  });
+});
+
+it('checks both pages of a cross-page start and gives a distant Jump priority over scheduled work', async () => {
+  const f = fixture({ tagged: true });
+  Object.assign(f.segments[0].sourcePosition, { nextPageRects: [[10, 20, 14, 28]] });
+  const checks = f.create(true, true);
+  await checks.prepare(0);
+  expect(f.load.mock.calls.map(call => call[0])).toEqual([1, 2]);
+  await checks.prepare(2);
+  expect(f.load.mock.calls.map(call => call[0])).toEqual([1, 2, 3]);
+  await checks.prepare(0);
+  expect(f.load).toHaveBeenCalledTimes(3);
+  checks.dispose();
+  for (const fn of f.tasks) fn();
+  expect(f.load).toHaveBeenCalledTimes(3);
+});

@@ -1028,3 +1028,63 @@ it('estimates the document when a skip moves past the selection stop', async () 
   t.session.skipAhead('sentence');
   expect(t.session.remainingTime()).toMatchObject({ status: 'estimating', scope: 'document', seconds: null });
 });
+
+describe('PDF footnotes during reading', () => {
+  it('waits for the starting page, skips notes before synthesis and keeps source indices', async () => {
+    const t = setup({ texts: ['Skip note.', 'Read this.', 'Another note.', 'Next passage.'] });
+    let ready = false, release!: () => void;
+    const wait = new Promise<void>(resolve => { release = () => { ready = true; resolve(); }; });
+    t.session.notePages = { prepare: () => ready ? undefined : wait, omitted: i => i === 0 || i === 2, revision: () => 0 };
+    t.open();
+    expect(t.audio.started).toHaveLength(0);
+    release(); await flush();
+    expect(t.session.position).toBe(1);
+    expect(t.audio.started[0]?.clip.name).toContain('Read this.');
+    await t.clock.advance(700);
+    expect(t.session.position).toBe(3);
+    t.session.skipBack('sentence');
+    await t.clock.advance(610);
+    expect(t.session.position).toBe(1);
+    expect(t.audio.started.some(s => s.clip.name.includes('note.'))).toBe(false);
+  });
+
+  it('finishes the playing sentence when late evidence identifies it and skips it on return', async () => {
+    const t = setup({ texts: ['First.', 'Late footnote sentence.', 'Third.'] });
+    let found = false;
+    t.session.notePages = { prepare: () => undefined, omitted: i => found && i === 1, revision: i => Number(found && i === 1) };
+    t.open(1); await flush();
+    const playing = t.audio.started.at(-1)!;
+    found = true;
+    t.session.footnotesChanged(new Set([1]));
+    expect(playing.stopped).toBe(false);
+    await t.clock.advance(1250);
+    expect(t.session.position).toBe(2);
+    t.session.skipBack('sentence'); await t.clock.advance(610);
+    expect(t.session.position).toBe(0);
+  });
+});
+
+it('drops a superseded PDF start even when its page check finishes last', async () => {
+  const t = setup({ texts: ['Old start.', 'Destination.'] });
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  let oldPageChecked = false;
+  t.session.notePages = { prepare: i => i === 0 && !oldPageChecked ? wait : undefined,
+    revision: () => 0, omitted: () => false };
+  t.open(0);
+  t.session.bind({ voice: t.v, segments: t.list, backwardStopIndex: 1, forwardStopIndex: null, jump: true });
+  t.session.setPaused(false);
+  await flush();
+  oldPageChecked = true; release(); await flush();
+  expect(t.audio.started.map(s => s.clip.name)).toHaveLength(1);
+  expect(t.session.position).toBe(1);
+});
+
+it('finishes a bounded PDF run containing only a note without requesting audio', async () => {
+  const t = setup({ texts: ['Before.', 'Omitted.', 'Outside selection.'] });
+  t.session.notePages = { prepare: () => undefined, revision: () => 0, omitted: i => i === 1 };
+  t.session.bind({ voice: t.v, segments: t.list, backwardStopIndex: 1, forwardStopIndex: 2 });
+  t.session.setPaused(false); await flush();
+  expect(t.session.remainingTime()).toMatchObject({ status: 'finished', scope: 'selection' });
+  expect(t.fetch.requests).toHaveLength(0);
+});

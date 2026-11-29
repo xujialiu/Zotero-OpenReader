@@ -43,7 +43,18 @@ export class RemainingTime {
       ready: this.sampleCount >= 3 && this.sampleSeconds >= 8 };
   }
 
-  constructor(segments: ArrayLike<EngineSegment>) {
+  private readonly retainedBefore?: Uint32Array;
+
+  constructor(segments: ArrayLike<EngineSegment>, omitted?: (index: number) => boolean) {
+    if (omitted) {
+      const retained: EngineSegment[] = [];
+      this.retainedBefore = new Uint32Array(segments.length + 1);
+      for (let i = 0; i < segments.length; i++) {
+        if (!omitted(i)) retained.push(segments[i]);
+        this.retainedBefore[i + 1] = retained.length;
+      }
+      segments = retained;
+    }
     this.base = new Float64Array(segments.length + 1);
     this.continuations = new Uint32Array(segments.length + 1);
     this.paragraphs = new Uint32Array(segments.length + 1);
@@ -63,6 +74,11 @@ export class RemainingTime {
   }
 
   record(index: number, seconds: number): void {
+    const before = this.retainedBefore;
+    if (before) {
+      if (before[index] === before[index + 1]) return;
+      index = before[index];
+    }
     if (!Number.isInteger(index) || index < 0 || index >= this.base.length - 1 || !Number.isFinite(seconds) || seconds < 0) return;
     const prior = this.durations.get(index);
     if (prior !== undefined) return;
@@ -94,6 +110,13 @@ export class RemainingTime {
 
   /** [from, to), with the current clip offset in original audio seconds. No leading/trailing gap. */
   seconds(from: number, to: number, speed: number, pauses: PauseSettings, offset = 0): number | null {
+    const before = this.retainedBefore;
+    if (before) {
+      if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to >= before.length || from >= to) return null;
+      from = before[from];
+      to = before[to];
+      if (from === to) return 0;
+    }
     if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to <= from || to >= this.base.length || !Number.isFinite(speed) || speed <= 0) return null;
     const fullyMeasured = this.knownCount.range(from, to) === to - from;
     if (!fullyMeasured && !this.calibration.ready) return null;

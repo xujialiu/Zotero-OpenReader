@@ -77,7 +77,7 @@ describe('initGuardedReadingSwitches', () => {
   // Issue #17 retired the second one, *Hide System Local voices*: hiding
   // Zotero's own Local voices is unconditional now and has no setting.
   it('covers the settings with guarded checkbox writes and names Zotero’s favorites observer', () => {
-    expect(GUARDED_READING_SWITCHES.map((s) => s.pref)).toEqual(['readAloud.favoritesOnly', 'readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes']);
+    expect(GUARDED_READING_SWITCHES.map((s) => s.pref)).toEqual(['readAloud.favoritesOnly', 'readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes', 'readAloud.skipPdfFootnoteMarkers', 'readAloud.skipPdfFootnotes']);
     expect(FAVORITES.observer).toBe(FAVORITES_ONLY_OBSERVER);
     expect('extensions.zotero.' + FAVORITES_ONLY_OBSERVER).toBe(PREF_PREFIX + 'readAloud.favoritesOnly');
   });

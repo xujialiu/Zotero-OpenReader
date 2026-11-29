@@ -2686,6 +2686,10 @@ function startEngine(): void {
     Zotero.logError(e);
   }
   engine = createEngine({
+    pdfChoices: () => ({
+      markers: prefs.get(PREF_PREFIX + 'readAloud.skipPdfFootnoteMarkers') === true,
+      notes: prefs.get(PREF_PREFIX + 'readAloud.skipPdfFootnotes') === true,
+    }),
     exportFunction: (fn, target) => Components.utils.exportFunction(fn, target),
     waiveXrays: (value) => ((value && typeof value === 'object') || typeof value === 'function' ? Components.utils.waiveXrays(value) : value),
     isDead: (value) => Components.utils.isDeadWrapper(value),

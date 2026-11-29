@@ -28,6 +28,15 @@ describe('createBackup', () => {
     expect(SYNCABLE_KEYS).toContain('readAloud.skipEpubFootnotes');
   });
 
+  it('backs up the two default-off PDF note settings independently', () => {
+    const source = fakePrefs({ [PREF_PREFIX + 'readAloud.skipPdfFootnotes']: true });
+    const target = fakePrefs();
+    applyBackup(target, parseBackup(serializeBackup(createBackup(source))));
+    expect(loadSettings(target).readAloud).toMatchObject({ skipPdfFootnoteMarkers: false, skipPdfFootnotes: true });
+    expect(SYNCABLE_KEYS).toContain('readAloud.skipPdfFootnoteMarkers');
+    expect(SYNCABLE_KEYS).toContain('readAloud.skipPdfFootnotes');
+  });
+
   it('enables remaining time by default and retains an opt-out through backup and sync', () => {
     expect(loadSettings(fakePrefs()).readAloud.remainingTime).toBe(true);
     const source = fakePrefs({ [PREF_PREFIX + 'readAloud.remainingTime']: false });

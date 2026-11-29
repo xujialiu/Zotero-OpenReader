@@ -45,11 +45,12 @@ function affectedSessions<S extends ReadingSession>(current: FlatSettings, chang
   const protectedProviders = new Set(providerKeys.filter(key => !turnsOn(key, changes[key])).map(sectionOf));
   const playbackChanged = changed.some(key => PLAYBACK_SETTINGS.has(key));
   const epubNotesChanged = changed.some(key => key === 'readAloud.skipEpubFootnoteMarkers' || key === 'readAloud.skipEpubFootnotes');
+  const pdfNotesChanged = changed.some(key => key === 'readAloud.skipPdfFootnoteMarkers' || key === 'readAloud.skipPdfFootnotes');
   const favoritesEdited = changed.some(key => key === 'readAloud.favoritesOnly' || key === 'readAloud.favoriteVoices');
   const favorites = new Set(next['readAloud.favoritesOnly'] === true && favoritesEdited
     ? parseFavoriteVoices(next['readAloud.favoriteVoices']) : []);
   return sessions.filter(session => {
-    if (epubNotesChanged && session.documentType === 'epub') return true;
+    if ((epubNotesChanged && session.documentType === 'epub') || (pdfNotesChanged && session.documentType === 'pdf')) return true;
     if (playbackChanged || (session.uncertain && protectedProviders.size > 0)) return true;
     if (session.voices.some(voice => protectedProviders.has(voice.provider))) return true;
     if (!favorites.size || !session.voices.some(voice => !favorites.has(voice.id))) return false;

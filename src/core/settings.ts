@@ -131,6 +131,8 @@ export interface Settings {
     remainingTime: boolean;
     skipEpubFootnoteMarkers: boolean;
     skipEpubFootnotes: boolean;
+    skipPdfFootnoteMarkers: boolean;
+    skipPdfFootnotes: boolean;
     /** Remove configured enclosing brackets from speech text at the next reading session. */
     stripAngleBrackets: boolean;
     bracketPairs: string;
@@ -336,6 +338,8 @@ export const DEFAULTS: Settings = {
     remainingTime: true,
     skipEpubFootnoteMarkers: false,
     skipEpubFootnotes: false,
+    skipPdfFootnoteMarkers: false,
+    skipPdfFootnotes: false,
     stripAngleBrackets: true,
     bracketPairs: '<> []',
     replacements: '[]',
@@ -483,6 +487,8 @@ export function loadSettings(prefs: PrefsBackend): Settings {
       openExpanded: bool(prefs, 'readAloud.openExpanded', DEFAULTS.readAloud.openExpanded),
       skipEpubFootnoteMarkers: bool(prefs, 'readAloud.skipEpubFootnoteMarkers', DEFAULTS.readAloud.skipEpubFootnoteMarkers),
       skipEpubFootnotes: bool(prefs, 'readAloud.skipEpubFootnotes', DEFAULTS.readAloud.skipEpubFootnotes),
+      skipPdfFootnoteMarkers: bool(prefs, 'readAloud.skipPdfFootnoteMarkers', DEFAULTS.readAloud.skipPdfFootnoteMarkers),
+      skipPdfFootnotes: bool(prefs, 'readAloud.skipPdfFootnotes', DEFAULTS.readAloud.skipPdfFootnotes),
       remainingTime: bool(prefs, 'readAloud.remainingTime', DEFAULTS.readAloud.remainingTime),
       stripAngleBrackets: bool(prefs, 'readAloud.stripAngleBrackets', DEFAULTS.readAloud.stripAngleBrackets),
       bracketPairs: str(prefs, 'readAloud.bracketPairs', DEFAULTS.readAloud.bracketPairs),

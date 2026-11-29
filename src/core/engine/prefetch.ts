@@ -86,12 +86,17 @@ export interface PrefetchInput {
   timer: FetchTimer;
   /** How many segments from `startIndex` on. */
   window: number;
+  omitted?(index: number): boolean;
 }
 
 /** The indices to fetch, in the order Read Aloud's engine takes them off its list. */
 export function prefetchOrder(input: PrefetchInput): number[] {
   const { segments, startIndex, playingIndex, remaining, speed, timer } = input;
-  const endIndex = Math.min(startIndex + Math.max(0, input.window), input.forwardStopIndex ?? segments.length);
+  const end = input.forwardStopIndex ?? segments.length;
+  let endIndex = startIndex;
+  for (let count = 0; endIndex < end && count < input.window; endIndex++) {
+    if (!input.omitted?.(endIndex)) count++;
+  }
   if (startIndex >= endIndex) return [];
   const prefixSums = [0];
   for (let i = playingIndex + 1; i < endIndex; i++) {
@@ -105,9 +110,10 @@ export function prefetchOrder(input: PrefetchInput): number[] {
   };
   const candidates: { index: number; score: number }[] = [];
   for (let i = startIndex; i < endIndex; i++) {
+    if (input.omitted?.(i)) continue;
     const risk = timer.estimate(segments[i]) - timeUntilStart(i);
     let score = risk - (i - playingIndex) * 50;
-    if (i === playingIndex + 1) score += 10_000;
+    if (!candidates.length && startIndex === playingIndex + 1) score += 10_000;
     candidates.push({ index: i, score });
   }
   candidates.sort((a, b) => b.score - a.score);

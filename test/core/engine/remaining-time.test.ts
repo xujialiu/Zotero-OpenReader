@@ -87,3 +87,12 @@ it('requires enough measured audio and resists a single slow outlier', () => {
   time.record(19, 300);
   expect(time.seconds(20, 50, 1, pauses)!).toBeLessThan(before * 1.05);
 });
+
+it('excludes confirmed PDF footnotes from both speech and boundary pauses', () => {
+  const time = new RemainingTime([{ text: 'First.' }, { text: 'Note.', anchor: 'paragraphStart' }, { text: 'Last.' }], i => i === 1);
+  time.record(0, 2);
+  time.record(2, 4);
+  expect(time.seconds(0, 3, 1, pauses)).toBe(7);
+  expect(time.seconds(1, 3, 1, pauses)).toBe(4);
+  expect(time.seconds(1, 2, 1, pauses)).toBe(0);
+});

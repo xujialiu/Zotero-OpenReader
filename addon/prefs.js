@@ -82,6 +82,8 @@ pref('extensions.zotero.zotero-tts.readAloud.openExpanded', true);
 pref('extensions.zotero.zotero-tts.readAloud.remainingTime', true);
 pref('extensions.zotero.zotero-tts.readAloud.skipEpubFootnoteMarkers', false);
 pref('extensions.zotero.zotero-tts.readAloud.skipEpubFootnotes', false);
+pref('extensions.zotero.zotero-tts.readAloud.skipPdfFootnoteMarkers', false);
+pref('extensions.zotero.zotero-tts.readAloud.skipPdfFootnotes', false);
 pref('extensions.zotero.zotero-tts.highlight.wordColor', '#3478f6');
 pref('extensions.zotero.zotero-tts.highlight.wordAlpha', 70);
 pref('extensions.zotero.zotero-tts.highlight.sentenceColor', '#ffff00');

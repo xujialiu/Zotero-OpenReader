@@ -165,6 +165,7 @@ export class Handoff<Clip extends EngineClip> {
     this.oldRequestsAtStart = session.store?.requests ?? 0;
     this.store = new ClipStore<Clip>({
       segments: this.segments,
+      omitted: session.notePages?.omitted,
       voice: options.target,
       clock: deps.clock,
       fetch: deps.fetch,
@@ -275,10 +276,21 @@ export class Handoff<Clip extends EngineClip> {
   /** Ask for sentence `index`, and for the ones after it while requests are free, up to the width from it (issue #226). */
   private ask(index: number): void {
     const width = this.width();
-    const end = Math.min(this.lastIndex(), index + width - 1);
-    for (let i = index; i <= end && this.loads.size < width; i++) {
+    let count = 0;
+    for (let i = index; i <= this.lastIndex() && count < width && this.loads.size < width; i++) {
+      if (this.session.notePages?.omitted(i)) continue;
+      count++;
       if (!this.ready.has(i) && !this.loads.has(i)) void this.load(i, i !== index);
     }
+  }
+
+  forget(indices: ReadonlySet<number>): void {
+    if (indices.has(this.session.position)) {
+      this.disarm();
+      if (this.session.isPlaying) this.sentenceOnlyIndex = this.session.position;
+    }
+    for (const index of indices) this.ready.delete(index);
+    this.store.forget(indices);
   }
 
   /**
@@ -293,12 +305,18 @@ export class Handoff<Clip extends EngineClip> {
     report.atOnce = Math.max(report.atOnce ?? 0, this.loads.size);
     const asked = this.deps.clock.now();
     try {
+      const pages = this.session.notePages;
+      const checking = pages?.prepare(index, false);
+      if (checking) await checking;
+      if (!this.valid() || pages?.omitted(index)) return;
+      const revision = pages?.revision(index);
       await this.within(this.store.get(index), HANDOFF_REQUEST_MS, 'OpenReader: preparing the next voice timed out');
       if (!this.valid()) return;
       this.slowest = Math.max(this.slowest, this.deps.clock.now() - asked);
       report.slowestMs = this.slowest;
       if (!this.session.waitsForPlay) await this.openOutput();
       if (!this.valid()) return;
+      if (pages?.revision(index) !== revision) return;
       this.ready.add(index);
       report.prepared = [...this.ready];
       const observed: AudioReady = {
@@ -398,7 +416,8 @@ export class Handoff<Clip extends EngineClip> {
    * progress left the next sentence late (measured, issue #226).
    */
   private nextInTime(index: number, when: number, offset: number): boolean {
-    const next = index + 1;
+    let next = index + 1;
+    while (next <= this.lastIndex() && this.session.notePages?.omitted(next)) next++;
     if (next > this.lastIndex() || this.ready.has(next)) return true;
     const untilCut = (when - this.deps.audio.now()) * 1000;
     const neededIn = untilCut + ((Number(this.store.clips.get(index)?.duration) - offset) / this.rate) * 1000;

@@ -86,6 +86,13 @@ export interface RemainingSnapshot {
 
 export type PlaybackNotice = 'idle' | 'preparing' | 'failed';
 
+/** Page-local decisions indexed by the original reading list (ADR 0029). */
+export interface SegmentPageChecks {
+  prepare(index: number, foreground?: boolean): Promise<void> | undefined;
+  omitted(index: number): boolean;
+  revision(index: number): number;
+}
+
 export interface SessionDeps<Clip extends EngineClip> {
   clock: EngineClock;
   audio: EngineAudio<Clip>;
@@ -209,6 +216,41 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   private failedShown = false;
   private noticeTimer: unknown = null;
 
+  notePages?: SegmentPageChecks;
+  private navigation = 0;
+  private playingRevision = 0;
+  private playingVoice: string | undefined;
+
+  footnotesChanged(indices: ReadonlySet<number>): void {
+    // The live source owns its decoded audio and word clock until its end.
+    // A later visit (and any not-yet-started clip) needs the new decision.
+    this.store?.forget(indices);
+    this.handoff?.forget(indices);
+  }
+
+  private readableAt(index: number, direction: number, found: (index: number | null) => void): void {
+    const token = ++this.navigation;
+    const checks = this.notePages;
+    const inSelection = this.forwardStopIndex !== null && this.position < this.forwardStopIndex;
+    const upper = inSelection ? this.forwardStopIndex! : this.segments?.length ?? 0;
+    const lower = inSelection ? this.backwardStopIndex ?? 0 : 0;
+    const search = (): void => {
+      if (this.ended || token !== this.navigation) return;
+      while (index >= lower && index < upper) {
+        const wait = checks?.prepare(index);
+        if (wait) {
+          if (!this.paused) this.waitForAudio();
+          void wait.then(search).catch(e => this.deps.log?.(e));
+          return;
+        }
+        if (!checks?.omitted(index)) { found(index); return; }
+        index += direction;
+      }
+      found(null);
+    };
+    search();
+  }
+
   constructor(private readonly deps: SessionDeps<Clip>) {}
 
   // ---- Binding ------------------------------------------------------------
@@ -263,6 +305,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.store?.close();
     this.store = new ClipStore<Clip>({
       segments: request.segments,
+      omitted: this.notePages?.omitted,
       voice: request.voice,
       clock: this.deps.clock,
       fetch: this.deps.fetch,
@@ -278,6 +321,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.awaitingHandoff = null;
     this.landed = false;
     this.generation++;
+    this.navigation++;
     this.prefetcher.cancel();
     this.clearGap();
     this.cancelSkip();
@@ -328,6 +372,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     }
     this.handoff?.cancel();
     this.generation++;
+    this.navigation++;
     this.prefetcher.cancel();
     this.ended = true;
     this.halted = false;
@@ -364,6 +409,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
         this.resumePoint.at = now;
       }
     }
+    this.navigation++;
     this.paused = paused;
     if (!paused && this.completed) this.resetRemainingTime();
     if (!paused) this.completed = false;
@@ -386,15 +432,41 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   }
 
   skipBack(granularity: string = 'paragraph', accelerate = false): void {
-    if (this.ended || !this.segments) return;
-    this.lastSkipGranularity = granularity;
-    this.skipTo(skipBackTarget(this.segments, this.position, granularity, accelerate));
+    this.skip(-1, granularity, accelerate);
   }
 
   skipAhead(granularity: string = 'paragraph', accelerate = false): void {
-    if (this.ended || !this.segments) return;
+    this.skip(1, granularity, accelerate);
+  }
+
+  private skip(direction: number, granularity: string, accelerate: boolean): void {
+    const segments = this.segments;
+    if (this.ended || !segments) return;
     this.lastSkipGranularity = granularity;
-    this.skipTo(skipAheadTarget(this.segments, this.position, granularity, accelerate));
+    const target = direction < 0 ? skipBackTarget : skipAheadTarget;
+    if (!this.notePages) {
+      this.skipTo(target(segments, this.position, granularity, accelerate));
+      return;
+    }
+    // A pending page check belongs to the latest navigation. In particular
+    // the old clip ending must not supersede a Skip to an unchecked page.
+    this.generation++;
+    this.clearGap();
+    this.cancelSkip();
+    this.stop();
+    const step = (from: number, remaining: number): void => {
+      const next = target(segments, from, granularity);
+      if (next === from) { this.skipTo(from); return; }
+      this.readableAt(next, direction, index => {
+        if (index === null) { this.skipTo(from); return; }
+        if (direction < 0 && granularity === 'paragraph' && index < next) {
+          while (index > 0 && segments[index].anchor !== 'paragraphStart' && !this.notePages?.omitted(index - 1)) index--;
+        }
+        if (remaining > 1) step(index, remaining - 1);
+        else this.skipTo(index);
+      });
+    };
+    step(this.position, accelerate ? 5 : 1);
   }
 
   /** `retry()` (reader.js 40247-40257): only a segment that failed is asked for again. */
@@ -426,6 +498,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   getTimestampsForSegment(segment: unknown): ArrayLike<WordTiming> | null {
     const index = this.indexOf(segment);
     if (index < 0 || !this.store) return null;
+    if (this.currentIndex === index && this.isPlaying) return this.timings;
     return this.store.timings.get(index) ?? null;
   }
 
@@ -435,7 +508,8 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     const seconds = this.currentPlaybackTime();
     const fraction = this.clip ? seconds / this.clip.duration : 0;
     if (fraction < 0.5 && seconds < 3) {
-      const previous = this.position - 1;
+      let previous = this.position - 1;
+      while (previous >= 0 && this.notePages?.omitted(previous)) previous--;
       if (previous >= 0) return this.segments[previous];
     }
     return this.currentSegment;
@@ -643,6 +717,25 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       this.settleNotice();
       return;
     }
+    if (this.notePages && !this.landed && this.resumePoint?.index === this.position && this.currentIndex === this.position
+      && this.clip && this.playingVoice === this.voice?.id && this.playingRevision !== this.notePages.revision(this.position)) {
+      // A late incoming link cannot change the rest of a sentence the listener paused.
+      this.playClip(this.clip, this.resumeOffset(this.position, this.clip), this.speed, this.timings);
+      return;
+    }
+    if (this.notePages) {
+      this.readableAt(this.position, 1, index => {
+        if (index === null) { this.finishRun(); return; }
+        this.position = index;
+        this.speakAtPosition();
+      });
+      return;
+    }
+    this.speakAtPosition();
+  }
+
+  private speakAtPosition(): void {
+    if (!this.segments || !this.store) return;
     const index = this.position;
     const segment = this.segments[index];
     if (!segment) return;
@@ -667,10 +760,15 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     if (!this.deps.audio.running()) this.deps.audio.resume();
     this.setBuffering(true);
     this.waitForAudio();
+    const revision = this.notePages?.revision(index);
+    const changed = () => revision !== this.notePages?.revision(index);
     const start = (clip: Clip): void => {
+      if (changed()) { this.speakInternal(); return; }
       this.setBuffering(false);
       if (this.ended || this.paused) return;
       this.currentIndex = index;
+      this.playingVoice = this.voice?.id;
+      this.playingRevision = revision ?? 0;
       this.landed = false;
       this.segmentStart(segment, index);
       const offset = this.resumeOffset(index, clip);
@@ -715,6 +813,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       },
       (e: unknown) => {
         if (generation !== this.generation || this.position !== index || this.store !== store) return;
+        if (changed()) { this.speakInternal(); return; }
         if (!(e instanceof ClipError && e.stage === 'closed')) this.deps.log?.(e);
         this.failPlayback(index, e instanceof ClipError ? e.code : 'unknown');
         handleError();
@@ -755,24 +854,10 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.deps.emit('ActiveSegmentChanging', null);
     this.deps.emit('ActiveSegmentChange', null);
     if (this.position !== index) return;
-    const last = this.segments.length - 1;
-    if (this.forwardStopIndex !== null && this.position === this.forwardStopIndex - 1) {
-      this.position = Math.min(this.position + 1, last);
-      this.forwardStopIndex = null;
-      this.deps.emit('ActiveSegmentChanging', this.currentSegment);
-      this.deps.emit('ActiveSegmentChange', this.currentSegment);
-      this.completedScope = 'selection';
-      this.completed = true;
-      this.halted = true;
-      this.deps.emit('Complete', null);
-    } else if (this.position === last) {
-      this.position = this.backwardStopIndex ?? 0;
-      this.completedScope = 'document';
-      this.completed = true;
-      this.halted = true;
-      this.deps.emit('Complete', null);
-    } else {
-      this.position++;
+    const next = this.position + 1;
+    this.readableAt(next, 1, target => {
+      if (target === null) { this.finishRun(); return; }
+      this.position = target;
       let gap: number;
       try {
         gap = gapBefore(this.currentSegment, this.speed, this.deps.pauses());
@@ -784,7 +869,26 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       this.lastGap = { ms: gap, paragraph: this.currentSegment?.anchor === 'paragraphStart', speed: this.speed, at: this.deps.clock.now() };
       this.gaps++;
       this.scheduleSpeak(gap);
+    });
+  }
+
+  private finishRun(): void {
+    if (!this.segments) return;
+    this.settleNotice();
+    this.setBuffering(false);
+    if (this.forwardStopIndex !== null && this.position < this.forwardStopIndex) {
+      this.position = Math.min(this.forwardStopIndex, this.segments.length - 1);
+      this.forwardStopIndex = null;
+      this.deps.emit('ActiveSegmentChanging', this.currentSegment);
+      this.deps.emit('ActiveSegmentChange', this.currentSegment);
+      this.completedScope = 'selection';
+    } else {
+      this.position = this.backwardStopIndex ?? 0;
+      this.completedScope = 'document';
     }
+    this.completed = true;
+    this.halted = true;
+    this.deps.emit('Complete', null);
   }
 
   private scheduleSpeak(delay: number): void {
@@ -798,6 +902,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   /** `_skipTo` (reader.js 39460-39469). */
   private skipTo(position: number): void {
+    this.generation++;
     this.resetRemainingTime();
     this.clearGap();
     this.position = position;
@@ -836,11 +941,16 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       forwardStopIndex: this.forwardStopIndex,
       timer: store.timer,
       window: sentences,
+      omitted: this.notePages?.omitted,
     });
     this.lastPrefetch = { from: startIndex, sentences, requests, order };
     this.prefetcher.run(order, {
-      fetch: (index) => store.get(index),
-      needed: (index) => !store.clips.has(index) && !store.inflight.has(index),
+      fetch: async (index) => {
+        const wait = this.notePages?.prepare(index, false);
+        if (wait) await wait;
+        if (generation === this.generation && !store.closed && !this.handoff && !this.notePages?.omitted(index)) return store.get(index);
+      },
+      needed: (index) => !this.notePages?.omitted(index) && !store.clips.has(index) && !store.inflight.has(index),
       stopped: () => generation !== this.generation || store.closed || this.handoff !== null,
       requests,
     });

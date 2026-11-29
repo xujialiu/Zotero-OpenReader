@@ -80,6 +80,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [3b. A page's first line put back (issue #87, 1.11.7)](cases/page-first-line.md)
 - [3g. Enclosing brackets (issues #94, #96, #101, #189)](cases/angle-brackets.md)
 - [EPUB footnote markers and note text (issue #267)](cases/epub-footnotes.md)
+- [PDF footnote markers and note text (issue #268)](cases/pdf-footnotes.md)
 - [Replacements (issue #237)](cases/replacements.md)
 - [Automatic, scoped Text cleaning (issue #240)](cases/text-cleaning.md)
 - [3j. A sentence across Zotero's paragraph break, read as one (issue #104, 1.12.8)](cases/paragraph-parts.md)

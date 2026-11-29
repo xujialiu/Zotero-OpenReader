@@ -40,6 +40,7 @@ export class ClipError extends Error {
 }
 
 export interface ClipStoreDeps<Clip extends EngineClip> {
+  omitted?(index: number): boolean;
   segments: ArrayLike<EngineSegment>;
   voice: EngineVoice;
   clock: EngineClock;
@@ -70,7 +71,7 @@ export class ClipStore<Clip extends EngineClip> {
   private timeModel: RemainingTime | null = null;
   get remainingTime(): RemainingTime {
     if (!this.timeModel) {
-      this.timeModel = new RemainingTime(this.segments);
+      this.timeModel = new RemainingTime(this.segments, this.deps.omitted);
       for (const [index, duration] of this.durations) this.timeModel.record(index, duration);
     }
     return this.timeModel;
