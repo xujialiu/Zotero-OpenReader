@@ -897,3 +897,4 @@ then) and is in the git history before that day.
 
 - An EPUB footnote can be identified across unopened chapters (issue #267)
 - Footnote switches retain the ordinary digit in a repeated pair (issue #267)
+- An active jump into the last omitted note closes the EPUB Player (issue #267)

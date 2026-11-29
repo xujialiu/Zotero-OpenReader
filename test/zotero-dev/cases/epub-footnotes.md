@@ -1,4 +1,4 @@
-[Checklist index](../README.md)
+[Checklist index](../README.md) · [Scripts](../scripts/epub-footnotes/README.md)
 
 ## EPUB footnote markers and note text (issue #267)
 
