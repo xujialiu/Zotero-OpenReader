@@ -904,3 +904,4 @@ then) and is in the git history before that day.
 - PDF footnote evidence can be collected ahead of Play (issue #268)
 - PDF.js can inspect the page where reading starts (issue #268)
 - Per-page omission in the installed PDF reader's Segments (issue #268)
+- A PDF.js page resolved in the plugin loses its methods (issue #268)

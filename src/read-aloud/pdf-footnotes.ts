@@ -14,6 +14,8 @@ interface Options {
   content: ArrayLike<any>;
   choices: NoteChoices;
   clone<T extends object>(value: T): T;
+  waive<T>(value: T): T;
+  textOptions?: object;
   changed(indices: Set<number>): void;
   alive(): boolean;
   schedule(action: () => void): void;
@@ -50,7 +52,7 @@ export function createPdfFootnotes(options: Options) {
   const applied = new Map<number, FootnoteOmissions>();
   const incoming = new Map<number, Array<{ page: number; link: PdfPageEvidence['links'][number] }>>();
   let metadata: Promise<boolean> | undefined;
-  let cursor = 0, scheduled = false, disposed = false;
+  let cursor = 0, scheduled = false, disposed = false, failed = 0;
   const alive = () => !disposed && options.alive();
 
   for (let i = 0; i < collection.segments.length; i++) {
@@ -163,8 +165,8 @@ export function createPdfFootnotes(options: Options) {
   function load(page: number): Promise<void> {
     const running = pending.get(page);
     if (running) return running;
-    metadata ??= Promise.resolve(pdf.getMetadata()).then((m: any) => !!m?.hasStructTree);
-    const job = readPdfNotePage(pdf, page, metadata, options.clone({ includeMarkedContent: true })).then(data => {
+    metadata ??= Promise.resolve(pdf.getMetadata()).then((m: any) => !!options.waive(m)?.hasStructTree);
+    const job = readPdfNotePage(pdf, page, metadata, options.textOptions ?? { includeMarkedContent: true }, options.waive).then(data => {
       if (!alive()) return;
       pages.set(page, data);
       const affected = new Set([page]);
@@ -181,7 +183,11 @@ export function createPdfFootnotes(options: Options) {
       for (const p of affected) apply(p, changed);
       if (changed.size) options.changed(changed);
     }).catch(e => {
-      if (alive()) { pages.set(page, { tagged: [], links: [] }); options.error(e); }
+      if (alive()) {
+        failed++;
+        pages.set(page, { tagged: [], links: [] });
+        options.error(e);
+      }
     }).finally(() => pending.delete(page));
     pending.set(page, job);
     return job;
@@ -218,7 +224,7 @@ export function createPdfFootnotes(options: Options) {
     },
     omitted: (index: number) => omit.has(index),
     revision: (index: number) => revisions.get(index) ?? 0,
-    inspect: () => ({ checked: pages.size, pending: pending.size, omitted: omit.size, changed: revisions.size }),
+    inspect: () => ({ checked: pages.size - failed, failed, pending: pending.size, omitted: omit.size, changed: revisions.size }),
     dispose() {
       disposed = true;
       // Only this list carries these properties. A rebind can reuse it.

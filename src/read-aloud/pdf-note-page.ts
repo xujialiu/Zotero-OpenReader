@@ -44,22 +44,26 @@ function noteIds(root: any): Set<string> {
   return ids;
 }
 
-async function destination(pdf: any, dest: any): Promise<Destination | undefined> {
-  const value = typeof dest === 'string' ? await pdf.getDestination(dest) : dest;
+type ReadViewerValue = <T>(value: T) => T;
+
+async function destination(pdf: any, dest: any, waive: ReadViewerValue): Promise<Destination | undefined> {
+  const value = typeof dest === 'string' ? waive(await pdf.getDestination(dest)) : dest;
   if (value?.[1]?.name !== 'XYZ' || !Number.isFinite(value[2]) || !Number.isFinite(value[3])) return;
   const page = Number.isInteger(value[0]) ? value[0] : await pdf.getPageIndex(value[0]);
   if (Number.isInteger(page) && page >= 0 && page < pdf.numPages) return { page, x: value[2], y: value[3] };
 }
 
 export async function readPdfNotePage(pdf: any, index: number, taggedDocument: Promise<boolean>,
-  textOptions: object): Promise<PdfPageEvidence> {
-  const page = await pdf.getPage(index + 1);
+  textOptions: object, waive: ReadViewerValue): Promise<PdfPageEvidence> {
+  // Each viewer Promise resolves across the add-on boundary independently.
+  // The proxy returned from getPage has prototype methods in its own realm.
+  const page = waive(await pdf.getPage(index + 1));
   const [annotations, tree] = await Promise.all([page.getAnnotations(), (await taggedDocument) && page.getStructTree()]);
-  const ids = noteIds(tree);
-  const internal = Array.from<any>(annotations ?? []).filter(a => a.subtype === 'Link' && a.dest && a.rect?.length === 4);
+  const ids = noteIds(waive(tree));
+  const internal = Array.from<any>(waive(annotations) ?? []).filter(a => a.subtype === 'Link' && a.dest && a.rect?.length === 4);
   const evidence: PdfPageEvidence = { tagged: [], links: [] };
   if (!internal.length && !ids.size) return evidence;
-  const items = (await page.getTextContent(textOptions)).items;
+  const items = waive(await page.getTextContent(textOptions)).items;
   const stack: boolean[] = [];
   const glyphs: Glyph[] = [];
   for (let i = 0; i < items.length; i++) {
@@ -83,7 +87,7 @@ export async function readPdfNotePage(pdf: any, index: number, taggedDocument: P
     if (!/^(?:\[\d{1,6}\]|\(\d{1,6}\)|\d{1,6}|[⁰¹²³⁴⁵⁶⁷⁸⁹]{1,6}|[*†‡§¶]{1,3})$/u.test(label)) continue;
     const namedFootnote = typeof annotation.dest === 'string' && /^Hfootnote\.[\w.-]+$/.test(annotation.dest);
     let target: Destination | undefined;
-    try { target = await destination(pdf, annotation.dest); } catch { /* A malformed destination leaves only source evidence. */ }
+    try { target = await destination(pdf, annotation.dest, waive); } catch { /* A malformed destination leaves only source evidence. */ }
     evidence.links.push({ label: label.normalize('NFKC'), glyphs: source, namedFootnote, target });
   }
   return evidence;

@@ -374,7 +374,8 @@ export function createEngine(deps: EngineDeps): Engine {
     const pdf = waive(internal._primaryView?._iframeWindow?.PDFViewerApplication?.pdfDocument);
     if (!pdf || !sdt?.mapper || waive(collection?.segments) !== segments) return;
     const checks = createPdfFootnotes({
-      pdf, collection, mapper: waive(sdt.mapper), content: sdt.structure.content, choices,
+      pdf, collection, mapper: waive(sdt.mapper), content: sdt.structure.content, choices, waive,
+      textOptions: deps.cloneInto({ includeMarkedContent: true }, pdf),
       clone: value => deps.cloneInto(value, tab.window),
       changed: indices => tab.session.footnotesChanged(indices),
       alive: () => !disposed && alive(tab.window) && tab.manager.active && tab.pdfNotes === checks,

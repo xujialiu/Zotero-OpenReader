@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createPdfFootnotes } from '../../src/read-aloud/pdf-footnotes';
 
-function fixture(options: { tagged?: boolean; broken?: boolean } = {}) {
+function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolean } = {}) {
+  const pagesBehindWrappers = new WeakMap<object, object>();
   const rect = (x: number, y: number) => [x, y, x + 4, y + 8];
   const digit = rect(50, 100), body = rect(10, 20);
   const points = [[rect(10, 100), digit], [body, rect(14, 20)], [rect(10, 200)]];
@@ -12,7 +13,7 @@ function fixture(options: { tagged?: boolean; broken?: boolean } = {}) {
   const mapper = { textNodeSpansToSourcePosition: ([i, at]: number[]) => ({ pageIndex: i, rects: [points[i][at]] }) };
   const load = vi.fn(async (num: number) => {
     const p = num - 1;
-    return {
+    const page = {
       getAnnotations: async () => p === 0 ? [{ subtype: 'Link', dest: 'Hfootnote.1', rect: digit }] : [],
       getStructTree: async () => p === 1 && options.tagged ? { role: 'Note', children: [{ type: 'content', id: 'note' }] } : null,
       getTextContent: async () => ({ items: [
@@ -21,6 +22,10 @@ function fixture(options: { tagged?: boolean; broken?: boolean } = {}) {
         { type: 'endMarkedContent' },
       ] }),
     };
+    if (!options.wrapped) return page;
+    const wrapper = {};
+    pagesBehindWrappers.set(wrapper, page);
+    return wrapper;
   });
   const content = texts.map((t, i) => ({ type: 'paragraph', flowClass: i === 1 ? 'auxiliary' : 'body',
     anchor: { pageRects: [[i, 10, 20, 18, 28]] }, content: [{ text: t[0], style: { sup: true } }, { text: t.slice(1) }] }));
@@ -29,7 +34,8 @@ function fixture(options: { tagged?: boolean; broken?: boolean } = {}) {
   const changed = vi.fn();
   const tasks: Array<() => void> = [];
   const create = (markers: boolean, notes: boolean) => createPdfFootnotes({ pdf: doc, collection, mapper, content,
-    choices: { markers, notes }, clone: v => v, changed, alive: () => true, schedule: fn => tasks.push(fn), error: e => { throw e; } });
+    choices: { markers, notes }, clone: v => v,
+    waive: <T>(value: T): T => (pagesBehindWrappers.get(value as object) as T | undefined) ?? value, changed, alive: () => true, schedule: fn => tasks.push(fn), error: e => { throw e; } });
   return { segments, create, load, changed, tasks };
 }
 
@@ -77,4 +83,13 @@ it('checks both pages of a cross-page start and gives a distant Jump priority ov
   checks.dispose();
   for (const fn of f.tasks) fn();
   expect(f.load).toHaveBeenCalledTimes(3);
+});
+
+
+it('recovers the viewer page methods when getPage resolves across the reader boundary', async () => {
+  const f = fixture({ wrapped: true, tagged: true });
+  const checks = f.create(true, true);
+  await checks.prepare(1);
+  expect(checks.omitted(1)).toBe(true);
+  expect(checks.inspect()).toMatchObject({ checked: 1, failed: 0 });
 });
