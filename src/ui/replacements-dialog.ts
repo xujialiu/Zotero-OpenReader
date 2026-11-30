@@ -1,4 +1,4 @@
-import { validateReplacement, type MatchMode, type Replacement, type ReplacementProblem } from '../core/replacements';
+import { MAX_REPLACEMENT_FIELD, validateReplacement, type MatchMode, type Replacement, type ReplacementProblem } from '../core/replacements';
 import { t } from '../core/l10n';
 import { initHelpTips } from './help-tips';
 import { createReplacementsModel, type ReplacementScope, type ReplacementsModel } from './replacements-model';
@@ -54,6 +54,7 @@ export function matchLabel(row: Replacement): string {
 
 const PROBLEMS: Record<Exclude<ReplacementProblem['reason'], 'syntax'>, () => string> = {
   empty: () => t('ztts-replacement-error-empty'),
+  'too-long': () => t('ztts-replacement-error-length', { limit: MAX_REPLACEMENT_FIELD }),
   'empty-match': () => t('ztts-replacement-error-empty-match'),
 };
 

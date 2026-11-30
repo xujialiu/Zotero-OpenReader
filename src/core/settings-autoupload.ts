@@ -129,43 +129,41 @@ export function createSettingsAutoUpload(deps: SettingsAutoUploadDeps): Settings
     if (running) return running;
     if (!pending) return Promise.resolve();
     running = (async () => {
-      try {
-        if (!deps.enabled()) {
-          // Switched off while the change waited: the change is not wanted
-          pending = false;
-          return;
-        }
+      if (!deps.enabled()) {
+        // Switched off while the change waited: the change is not wanted
         pending = false;
-        try {
-          const { name, count } = await deps.upload();
-          uploads++;
-          lastOutcome = 'ok';
-          lastAt = deps.now();
-          lastError = null;
-          lastName = name;
-          lastCount = count;
-          deps.debug(`settings auto-upload: ${count} settings to ${name}`);
-        } catch (e) {
-          lastOutcome = 'error';
-          lastAt = deps.now();
-          lastError = String(e);
-          reportGated(e);
-          // An unusable configuration retries on the next change, not on a
-          // timer — otherwise a blank URL logs an error a minute forever
-          if (!stopped && !(e instanceof WebDAVError && e.kind === 'config')) {
-            pending = true;
-            arm(AUTO_UPLOAD_RETRY_MS);
-          }
-        }
-      } finally {
-        running = null;
-        // A change made during the upload whose quiet timer already fired
-        // into it (issue #204): the upload was built before the change, and
-        // nothing else is scheduled, so it goes now. One still waiting on
-        // its timer, or on a failure's retry, is left to it.
-        if (pending && timer === null && !stopped) void run();
+        return;
       }
-    })();
+      pending = false;
+      try {
+        const { name, count } = await deps.upload();
+        uploads++;
+        lastOutcome = 'ok';
+        lastAt = deps.now();
+        lastError = null;
+        lastName = name;
+        lastCount = count;
+        deps.debug(`settings auto-upload: ${count} settings to ${name}`);
+      } catch (e) {
+        lastOutcome = 'error';
+        lastAt = deps.now();
+        lastError = String(e);
+        reportGated(e);
+        // An unusable configuration retries on the next change, not on a
+        // timer — otherwise a blank URL logs an error a minute forever
+        if (!stopped && !(e instanceof WebDAVError && e.kind === 'config')) {
+          pending = true;
+          arm(AUTO_UPLOAD_RETRY_MS);
+        }
+      }
+    })().finally(() => {
+      running = null;
+      // A change made during the upload whose quiet timer already fired
+      // into it (issue #204): the upload was built before the change, and
+      // nothing else is scheduled, so it goes now. One still waiting on
+      // its timer, or on a failure's retry, is left to it.
+      if (pending && timer === null && !stopped) void run();
+    });
     return running;
   }
 

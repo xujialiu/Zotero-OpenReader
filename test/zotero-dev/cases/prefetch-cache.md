@@ -90,3 +90,13 @@ only if the account has time to spare, else NOT TESTABLE.
 
 **Only a human can judge** whether the two rows sit under the switch,
 aligned with its label, in both locales.
+
+### 9
+
+9. **Changing another provider preserves audio (#274).** With a local
+   speech stub and the cache on, request the same sentence twice.
+   Change the disabled Fish Speech server address and request it again.
+   Expect one synthesis request in total. Change the active provider's
+   model and repeat. Expect a second request. Repeat in the voice
+   browser with a newly opened pane and count sample requests separately.
+   Restore both configurations and the cache switch.

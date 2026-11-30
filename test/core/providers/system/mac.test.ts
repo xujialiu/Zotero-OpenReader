@@ -239,6 +239,17 @@ describe('createMacBackend', () => {
     expect(t.backend.state()).toMatchObject({ running: 0 });
   });
 
+  it('kills a launch overtaken by stop and cancels the old sentence', async () => {
+    const t = setup();
+    const old = t.backend.send({ op: 'speak', voice: ALBERT, text: TEXT, file: '/tmp/unused.wav' });
+    t.backend.stop(); // osascript started, but its process handle has not arrived
+    await expect(old).rejects.toThrow();
+    expect(t.killed()).toBe(1);
+    expect(t.calls.map(c => c.command)).toEqual([MAC_OSASCRIPT]);
+    await expect(t.backend.send({ op: 'voices' })).resolves.toMatchObject({ ok: true });
+    expect(t.calls.map(c => c.command)).toEqual([MAC_OSASCRIPT, MAC_OSASCRIPT]);
+  });
+
   it('counts what is in flight, and stop() kills it and forgets the listing', async () => {
     const t = setup((command) => (command === MAC_SAY ? 'hang' : listing(command)));
     await t.backend.send({ op: 'voices' });

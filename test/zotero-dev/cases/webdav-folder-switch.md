@@ -77,7 +77,7 @@ switch stays off during the restore's check.
    stays `false`, the inputs open. Put the test URL back.
 7. **A passing http:// Enable still goes on.** Serve a stub on
    `127.0.0.1` (an ephemeral port) that answers any PROPFIND with `207`
-   and an empty multistatus. With the folder off and the URL at
+   and a DAV multistatus identifying the target as a collection. With the folder off and the URL at
    `http://127.0.0.1:<port>/dav/`, Enable: `Connected to
    http://127.0.0.1:<port>/dav/.` followed by the warning, and
    `webdav.enabled` is `true`. Disable, stop the stub, put the test URL
@@ -133,3 +133,9 @@ which needs item 8's native dialog.
 
 What only a human can judge: how the Enable button sits beside Test
 connection, and whether the warning reads well where it wraps.
+
+13. **An HTML page is not a folder (#269).** Let a local endpoint answer
+    PROPFIND with a 200 HTML page. Test connection and Enable should
+    both report the incorrect folder URL. The switch stays off.
+    A restore listing of the page reports an error. A 207 reply naming
+    the collection and reporting no children gives an empty file list.

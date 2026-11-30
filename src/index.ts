@@ -32,6 +32,7 @@ import { zoteroVoiceId } from './core/providers/system/voices';
 import { FTL_FILE, hasMessageSource, paneElementBlank, sentences, setMessageSource, t, type L10nArgs } from './core/l10n';
 import { installOwnSource, OWN_SOURCE_NAME, unregisterOwnSource } from './core/l10n-source';
 import { createMemoryCache } from './core/memory-cache';
+import type { ProviderId } from './core/providers/types';
 import { audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
 import { createBackup, flattenSettings, machineSettingsFilename, serializeBackup, SETTINGS_FILE_PATTERN } from './core/settings-backup';
 import { createSettingsAutoUpload, type SettingsAutoUpload } from './core/settings-autoupload';
@@ -459,8 +460,8 @@ function playerMessage(key: string, args?: L10nArgs): string {
 
 
 /** The cache key includes a config fingerprint, so old audio automatically invalidates after a provider's configuration changes. */
-function cacheVersion(): string {
-  return `${pluginVersion}|${audioSetup(loadSettings(prefs))}`;
+function cacheVersion(provider: ProviderId): string {
+  return `${pluginVersion}|${audioSetup(loadSettings(prefs), provider)}`;
 }
 
 /**
@@ -2244,7 +2245,7 @@ function startSettingsAutoUpload(): void {
   settingsAutoUpload = createSettingsAutoUpload({
     enabled: () => webdavSwitchOn(loadSettings(prefs).webdav, 'autoUploadSettings'),
     // Every settings pref there is; the observer names are relative to extensions.zotero.
-    keys: [...Object.keys(flattenSettings(DEFAULTS)).map((key) => 'zotero-tts.' + key), DOCUMENT_VOICE_CHANGED],
+    keys: [...Object.keys(flattenSettings(DEFAULTS)).map((key) => 'zotero-tts.' + key), DOCUMENT_VOICE_CHANGED, DOCUMENT_REPLACEMENTS_CHANGED],
     registerObserver: (name, handler) => Zotero.Prefs.registerObserver(name, handler),
     unregisterObserver: (token) => Zotero.Prefs.unregisterObserver(token),
     upload: async () => {

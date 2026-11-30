@@ -298,6 +298,23 @@ describe('runtime walks with a listed reader whose window is gone (#218)', () =>
     expect(deadErrors(errors)).toEqual([]);
   });
 
+  it('schedules the server backup on a document replacement edit', async () => {
+    const observers: Array<() => void> = [];
+    let enabled = false;
+    const prefs = stub({
+      get: (key: string) => key.endsWith('webdav.enabled') || key.endsWith('webdav.autoUploadSettings') ? enabled : undefined,
+      registerObserver: (key: string, callback: () => void) => {
+        if (key === 'zotero-tts.documentReplacementsChanged') observers.push(callback);
+        return Symbol();
+      },
+    });
+    const { diagnostics } = await start([], { zotero: { Prefs: prefs } });
+    enabled = true;
+    for (const notify of observers) notify();
+    expect(JSON.parse(diagnostics.settingsUpload()).autoUpload.pending).toBe(true);
+    enabled = false;
+  });
+
   it('spreads a changed global speed to the live reader past the gone one', async () => {
     const setSpeed = vi.fn();
     let speed = 100;

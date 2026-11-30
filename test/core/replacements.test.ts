@@ -27,6 +27,19 @@ describe('validateReplacement', () => {
     expect(validateReplacement(exact('   ', 'x'))).toEqual({ reason: 'empty' });
   });
 
+  it.each(['text', 'readAs'] as const)('checks the storage limit in the editor for %s', field => {
+    const row = { ...exact('word', 'spoken'), [field]: 'x'.repeat(4000) };
+    expect(validateReplacement(row)).toBeNull();
+    row[field] += 'x';
+    expect(validateReplacement(row)?.reason).toBe('too-long');
+  });
+
+  it('preserves an oversized legacy row for editing without applying it to speech', () => {
+    const row = exact('a', 'x'.repeat(4001));
+    expect(parseReplacements(serializeReplacements([row]))).toEqual([row]);
+    expect(findReplacements('a', [row]).spans).toEqual([]);
+  });
+
   it('accepts an empty Read as: the text is skipped', () => {
     expect(validateReplacement(exact('et al.', ''))).toBeNull();
   });
@@ -123,6 +136,10 @@ describe('regular-expression rows', () => {
   it('ignores empty matches at run time', () => {
     expect(speak('abc', [regex('\\b', 'x')])).toBe('abc');
   });
+});
+
+it('distinguishes complementary regex operators with Match case off', () => {
+  expect(sameReplacement(regex('\\d+', 'n', false), regex('\\D+', 's', false))).toBe(false);
 });
 
 describe('the ordered passes (ADR 0023)', () => {

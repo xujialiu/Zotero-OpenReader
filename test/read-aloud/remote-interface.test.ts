@@ -240,6 +240,21 @@ describe('getAudio', () => {
     expect(put).toHaveBeenCalledTimes(1);
   });
 
+  it('reuses OpenAI audio after an unrelated setting changes and refreshes it for a new OpenAI model', async () => {
+    const settings = structuredClone(DEFAULTS);
+    const provider = fakeProvider({ synthesize: vi.fn(async () => ({ audio: new Blob(['audio']) })) });
+    const cache = createMemoryCache({ maxBytes: 1024 });
+    const iface = createRemoteInterface({ ...deps(provider), cache: () => cache, cacheVersion: id => audioSetup(settings, id) });
+    const read = () => iface.getAudio({ text: 'Read the same sentence.' }, voice);
+    await read();
+    settings.fishspeech.baseURL = 'http://new.example';
+    await read();
+    expect(provider.synthesize).toHaveBeenCalledTimes(1);
+    settings['openai-official'].model += '-changed';
+    await read();
+    expect(provider.synthesize).toHaveBeenCalledTimes(2);
+  });
+
   it('reuses a Fish Speech sentence only on the server that made it (#222)', async () => {
     const settings = { ...DEFAULTS, fishspeech: { ...DEFAULTS.fishspeech, baseURL: 'http://a.test' } };
     const fetch = vi.fn(async (url: RequestInfo | URL) => new Response(new URL(String(url)).hostname));
@@ -247,7 +262,7 @@ describe('getAudio', () => {
     const iface = createRemoteInterface({
       ...deps(),
       getProvider: () => createFishSpeechProvider({ baseURL: settings.fishspeech.baseURL }, { fetch }),
-      cacheVersion: () => audioSetup(settings),
+      cacheVersion: provider => audioSetup(settings, provider),
       cache: () => cache,
     });
     const read = async () => {
@@ -256,6 +271,8 @@ describe('getAudio', () => {
     };
 
     expect(await read()).toBe('a.test');
+    expect(await read()).toBe('a.test');
+    settings.mimo = { ...settings.mimo, model: 'unrelated' };
     expect(await read()).toBe('a.test');
     settings.fishspeech.baseURL = 'http://b.test';
     expect(await read()).toBe('b.test');

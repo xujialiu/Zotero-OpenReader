@@ -527,11 +527,25 @@ export function prefetchOf(readAloud: Settings['readAloud']): PrefetchSettings {
  * browser's samples (issue #190) are keyed with it; a field added here
  * reaches both.
  */
-export function audioSetup(s: Settings): string {
-  return [
-    s['openai-official'].model, s.mimo.model, s.compatible.baseURL, s.compatible.model,
-    s.azure.region, s.fish.model, normalizeBaseURL(s.fishspeech.baseURL), s.local.engine, s.local.baseURL,
-  ].join('|');
+export function audioSetup(s: Settings, provider: ProviderId): string {
+  switch (provider) {
+    case 'openai-official':
+    case 'mimo':
+    case 'fish':
+      return s[provider].model;
+    case 'compatible':
+      return JSON.stringify([normalizeBaseURL(s.compatible.baseURL), s.compatible.model]);
+    case 'azure':
+      return s.azure.region;
+    case 'fishspeech':
+      return normalizeBaseURL(s.fishspeech.baseURL);
+    case 'local':
+      return JSON.stringify([s.local.engine, normalizeBaseURL(s.local.baseURL)]);
+    case 'system':
+    case 'speechify':
+    case 'cloudflare':
+      return '';
+  }
 }
 
 /** The providers whose voices are published, in catalog order. */

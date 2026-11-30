@@ -120,6 +120,18 @@ describe('createSettingsAutoUpload', () => {
     expect(h.auto.stats().pending).toBe(false);
   });
 
+  it('resumes uploads after the quiet timer fired while disabled', async () => {
+    const h = harness();
+    h.auto.changed();
+    h.setEnabled(false);
+    await h.advance(AUTO_UPLOAD_DEBOUNCE_MS);
+    h.setEnabled(true);
+    h.auto.changed();
+    await h.advance(AUTO_UPLOAD_DEBOUNCE_MS);
+    expect(h.upload).toHaveBeenCalledOnce();
+    expect(h.auto.stats().pending).toBe(false);
+  });
+
   it('a failed upload reports once per window and retries once the window passes', async () => {
     const h = harness();
     h.auto.start();

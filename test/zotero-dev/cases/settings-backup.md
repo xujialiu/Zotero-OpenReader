@@ -88,3 +88,21 @@ Items 3.21 and 6.6–6.9 of the checklist, under their original numbers.
     `test/core/settings-autoupload.test.ts`. Put the test configuration
     and the switch back after, and confirm them.
 
+
+### 6.22
+
+22. **Resume automatic backup after disabling it during the quiet period
+    (#270).** In the isolated test folder, queue a change and turn the
+    backup off before ten seconds elapse. Wait for the timer, enable
+    backup again, and change one setting. Expect one new successful
+    upload after the quiet period and no pending work.
+
+### 6.23
+
+23. **Document-only replacement edit (#272).** Start after the previous
+    upload has settled. Save one Document replacement alone. Confirm
+    the next per-computer backup contains its document key and row.
+    Change or remove that row, wait, and confirm the server copy follows.
+    Apply the resulting test backup in an isolated preference store
+    and compare its replacement lists. Restore the test configuration
+    and clean up the test file.

@@ -63,8 +63,8 @@ export function createPdfFootnotes(options: Options) {
     }
   }
 
-  function charRect(segment: Segment, at: number, page: number): Rect | null {
-    const spans = collection.getWordTextSpans(segment, at, at + 1);
+  function charRect(segment: Segment, at: number, page: number, length = 1): Rect | null {
+    const spans = collection.getWordTextSpans(segment, at, at + length);
     const pos = mapper.textNodeSpansToSourcePosition(spans);
     const rects = pos?.pageIndex === page ? pos.rects : undefined;
     return rects?.length === 1 ? rects[0] : null;
@@ -133,11 +133,22 @@ export function createPdfFootnotes(options: Options) {
         const c = seg.text[at];
         if (whole) { offsets.notes.push(base + at); continue; }
         if (/\s/u.test(c)) continue;
-        const rect = charRect(seg, at, page);
-        if (!rect) continue;
-        const match = (g: Glyph) => g.text === c && atGlyph(rect, g);
-        if (note.some(match)) offsets.notes.push(base + at);
-        else if (mark.some(match)) offsets.markers.push(base + at);
+        // One printed glyph can cover several UTF-16 offsets, as in an fi ligature.
+        // Compare its entire source range before marking any part of it.
+        const rectangles = new Map<number, Rect | null>();
+        const match = (glyph: Glyph) => {
+          if (!seg.text.startsWith(glyph.text, at)) return false;
+          const width = glyph.text.length;
+          if (!rectangles.has(width)) rectangles.set(width, charRect(seg, at, page, width));
+          const rect = rectangles.get(width);
+          return !!rect && atGlyph(rect, glyph);
+        };
+        const noteGlyph = note.find(match);
+        const glyph = noteGlyph ?? mark.find(match);
+        if (!glyph) continue;
+        const output = noteGlyph ? offsets.notes : offsets.markers;
+        for (let j = 0; j < glyph.text.length; j++) output.push(base + at + j);
+        at += glyph.text.length - 1;
       }
       if (!offsets.markers.length && !offsets.notes.length) continue;
       results.set(index, offsets);

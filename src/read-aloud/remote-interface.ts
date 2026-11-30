@@ -90,7 +90,7 @@ export type RemoteInterfaceDeps = {
    */
   signedIn?(): boolean;
   getProvider(provider: ProviderId): TTSProvider;
-  cacheVersion(): string;
+  cacheVersion(provider: ProviderId): string;
   /** Fixed for the active reading session; refreshed at the next activation. */
   getStripAngleBrackets?(): boolean;
   getBracketPairs?(): string;
@@ -383,7 +383,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
   const hintFor = (providerId: ProviderId, text: string, locale?: string) =>
     providerId === 'fish' ? fishLanguageHint(text, locale) : '';
   const cacheKeyFor = (providerId: ProviderId, voiceId: string, text: string, languageHint: string) =>
-    JSON.stringify([deps.cacheVersion(), providerId, voiceId, text, ...(languageHint ? [languageHint] : [])]);
+    JSON.stringify([deps.cacheVersion(providerId), providerId, voiceId, text, ...(languageHint ? [languageHint] : [])]);
 
   /**
    * One synthesis per cache key, however many callers ask: two tabs reading
@@ -451,7 +451,6 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     if (wantZotero) sources.zotero = 'loading';
     const favorites = new Set(deps.getFavoriteVoices?.() ?? []);
     const local = new Map<ProviderId, { entry: CatalogEntry; voices: CatalogVoice[] }>();
-    const version = deps.cacheVersion();
     let zotero: VoicesResult | null = null;
     let nativeList: CatalogVoice[] = [];
     const publishNow = () => {
@@ -467,7 +466,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       if (previous?.voices === entry.voices && previous.name === entry.name && previous.failure === entry.failure
         && previous.notices === entry.notices) return false;
       const tier = tierForProvider(entry.provider, entry.name);
-      const voices = playableVoices(buildVoicesResponse([entry], version)).map(voice => ({ ...voice, tier }));
+      const voices = playableVoices(buildVoicesResponse([entry], deps.cacheVersion)).map(voice => ({ ...voice, tier }));
       local.set(entry.provider, { entry, voices });
       sources[entry.provider] = unlistedProviders([entry]).length ? 'failed' : 'ready';
       return true;
@@ -533,7 +532,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
 
       const merge = (theirsHalf: Record<string, unknown[]> | null, ours: PluginCatalog): Record<string, unknown[]> => {
         const out: Record<string, unknown[]> = { ...(theirsHalf ?? {}) };
-        for (const [tier, configs] of Object.entries(buildVoicesResponse(ours, deps.cacheVersion()))) {
+        for (const [tier, configs] of Object.entries(buildVoicesResponse(ours, deps.cacheVersion))) {
           out[tier] = [...(out[tier] ?? []), ...configs];
         }
         return out;

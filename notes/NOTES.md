@@ -906,3 +906,8 @@ then) and is in the git history before that day.
 - Per-page omission in the installed PDF reader's Segments (issue #268)
 - A PDF.js page resolved in the plugin loses its methods (issue #268)
 - Late incoming PDF evidence can change the next visit during live audio (issue #268)
+
+### [2026-11-30](NOTES_2026-11-30.md)
+
+- A cached sentence and a pending backup can each become unreachable (issues #269–#274)
+- A late macOS launch and a multi-letter PDF glyph (issues #275 and #276)

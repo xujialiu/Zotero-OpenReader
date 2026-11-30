@@ -792,6 +792,7 @@ ztts-help-replacement-scope =
     .help = This document applies only to the document open in this tab. All documents adds the row to the replacements in the settings.
 ztts-replacement-error-empty = Enter the text to replace.
 ztts-replacement-error-syntax = This regular expression is not valid: { $detail }
+ztts-replacement-error-length = Shorten Text or Read as to { $limit } text units or fewer. Some characters count as two.
 ztts-replacement-error-empty-match = This pattern can match nothing at all. Make it match at least one character.
 ztts-replacement-error-duplicate = This list already has a row with the same text, match and case.
 

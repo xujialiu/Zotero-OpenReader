@@ -40,3 +40,10 @@ run. Remove files and items imported for the case.
    can control a two-page Segment, selection limits, Handoff and
    per-index audio invalidation. A static lookup time gives no first-audio
    timing. The listening quality of a particular voice is a human check.
+
+6. **A tagged note contains a ligature (#276).** Generate a disposable
+   fixture with `python3 test/fixtures/pdf-footnotes/make_fixture.py
+   --ligature-output <path>` (one command). With note skipping off,
+   its first-page note reads “A final note.” With skipping on, confirm
+   the whole note is omitted and leaves no “fi” speech request. The
+   ordinary paragraph immediately above stays available.

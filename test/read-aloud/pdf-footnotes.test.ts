@@ -1,16 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createPdfFootnotes } from '../../src/read-aloud/pdf-footnotes';
 
-function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolean } = {}) {
+function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolean; ligature?: boolean } = {}) {
   const pagesBehindWrappers = new WeakMap<object, object>();
   const rect = (x: number, y: number) => [x, y, x + 4, y + 8];
   const digit = rect(50, 100), body = rect(10, 20);
   const points = [[rect(10, 100), digit], [body, rect(14, 20)], [rect(10, 200)]];
-  const texts = ['44', '4N', 'A'];
+  const texts = ['44', options.ligature ? '4fi' : '4N', 'A'];
   const segments = texts.map((text, index) => ({ text, sourcePosition: { pageIndex: index, rects: points[index] },
     position: { start: [index, 0, 0], end: [index, 0, text.length] } }));
   const collection = { segments, getWordTextSpans: (seg: typeof segments[0], at: number) => [segments.indexOf(seg), at] };
-  const mapper = { textNodeSpansToSourcePosition: ([i, at]: number[]) => ({ pageIndex: i, rects: [points[i][at]] }) };
+  const mapper = { textNodeSpansToSourcePosition: ([i, at]: number[]) => ({ pageIndex: i, rects: [points[i][options.ligature && i === 1 ? Math.min(at, 1) : at]] }) };
   const load = vi.fn(async (num: number) => {
     const p = num - 1;
     const page = {
@@ -18,7 +18,7 @@ function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolea
       getStructTree: async () => p === 1 && options.tagged ? { role: 'Note', children: [{ type: 'content', id: 'note' }] } : null,
       getTextContent: async () => ({ items: [
         { type: 'beginMarkedContentProps', id: 'note' },
-        { chars: Array.from(texts[p], (c, i) => ({ c, rect: points[p][i] })) },
+        { chars: (options.ligature && p === 1 ? ['4', 'fi'] : Array.from(texts[p])).map((c, i) => ({ c, rect: points[p][i] })) },
         { type: 'endMarkedContent' },
       ] }),
     };
@@ -48,6 +48,13 @@ describe('PDF footnote evidence', () => {
     if (!markers) expect(f.segments[0]).not.toHaveProperty('openReaderFootnotes.markers.0');
     await checks.prepare(1);
     expect(checks.omitted(1)).toBe(notes);
+  });
+
+  it('omits both letters of one tagged ligature glyph', async () => {
+    const f = fixture({ tagged: true, ligature: true });
+    const checks = f.create(false, true);
+    await checks.prepare(1);
+    expect(checks.omitted(1)).toBe(true);
   });
 
   it('reads an unconfirmed body until another page supplies a matching footnote destination', async () => {

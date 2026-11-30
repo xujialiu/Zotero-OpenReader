@@ -79,3 +79,12 @@ Items 1.8, 1.17 and 1.18 of the checklist, under their original numbers.
     before the reading, and stays there 30 s later. Enable the plugin
     again; reading a System voice then starts one helper
     (`diagnostics.systemProvider()` `backend.running: true`, `starts: 1`).
+
+### 1.19
+
+19. **Stop during macOS voice discovery (#275).** The deterministic
+    process-launch timing is a backend regression test in
+    `test/core/providers/system/mac.test.ts`. A pre-stop request must
+    finish without launching say after the stop, and the next generation
+    can discover voices. In disposable Zotero, confirm a local System
+    voice can be listed and used after an in-place plugin restart.

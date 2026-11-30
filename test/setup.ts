@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DOMParser } from '@xmldom/xmldom';
 import { FluentBundle, FluentResource } from '@fluent/bundle';
 import { setMessageSource } from '../src/core/l10n';
 
@@ -54,4 +55,5 @@ export function installEnglishStrings(): void {
   });
 }
 
+Object.assign(globalThis, { DOMParser });
 installEnglishStrings();

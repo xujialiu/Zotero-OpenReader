@@ -13,7 +13,8 @@ function call(fetchImpl: unknown, i = 0) {
   return { url: url as string, init: init as RequestInit & { headers: Record<string, string> } };
 }
 
-const status = (code: number) => new Response(null, { status: code });
+const folderXML = '<multistatus xmlns="DAV:"><response><href>/zotero-tts/</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response></multistatus>';
+const status = (code: number) => new Response(code === 207 ? folderXML : null, { status: code });
 
 function kindOf(fn: () => unknown): string | undefined {
   try {
@@ -64,6 +65,20 @@ describe('basicAuthHeader', () => {
 });
 
 describe('check', () => {
+  it.each([200, 207])('rejects an HTML reply with HTTP %s for both checks and restore listing', async code => {
+    const dav = client(async () => new Response('<html>Welcome</html>', { status: code }));
+    await expect(dav.check()).rejects.toThrow(/WebDAV/);
+    await expect(dav.check({ create: true })).rejects.toThrow(/WebDAV/);
+    await expect(dav.list()).rejects.toThrow(/WebDAV/);
+  });
+
+  it('refuses a non-collection and a denied collection property', async () => {
+    for (const xml of [folderXML.replace('<collection/>', ''),
+      folderXML.replace('</propstat>', '<status>HTTP/1.1 403 Forbidden</status></propstat>')]) {
+      await expect(client(async () => new Response(xml, { status: 207 })).check()).rejects.toThrow(/WebDAV folder/);
+    }
+  });
+
   it('sends PROPFIND with Depth 0 and the credentials to the folder', async () => {
     const fetchImpl = vi.fn(async () => status(207));
     await client(fetchImpl).check();
@@ -114,7 +129,7 @@ describe('check', () => {
     });
 
     it('passes when the folder turns out to exist after all (MKCOL 405)', async () => {
-      const fetchImpl = vi.fn().mockResolvedValueOnce(status(404)).mockResolvedValueOnce(status(405));
+      const fetchImpl = vi.fn().mockResolvedValueOnce(status(404)).mockResolvedValueOnce(status(405)).mockResolvedValueOnce(status(207));
       await expect(client(fetchImpl).check({ create: true })).resolves.toBeUndefined();
     });
 
@@ -300,9 +315,9 @@ describe('parseMultistatus', () => {
     expect(parseMultistatus(xml)).toEqual([{ name: 'file.json', lastModified: null }]);
   });
 
-  it('returns nothing for text that is no multistatus at all', () => {
-    expect(parseMultistatus('<html>maintenance</html>')).toEqual([]);
-    expect(parseMultistatus('')).toEqual([]);
+  it('distinguishes a valid empty directory listing from a web page', () => {
+    expect(parseMultistatus(folderXML)).toEqual([]);
+    expect(() => parseMultistatus('<html>maintenance</html>')).toThrow(/WebDAV/);
   });
 });
 
@@ -525,7 +540,7 @@ describe('closing the connection', () => {
 
   it('aborts nothing that succeeds', async () => {
     const fetchImpl = vi.fn(async (_url: string, init: RequestInit) => {
-      if (init.method === 'PROPFIND') return new Response('<d:multistatus xmlns:d="DAV:"></d:multistatus>', { status: 207 });
+      if (init.method === 'PROPFIND') return new Response(folderXML, { status: 207 });
       if (init.method === 'PUT') return new Response(null, { status: 201 });
       return new Response('{"a":1}', { status: 200 });
     });

@@ -619,7 +619,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       );
     },
     synthesizeSample: (id, voiceId, text) => synthesizeSample(win, prefs, id, voiceId, text, providerDeps()),
-    sampleSetup: () => audioSetup(loadSettings(prefs)),
+    sampleSetup: provider => audioSetup(loadSettings(prefs), provider),
     // The first column: every enabled provider, whether or not it lists
     // anything right now, and Zotero's two (issue #110)
     tierColumns: () => providerTierColumns(loadSettings(prefs)),

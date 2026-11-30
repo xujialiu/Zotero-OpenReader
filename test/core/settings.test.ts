@@ -210,11 +210,17 @@ describe('audioSetup', () => {
       fishspeech: { ...DEFAULTS.fishspeech, baseURL: 'http://fish-box/v1/' },
       local: { ...DEFAULTS.local, engine: 'kokoro', baseURL: 'http://localhost:8880' },
     };
-    expect(audioSetup(s)).toBe('tts-1-hd|mimo-tts|http://box:8004|chatterbox|eastus|drama-3|http://fish-box|kokoro|http://localhost:8880');
+    expect(audioSetup(s, 'openai-official')).toBe('tts-1-hd');
+    expect(audioSetup(s, 'mimo')).toBe('mimo-tts');
+    expect(JSON.parse(audioSetup(s, 'compatible'))).toEqual(['http://box:8004', 'chatterbox']);
+    expect(audioSetup(s, 'azure')).toBe('eastus');
+    expect(audioSetup(s, 'fish')).toBe('drama-3');
+    expect(audioSetup(s, 'fishspeech')).toBe('http://fish-box');
+    expect(JSON.parse(audioSetup(s, 'local'))).toEqual(['kokoro', 'http://localhost:8880']);
   });
 
   it('moves with a Model and stays put for a key', () => {
-    const fish = (model: string, apiKey: string) => audioSetup({ ...DEFAULTS, fish: { ...DEFAULTS.fish, model, apiKey } });
+    const fish = (model: string, apiKey: string) => audioSetup({ ...DEFAULTS, fish: { ...DEFAULTS.fish, model, apiKey } }, 'fish');
     expect(fish('drama-3', 'a')).not.toBe(fish('s2.1-pro-free', 'a'));
     expect(fish('drama-3', 'a')).toBe(fish('drama-3', 'b'));
   });

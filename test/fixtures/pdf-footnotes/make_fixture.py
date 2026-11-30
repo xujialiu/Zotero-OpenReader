@@ -1,5 +1,10 @@
 """Build a PDF with a broken marker, tagged note and late incoming link."""
+from argparse import ArgumentParser
 from pathlib import Path
+
+parser = ArgumentParser(description=__doc__)
+parser.add_argument('--ligature-output', type=Path, help='Write a variant with an fi ligature in the tagged note')
+ligature_output = parser.parse_args().ligature_output
 
 objects = []
 
@@ -28,13 +33,14 @@ def page(stream, extra=""):
 obj("<< /Type /Catalog /Pages 2 0 R /Lang (en-US) /MarkInfo << /Marked true >> "
     "/StructTreeRoot 12 0 R /Names << /Dests << /Names [(Hfootnote.7) [7 0 R /XYZ 74 96 null]] >> >> >>")
 obj("<< /Type /Pages /Count 3 /Kids [5 0 R 7 0 R 9 0 R] >>")
-obj("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>")
+encoding = " /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [64 /fi] >>" if ligature_output else ""
+obj(f"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica{encoding} >>")
 first = contents([
     ("P", 0, 12, 70, 690, "First claim"),
     ("Reference", 1, 8, 125, 695, "1"),
     ("P", 2, 12, 130, 690, " follows the regular number 1."),
     ("P", 3, 12, 70, 670, "An ordinary line continues here."),
-    ("Note", 4, 9, 70, 90, "1 Supporting note at the bottom."),
+    ("Note", 4, 9, 70, 90, "A @nal note." if ligature_output else "1 Supporting note at the bottom."),
 ])
 page(first, "/StructParents 0 /Annots [10 0 R]")
 second = contents([
@@ -71,4 +77,4 @@ pdf.extend(f"xref\n0 {count}\n0000000000 65535 f \n".encode())
 for offset in offsets:
     pdf.extend(f"{offset:010d} 00000 n \n".encode())
 pdf.extend(f"trailer\n<< /Size {count} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
-Path(__file__).with_name("pdf-footnotes.pdf").write_bytes(pdf)
+(ligature_output or Path(__file__).with_name("pdf-footnotes.pdf")).write_bytes(pdf)

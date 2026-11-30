@@ -734,7 +734,7 @@ describe('Enable on a folder that does not exist yet (issue #186)', () => {
       const method = init.method ?? 'GET';
       requests.push(`${method} ${url}`);
       if ((init.headers as Record<string, string>).Authorization !== 'Basic ' + btoa('ann:pw')) return new Response(null, { status: 401 });
-      if (method === 'PROPFIND') return new Response('<d:multistatus xmlns:d="DAV:"/>', { status: collections.has(url) ? 207 : 404 });
+      if (method === 'PROPFIND') return new Response('<multistatus xmlns="DAV:"><response><href>/folder/</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response></multistatus>', { status: collections.has(url) ? 207 : 404 });
       if (method === 'MKCOL') {
         if (collections.has(url)) return new Response(null, { status: 405 });
         if (!collections.has(parentOf(url))) return new Response(null, { status: 409 });

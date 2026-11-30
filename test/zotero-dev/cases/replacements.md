@@ -99,3 +99,11 @@ Never click the tutorial link: it opens the system browser.
 11. **Cleanup.** Restore the snapshotted preferences, close and erase the
     fixture, remove its reading-position record, and compare the user's
     tabs and settings to the baseline.
+
+12. **Complementary patterns (#271).** With Match case off, enter
+    `\d+` and `\D+` as regular expressions. Both rows can be saved.
+    Place one in each scope and confirm neither is marked as overridden.
+13. **Field limit (#273).** At 4,000 ASCII letters in either field,
+    save and reopen the row. At 4,001, the row editor stays open with
+    the draft and a length message. An oversized row saved by a previous
+    version remains editable and can be shortened.

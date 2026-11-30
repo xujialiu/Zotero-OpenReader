@@ -721,6 +721,7 @@ ztts-help-replacement-scope =
     .help = 本文档只对这个标签页里打开的文档生效。所有文档会把这一行加进设置里的替换。
 ztts-replacement-error-empty = 请输入要替换的原文。
 ztts-replacement-error-syntax = 这个正则表达式无效：{ $detail }
+ztts-replacement-error-length = 请将原文和替换后的文本分别缩短至 { $limit } 个字符单位以内。部分字符计为两个单位。
 ztts-replacement-error-empty-match = 这个模式可能什么都不匹配。请让它至少匹配一个字符。
 ztts-replacement-error-duplicate = 这个列表里已有一行原文、匹配方式和大小写设置都相同的替换。
 

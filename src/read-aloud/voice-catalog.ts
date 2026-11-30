@@ -248,12 +248,13 @@ export function withoutTiers<T>(response: Record<string, T>, tiers: readonly str
  */
 export function buildVoicesResponse(
   entries: { provider: ProviderId; name?: string; voices: VoiceInfo[] }[],
-  cacheVersion: string,
+  cacheVersion: string | ((provider: ProviderId) => string),
 ): Record<string, unknown[]> {
-  const all: { id: string; label: string; locale: string }[] = [];
+  const all: { id: string; label: string; locale: string; version: string }[] = [];
   for (const entry of entries) {
+    const version = typeof cacheVersion === 'string' ? cacheVersion : cacheVersion(entry.provider);
     for (const voice of entry.voices) {
-      all.push({ id: encodeVoiceId(entry.provider, voice.id), label: voice.label, locale: voice.locale });
+      all.push({ version, id: encodeVoiceId(entry.provider, voice.id), label: voice.label, locale: voice.locale });
     }
   }
   if (!all.length) return {};
@@ -269,7 +270,7 @@ export function buildVoicesResponse(
       // Prerequisite for word-level highlighting (reader.js:53332)
       segmentGranularity: 'sentence',
       sentenceDelay: 0,
-      cacheVersion,
+      cacheVersion: voice.version,
       // Deliberately omit creditsPerMinute: once it's present, native
       // code computes remaining minutes and shows a credits display
       // with a purchase entry point (reader.js:39242).

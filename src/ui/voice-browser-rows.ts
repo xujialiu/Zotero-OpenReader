@@ -134,7 +134,7 @@ export interface VoiceBrowserDeps {
    * every play: a sample kept from another Model or server is not found
    * again (issue #190). Omitted, samples are kept by voice and text alone.
    */
-  sampleSetup?(): string;
+  sampleSetup?(provider: ProviderId): string;
   /** Zotero's own Standard and Premium voices; omitted where there is no Zotero to ask. */
   listZoteroVoices?(): Promise<ZoteroVoice[]>;
   /** One sample of Zotero's own, in the server's own words; required for Zotero's voices to be playable. */
@@ -564,7 +564,7 @@ export function initVoiceBrowserRows(
       const text = sampleTextForLocale(voice.locale);
       // Under the setup too: the same voice and text under another Model
       // is another sample (issue #190)
-      return { key: (deps.sampleSetup?.() ?? '') + '\n' + voice.encoded + '\n' + text, fetch: () => deps.synthesizeSample(voice.provider!, voice.id, text) };
+      return { key: (deps.sampleSetup?.(voice.provider) ?? '') + '\n' + voice.encoded + '\n' + text, fetch: () => deps.synthesizeSample(voice.provider!, voice.id, text) };
     }
     const sample = deps.sampleZoteroVoice;
     return {

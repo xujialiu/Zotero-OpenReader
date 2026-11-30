@@ -137,20 +137,31 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
   /** A listing in flight, shared by everything that needs one at that moment. */
   let listing: Promise<SystemVoiceRecord[]> | null = null;
   const running = new Set<MacProcess>();
+  let generation = 0;
+  const ensureCurrent = (started: number) => {
+    if (started !== generation) throw new SynthesisError('unknown', 'macOS speech request was stopped');
+  };
   let spawned = 0;
   let nextId = 1;
   let lastError: string | null = null;
 
   /** Runs one process to its end, bounded; a non-zero exit is an error naming what it wrote. */
   async function runToEnd(command: string, args: string[], name: string): Promise<MacExit> {
+    const started = generation;
     let proc: MacProcess;
     try {
       proc = await deps.run(command, args);
     } catch (e) {
+      ensureCurrent(started);
       lastError = message(e);
       throw new SynthesisError('local-server-down', `Cannot start ${name}: ${lastError}`);
     }
     spawned += 1;
+    if (started !== generation) {
+      void proc.output.catch(() => {});
+      proc.kill();
+      ensureCurrent(started);
+    }
     running.add(proc);
     try {
       const overran = () => new SynthesisError('network', `${name} did not finish within ${Math.round(deps.timeoutMs / 1000)} s`);
@@ -166,9 +177,10 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
         const said = exit.stderr.trim();
         throw new SynthesisError('unknown', `${name} exited with ${exit.exitCode}${said ? `: ${said}` : ''}`);
       }
+      ensureCurrent(started);
       return exit;
     } catch (e) {
-      lastError = message(e);
+      if (started === generation) lastError = message(e);
       throw e instanceof SynthesisError ? e : new SynthesisError('unknown', `${name} failed: ${lastError}`);
     } finally {
       running.delete(proc);
@@ -177,8 +189,10 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
 
   function listVoices(): Promise<SystemVoiceRecord[]> {
     if (!listing) {
+      const started = generation;
       listing = (async () => {
         const exit = await runToEnd(MAC_OSASCRIPT, macVoicesArguments(), 'osascript');
+        ensureCurrent(started);
         let records: SystemVoiceRecord[];
         try {
           records = parseMacVoices(exit.stdout);
@@ -190,7 +204,7 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
         deps.debug?.(`macOS lists ${records.length} voices`);
         return records;
       })().finally(() => {
-        listing = null;
+        if (started === generation) listing = null;
       });
     }
     return listing;
@@ -206,7 +220,10 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
   async function speak(voice: string, text: string, file: string): Promise<void> {
     const identifier = voice.startsWith(OSX_ID_PREFIX) ? voice.slice(OSX_ID_PREFIX.length) : '';
     if (!identifier) throw new SynthesisError('unknown', `Not a macOS voice id: ${voice}`);
-    if (!(await isInstalled(identifier))) {
+    const started = generation;
+    const installed = await isInstalled(identifier);
+    ensureCurrent(started);
+    if (!installed) {
       throw new SynthesisError('unknown', `macOS has no voice "${identifier}"; say would have spoken in another voice instead`);
     }
     await runToEnd(MAC_SAY, macSayArguments(identifier, file, text), 'say');
@@ -231,6 +248,7 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
     wordTimestamps: false,
     send,
     stop: () => {
+      generation++;
       for (const proc of running) {
         try {
           proc.kill();

@@ -82,53 +82,48 @@ export interface WebDAVFile {
   lastModified: string | null;
 }
 
-const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const DAV = 'DAV:';
 
-function decodeXML(text: string): string {
-  return text.replace(/&(#x?[0-9a-fA-F]+|[a-z]+);/g, (whole, body: string) => {
-    if (body[0] === '#') {
-      const code = body[1] === 'x' || body[1] === 'X' ? parseInt(body.slice(2), 16) : parseInt(body.slice(1), 10);
-      try {
-        return String.fromCodePoint(code);
-      } catch {
-        return whole;
-      }
-    }
-    return XML_ENTITIES[body] ?? whole;
-  });
+function invalidFolder(): WebDAVError {
+  return new WebDAVError('http', 'The address did not return a WebDAV folder. Check the folder URL.');
 }
 
-/** One tag's text inside a block, whatever namespace prefix the server chose. */
-function tagText(block: string, local: string): string | null {
-  const m = block.match(new RegExp(`<(?:[\\w.-]+:)?${local}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[\\w.-]+:)?${local}>`, 'i'));
-  return m ? m[1].trim() : null;
+function davResponses(xml: string): Element[] {
+  let root: Element | null;
+  try {
+    root = new DOMParser().parseFromString(xml, 'application/xml').documentElement;
+  } catch {
+    throw invalidFolder();
+  }
+  if (root?.namespaceURI !== DAV || root.localName !== 'multistatus') throw invalidFolder();
+  return Array.from(root.getElementsByTagNameNS(DAV, 'response'));
 }
 
-/**
- * The files of a PROPFIND Depth 1 multistatus, parsed without a DOM — the
- * sandbox has DOMParser but the tests' Node does not, and multistatus is
- * machine-written XML: one <response> per entry, href and getlastmodified
- * as flat text. Namespace prefixes are not assumed (Nextcloud writes d:,
- * Apache D: with lp1: on the props, others none). Collections — the
- * folder's own entry included — are skipped by their trailing slash or a
- * <collection/> resourcetype.
- */
+function davText(response: Element, local: string): string {
+  return response.getElementsByTagNameNS(DAV, local)[0]?.textContent?.trim() ?? '';
+}
+
+/** A successful resourcetype can identify a collection even when its href has no trailing slash. */
+function isCollection(response: Element): boolean {
+  for (const stat of Array.from(response.getElementsByTagNameNS(DAV, 'propstat'))) {
+    const status = davText(stat, 'status');
+    if ((!status || /^HTTP\/\S+\s+2\d\d\b/i.test(status)) && stat.getElementsByTagNameNS(DAV, 'collection').length) return true;
+  }
+  return false;
+}
+
 export function parseMultistatus(xml: string): WebDAVFile[] {
   const out: WebDAVFile[] = [];
-  for (const [, block] of xml.matchAll(/<(?:[\w.-]+:)?response[\s>]([\s\S]*?)<\/(?:[\w.-]+:)?response>/gi)) {
-    const href = tagText(block, 'href');
-    if (!href) continue;
-    const path = decodeXML(href);
-    if (path.endsWith('/') || /<(?:[\w.-]+:)?collection[\s/>]/i.test(block)) continue;
-    const segment = path.slice(path.lastIndexOf('/') + 1);
-    let name = segment;
+  for (const response of davResponses(xml)) {
+    const href = davText(response, 'href');
+    if (!href || href.endsWith('/') || isCollection(response)) continue;
+    let name = href.slice(href.lastIndexOf('/') + 1);
     try {
-      name = decodeURIComponent(segment);
+      name = decodeURIComponent(name);
     } catch {
-      // A server that does not percent-encode leaves the segment as is
+      // Some servers return a literal percent sign.
     }
-    if (!name) continue;
-    out.push({ name, lastModified: tagText(block, 'getlastmodified') });
+    if (name) out.push({ name, lastModified: davText(response, 'getlastmodified') || null });
   }
   return out;
 }
@@ -279,7 +274,9 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
     url,
 
     async check(options) {
-      const { response } = await request('PROPFIND', url, { headers: { Depth: '0' } });
+      const probe = () => request('PROPFIND', url, { headers: { Depth: '0', 'Content-Type': 'application/xml' }, body: PROPFIND_BODY });
+      let reply = await probe();
+      const { response } = reply;
       if (response.status === 404) {
         if (!options?.create) throw new WebDAVError('not-found', `The folder ${url} does not exist yet. Enable creates it.`, 404);
         // Enable is the commit point every use of the folder waits for, so
@@ -291,10 +288,12 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
         if (made.status === 409) {
           throw new WebDAVError('not-found', `The folder ${url} cannot be created: the folder above it does not exist. Check the address.`, 409);
         }
+        if (made.status === 201) return;
         if (!made.ok && made.status !== 405) throw failed(`Creating the folder ${url}`, made);
-        return;
+        reply = await probe();
       }
-      if (!response.ok) throw failed('PROPFIND', response);
+      if (!reply.response.ok) throw failed('PROPFIND', reply.response);
+      if (!davResponses(await readText(reply)).some(isCollection)) throw invalidFolder();
     },
 
     async upload(name, text) {

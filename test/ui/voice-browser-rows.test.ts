@@ -150,7 +150,7 @@ function setup(
     /** The tabs Read Aloud is open in; none unless said otherwise. */
     readingTabs?: string[];
     /** The setup the samples are made with (issue #190); omitted, the dep is left out. */
-    sampleSetup?: () => string;
+    sampleSetup?: (provider: ProviderId) => string;
     /** How the languages are named; English, as the player's dropdown writes them, unless said otherwise. */
     languageNames?: (locales: readonly string[]) => Map<string, string>;
     /** The first column as the pane hands it over; absent, the providers that listed and Zotero's two. */
@@ -694,7 +694,7 @@ describe('playing a sample', () => {
     const settings = { ...DEFAULTS, fishspeech: { ...DEFAULTS.fishspeech, baseURL: 'http://a.test' } };
     const t = setup({
       catalog: [{ provider: 'fishspeech', voices: [{ id: 'bella', label: 'Bella', locale: 'mul' }] }],
-      sampleSetup: () => audioSetup(settings),
+      sampleSetup: provider => audioSetup(settings, provider),
     });
     t.deps.synthesizeSample.mockImplementation(async () => new Blob([settings.fishspeech.baseURL]));
     await t.rows.load();
@@ -706,6 +706,8 @@ describe('playing a sample', () => {
       return audio.text();
     };
 
+    expect(await preview()).toBe('http://a.test');
+    settings.mimo = { ...settings.mimo, model: 'unrelated' };
     expect(await preview()).toBe('http://a.test');
     settings.fishspeech.baseURL = 'http://b.test';
     expect(await preview()).toBe('http://b.test');

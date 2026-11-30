@@ -26,7 +26,7 @@ export interface DocumentReplacements {
   ts: number;
 }
 
-export type ReplacementProblem = { reason: 'empty' | 'syntax' | 'empty-match'; detail?: string };
+export type ReplacementProblem = { reason: 'empty' | 'syntax' | 'empty-match' | 'too-long'; detail?: string };
 
 /** One replaced piece of a Segment: document code units [from, to) read as `text`, made by row `row`. */
 export interface ReplacedSpan {
@@ -52,8 +52,8 @@ export interface SpeechText {
 }
 
 const MODES: readonly MatchMode[] = ['exact', 'regex'];
-/** A row's text or Read as longer than this is not a replacement anyone typed. */
-const MAX_FIELD = 4000;
+/** Editor and synthesis limit for either field, measured in UTF-16 code units. */
+export const MAX_REPLACEMENT_FIELD = 4000;
 
 /** Scripts written without spaces between words: their characters neither need nor make a word boundary. */
 const NO_SPACE = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}';
@@ -90,8 +90,13 @@ function compile(row: Replacement, global = true): RegExp | null {
   }
 }
 
+function oversized(row: Replacement): boolean {
+  return row.text.length > MAX_REPLACEMENT_FIELD || row.readAs.length > MAX_REPLACEMENT_FIELD;
+}
+
 /** Why a row cannot be saved, or null. Duplicates are the list's check (sameReplacement). */
 export function validateReplacement(row: Replacement): ReplacementProblem | null {
+  if (oversized(row)) return { reason: 'too-long' };
   if (!row.text.trim()) return { reason: 'empty' };
   let pattern: RegExp;
   try {
@@ -103,10 +108,10 @@ export function validateReplacement(row: Replacement): ReplacementProblem | null
   return null;
 }
 
-/** The same row for the list's purposes: text, mode and case flag; without match case, text compares ignoring case. */
+/** Regex operators keep their case even when matching ignores the case of the document text. */
 export function sameReplacement(a: Replacement, b: Replacement): boolean {
   if (a.mode !== b.mode || a.matchCase !== b.matchCase) return false;
-  return a.matchCase ? a.text === b.text : a.text.toLocaleLowerCase() === b.text.toLocaleLowerCase();
+  return a.matchCase || a.mode === 'regex' ? a.text === b.text : a.text.toLocaleLowerCase() === b.text.toLocaleLowerCase();
 }
 
 /** Is a regular-expression row in the list: the list then runs in the worker (ADR 0024). */
@@ -118,9 +123,11 @@ function readRow(value: unknown): Replacement | null {
   if (!value || typeof value !== 'object') return null;
   const { text, readAs, mode, matchCase } = value as Record<string, unknown>;
   if (typeof text !== 'string' || typeof readAs !== 'string' || typeof matchCase !== 'boolean') return null;
-  if (!MODES.includes(mode as MatchMode) || text.length > MAX_FIELD || readAs.length > MAX_FIELD) return null;
+  if (!MODES.includes(mode as MatchMode)) return null;
   const row: Replacement = { text, readAs, mode: mode as MatchMode, matchCase };
-  return validateReplacement(row) ? null : row;
+  // Older editors saved oversized rows. Keep them available to edit and back up.
+  const problem = validateReplacement(row);
+  return !problem || problem.reason === 'too-long' ? row : null;
 }
 
 function json(value: unknown): unknown {
@@ -226,6 +233,7 @@ export function findReplacements(
   for (let k = 0; k < rows.length; k++) {
     if (options.skip?.has(k)) continue;
     const row = rows[k];
+    if (oversized(row)) continue;
     if (row.mode === 'regex') options.onRow?.(k);
     const pattern = compile(row);
     if (!pattern) continue;
