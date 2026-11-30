@@ -13,12 +13,21 @@
 | `12-jump-supersession.js` | Jump twice during an outstanding check | Index 6 wins, all three pages complete successfully | Fixture reader |
 | `13-timing.js` | Time Play on the short fixture and page 200 of a longer PDF | Both captured target positions match and the audio clock advances | Fixture reader and `longPdfPath` |
 | `14-positive-guard.js` | Exercise both buttons for both PDF settings | Dialog names the paused PDF, Cancel keeps the reading, Close and continue writes the setting | `fixturesDir`, clean disposable instance |
+| `15-issue276-ligature-note.js` | Item 6 (#276): use the supplied ligature PDF; compare note speech and counted local synthesis with PDF footnote skipping off/on, plus the ordinary paragraph | PDF.js `fi` glyph count 1; off: `A final note.` speech and one exact-note/`fi` request; on: all 11 non-whitespace units omitted, empty note speech, zero note/`fi` requests; ordinary paragraph remains in the Player and makes one request | `ligaturePdfPath`, `stubBaseURL` |
 
 Run the [case](../../cases/pdf-footnotes.md) through the shared kit
 runner. Use the [baseline](../../baseline.md) and
 [cleanup](../../cleanup.md). Start with WebDAV off and a muted local
 System voice. Supply the repository's `test/fixtures` as `fixturesDir`.
 For timing, supply a local PDF with readable text on page 200.
+For item 6, use the supplied `.tmp/issue274/ligature.pdf` and the silent local
+OpenAI-compatible stub (`test/zotero-dev/scripts/prefetch-cache/fake-openai.mjs`).
+Regenerate the fixture after `.tmp` is removed with:
+`python3 test/fixtures/pdf-footnotes/make_fixture.py --ligature-output .tmp/issue274/ligature.pdf`.
+The fixture is imported and erased in an isolated reader; no paid provider or
+native dialog is used.
+If Zotero's own first-run Read Aloud dialog appears, select its free Local
+voice to unblock the disposable reader; restore `reader.readAloudVoices` after.
 
 The four combinations compare the voice interface's prepared text. The
 late-link and Jump checks observe the Engine's actual source index. The
@@ -40,7 +49,29 @@ positions, debug store and fixture items. Restore reading memory last.
 The guard run's corrected cleanup ordering was verified by a separate
 post-restore audit.
 
+The first focused #276 pass incorrectly required all 13 code units, including
+the two spaces, to be marked and used `readAloud.` prefixes for the top-level
+`cacheAudio` and legacy `memory` snapshot keys. The assertion now checks all
+11 non-whitespace offsets, and cleanup restores both keys by their correct
+names; the final pass confirmed exact pref restoration.
+
+The first-run Zotero Read Aloud dialog may appear on this disposable profile.
+The focused run selected its free Local tier (Standard/Premium were disabled),
+then restored `reader.readAloudVoices` after the fixture closed.
+
+The final focused #276 run produced one additional
+`TypeError: can't access dead object` at 2:21:54 PM while the PDF reader was
+navigating; two earlier occurrences were at 1:31:06 and 1:55:56 PM. The error
+ring placed each next to `Navigated away from page`, with no plugin-prefixed
+line or source file. The cleanup loop was changed to retain the item ID before
+closing, then the run was repeated; the final audit still saw the one reader
+open/navigation event. The error ring did not identify the caller.
+
 ## Runs
+
+| Run | Build / Zotero | What was verified | Result |
+| --- | --- | --- | --- |
+| 2026-11-30 | 1.17.5-beta / 10.0.9 | Item 6 (#276): one PDF.js `fi` glyph; note spoken text with skipping off; 11 non-whitespace units omitted with skipping on; no note/`fi` request; ordinary paragraph still requested | Behavior PASS; final audit noted one new untagged dead-object error during PDF reader open (see Limits) |
 
 In Zotero 10.0.9 with 1.17.4-beta4 on November 29, 2026, the late-link
 run kept index 5 playing after discovering two notes, advanced to 6,
@@ -51,3 +82,15 @@ fixture and 310 ms on page 200 of a generated 220-page control, each
 with a prepared document and local System voice. The earlier cold
 756-page attempt yielded no valid startup timing.
 [Verification report](https://github.com/xujialiu/Zotero-OpenReader/issues/268#issuecomment-7256195217).
+
+In Zotero 10.0.9 with 1.17.5-beta on November 30, 2026, item 6 (#276) passed
+using `.tmp/issue274/ligature.pdf` (SHA-256 `5923169b…`). PDF.js returned one
+`fi` glyph. With skipping off, the local stub received `A final note.` once
+(13 chars, 16,044-byte audio). With skipping on, 11 non-whitespace code units
+were marked out of 13 total (the two spaces have no glyph rectangles); speech
+was empty, with zero note/`fi` requests. The ordinary paragraph remained
+visible and was requested once. The run selected Zotero's free Local voice in
+its first-run dialog, then restored `reader.readAloudVoices`; all plugin prefs,
+the fixture and positions restored; WebDAV remained off; Zotero minimized.
+
+[1.17.5-beta verification record](https://github.com/xujialiu/Zotero-OpenReader/issues/276#issuecomment-7271021329).

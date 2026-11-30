@@ -23,6 +23,8 @@ line) with every automatic sync/upload suspended, per the tester workflow.
 | `08-test-connection-creates-nothing.js` | Item 10 (#186): folder off, URL at the test folder plus a fresh subfolder `zotero-openreader-186-<slug>/`; a PROPFIND Depth 0 with the test credentials (read from the prefs inside the auth header, never printed; `successCodes: false`) answers 404; Test connection; the same PROPFIND again; the test URL back | `Connection failed: The folder <url> does not exist yet. Enable creates it.`; switch stays false; PROPFIND 404 before and after | — |
 | `09-enable-creates-folder.js` | Item 11 (#186): same URL, Enable at a 25 ms poll (`Checking…`); PROPFIND Depth 0 on the subfolder and Depth 1 on the test folder; cleanup: Disable, DELETE the subfolder, PROPFIND again, test URL back | `Connected to <subfolder>.` no warning; switch true, button Disable; 207; the listing holds the subfolder; DELETE 204; 404 after | — |
 | `10-missing-parent-refused.js` | Item 12 (#186): URL at `missing-186-<slug>/child/`, both 404 first; Enable; the parent's PROPFIND after; test URL back | `Connection failed: The folder <url> cannot be created: the folder above it does not exist. Check the address.`; switch false; parent still 404 (a non-409 MKCOL answer shows `Creating the folder … failed: HTTP <status>.` instead) | — |
+| `13-html-is-not-folder.js` | Item 13 (#269): local 200 HTML landing page through Test connection and Enable, then a local 207 DAV collection as positive control, listing and Enable | HTML refused twice with the wrong-folder message and HTTP warning; switch off. DAV 207 connected, listing succeeded with 0 files, Enable then Disable passed; configured test URL restored | `htmlBaseURL`; reads `_shared` acceptance baseline |
+| `html-dav-fixture.mjs` | Loopback endpoints used by item 13: `/landing/` returns 200 HTML; `/dav/` returns a 207 DAV collection with no children; stats store method/path only | Test connection and Enable distinguish HTML from the DAV collection; no credentials are logged | `node test/zotero-dev/scripts/webdav-folder-switch/html-dav-fixture.mjs` |
 
 Item 9 (the zh-CN strings) was checked by the installed xpi's Fluent source
 (`locale/zh-CN/zotero-tts.ftl` inside `build/zotero-tts.xpi`), not by a script.
@@ -41,6 +43,10 @@ Item 8 (the restore check) is NOT TESTABLE live — see limits.
   folder off) and the §5 rules.
 - Item 7's stub: a local Python server answering PROPFIND with 207 (empty
   multistatus) on `127.0.0.1:0`; pass its port as `stubPort`; stop it after.
+- Item 13's reusable loopback fixture above prints an ephemeral port. Its
+  DAV positive control is a real 207 `DAV:collection` response; the configured
+  remote test destination is checked separately and needs disposable test
+  credentials to prove a remote connection.
 - State touched: the branch prefs (snapshot in 00, restore at the end — the
   brief's exception leaves `webdav.enabled` and `webdav.enabledMigrated`
   true), the settings window, the test WebDAV folder, a local 127.0.0.1 stub,
@@ -84,6 +90,11 @@ Item 8 (the restore check) is NOT TESTABLE live — see limits.
   `FilePicker` (`init()` on a real nsIFilePicker + a stubbed `show`); the
   crash report was `zotero-2026-10-05-225456.ips`. Do not initialize real
   pickers from the bridge.
+- The focused #269 run confirmed the configured HTTPS test URL, but its
+  username and password were both empty and a read-only DAV probe returned
+  authentication refusal. The item's positive protocol control therefore
+  used a local 207 collection stub; the remote endpoint remains unverified
+  until disposable test credentials are supplied.
 
 ## Runs
 
@@ -91,3 +102,6 @@ Item 8 (the restore check) is NOT TESTABLE live — see limits.
 | --- | --- | --- | --- |
 | 2026-10-05 | 1.16.7-beta (`feat/webdav-folder-switch` @ 910f8d3, xpi sha256 `9effdef6…`), Zotero 10.0.6-beta.1, from 1.16.6 | Items 1–7 and 9 of cases/webdav-folder-switch.md (the table went to the main session); item 8 NOT TESTABLE (limits above); 00/01 revised after the run (full-name pref access) — 00b is the remediation that actually ran | 1–7 PASS, 8 NOT TESTABLE, 9 PASS |
 | 2026-10-17 | 1.16.12-beta (`fix/webdav-folder` @ 0b6f4d1, xpi sha256 `4ce0983f…`), Zotero 11.0-beta.1, from 1.16.11-beta3 | Item 4 (regression) and the new items 10, 11, 12 (#186): Test connection created nothing (404 × 2, exact line), Enable created the folder (Checking… → Connected, 207, listed, DELETE 204 → 404), a missing parent refused (exact line, parent still 404). Scripts 08–10 first ran here | 4, 10, 11, 12 PASS |
+| 2026-11-30 | 1.17.5-beta (XPI SHA-256 `a67f99e6…`), Zotero 10.0.9 | focused acceptance run | Item 13 (#269) PASS against local endpoints; configured remote positive control NOT TESTABLE | 200 HTML refused by Test and Enable, folder stayed off; 207 DAV collection connected and listed 0 files, then Enable/Disable passed. No native dialogs. Test URL and switches restored. |
+
+[1.17.5-beta verification record](https://github.com/xujialiu/Zotero-OpenReader/issues/269#issuecomment-7271018632).

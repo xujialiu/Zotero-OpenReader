@@ -22,6 +22,28 @@ open reader after the restore — the snapshot stays in the run state for a seco
 tab closed. A closed settings window can also flush its preference bindings over a restore —
 close it first, restore last, and touch nothing after.
 
+## `00-acceptance-baseline-269-276.js` — focused verification baseline (executed 2026-11-30)
+
+Snapshots only the named prefs needed for issues #269–#276 into the in-memory
+`Zotero.ZoteroTTSRun.state.acceptance269276`; reads the dedicated test WebDAV
+URL from `params.secretsFile`, suspends all folder/sync/upload switches,
+mutes, enables the debug store, minimizes Zotero and confirms no transports
+are pending. Secret-bearing prefs stay in run state and never reach the
+result. Run with `run.one({ root, kit: '_shared', script:
+'00-acceptance-baseline-269-276.js', params: { secretsFile } })` before the
+candidate install. Observed on the focused pass: URL matched, switches off,
+no pending work, volume 0, position rows 0, no reader tabs, host minimized.
+
+## `99-final-audit-269-276.js` — final restoration/error audit (executed 2026-11-30)
+
+Rechecks startup, WebDAV destination/switches, pending transports, volume,
+position rows, readers, settings windows, named pref values, voice-list pref
+and window state; reads the debug log and error ring, then restores the debug
+store. Effective values and states restored. Two explicit false-by-default
+WebDAV user-value bits were dropped by Gecko. Audit returned `ok: false`:
+one additional untagged dead-object error appeared during the final PDF reader
+open (see the PDF footnotes kit); no plugin-prefixed error line was present.
+
 ## `run.js` — Zotero runs a kit's scripts from disk
 
 The scripts of a kit never pass through the tester's context: one
@@ -121,3 +143,4 @@ return Zotero.ZoteroTTSRun.api.wait('2026-09-14-1.12.8-beta-voice-switch', 7000,
 | Run | What it verified | Observed |
 | --- | --- | --- |
 | 2026-09-14, Zotero-TTS 1.12.7, Zotero 10.0.2-beta.9 | The runner's first pass: a group of five probes from disk (`dir`), the 2,000-character cap and the full results on disk, a 12 s script under the runner, a throw stopping the run and `stopOnError: false` carrying on, a top-level `return`, `params`/`state`, `one`, `status`/`reset`, a start while busy | All nine PASS after one fix — the load line needed `file()` (see the Windows limit). `start` 0 ms while a 12 s script ran; group of five done in 10 ms total, results 1,925 / 2,032 / 4,979 / 1,800 / 1,553 chars, the two over 2,000 capped to 2,000 + the suffix in `wait`, whole on disk; throw run `stopped: true` with two entries, `stopOnError: false` three; `params.root` back with backslashes, `state.x` 41 → 42 across scripts |
+| 2026-11-30, Zotero 10.0.9, 1.17.4 before install | Focused acceptance baseline for #269–#276 | 30 startup steps ok on 1.17.4; test URL matched; all four WebDAV switches off; transports quiet; volume 0; no readers; position rows 0; host minimized |

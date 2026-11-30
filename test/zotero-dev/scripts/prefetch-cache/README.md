@@ -23,6 +23,9 @@ Every reading needs a **trusted Shift+Space** after the popup opens (workflow
 | `55-item6-zotero-standard.js` | 6: enable `zotero-standard.enabled`, at 4/1 pick the tier **while paused** (native path), `refreshCreditsRemaining()` (a credits query), read `minutesRemaining` BEFORE any Zotero synthesis — `< 2` or null ⇒ NOT TESTABLE; then Play and sample starts | `minutesRemaining: 120`; voice `bdd0dcc3-en-US` (no `::`); 3 starts `sentences: 4, requests: 1`, order 4 from `from`, `peak: 1`; `store.signal` false | `root`; reads `baseline`; writes `fixtures` (both states), `item6` |
 | `60-item7-cache-off.js` | 7: half 1 custom OFF + cache on (replay `(cached)`); half 2 `cacheAudio` OFF on uncached text (a second local voice) — order fills, `notices.shown` flat after the first start | Half 1: starts 5/2, replay `(cached)`×3; half 2 (af_heart): 4 starts, order 5 each, `peak: 2`, `shown` flat at 2, 8 live lines, 0 cached | `root`; reads `baseline`; writes `fixtures` (both states), `item7` |
 | `65-item8-old-pair-ignored.js` | 8: old `prefetch`=9 / `prefetchEnabled`=false by hand, the three new prefs cleared; the pane read (checkbox found by its `preference` attribute — it has no id); next start's numbers | Pane: custom checked, 5/2 enabled; starts read `sentences: 5, requests: 2`, order from `from`; old prefs restored exactly (user 5 / no user) | `root`; reads `baseline`; writes `fixtures` (both states), `item8` |
+| `09-cache-key-local-stub.js` | Item 9 (#274): reader audio cache and a fresh voice-browser sample against a local silent OpenAI-compatible stub; change disabled Fish Speech's address, then the active model | Reader requests 1 → 1 → 1 → 2; fresh-pane sample requests 1 → 1 → 2; models `cache-model-a` then `cache-model-b`; 72-char reader input, 16,044-byte audio; no paid provider; prefs and fixture restored | `cacheFixturePath`, `stubBaseURL`; reads `_shared` acceptance baseline |
+| `make-cache-fixture.py` | Reproducible one-sentence PDF consumed by item 9 | One-page, one-paragraph PDF; standard-library Python only | `python3 test/zotero-dev/scripts/prefetch-cache/make-cache-fixture.py --output .tmp/zotero-dev/issue274/cache-single-sentence.pdf` |
+| `fake-openai.mjs` | Local OpenAI-compatible silent WAV endpoint for items 9 (#274) and 6 (#276); ephemeral loopback port; `/__stats` exposes only model/voice/length and fixture-specific booleans | 16,044-byte silent WAV; no request body or authorization header is stored | `node test/zotero-dev/scripts/prefetch-cache/fake-openai.mjs` |
 | `90-cleanup-restore.js` | Fixture readers closed, items erased, every pref byte-identical (memory last), WebDAV connection + switches restored only after local state is clean and transports settled; verification block | `localClean/webdavConnectionRestored/syncRestored: true`, `errors: []`, position rows back to baseline (73) | reads `baseline` + `Zotero.__ztts166.fixtures` |
 
 ## Before you start
@@ -59,6 +62,11 @@ Every reading needs a **trusted Shift+Space** after the popup opens (workflow
 - A chrome-scope `fetch` of `local.baseURL + '/v1/audio/voices'` failed in this
   environment (fallback voice used instead); pick uncached voices from the
   live manager list when it matters.
+- Item 9's stub logs model, voice and input length only. No provider key is
+  sent to it, and no remote or paid provider is enabled.
+- Start the reusable stub from the script path above; it binds only to
+  `127.0.0.1` and prints its ephemeral port as JSON. Item 6 (#276) uses its
+  `/__reset` endpoint between the note and paragraph observations.
 - 2026-10-01: script-started sessions stayed `suspended` until a trusted
   Shift+Space; no media-sink errors. If a reading stalls at position 0 with
   `open > 0`, suspect this first.
@@ -72,3 +80,6 @@ Every reading needs a **trusted Shift+Space** after the popup opens (workflow
 | --- | --- | --- | --- | --- |
 | 2026-10-01 | 1.16.4-beta3 (xpi 031feb80…, bundle 6277443d…) | issue #166 verification reply | 3.8, 1, 2, 3, 4 PASS; 5–8 NOT RUN (owner stopped the run) | First run of this case/kit. Two 3.8 attempts failed on the default-voice discovery (Fish read) and the suspended-output discovery before the PASS; items 1 and 3 ran twice. |
 | 2026-10-01 (evening) | 1.16.4-beta3 (same bundle proven in the profile) | issue #166 verification reply (remaining items) | 5, 6, 7, 8 PASS | Owner stopped the earlier run; this pass finished the case. Item 5 first try (adjacent voice af_heart, committed 661 ms). Item 6 first attempt returned `minutesRemaining: null` (read before any Zotero controller exists — a decision-order bug, fixed to read after the paused tier pick via the credits query). Item 7 stopped the pass once on a script bug (`toggleReadAloudPopup` called on the manager), fixed and rerun clean. Item 8's first pane read found no checkbox (`ztts-prefetch-custom` has no id — it carries a `preference` attribute), fixed and rerun clean. All PASS rows above are from these reruns. |
+| 2026-11-30 | 1.17.5-beta (XPI SHA-256 `a67f99e6…`), Zotero 10.0.9 | focused acceptance run | Item 9 (#274) PASS | Local stub only: reader cache 1 → 1 after repeat and disabled Fish address change, then 2 after model change; fresh voice-browser pane 1 → 1 → 2. Silent audio; provider settings, fixture item and position rows restored. |
+
+[1.17.5-beta verification record](https://github.com/xujialiu/Zotero-OpenReader/issues/274#issuecomment-7271018248).

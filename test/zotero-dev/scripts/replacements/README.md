@@ -16,6 +16,10 @@
 | `15-item8-edit-playing.js` | Item 8, playing: sentence 2 before *levels*, the IL-6 row's Read as written straight to the document pref (`{rows, ts: now}`) + pulse | `lastEdit.outcome` `handoff`, `changed` [1, 4], `report.last.kind` `word` at `lastCharStart` 5, `held['1']` the new text; requests again only for the changed sentences (`interleukin 6 v3 levels…`, `Anti interleukin 6 v3 therapy…`) — unchanged held sentences not re-requested. An edit whose content is already in effect gives `none` | — |
 | `16-item8-edit-paused.js` | Item 8, paused: the same edit while paused, then Play | Paused edit: `handoff`, stage `preparing`; Play (repositionTo(1)) commits `kind` `sentence`, `held['1']` the new text; with a never-requested Read as the log gains its request (playedNewText true) | — |
 | `17-item9-zotero-voice.js` | Item 9: Zotero's Standard tier enabled for the check (owner's off-switch restored), a standard voice picked while paused, `Zotero.Sync.APIClient.prototype.getReadAloudAudio` stubbed (records the segment, answers a silent WAV + speech-coordinate word timestamps, never forwards) | `stubCalls[0].text` = the replaced text (the copied segment); the manager's `activeTimestamp` in document coordinates (0–4 over IL-6 … 34–39); no paid request; stub + tier switch restored in `finally`. The owner had BOTH Zotero tiers switched off — item 9 needs the temporary enable | — |
+| `18-issue271-273-fixture.js` | Prepare a disposable EPUB reader for items 12–13; snapshot the global rows/pulse and clear only the new fixture's document rows | Reader ready and idle; WebDAV off; volume 0; document key is new | `fixturePath`; writes `state.issue271273` |
+| `18-issue271-273-modal-step.js` | One synchronous modal action per helper call: save `\d+` Document and `\D+` Global with Match case off; exercise 4,000/4,001 fields; edit a legacy oversized row | Both regex rows save and neither is overridden; 4,000 Text and Read as fields save; each 4,001 draft remains open with the limit message; legacy 4,001 Read as remains editable and shortens | `state.issue271273.command`, `.payload` |
+| `20-issue273-reopen-fixture.js` | Save both 4,000-unit fields through the row editor in a second fixture, then reopen them for item 13 | Stored rows are 4,000 units; reopening shows Text 4,000 / Read as 6 and Text 13 / Read as 4,000 | `fixturePath`; replaces `state.issue271273` for the second pass |
+| `19-issue271-273-cleanup.js` | Close modal/fixture, restore global rows and pulse, remove document row, erase item, verify transport and WebDAV state | Global/pulse baseline; doc pref and fixture gone; position rows 0; folder off; host minimized | `state.issue271273`, `_shared` acceptance baseline |
 | `98-restore-prefs.js` | Item 11, part 1: session closed, fixture tab closed, owner's tab reselected, prefs restored in the baseline's order (rows first — the refresh reverts the owner's reading; `readAloud.memory` LAST), the owner's revert recorded | Owner reader (active paused session, left alone): held 832 forgotten, `lastEdit` {dropped, [832]} — the replaced clip is out of the reading; rows restored; local/defaultVoice/readAloudVoices/volume 19/layout/memory verbatim | — |
 | `99` (inline, see the 2026-11-03 run) | Item 11, part 2: `item.eraseTx()`, position rows back, WebDAV confirmed, debug store off, host minimized, `run.reset()` | rows 77 = baseline; folder false; `windowState` 2; reset {busy: false} | — |
 | `fake-kokoro-server.mjs` | The word-timed voice + the request log (one JSON line per synthesis: path, voice, chars, the input TEXT). Node, outside Zotero: `ZTTS_FAKE_PORT=8792 ZTTS_FAKE_LOG=<abs .tmp/zotero-dev/replacements/fake-kokoro.log> node fake-kokoro-server.mjs`; stop with SIGTERM | Voices default `af_bella`; `/dev/captioned_speech` answers base64 WAV + word timestamps; about 0.05 s per input character | — |
@@ -77,6 +81,9 @@
   `frameElement` reads null from chrome (shoot the host window's region); a reader-realm
   `new Event(type, {bubbles})` needs `Cu.cloneInto`; a stray click while the selection popup
   is open can plant a highlight annotation (the fixture erase removes it).
+- 2026-11-30: the virtualized table did not select a legacy row from `.click()`;
+  dispatch mouse down/up/click before using Edit. This was a driver detail,
+  not a product failure.
 
 ## Runs
 
@@ -112,3 +119,11 @@
   the bar's flex gap); items 3, 4, 6, 8, 9 skipped by the scope change; item 11 done.
   Superseded: `13-item2-screenshots.js` (the brief now scopes the screenshots to the row
   dialog and the window from the Player, taken inside the modal flow).
+- 2026-11-30, build `1.17.5-beta` (XPI SHA-256 `a67f99e6…`), Zotero 10.0.9:
+  items 12–13 (#271/#273) PASS. `\d+` Document and `\D+` Global with Match case off
+  both saved; neither row was overridden. Text and Read as at 4,000 each saved and
+  reopened at full length. Both 4,001 drafts stayed open with the exact 4,000-unit
+  message. A legacy 4,001 Read as row opened, shortened to `repaired phrase`, and
+  saved. Test prefs restored; fixtures erased; position rows 0; WebDAV off; host minimized.
+
+[1.17.5-beta verification record](https://github.com/xujialiu/Zotero-OpenReader/issues/273#issuecomment-7271020298).

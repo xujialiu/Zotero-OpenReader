@@ -911,3 +911,4 @@ then) and is in the git history before that day.
 
 - A cached sentence and a pending backup can each become unreachable (issues #269–#274)
 - A late macOS launch and a multi-letter PDF glyph (issues #275 and #276)
+- The beta in Zotero 10.0.9 (issues #269–#276)
