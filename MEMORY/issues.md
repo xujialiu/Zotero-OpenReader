@@ -32,6 +32,14 @@ their numbers, relevance and whether a new issue would duplicate them
 before proceeding (2026-09-06). Closed issues may already settle the
 problem, evidence and plan.
 
+For a report or request filed by an outside contributor, open a separate
+project issue for the work and link the original in its body. This has
+standing approval (2026-12-02). On resumption, continue in the linked
+project issue. If the work has separate deliverables, each can have its
+own issue, as #267 and #268 did for #265. Put requirements, research evidence,
+plans, progress, verification and the finishing commit on the project issue.
+The original thread is for communication with the reporter.
+
 Once taking an issue on, add `working` **before** investigating, discussing
 a plan, implementing or verifying (2026-10-18). Keep it while awaiting
 user decisions, results or commit permission. Remove it on closure or
@@ -99,15 +107,11 @@ labels are `working`, the five roles in `docs/agents/triage-labels.md`, and
 
 ## Reply to outside reporters
 
-For an investigated report, post two separate comments in order
-(2026-09-07, issue #73):
+For an investigated report, explain the finding and any workaround in
+plain language on the original thread. Address the reporter and thank
+them. Ask for confirmation when it would resolve an outstanding question.
 
-1. Evidence: failure, user cost, measurements and Zotero internals cited
-   by file/line, no solution.
-2. Human reply: open `@<reporter> Thanks for the report, …`, explain the
-   finding, workaround and the one thing still to confirm in plain words.
-
-After the fix is **released**, reply on the closed issue in the reporter's
+After the fix is **released**, reply on the original issue in the reporter's
 language: thanks, completion and the version they can install (2026-09-06,
 issue #50). Keep it separate from the closing summary and write like a
 person, not a changelog. Ask for a star only when the user explicitly asks
