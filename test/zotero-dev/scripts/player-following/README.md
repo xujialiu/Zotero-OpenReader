@@ -1,6 +1,41 @@
-# Scripts: player following (#153, and §7 web snapshots / Reading Mode — #188)
+# Scripts for Player following (#153, #188, #285)
 
 [Case](../../cases/player-following.md) · [Checklist index](../../README.md) · [Runner](../_shared/README.md)
+
+## Issue #285 kit (2026-12-02)
+
+| Script | Checks | Expected | Parameters |
+| --- | --- | --- | --- |
+| `285-00-baseline-isolate.js` | Private baseline for an isolated disposable Zotero instance | No owner readers, folder off, volume zero, System enabled | — |
+| `285-00c-seed-system-voice.js` | Seed the listed macOS System Albert voice | Exact readback, muted, Zotero voice tiers off | — |
+| `285-01-driver.js` | Load the fixture replay driver for trusted keys, Player buttons, pane geometry and Engine diagnostics | Original disposable baseline present | `itemPDF`, `itemEPUB`, `itemSnapshot` |
+| `285-98-close-restore.js` | Close the fixture players and readers and restore the original preferences, Zotero reader state, disk position rows and window geometry | `okOnDisk: true`, retained items present, library selected, host minimized | `itemPDF`, `itemEPUB`, `itemSnapshot`, `keepItems`, `baselineRun` |
+| `285-99-audit.js` | Check startup and final baseline after the sampler reload, read new console errors, restore the debug store | `ok: true`, `debugRestored: true`, zero disk and in-memory position rows | `keepItems` |
+
+- Before starting, match the prepared XPI and bundle hashes, check startup and WebDAV isolation,
+  and use the exact disposable-session helper for each bridge call. These scripts use PDF
+  `fixture-c.pdf`, the long return-key EPUB and the same text imported as a real snapshot.
+- The #285 run started with four pre-imported items, no open reader and zero position rows.
+  Pass their IDs by role and retain all four items. The baseline's `playerLayoutBefore` is taken
+  before switching the real Player to Floating panel. Keep the original run ID for the native
+  reader state cleanup. Restore while the transports are idle and the folder is disabled.
+  After disk and pref restoration, an in-place reinstall of the identical XPI clears the
+  sampler's remaining in-memory test position. Check startup and run the audit before disposal.
+- Restore and focus the window for actual keys and physical scroll measurements. A trusted
+  PageDown goes through the focused Zotero host. Seeded segment changes and direct offsets
+  set up the test. Engine segment advancement and the corresponding real movement are sampled
+  separately without a Skip during that interval.
+- **Run 2026-12-02, 1.17.6-beta3, commit `4d0c1e9`**. All five scripts above executed.
+  The PDF command replay passed the A start, P browsing and real playback on either side,
+  pause and resume, P and M locate, M Skip, A recovery and orientation. In P, paragraph Skip
+  moved the narration from page 3 to page 4 and left the reference pane fixed, but the follower
+  landed on the old page 3. The active re-split also failed. After native Appearance → None →
+  Vertical on a paused A session, a rendered new secondary missed its first PageDown. It moved
+  1127 → 1617 px and the Player stayed A. Shift+R attached the follow listener. PageDown then
+  changed the Player to P. Default M,
+  the remaining split lifecycle, EPUB, snapshot and Reading Mode checks were unreached.
+  No issue comment was posted. Verbatim replay and restore results are in the
+  `.tmp/zotero-dev/2026-12-02-1.17.6-beta3-player-following-285-*` run directories.
 
 ## Issue #188 kit (added 2026-10-18)
 

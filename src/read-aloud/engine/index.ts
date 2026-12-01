@@ -84,6 +84,7 @@ export interface SegmentAudioSource {
 }
 
 export interface EngineDeps {
+  followSkip?(reader: unknown): void;
   pdfChoices?(): NoteChoices;
   exportFunction(fn: AnyFn, target: object): AnyFn;
   waiveXrays<T>(value: T): T;
@@ -290,6 +291,16 @@ export function createEngine(deps: EngineDeps): Engine {
       pauses: deps.pauses,
       prefetch: deps.prefetch,
       emit: (type, segment) => tab.controller?.dispatch(type, segment),
+      skipped: () => {
+        const controller = tab.controller;
+        const segment = tab.session.currentSegment;
+        // The manager publishes to the views in its already-queued microtask.
+        microtask(() => {
+          if (disposed || !controller?.live || tab.controller !== controller || !alive(tab.manager)) return;
+          try { if (tab.session.currentSegment === segment) deps.followSkip?.(reader); }
+          catch (e) { deps.error(e); }
+        });
+      },
       notice: (kind) => {
         try {
           deps.notice(tab.reader, kind);

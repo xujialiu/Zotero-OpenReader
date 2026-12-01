@@ -26,7 +26,7 @@ interface Owned {
   navigating: number; undo: Array<() => void>;
 }
 
-export function createDOMFollow(deps: SentenceInViewDeps) {
+export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: any): void }) {
   const intents = deps.intents ?? createFollowIntents(undefined, deps.waiveXrays);
   const records = new Map<any, Owned>();
   /** Internal readers whose state push attaches views made after the first attach, with the undo of that shadow. */
@@ -36,7 +36,7 @@ export function createDOMFollow(deps: SentenceInViewDeps) {
   const exported = (fn: (...args: any[]) => any, target: any) => deps.exportFunction ? deps.exportFunction(fn, target) : fn;
   let disposed = false;
 
-  function shadow(r: Owned, object: any, name: string, make: (original: any) => (...args: any[]) => any) {
+  function shadow(r: Pick<Owned, 'undo'>, object: any, name: string, make: (original: any) => (...args: any[]) => any) {
     if (typeof object[name] !== 'function') return;
     const descriptor = Object.getOwnPropertyDescriptor(object, name);
     const wrapper = exported(make(object[name]), object);
@@ -236,18 +236,29 @@ export function createDOMFollow(deps: SentenceInViewDeps) {
       return;
     }
     if (!internal || dead(internal) || watched.has(internal) || typeof internal._pushReadAloudToViews !== 'function') return;
-    const descriptor = Object.getOwnPropertyDescriptor(internal, '_pushReadAloudToViews');
-    const original = internal._pushReadAloudToViews;
-    const wrapper = exported(function (this: any, ...args: any[]) {
+    const hooks = { undo: [] as Array<() => void> };
+    shadow(hooks, internal, '_pushReadAloudToViews', original => function(this: any, ...args: any[]) {
       try { if (!disposed) attachViews(reader); } catch (e) { deps.error(e); }
       return Reflect.apply(original, this, args);
-    }, internal);
-    internal._pushReadAloudToViews = wrapper;
-    watched.set(internal, () => {
-      if (dead(internal) || internal._pushReadAloudToViews !== wrapper) return;
-      if (descriptor) Object.defineProperty(internal, '_pushReadAloudToViews', descriptor);
-      else delete internal._pushReadAloudToViews;
     });
+    // A paused reader can create a split without another state push. Both PDF
+    // and DOM views publish initializedPromise when their input surface exists.
+    shadow(hooks, internal, '_createView', original => function(this: any, ...args: any[]) {
+      const result = Reflect.apply(original, this, args);
+      const view = waive(result);
+      try {
+        const ready = exported(() => {
+          try {
+            if (disposed || dead(internal) || dead(view) || !intents.displayed(reader, view)) return;
+            if (Array.isArray(view._pages)) deps.pdfReady?.(reader);
+            else attachViews(reader);
+          } catch (e) { deps.error(e); }
+        }, internal);
+        view?.initializedPromise?.then(ready, exported(() => {}, internal));
+      } catch (e) { deps.error(e); }
+      return result;
+    });
+    watched.set(internal, () => { for (const undo of hooks.undo.reverse()) undo(); });
   }
 
   function attach(reader: any): boolean {

@@ -501,3 +501,23 @@ it.each(['scrolled', 'paginated'])('keeps the reference pane still in a split %s
     expect(move(b)).toHaveBeenCalledOnce();
   } finally { a.module.dispose(); }
 });
+
+
+it('attaches the new split pane when its document is ready while reading is paused', async () => {
+  const a = fixture(), b = fixture();
+  let ready!: () => void;
+  Object.assign(b.view, { initializedPromise: new Promise<void>(resolve => { ready = resolve; }) });
+  const internal = Object.assign(a.reader._internalReader, {
+    _secondaryView: null as typeof a.view | null,
+    _pushReadAloudToViews() {},
+    _createView: () => b.view,
+  });
+  a.module.attach(a.reader);
+  a.push(a.range('a', 100, 200));
+  internal._secondaryView = internal._createView();
+  ready();
+  await Promise.resolve();
+  b.view.navigateToNextPage();
+  expect(a.deps.intents.mode(a.reader)).toBe('P');
+  a.module.dispose();
+});

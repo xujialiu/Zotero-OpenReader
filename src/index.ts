@@ -1401,6 +1401,7 @@ function startReadAloudShortcuts(pluginID: string): void {
     },
     // Follow intent and one-time positioning are independent of audio state (#153).
     locate: locateReadingPosition,
+    engineFollowsSkip: reader => engine?.bound(reader) ?? false,
     followMode: followIntents.mode,
     manual: manualFollowing,
     lockPosition: (reader: any) => reader?._internalReader?._lockPositionToReadAloud?.(),
@@ -2520,7 +2521,7 @@ function startSentenceInView(): void {
     debug: (message) => Zotero.debug('[zotero-tts] ' + message),
   };
   sentenceInView = createSentenceInView(deps);
-  domFollowing = createDOMFollow(deps);
+  domFollowing = createDOMFollow({ ...deps, pdfReady: reader => sentenceInView?.attach(reader) });
   followResumeGuard = createResumeGuard({ ...deps, beforeResume: pullBeforePlay });
   // One walk per module: one module's throw on a reader does not keep the next one off it
   eachReader((reader) => followResumeGuard?.attach(reader));
@@ -2685,6 +2686,9 @@ function startEngine(): void {
     Zotero.logError(e);
   }
   engine = createEngine({
+    followSkip: reader => {
+      if (followIntents.mode(reader) !== 'M') locateReadingPosition(reader, false);
+    },
     pdfChoices: () => ({
       markers: prefs.get(PREF_PREFIX + 'readAloud.skipPdfFootnoteMarkers') === true,
       notes: prefs.get(PREF_PREFIX + 'readAloud.skipPdfFootnotes') === true,

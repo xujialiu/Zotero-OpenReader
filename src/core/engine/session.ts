@@ -105,6 +105,8 @@ export interface SessionDeps<Clip extends EngineClip> {
   pauses(): PauseSettings;
   /** The pane's prefetch numbers, read at every start (issue #166); absent, Read Aloud's own (prefetch.ts). */
   prefetch?(): PrefetchSettings;
+  /** A Skip reached its target, including after an asynchronous footnote check. */
+  skipped?(): void;
   /** The events Read Aloud's manager listens for. */
   emit(type: EngineEventType, segment: EngineSegment | null): void;
   /** The playback notice: "Preparing…" while audio is late, "failed" on an error, idle otherwise. */
@@ -926,6 +928,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     if (!this.paused) this.waitForAudio();
     this.speak('skip');
     if (this.paused) this.deps.emit('ActiveSegmentChange', this.currentSegment);
+    this.deps.skipped?.();
   }
 
   /**

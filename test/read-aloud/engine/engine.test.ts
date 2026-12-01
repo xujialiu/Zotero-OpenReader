@@ -23,6 +23,8 @@ const WORDS = [
  */
 async function setup(options: {
   attachFirst?: boolean;
+  followSkip?: (reader: unknown) => void;
+  published?: (segment: any) => void;
   voices?: Record<string, unknown[]>;
   fail?: (text: string) => string | null;
   credits?: { standard: number | null; premium: number | null };
@@ -48,7 +50,7 @@ async function setup(options: {
   let requested = 0;
   const manager = new ReadAloudManager({
     remoteInterface: remote,
-    onStateChange: () => {},
+    onStateChange: () => options.published?.(manager.activeSegment),
     onRequestSegments: () => requested++,
     onComputeRepositionIndex: (position: number) => position,
     onSetVoice: vi.fn(),
@@ -78,6 +80,7 @@ async function setup(options: {
     volume: () => volume,
     notice: (_reader, kind) => notices.push(kind),
     refused: options.refused,
+    followSkip: options.followSkip,
     ...(options.prefetch ? { prefetch: () => options.prefetch! } : {}),
     error: (e) => errors.push(e),
     clock,
@@ -739,4 +742,24 @@ describe('a Zotero voice Zotero will not read for its account (issue #140)', () 
     pick.dispose();
     t.engine.dispose();
   });
+});
+
+
+it('locates a paused Skip after the new Segment is published to the views', async () => {
+  let displayed = '';
+  const reads: string[] = [];
+  const t = await setup({
+    attachFirst: true,
+    published: segment => { displayed = segment?.text ?? ''; },
+    followSkip: () => { reads.push(displayed); },
+  });
+  t.open(0);
+  await t.clock.advance(20);
+  t.manager.pause();
+  await Promise.resolve();
+  t.manager.skipAhead('sentence');
+  expect(reads).toEqual([]);
+  await t.clock.advance(0);
+  expect(reads).toEqual([TEXTS[1]]);
+  t.engine.dispose();
 });

@@ -97,6 +97,7 @@ export interface ReadAloudShortcutsDeps {
   /** Position once, optionally enabling continuous follow; never changes paused audio. */
   locate?(reader: unknown, automatic: boolean): void;
   followMode?(reader: unknown): FollowMode;
+  engineFollowsSkip?(reader: unknown): boolean;
   manual?(reader: unknown): void;
   /**
    * Whether Read Aloud exists on this reader at all (Zotero's
@@ -347,7 +348,7 @@ export function createReadAloudShortcuts(deps: ReadAloudShortcutsDeps): ReadAlou
       log(e);
     }
     // A paused skip still locates in A; M changes only the spoken position.
-    if (deps.followMode?.(reader) !== 'M') goToReadingPosition(reader);
+    if (!deps.engineFollowsSkip?.(reader) && deps.followMode?.(reader) !== 'M') goToReadingPosition(reader);
     return true;
   }
 
