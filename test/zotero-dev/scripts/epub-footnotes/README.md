@@ -14,6 +14,7 @@
 | `10-word-source.js` | Resolve characters 14 through 17 in the first original Segment | The displayed source range spells exactly “here”. | Open fixture Player |
 | `11-guard-cancel.js` | Cancel a change with the EPUB Player paused | Both values retain their previous state and the Player stays paused and open | `guardRow`, fixture reader |
 | `12-guard-close.js` | Choose Close and continue on the same row | The named checkbox changes, its Player closes and the settings stay open | `guardRow`, fixture reader |
+| `13-reading-edges-combos.js` | Item 6 (#282). Read the marker and ordinary-link controls with each switch combination | Segment counts 6/6/5/5. Only marker skipping changes the first sentence to `Keep 1 then here.` | `state.z282.itemID` |
 
 Run this [case](../../cases/epub-footnotes.md) through the shared kit
 runner in a disposable instance. Use the [baseline](../../baseline.md)
@@ -41,6 +42,11 @@ and [cleanup](../../cleanup.md). The scripts share
   the fixture's position and document settings are gone. Release the
   disposable instance for disposal.
 
+For item 6, import the reading edges fixture from the case, select a local
+System voice for it, and set `state.z282 = { itemID: fixtureItemID }` in the
+runner. Snapshot both EPUB switch values and user flags first. The script
+finishes with both switches on. Restore their snapshots during cleanup.
+
 ## Runs
 
 On 2026-11-29, the installed Zotero 10.0.9 and OpenReader 1.17.4-beta2
@@ -53,3 +59,9 @@ Direct calls verified Cancel and Close and continue for both checkbox
 IDs. On Cancel, the setting stayed false with no user value and the
 Player stayed paused. On confirmation, that setting became true and the
 Player closed. An open PDF alone allowed the EPUB setting to change. [Issue verification](https://github.com/xujialiu/Zotero-OpenReader/issues/267#issuecomment-7251815471)
+
+[2026-12-01](https://github.com/xujialiu/Zotero-OpenReader/issues/282#issuecomment-7306668725), 1.17.6-beta (`content/zotero-tts.js` `1e424532dfbd…`): item 6
+(#282) PASS on the `reading-edges.epub` fixture — all four combinations
+measured live through the reader's own `interface.getAudio`; the marker switch
+omitted `1a` from the first paragraph. The note switch removed `Detail.`.
+The ordinary link retained its `1a` in every combination. Muted, disposable instance, fixture-only document voice.

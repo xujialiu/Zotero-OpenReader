@@ -71,6 +71,16 @@
 
 ## Limits and retained failures
 
+- **Item 9 (#283).** Zotero extracted `Café. Cafe\u0301.` in block 4 at
+  `/6/2!/4/10`, with node starts `[0,10]`. Host replay of that block
+  produced start `[4,0,6]` and end `[4,1,2]`. Clearing the prefix produced
+  `ambiguous`. The permanent regression in
+  `test/read-aloud/sdt-anchor.test.ts` covers the same node boundary.
+  The upgraded disposable reader loaded the seeded shared row. Resume
+  probes encountered a native fallback and
+  `Permission denied to access property "length"`. The live playback
+  destination and the cause of the probe error remain unverified.
+
 - **Item 3: position/start PASS after raw-evidence review.** The polling-only
   attempt and tester's initial FAIL classification remain in the raw record.
   Script 33 proves one setter at bsi 7 after consuming `[6,0,2]`; script 31
@@ -96,4 +106,5 @@
 | --- | --- |
 | [2026-11-05, beta4](https://github.com/xujialiu/Zotero-OpenReader/issues/234#issuecomment-6661264930), tree `3a707b1`, bundle `f2b8eb20…` | Headings/refusals, final exact/token reply and ambiguity PASS; Han resolver PASS with landing observations retained; cleanup PASS on a reduced audit. Superseded prepared revisions were re-verified live in the beta5 run below. |
 | [2026-11-06 accepted results](https://github.com/xujialiu/Zotero-OpenReader/issues/234#issuecomment-6664788226), 1.17.1-beta5, tree `2475dfb`, installed `content/zotero-tts.js` `3694eea3…`, XPI `e33b33b0…` | Startup 31 steps ok ×3 installs; preflight removed two prior-fixture doc-voice residues (`user/8Y785WW3`, `user/3IC279IH`) with gates off. Items 1a/1b PASS (landing `Chapter 7` ref 3, `exact` + `locator-did-not-resolve`/`text-disagreed`), 2 PASS (`not resolved: text-disagreed, not-found`, toast, fallback), **3 position/start PASS on parent review** (one correct setter and correct first active segment; polling-only failure retained, later forward progression is not an incorrect start), 4a/4b PASS (final `Yes.` at block 7 offset 4456, `exact`), 4c PASS (`YES!` → `aligned`), 5a/5b PASS (`not resolved …, ambiguous`, toast, fallback). Item 8 PASS: three injected trials + non-injected instrumented control (one setter at bsi 7/`[6,0,0]`, coalesced +1, started +1, pending false), cold + close/reopen legs, post-reinstall hooks live. Item 7 PASS: teardown/verify/server/prefs gates green (`teardownVerified`, `cleanupVerified`, folder restored last, all pref values+user flags equal). Audio `suspended`/not-advancing during 22; `running` during later checks — machine-dependent, reported not claimed. Per-scenario raws: `.tmp/zotero-dev/2026-11-06-1.17.1-beta5-shared-anchor-integrity/results/`. |
+| 2026-12-01, 1.17.6-beta, bundle `1e424532dfbd…` | Item 9 passed in host replay of the extracted paragraph. Live landing unverified. The disposable profile had zero readers and position rows and WebDAV off before disposal. [Verification record](https://github.com/xujialiu/Zotero-OpenReader/issues/283#issuecomment-7306668754) |
 | 2026-11-06 (mini-pass), 1.17.1-beta5, commit `ea76b5b`, bundle `3694eea3…` | Restore-only execution of the revised 62 on current user state: guards green (folder off, four quiet, reader 24932 inactive/paused), prior 60/61 receipts verified on disk, vacuous data gate documented, volume 19(user)→0 exercised reading-pref restoration, and 62 passed its FIRST restoration invocation with no manual syncState intervention — all 15 named pref values/user flags and 86 docVoice records equal, folder remained off, memory exact, reader/selection/debug/volume/window(minimized) restored. Raws: `.tmp/zotero-dev/2026-11-06-1.17.1-beta5-shared-anchor-integrity-62-minipass/results/`. |
