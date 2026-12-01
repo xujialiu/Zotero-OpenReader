@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { createDOMFollow } from '../../src/read-aloud/dom-follow';
 import { createPdfFollow } from '../../src/read-aloud/pdf-follow';
 import { createFollowIntents } from '../../src/read-aloud/follow-intent';
 import { createResumeGuard } from '../../src/read-aloud/resume-guard';
@@ -471,4 +472,29 @@ it('keeps a pending return in the following pane when the other pane is browsed'
   expect(f.controller.automatic(secondary)).toBe(true);
   expect(f.follow).toHaveBeenCalledOnce();
   expect(f.follow.mock.calls[0][1]).toBe(secondary); f.controller.dispose();
+});
+
+it('locates both PDF panes when a split is created in a paused manual session', async () => {
+  const f = fixture();
+  const snapshot = { ...f.state(3), paused: true };
+  const secondary = Object.assign(new f.View(), { initializedPromise: Promise.resolve() });
+  const internal = Object.assign(f.reader._internalReader, {
+    _secondaryView: null as typeof f.view | null,
+    _pushReadAloudToViews() {},
+    _composeReadAloudStateSnapshot: () => snapshot,
+    _createView: () => secondary,
+  });
+  const watcher = createDOMFollow({ error: f.error, pdfReady: reader => f.controller.attach(reader, secondary) });
+  try {
+    watcher.attach(f.reader);
+    f.start();
+    f.view.setReadAloudState(snapshot);
+    f.controller.manual(f.reader);
+    internal._secondaryView = internal._createView();
+    await Promise.resolve();
+    f.follow.mockClear();
+    f.controller.locate(f.reader, true);
+    expect(f.follow.mock.calls.map(call => call[1])).toEqual([f.view, secondary]);
+    expect(secondary._readAloudState).toBe(snapshot);
+  } finally { watcher.dispose(); f.controller.dispose(); }
 });

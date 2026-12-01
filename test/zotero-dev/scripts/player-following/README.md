@@ -9,6 +9,7 @@
 | `285-00-baseline-isolate.js` | Private baseline for an isolated disposable Zotero instance | No owner readers, folder off, volume zero, System enabled | — |
 | `285-00c-seed-system-voice.js` | Seed the listed macOS System Albert voice | Exact readback, muted, Zotero voice tiers off | — |
 | `285-01-driver.js` | Load the fixture replay driver for trusted keys, Player buttons, pane geometry and Engine diagnostics | Original disposable baseline present | `itemPDF`, `itemEPUB`, `itemSnapshot` |
+| `285-02b-split-readiness.js` | Positive control for Player M to A after both panes have received the paused Read Aloud state | Both physical panes go to the spoken page, A, audio paused | `itemPDF` |
 | `285-98-close-restore.js` | Close the fixture players and readers and restore the original preferences, Zotero reader state, disk position rows and window geometry | `okOnDisk: true`, retained items present, library selected, host minimized | `itemPDF`, `itemEPUB`, `itemSnapshot`, `keepItems`, `baselineRun` |
 | `285-99-audit.js` | Check startup and final baseline after the sampler reload, read new console errors, restore the debug store | `ok: true`, `debugRestored: true`, zero disk and in-memory position rows | `keepItems` |
 
@@ -25,17 +26,19 @@
   PageDown goes through the focused Zotero host. Seeded segment changes and direct offsets
   set up the test. Engine segment advancement and the corresponding real movement are sampled
   separately without a Skip during that interval.
-- **Run 2026-12-02, 1.17.6-beta3, commit `4d0c1e9`**. All five scripts above executed.
-  The PDF command replay passed the A start, P browsing and real playback on either side,
-  pause and resume, P and M locate, M Skip, A recovery and orientation. In P, paragraph Skip
-  moved the narration from page 3 to page 4 and left the reference pane fixed, but the follower
-  landed on the old page 3. The active re-split also failed. After native Appearance → None →
-  Vertical on a paused A session, a rendered new secondary missed its first PageDown. It moved
-  1127 → 1617 px and the Player stayed A. Shift+R attached the follow listener. PageDown then
-  changed the Player to P. Default M,
-  the remaining split lifecycle, EPUB, snapshot and Reading Mode checks were unreached.
-  No issue comment was posted. Verbatim replay and restore results are in the
-  `.tmp/zotero-dev/2026-12-02-1.17.6-beta3-player-following-285-*` run directories.
+- The positive control requires an open paused PDF session with a horizontal split and a
+  published Read Aloud state in both panes. The full replay in scratch covers the first
+  locate on a newly created split.
+- **Run 2026-12-02, 1.17.6-beta4, commit `df969a9`**. Rechecked the two beta3
+  failures. Paused paragraph Skip located the landed page 4 in the follower alone. The
+  first PageDown after creating a new paused split entered P. In the separate paused M
+  re-split check, the secondary was rendered and its input listener was installed.
+  It had no view-level Read Aloud state. Clicking M returned the primary from page 4 to
+  page 3 and left the secondary on page 4 at 4204 px for the 5.7 s observation. The full
+  pass stopped there. Fresh M, the manual survivor, Reading Mode, EPUB and snapshot were
+  unreached. The full replay and the native Appearance reproduction are in
+  `.tmp/zotero-dev/285-beta4-replay/`. Their results are in the dated beta4 run directories.
+  The positive control with both pane states already published passed and is retained above.
 
 ## Issue #188 kit (added 2026-10-18)
 

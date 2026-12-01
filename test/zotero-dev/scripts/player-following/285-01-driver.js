@@ -165,6 +165,7 @@
       host.focus();
       const state = await until(() => host.windowState, value => value !== 2, 4400);
       insist(state !== 2, 'Zotero window did not restore for rendered input');
+      baseline.geometryState ??= state;
       host.Zotero_Tabs.select(reader.tabID);
       await sleep(350);
     }

@@ -110,9 +110,12 @@
     for (const [name, saved] of Object.entries(config)) if (name !== memoryName) D.restore(name, saved);
     host.Zotero_Tabs.select(B.windowBefore.selectedID);
     const bounds = () => ({ x: host.screenX, y: host.screenY, width: host.outerWidth, height: host.outerHeight });
-    const original = B.windowBefore;
-    if (host.windowState === 2) host.restore();
-    await until(() => host.windowState, state => state !== 2, 3500);
+    const initialWindow = B.windowBefore;
+    const original = initialWindow.state === 2 && B.geometryState !== undefined
+      ? { ...initialWindow, state: B.geometryState }
+      : initialWindow;
+    if (host.windowState === 2 && original.state !== 2) host.restore();
+    if (original.state !== 2) await until(() => host.windowState, state => state !== 2, 3500);
     if (original.state === 1 && host.windowState !== 1) host.maximize();
     if (original.state === 3 && host.windowState === 1) host.restore();
     const current = bounds();
@@ -122,7 +125,7 @@
       if (current.width !== expected.width || current.height !== expected.height) host.resizeTo(expected.width, expected.height);
     }
     await D.sleep(550);
-    out.window = { beforeMinimize: { state: host.windowState, bounds: bounds() }, original,
+    out.window = { beforeMinimize: { state: host.windowState, bounds: bounds() }, original, initiallyMinimized: initialWindow.state === 2,
       selected: host.Zotero_Tabs.selectedID };
     host.minimize();
     await until(() => host.windowState, state => state === 2, 3500);

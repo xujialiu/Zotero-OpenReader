@@ -252,6 +252,13 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
             if (disposed || dead(internal) || dead(view) || !intents.displayed(reader, view)) return;
             if (Array.isArray(view._pages)) deps.pdfReady?.(reader);
             else attachViews(reader);
+            // PDF construction can leave the new pane without any spoken
+            // position until the next engine update, indefinitely when paused.
+            const snapshot = internal._composeReadAloudStateSnapshot?.();
+            if (snapshot?.active && snapshot.popupOpen) {
+              const result = view.setReadAloudState?.(snapshot);
+              result?.catch?.(exported(deps.error, internal));
+            }
           } catch (e) { deps.error(e); }
         }, internal);
         view?.initializedPromise?.then(ready, exported(() => {}, internal));
