@@ -112,6 +112,12 @@ describe('exact rows', () => {
     expect(speak('il and Il and IL', [exact('IL', 'x', false)])).toBe('x and x and x');
   });
 
+  it('matches beside Japanese prolonged sound marks while retaining Latin word boundaries', () => {
+    const rows = [exact('ID', '識別子')];
+    expect(speak('ユーザーID IDー ﾕｰｻﾞｰID', rows)).toBe('ユーザー識別子 識別子ー ﾕｰｻﾞｰ識別子');
+    expect(speak('xID x-ID a\u0305ID', rows)).toBe('xID x-ID a\u0305ID');
+  });
+
   it('needs no boundary beside a script written without spaces', () => {
     expect(speak('抑制IL-6表达', [exact('IL-6', '白介素六')])).toBe('抑制白介素六表达');
     expect(speak('服用阿司匹林后', [exact('阿司匹林', 'aspirin')])).toBe('服用aspirin后');

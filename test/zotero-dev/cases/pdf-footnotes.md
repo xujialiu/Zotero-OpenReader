@@ -47,3 +47,11 @@ run. Remove files and items imported for the case.
    its first-page note reads “A final note.” With skipping on, confirm
    the whole note is omitted and leaves no “fi” speech request. The
    ordinary paragraph immediately above stays available.
+
+7. **Next paragraph at the last readable paragraph (#277).** Generate the
+   fixture with `make_fixture.py --trailing-output <path>`. The final
+   page ends with “First body sentence. Last body sentence.” and a tagged
+   note. With note skipping enabled, start at the first body sentence.
+   Next paragraph lands on “Last body sentence.” Repeat while paused
+   and compare the source index and paused state. Neither run reads the
+   note. Use only the fixture and erase it after the check.

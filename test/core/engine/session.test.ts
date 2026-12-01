@@ -1064,6 +1064,28 @@ describe('PDF footnotes during reading', () => {
   });
 });
 
+it.each([false, true])('lands on the last body sentence before trailing PDF notes (paused=%s)', async paused => {
+  const t = setup({ texts: ['¶First body sentence.', 'Last body sentence.', '¶Endnote.'] });
+  t.session.notePages = { prepare() {}, omitted: i => i === 2, revision: () => 0 };
+  t.open(0, paused);
+  await t.clock.advance(0);
+  t.session.skipAhead('paragraph');
+  await t.clock.advance(601);
+  expect(t.session.position).toBe(1);
+  expect(t.audio.started.map(s => s.clip.name)).toEqual(paused ? [] : [
+    t.v.id + ':First body sentence.', t.v.id + ':Last body sentence.',
+  ]);
+});
+
+it('clamps a paragraph skip to the last readable sentence within a PDF selection', async () => {
+  const t = setup({ texts: ['¶First.', 'Last selected.', 'Omitted.', '¶Outside.'] });
+  t.session.notePages = { prepare() {}, omitted: i => i === 2, revision: () => 0 };
+  t.session.bind({ voice: t.v, segments: t.list, backwardStopIndex: 0, forwardStopIndex: 3 });
+  t.session.setPaused(true);
+  t.session.skipAhead('paragraph');
+  expect(t.session.position).toBe(1);
+});
+
 it('drops a superseded PDF start even when its page check finishes last', async () => {
   const t = setup({ texts: ['Old start.', 'Destination.'] });
   let release!: () => void;

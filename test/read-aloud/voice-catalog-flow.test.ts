@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createVoicePick } from '../../src/read-aloud/engine/voice-pick';
 import { createEngine } from '../../src/read-aloud/engine';
 import { createLiveVoiceList } from '../../src/read-aloud/live-voice-list';
 import { createPlayerController } from '../../src/read-aloud/player-controller';
@@ -152,7 +153,10 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
   if (memory) bindings.set(reader, { choice: () => memory.choice(reader), catalog: () => lists.catalog(reader),
     report: problem => problems.push(problem) });
   start.attach(reader);
+  const picker = createVoicePick({ engine, notice() {}, error: deps.error });
   const player = createPlayerController({
+    choose: picker.choose, draft: picker.draft, needsVoice: picker.needsVoice,
+    beforeVoiceChoice: reader => start.cancel(reader),
     prefs, labels: () => ({ system: 'System', azure: 'Azure' }),
     clone: (_, value) => value,
     start: () => options.keepNativeVoice ? internal.startReadAloudAtPosition() : manager.activate(),
@@ -167,6 +171,7 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
     player: () => player.snapshot(reader), clock, requests, errors, positions, problems,
     pendingVoice: () => start.pendingVoice(reader),
     selectPosition(p: number) { selection = p; },
+    command: (action: 'open' | 'provider', value?: string) => player.command(reader, action, value),
     async stop() { await player.command(reader, 'close'); },
     async play(voice?: string) {
       if (voice) await player.command(reader, 'voice', voice);
@@ -178,6 +183,7 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
       pendingAzure.resolve(azure);
       await opening;
       await clock.advance(0);
+      picker.dispose();
       lists.prepareHandBack();
       lists.dispose();
       start.detach(reader);
@@ -266,6 +272,26 @@ describe('using voices while other Providers are still loading (#261)', () => {
       await f.clock.advance(1);
       expect(f.player().voices.find(voice => voice.value === 'zotero-b')?.low).toBe(true);
       expect(f.requests[0]).toBe(credits ? 'zotero-b' : undefined);
+    } finally { await f.close(); }
+  });
+
+  it('abandons an idle Provider pick on close and starts the saved voice on explicit reopen', async () => {
+    const f = fixture({ keepNativeVoice: true, slowAzure: true, saved: 'azure::ava' });
+    try {
+      await f.clock.advance(0);
+      await f.command('open');
+      expect(f.pendingVoice()).toBe('azure::ava');
+      await f.command('provider', 'system');
+      expect(f.player()).toMatchObject({ active: false, chooseVoice: true });
+      await f.stop();
+      f.pendingAzure.resolve(azure);
+      await f.clock.advance(1);
+      expect(f.requests).toEqual([]);
+      await f.command('open');
+      await f.clock.advance(1);
+      expect(f.player().chooseVoice).toBe(false);
+      expect(f.requests[0]).toBe('azure::ava');
+      expect(f.errors).toEqual([]);
     } finally { await f.close(); }
   });
 

@@ -1,7 +1,9 @@
+import { createDocumentVoices } from '../../src/core/document-voices';
+import { createDocumentReplacements } from '../../src/core/document-replacements';
 import { affectedReading } from '../../src/read-aloud/settings-impact';
 import { describe, expect, it } from 'vitest';
-import { DEFAULTS, type SwitchId } from '../../src/core/settings';
-import { flattenSettings, type SettingValue } from '../../src/core/settings-backup';
+import { DEFAULTS, PREF_PREFIX, type PrefsBackend, type SwitchId } from '../../src/core/settings';
+import { applyBackup, createBackup, flattenSettings, parseBackup, serializeBackup, type SettingValue } from '../../src/core/settings-backup';
 import {
   parseSharedSettings,
   serializeSharedSettings,
@@ -166,6 +168,37 @@ function harness(opts: { values?: Record<string, SettingValue>; state?: SyncStat
 }
 
 describe('createSettingsSyncTransport', () => {
+  it('publishes restored Document voices and replacements over the last synced choices', async () => {
+    const h = harness();
+    const prefs: PrefsBackend = {
+      get: key => h.store[key.slice(PREF_PREFIX.length)],
+      set: (key, value) => h.userSets(key.slice(PREF_PREFIX.length), value as SettingValue),
+      keys: prefix => Object.keys(h.store).map(key => PREF_PREFIX + key).filter(key => key.startsWith(prefix)),
+    };
+    // A locally known edit can already be ahead of this computer's clock.
+    let time = 2000;
+    const voices = createDocumentVoices(prefs, () => time);
+    const replacements = createDocumentReplacements(prefs, () => time);
+    const key = 'user/ABCDEFGH';
+    voices.choose(key, { id: 'voice-A', lang: 'en' });
+    replacements.save(key, []);
+    const backup = parseBackup(serializeBackup(createBackup(prefs)));
+    time++;
+    voices.choose(key, { id: 'voice-B', lang: 'en' });
+    replacements.save(key, [{ text: 'Dr', readAs: 'Drive', mode: 'exact', matchCase: true }]);
+    await h.transport.flush('change');
+    applyBackup(prefs, backup, 1000);
+    await h.transport.flush('switch-on');
+    expect(voices.get(key)).toMatchObject({ voice: { id: 'voice-A' }, manual: true });
+    expect(replacements.get(key)?.rows).toEqual([]);
+    for (const prefix of ['documentVoices.', 'documentReplacements.']) {
+      const record = h.remoteItems().find(item => item.key === prefix + key);
+      expect(record?.value).toBe(prefs.get(PREF_PREFIX + prefix + key));
+      expect(record!.ts).toBeGreaterThan(time);
+    }
+    h.transport.stop();
+  });
+
   it('syncs document voices individually while a player is open, preserving manual intent across repeated syncs', async () => {
     const key = 'documentVoices.user/ABCDEFGH', other = 'documentVoices.user/BCDEFGHJ';
     const manual = JSON.stringify({ voice: { id: 'fish::a', lang: 'en' }, manual: true, ts: 100 });

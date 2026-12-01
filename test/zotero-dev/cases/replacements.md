@@ -107,3 +107,7 @@ Never click the tutorial link: it opens the system browser.
     save and reopen the row. At 4,001, the row editor stays open with
     the draft and a length message. An oversized row saved by a previous
     version remains editable and can be shortened.
+
+14. **Japanese prolonged sound mark (#278).** Set one Exact row from
+    `ID` to `識別子`. Preview `ユーザーID`, `ユーザID` and `xID`. Expect
+    `ユーザー識別子`, `ユーザ識別子` and `xID`. Restore the replacement list.

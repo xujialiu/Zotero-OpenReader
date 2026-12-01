@@ -228,12 +228,13 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.handoff?.forget(indices);
   }
 
-  private readableAt(index: number, direction: number, found: (index: number | null) => void): void {
+  private readableAt(index: number, direction: number, found: (index: number | null) => void, minimum = 0): void {
     const token = ++this.navigation;
     const checks = this.notePages;
     const inSelection = this.forwardStopIndex !== null && this.position < this.forwardStopIndex;
     const upper = inSelection ? this.forwardStopIndex! : this.segments?.length ?? 0;
-    const lower = inSelection ? this.backwardStopIndex ?? 0 : 0;
+    const lower = Math.max(minimum, inSelection ? this.backwardStopIndex ?? 0 : 0);
+    if (direction < 0) index = Math.min(index, upper - 1);
     const search = (): void => {
       if (this.ended || token !== this.navigation) return;
       while (index >= lower && index < upper) {
@@ -458,7 +459,14 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       const next = target(segments, from, granularity);
       if (next === from) { this.skipTo(from); return; }
       this.readableAt(next, direction, index => {
-        if (index === null) { this.skipTo(from); return; }
+        if (index === null) {
+          // The target paragraph and everything after it may be omitted. Clamp
+          // to the last readable sentence between here and that target.
+          if (direction > 0 && next > from + 1) {
+            this.readableAt(next - 1, -1, last => this.skipTo(last ?? from), from + 1);
+          } else this.skipTo(from);
+          return;
+        }
         if (direction < 0 && granularity === 'paragraph' && index < next) {
           while (index > 0 && segments[index].anchor !== 'paragraphStart' && !this.notePages?.omitted(index - 1)) index--;
         }

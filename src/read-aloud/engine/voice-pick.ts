@@ -470,6 +470,15 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
       else {
         entry = { manager, choice: { ...choice }, wasActive: !!manager.active, undo: [] };
         drafts.set(reader, entry);
+        // Closing the Player deactivates even an idle manager, which has no
+        // active-to-inactive transition for draftOf to observe (#280).
+        const deactivate = manager.deactivate;
+        if (typeof deactivate === 'function') {
+          entry.undo.push(shadow(manager, 'deactivate', function (this: unknown, ...args: unknown[]) {
+            clearDraft(reader);
+            return Reflect.apply(deactivate, this, args);
+          }));
+        }
         for (const name of NEED_A_VOICE) {
           const original = manager[name];
           if (typeof original !== 'function') continue;

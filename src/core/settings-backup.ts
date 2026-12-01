@@ -161,17 +161,29 @@ export function parseBackup(text: string): ParsedBackup {
  * restored address has passed (ui/webdav-rows.ts verifyEnabled) — the
  * sync must not reach that address before.
  */
-export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup): number {
+export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredAt = Date.now()): number {
   let applied = 0;
-  let replacements = false;
+  const pulses = new Set<string>();
   for (const [key, value] of Object.entries(parsed.settings)) {
-    prefs.set(PREF_PREFIX + key, key === 'webdav.enabled' ? false : value);
-    if (isDocumentReplacementsKey(key)) replacements = true;
+    const full = PREF_PREFIX + key;
+    let restored = key === 'webdav.enabled' ? false : value;
+    const voice = isDocumentVoiceKey(key);
+    if (voice || isDocumentReplacementsKey(key)) {
+      const parse = voice ? parseDocumentVoice : parseDocumentReplacements;
+      const record = parse(value);
+      if (!record) continue;
+      // The sync compares these embedded times. Restoring an old backup is
+      // a new edit even when this machine's clock trails the last known edit.
+      const previous = parse(prefs.get(full));
+      record.ts = Math.min(Number.MAX_SAFE_INTEGER, Math.max(restoredAt, record.ts, (previous?.ts ?? 0) + 1));
+      restored = JSON.stringify(record);
+      pulses.add(voice ? 'documentVoiceChanged' : 'documentReplacementsChanged');
+    }
+    prefs.set(full, restored);
     applied++;
   }
-  // Documents' replacements have keys of their own, which nothing observes: the pulse tells a reading (issue #237)
-  if (replacements) {
-    const pulse = PREF_PREFIX + 'documentReplacementsChanged';
+  for (const key of pulses) {
+    const pulse = PREF_PREFIX + key;
     prefs.set(pulse, String(Number(prefs.get(pulse) || 0) + 1));
   }
   return applied;

@@ -41,10 +41,10 @@ describe('document voices', () => {
     const documents = createDocumentVoices(source, () => 100);
     documents.open('user/ABCDEFGH');
     documents.choose('group-23/ABCDEFGH', { id: 'fish::b', lang: 'zh' });
-    applyBackup(target, parseBackup(serializeBackup(createBackup(source))));
+    applyBackup(target, parseBackup(serializeBackup(createBackup(source))), 200);
     expect(readDefaultVoice(target)).toEqual({ id: 'fish::a', lang: 'en' });
-    expect(createDocumentVoices(target).get('user/ABCDEFGH')).toEqual(documents.get('user/ABCDEFGH'));
-    expect(createDocumentVoices(target).get('group-23/ABCDEFGH')).toEqual(documents.get('group-23/ABCDEFGH'));
+    expect(createDocumentVoices(target).get('user/ABCDEFGH')).toEqual({ ...documents.get('user/ABCDEFGH'), ts: 200 });
+    expect(createDocumentVoices(target).get('group-23/ABCDEFGH')).toEqual({ ...documents.get('group-23/ABCDEFGH'), ts: 200 });
   });
   it('merges each document independently and never replaces a manual pick with a later inheritance', () => {
     const key = 'documentVoices.user/ABCDEFGH', other = 'documentVoices.user/BCDEFGHJ';

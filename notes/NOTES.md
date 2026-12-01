@@ -912,3 +912,8 @@ then) and is in the git history before that day.
 - A cached sentence and a pending backup can each become unreachable (issues #269–#274)
 - A late macOS launch and a multi-letter PDF glyph (issues #275 and #276)
 - The beta in Zotero 10.0.9 (issues #269–#276)
+
+### [2026-12-01](NOTES_2026-12-01.md)
+
+- Navigation at an omitted PDF tail and closing an idle Player (issues #277 and #280)
+- Japanese prolonged sound marks and restored document timestamps (issues #278 and #279)

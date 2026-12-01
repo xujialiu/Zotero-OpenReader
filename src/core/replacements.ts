@@ -56,7 +56,8 @@ const MODES: readonly MatchMode[] = ['exact', 'regex'];
 export const MAX_REPLACEMENT_FIELD = 4000;
 
 /** Scripts written without spaces between words: their characters neither need nor make a word boundary. */
-const NO_SPACE = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}';
+// The Japanese prolonged sound mark and its halfwidth form have primary script Common.
+const NO_SPACE = 'ーｰ\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}';
 const NO_SPACE_CHAR = new RegExp(`^[${NO_SPACE}]$`, 'u');
 const LETTER_CHAR = /^[\p{L}\p{N}\p{M}]$/u;
 /** A letter, digit or mark of a script that separates its words with spaces. */

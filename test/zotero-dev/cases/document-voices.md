@@ -45,7 +45,8 @@ bundle includes this diagnostic, not just its version string.
    Sync retains the first manual choice and adopts the second independently.
    Verify the uploaded file retains both. Do not use the owner's server.
 9. **Backup.** Export and restore settings containing the default and both
-   fixture voices. They retain distinct choices and intent/timestamps.
+   fixture voices. They retain distinct choices and intent. The restore stamps each record
+   as a new edit for settings sync (#279).
    Old backups without these keys leave existing document voices intact.
 10. **Regressions and cleanup.** Speed remains global with its switch on;
     paused/playing handoffs and speech still work. No new plugin errors.

@@ -106,3 +106,14 @@ Items 3.21 and 6.6–6.9 of the checklist, under their original numbers.
     Apply the resulting test backup in an isolated preference store
     and compare its replacement lists. Restore the test configuration
     and clean up the test file.
+
+### 6.24
+
+24. **A backup restore survives settings sync (#279).** Use a fixture
+    document, two manual voices and two Document replacements lists.
+    Back up A, sync B, then restore A and run settings sync. Check A
+    locally and in the shared file for both records. Their embedded
+    timestamps must advance past B. Use the dedicated test folder for
+    any network run. The host transport test covers the restore and
+    both copies with an in-memory server and a clock behind B. Leave
+    native file and confirmation dialogs to human checks.

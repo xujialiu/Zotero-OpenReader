@@ -145,6 +145,13 @@ on [issue #232](https://github.com/xujialiu/Zotero-OpenReader/issues/232).
    language and voice are the ones before the pick, and the document voice
    record is unchanged.
 
+2. Repeat before the first activation (#280). With a saved Document
+   voice still listing, select a ready Provider and leave its voice
+   unchosen. Close the idle Player. When the saved voice becomes ready,
+   audio requests stay at zero. Explicitly reopen. Expect
+   `chooseVoice: false` and the first request for the saved voice. Use a
+   muted local voice or fixture responses and restore the fixture state.
+
 ### 7. Paused, nothing pauses
 
 1. Paused on V, pick English (United Kingdom): `chooseVoice: true`, no

@@ -52,8 +52,8 @@ describe('document replacements', () => {
   it('are backed up and restored, and a malformed record is ignored', () => {
     const source = prefs(), target = prefs();
     createDocumentReplacements(source, () => 100).save('group-23/ABCDEFGH', [row('IL', 'I L')]);
-    applyBackup(target, parseBackup(serializeBackup(createBackup(source))));
-    expect(createDocumentReplacements(target).get('group-23/ABCDEFGH')).toEqual({ rows: [row('IL', 'I L')], ts: 100 });
+    applyBackup(target, parseBackup(serializeBackup(createBackup(source))), 200);
+    expect(createDocumentReplacements(target).get('group-23/ABCDEFGH')).toEqual({ rows: [row('IL', 'I L')], ts: 200 });
     const parsed = parseBackup(JSON.stringify({ format: 'zotero-tts-settings', settings: {
       'documentReplacements.user/ABCDEFGH': '{bad', 'documentReplacements.__proto__': '{"rows":[],"ts":5}', 'readAloud.volume': 80,
     } }));
