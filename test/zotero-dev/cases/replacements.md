@@ -111,3 +111,7 @@ Never click the tutorial link: it opens the system browser.
 14. **Japanese prolonged sound mark (#278).** Set one Exact row from
     `ID` to `識別子`. Preview `ユーザーID`, `ユーザID` and `xID`. Expect
     `ユーザー識別子`, `ユーザ識別子` and `xID`. Restore the replacement list.
+15. **Halfwidth Japanese voicing marks (#281).** With the same Exact row
+    and Match case on, preview `ﾀｸﾞID` and `ﾏｯﾌﾟID`. Expect `ﾀｸﾞ識別子` and
+    `ﾏｯﾌﾟ識別子`. The controls `タグID` and `xID` give `タグ識別子` and `xID`.
+    Restore the previous list and its preference's user-value flag.

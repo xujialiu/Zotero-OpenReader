@@ -37,3 +37,11 @@ and the fixture reading position. Restore them and remove the fixture.
    `here` after the marker. Native voices and the mapping of actual word
    timestamps can be exercised with a stub in host tests. Use only the
    local System voice in this run. Subjective pacing is a human judgment.
+6. **Number with a letter suffix (#282).** Generate a second fixture with
+   `python3 test/fixtures/epub-reading-edges/build.py /tmp/reading-edges.epub`.
+   In its first paragraph the plain link labeled `1a` points to the note
+   `Detail.`. Check all four switch combinations. Only the marker switch
+   changes `Keep 1 then 1a here.` to `Keep 1 then here.`. Only the note
+   switch removes `Detail.` from the published list. Always retain
+   `Keep 1a in the main text.`, whose link leads to an ordinary paragraph.
+   Restore both switches and remove the fixture.

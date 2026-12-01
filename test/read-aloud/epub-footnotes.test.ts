@@ -1,6 +1,6 @@
 import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
 import { describe, expect, it } from 'vitest';
-import { inspectEpubSegments, type NotePaths } from '../../src/read-aloud/epub-footnotes';
+import { epubNotePaths, inspectEpubSegments, type NotePaths } from '../../src/read-aloud/epub-footnotes';
 import { prepareSegmentSpeech, snapshotSpeechSegment } from '../../src/core/text-cleaning';
 
 const base = '/6/2!/4/2';
@@ -35,6 +35,30 @@ function sample() {
 }
 
 describe('EPUB footnotes (#267)', () => {
+  it('recognizes a letter-suffixed number only when its link points to a note (#282)', () => {
+    const doc = new DOMParser().parseFromString(
+      '<body><p><a href="#n">1a</a><a href="#n">read more</a><a href="#p">1a</a></p>' +
+      '<p id="n" role="doc-footnote">Detail.</p><p id="p">Main text.</p></body>',
+      'application/xhtml+xml',
+    );
+    // xmldom provides XML nodes and ID lookup. Supply the browser traversal
+    // used by epubNotePaths for this element-only tree.
+    for (const el of Array.from(doc.getElementsByTagName('*'))) {
+      Object.defineProperties(el, {
+        firstElementChild: { value: el.firstChild },
+        nextElementSibling: { value: el.nextSibling },
+      });
+    }
+    const targets = [...Array.from(doc.getElementsByTagName('a')), doc.getElementById('n')!];
+    Object.defineProperty(doc, 'querySelectorAll', { value: () => targets });
+    const section = { document: doc, canonical: '/chapter.xhtml', cfiBase: '/6/2' };
+    const paths = epubNotePaths({
+      spine: { spineItems: [section], get: () => undefined }, path: { relative: path => path },
+    });
+    expect([...paths.notes]).toEqual(['/6/2!/4']);
+    expect([...paths.markers]).toEqual(['/6/2!/2/2']);
+  });
+
   it.each([[false, false], [true, false], [false, true], [true, true]])('recognizes marker %s and note text %s independently', (markers, notes) => {
     const f = sample();
     const { omitted } = inspectEpubSegments(f.collection, f.content, paths, { markers, notes }, value => value);

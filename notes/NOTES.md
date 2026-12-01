@@ -917,3 +917,5 @@ then) and is in the git history before that day.
 
 - Navigation at an omitted PDF tail and closing an idle Player (issues #277 and #280)
 - Japanese prolonged sound marks and restored document timestamps (issues #278 and #279)
+- Halfwidth voicing marks and EPUB note labels (issues #281 and #282)
+- A shared quotation with two canonical spellings (issue #283)

@@ -112,6 +112,21 @@ describe('offsetInBlock and sdtPositionAt', () => {
 });
 
 describe('resolveSharedItem', () => {
+  it('ranks both spellings when a saved accent crosses text nodes (#283)', () => {
+    const blocks = snapshotBlocks({ content: [leaf('/6/2!/4/2', text('Café. Cafe'), text('\u0301.'))] });
+    const position = { start: [0, 0, 6], end: [0, 1, 2] };
+    const saved = captureShared(blocks[0], { text: 'Cafe\u0301.', ...position })!;
+    const result = resolveSharedItem(saved.anchor, saved.locator, blocks);
+    expect(result.outcome).toBe('resolved');
+    if (result.outcome === 'resolved') {
+      expect(sdtPositionAt(result.block, result.start, result.end)).toEqual(position);
+    }
+    const withoutContext = { ...saved.anchor, prefix: '' };
+    expect(resolveSharedItem(withoutContext, saved.locator, blocks)).toMatchObject({
+      outcome: 'unresolved', search: 'ambiguous',
+    });
+  });
+
   const blocks: BlockSnapshot[] = snapshotBlocks(structure);
   const anchor = { exact: '望着远处的群山。', prefix: '铁柱坐在村内的小路边，', suffix: '他叹了口气。' };
 

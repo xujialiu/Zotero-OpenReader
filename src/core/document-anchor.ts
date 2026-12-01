@@ -252,20 +252,18 @@ interface Span {
  * copy — while the renderer builds its `Range` from offsets into the real text.
  * Searching for the other spelling instead keeps them true (ADR 0008).
  *
- * `createTextAnchor` writes NFC, so the second attempt only fires for an anchor
- * that came from somewhere else, and the third for an NFC anchor against a
- * document that happens to be NFD — the exact pair ADR 0008 records as having
- * failed silently once already.
+ * One block can contain both spellings when an accent crosses text nodes.
+ * Context ranks all occurrences together (#283).
  */
 function characterSpans(text: string, exact: string): Span[] {
-  const tried = new Set<string>();
-  for (const spelling of [exact, exact.normalize('NFC'), exact.normalize('NFD')]) {
-    if (tried.has(spelling)) continue;
-    tried.add(spelling);
-    const found = occurrences(text, spelling);
-    if (found.length) return found.map((start) => ({ start, end: start + spelling.length, matched: 1 }));
+  const spans: Span[] = [];
+  const spellings = new Set([exact, exact.normalize('NFC'), exact.normalize('NFD')]);
+  for (const spelling of spellings) {
+    for (let start = text.indexOf(spelling); start >= 0; start = text.indexOf(spelling, start + 1)) {
+      spans.push({ start, end: start + spelling.length, matched: 1 });
+    }
   }
-  return [];
+  return spans;
 }
 
 const WORD_START = /^[\p{L}\p{M}\p{N}]/u;
@@ -286,13 +284,6 @@ function quotationEdgesAgree(anchor: TextAnchor, text: string, span: Span): bool
     if (!anchor.suffix.startsWith(next)) return false;
   }
   return true;
-}
-
-function occurrences(text: string, needle: string): number[] {
-  const out: number[] = [];
-  if (!needle) return out;
-  for (let at = text.indexOf(needle); at >= 0; at = text.indexOf(needle, at + 1)) out.push(at);
-  return out;
 }
 
 /** Every run of `tokens` whose keys are exactly the anchor's, in order: the same words, spelled or spaced differently. */

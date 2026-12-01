@@ -123,6 +123,11 @@ describe('exact rows', () => {
     expect(speak('服用阿司匹林后', [exact('阿司匹林', 'aspirin')])).toBe('服用aspirin后');
   });
 
+  it('applies Exact rows after halfwidth Japanese voicing marks (#281)', () => {
+    const rows = [exact('ID', '識別子')];
+    expect(speak('ﾀｸﾞID ﾏｯﾌﾟID', rows)).toBe('ﾀｸﾞ識別子 ﾏｯﾌﾟ識別子');
+  });
+
   it('skips the text when Read as is empty', () => {
     expect(speak('Smith et al. found', [exact('et al.', '')])).toBe('Smith  found');
   });

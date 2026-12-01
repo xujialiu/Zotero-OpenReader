@@ -285,8 +285,8 @@ delimited it, in Unicode **NFC**. Zotero's segment text is also
 whitespace-collapsed and trimmed; OpenReader's is a verbatim slice of the
 block's text. The two writers therefore agree on characters and may differ on
 whitespace, which is why a reader matches in three steps and stops at the
-first that finds anything: the same characters (the anchor as stored, then
-NFC, then NFD, against the text as it is); the same words in the same order,
+first that finds anything: the same characters (all occurrences of the stored,
+NFC and NFD spellings against the text as it is); the same words in the same order,
 compared on NFKC-folded tokens; then words aligned with a longest common
 subsequence, accepted only above a fraction of the anchor's words found. The
 reference implementation is OpenReader's `src/core/document/anchor.ts`; the

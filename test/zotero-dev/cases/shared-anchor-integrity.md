@@ -2,8 +2,9 @@
 
 ## A phone's position resolves to its quotation, not a similar or earlier copy (issue #234)
 
-Run [baseline 0](../baseline.md) and [cleanup](../cleanup.md). This is a
-Positions File test: use only the dedicated test WebDAV configuration,
+Run [baseline 0](../baseline.md) and [cleanup](../cleanup.md). Item 9 uses
+only local fixture rows in a disposable profile with the WebDAV folder off.
+For items 1–8, use only the dedicated test WebDAV configuration,
 never the normal folder. If it is unavailable or isolation cannot be proved,
 report NOT TESTABLE and stop before any fixture or server write.
 
@@ -164,3 +165,16 @@ all named preferences and document-voice records by content and user flags,
 not only the old eight-field subset. The first run's original WebDAV switches
 were all off; the enabled-folder restoration order is also covered by the
 inert-boundary kit tests.
+
+### 9
+
+Generate the [reading edges fixture](../../fixtures/epub-reading-edges/build.py)
+with its output path as the only argument. In the last paragraph verify
+that the second accent spans source nodes in the loaded document. Supply
+a newer fixture-only shared item locally, with that paragraph's locator,
+quote `Café.`, prefix `Café. ` (including the space) and empty suffix.
+Resume and record the position delivered to Read Aloud. It must start at
+UTF-16 offset 6 in the paragraph. Offset 0 repeats the first sentence.
+With the prefix cleared, the resolver must report ambiguity (host test).
+Keep the WebDAV folder off for this local check and remove the fixture
+and its rows afterward.

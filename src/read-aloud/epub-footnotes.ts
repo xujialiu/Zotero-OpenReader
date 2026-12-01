@@ -11,6 +11,7 @@ const nonNoteLinks = new Set(['biblioref', 'glossref', 'backlink', 'doc-bibliore
 
 function isMarkerLabel(label: string): boolean {
   const inner = label.replace(/^[\[(【（]\s*|\s*[\])】）]$/gu, '');
+  if (/^\p{Nd}+[a-z]$/iu.test(inner)) return true; // Subnotes such as 1a or 12B.
   return /^(?:[\p{N}*†‡§¶※⁎⁕][\p{N}*†‡§¶※⁎⁕,;、，.\s–—-]*|[a-z]|[ivxlcdm]+|(?:note|fn|注)\s*\p{N}+)$/iu.test(inner);
 }
 
