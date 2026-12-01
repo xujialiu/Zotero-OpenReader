@@ -6,39 +6,43 @@
 
 | Script | Checks | Expected | Parameters |
 | --- | --- | --- | --- |
-| `285-00-baseline-isolate.js` | Private baseline for an isolated disposable Zotero instance | No owner readers, folder off, volume zero, System enabled | — |
-| `285-00c-seed-system-voice.js` | Seed the listed macOS System Albert voice | Exact readback, muted, Zotero voice tiers off | — |
-| `285-01-driver.js` | Load the fixture replay driver for trusted keys, Player buttons, pane geometry and Engine diagnostics | Original disposable baseline present | `itemPDF`, `itemEPUB`, `itemSnapshot` |
-| `285-02b-split-readiness.js` | Positive control for Player M to A after both panes have received the paused Read Aloud state | Both physical panes go to the spoken page, A, audio paused | `itemPDF` |
-| `285-98-close-restore.js` | Close the fixture players and readers and restore the original preferences, Zotero reader state, disk position rows and window geometry | `okOnDisk: true`, retained items present, library selected, host minimized | `itemPDF`, `itemEPUB`, `itemSnapshot`, `keepItems`, `baselineRun` |
-| `285-99-audit.js` | Check startup and final baseline after the sampler reload, read new console errors, restore the debug store | `ok: true`, `debugRestored: true`, zero disk and in-memory position rows | `keepItems` |
+| `285-00-baseline-isolate.js` | Private baseline for the disposable instance | No owner readers, positions empty, folder off, volume zero, System enabled | — |
+| `285-00c-seed-system-voice.js` | Seed the listed macOS System Albert voice | Exact readback, volume zero, Zotero voice tiers off | — |
+| `285-01-driver.js` | Load the fixture driver for trusted keys, Player buttons, physical geometry and Engine diagnostics | Original disposable baseline present | `itemPDF`, `itemEPUB`, `itemSnapshot` |
+| `285-03-dom.js` | Scrolled and paginated EPUB, and an actual web snapshot in P. Fresh default M in both EPUB layouts | Each pane has more than two viewport spans of travel. Live advancement scrolls or turns the following pane only. M leaves both off-target panes fixed. | `domFixture` (`epub` or `snapshot`), `epubFlow` (`scrolled`, `paginated`, or `null` for both), attachment IDs above |
+| `285-02-pdf.js` | §8 PDF replay with both defaults, both reference sides, Player and shortcut commands, split lifecycle and Reading Mode | A/P/M and aria agree after the Player poll. Actual geometry and the spoken segment match each command. Real audio advances while the reference stays fixed. | `itemPDF` |
+| `285-02c-manual-resplit.js` | Native Appearance re-split with a paused M session, then trusted browsing and Player M click | New secondary is patched and has the current paused segment at readiness. Both browsed panes return to the spoken page in A. | `itemPDF` |
+| `285-02b-split-readiness.js` | Positive control with the paused state already published in a horizontal split | Both panes return to the spoken page in A, paused | `itemPDF` |
+| `285-98-close-restore.js` | Close fixture players and readers and restore prefs, native state, disk rows and window geometry | `okOnDisk: true`, retained items present, library selected, host minimized | `itemPDF`, `itemEPUB`, `itemSnapshot`, `keepItems`, `baselineRun` |
+| `285-99-audit.js` | Confirm startup and exact final baseline, review errors, restore the debug store | `ok: true`, `debugRestored: true`, zero disk and in-memory position rows | `keepItems` |
 
-- Before starting, match the prepared XPI and bundle hashes, check startup and WebDAV isolation,
-  and use the exact disposable-session helper for each bridge call. These scripts use PDF
-  `fixture-c.pdf`, the long return-key EPUB and the same text imported as a real snapshot.
-- The #285 run started with four pre-imported items, no open reader and zero position rows.
-  Pass their IDs by role and retain all four items. The baseline's `playerLayoutBefore` is taken
-  before switching the real Player to Floating panel. Keep the original run ID for the native
-  reader state cleanup. Restore while the transports are idle and the folder is disabled.
-  After disk and pref restoration, an in-place reinstall of the identical XPI clears the
-  sampler's remaining in-memory test position. Check startup and run the audit before disposal.
-- Restore and focus the window for actual keys and physical scroll measurements. A trusted
-  PageDown goes through the focused Zotero host. Seeded segment changes and direct offsets
-  set up the test. Engine segment advancement and the corresponding real movement are sampled
-  separately without a Skip during that interval.
-- The positive control requires an open paused PDF session with a horizontal split and a
-  published Read Aloud state in both panes. The full replay in scratch covers the first
-  locate on a newly created split.
-- **Run 2026-12-02, 1.17.6-beta4, commit `df969a9`**. Rechecked the two beta3
-  failures. Paused paragraph Skip located the landed page 4 in the follower alone. The
-  first PageDown after creating a new paused split entered P. In the separate paused M
-  re-split check, the secondary was rendered and its input listener was installed.
-  It had no view-level Read Aloud state. Clicking M returned the primary from page 4 to
-  page 3 and left the secondary on page 4 at 4204 px for the 5.7 s observation. The full
-  pass stopped there. Fresh M, the manual survivor, Reading Mode, EPUB and snapshot were
-  unreached. The full replay and the native Appearance reproduction are in
-  `.tmp/zotero-dev/285-beta4-replay/`. Their results are in the dated beta4 run directories.
-  The positive control with both pane states already published passed and is retained above.
+- Use the exact disposable-session helper for every bridge call. Snapshot the original
+  baseline before installation, then match the XPI and bundle hashes, startup and WebDAV isolation.
+  Use `fixture-c.pdf`, the long return-key EPUB and the same text imported as a real snapshot.
+  The four prepared items are retained. Pass `baselineRun` so cleanup can identify state files
+  created by this run. Take `playerLayoutBefore` before switching the Player to Floating panel.
+- Run EPUB and snapshot as separate runner groups so each gets its own parameters. Check their
+  full result's `ok` before advancing. Run the native re-split after the PDF replay leaves
+  its paused M session open. The beta4 positive control requires a paused, established
+  horizontal split with the Read Aloud state already published to both panes.
+- Restore and focus the host for physical measurements and trusted keys. Use PageDown for
+  browsing. While the Player is active, ArrowRight is a sentence Skip. Allow the Player's
+  normal poll to update the letter and enable Pause after the Engine starts. A controlled
+  seed or off-target placement is marked in the evidence. The real advance traces sample
+  playing audio, segment indices and geometry without issuing a Skip in that interval.
+- Restore while the folder is off and transports are idle. An EPUB can create a local
+  shared-position entry with the folder off. The restore checks that each such entry maps
+  to a fixture and that the original shared-position tables were empty. If the sampler still
+  holds a test position after disk and preference restoration, reinstall the identical XPI
+  in place, verify startup and run the final audit. Keep the disposable available for the
+  main session.
+
+**[Run 2026-12-02, 1.17.6-beta5](https://github.com/xujialiu/Zotero-OpenReader/issues/285#issuecomment-7324699088), commit `8acb41f`.** Baseline and §8 PASS. The PDF replay
+passed 35 checks. The paused M re-split regression passed through native Appearance controls.
+The scroll ranges were 13994 px in each scrolled EPUB pane, 30 spreads in each paginated
+pane, and 9743/9775 px in the two snapshot panes. Real P playback moved only the follower
+in each layout. The beta4 positive control was last executed on beta4. The full beta5
+results are in `.tmp/zotero-dev/2026-12-02-1.17.6-beta5-player-following-285-*`.
 
 ## Issue #188 kit (added 2026-10-18)
 

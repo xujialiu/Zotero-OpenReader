@@ -76,14 +76,23 @@
     const db = new Zotero.DBConnection(state.position.database.path);
     try {
       const fixtureKeys = fixtures.map(item => [item.libraryID, item.key]);
-      const owned = row => fixtureKeys.some(([lib, key]) => lib === Number(row.libraryID) && key === String(row.key));
+      const attachmentFor = row => fixtures.find(item => item.libraryID === Number(row.libraryID) && item.key === String(row.key));
       const rows = await db.queryAsync('SELECT libraryID, key FROM positions');
       const docs = await db.queryAsync('SELECT libraryID, key, documentId FROM documents');
+      const shared = await db.queryAsync('SELECT documentId, format FROM document_positions');
       const tombstones = Number(await db.valueQueryAsync('SELECT COUNT(*) FROM deletions'));
-      const shared = Number(await db.valueQueryAsync('SELECT COUNT(*) FROM document_positions'));
-      insist(rows.every(owned) && docs.every(owned) && tombstones === B.positionSyncBefore.tombstones &&
-        shared === B.positionSyncBefore.shared.documents?.items, 'non-fixture or unexpected shared position state present');
+      const documentBaseline = B.positionSyncBefore.shared.documents;
+      const documentFor = row => docs.find(doc => String(doc.documentId) === String(row.documentId));
+      insist(rows.every(attachmentFor) && docs.every(attachmentFor) && shared.every(documentFor) &&
+        tombstones === B.positionSyncBefore.tombstones && documentBaseline?.documents === 0 &&
+        documentBaseline?.items === 0, 'position tables include rows outside the isolated fixture baseline');
+      out.fixtureSharedPositions = shared.map(row => ({
+        fixtureId: attachmentFor(documentFor(row)).id, format: String(row.format),
+      }));
       await db.executeTransaction(async () => {
+        for (const row of shared) {
+          await db.queryAsync('DELETE FROM document_positions WHERE documentId = ?', [String(row.documentId)]);
+        }
         for (const key of fixtureKeys) {
           await db.queryAsync('DELETE FROM positions WHERE libraryID = ? AND key = ?', key);
           await db.queryAsync('DELETE FROM documents WHERE libraryID = ? AND key = ?', key);
@@ -92,7 +101,8 @@
       out.disk = {
         positions: Number(await db.valueQueryAsync('SELECT COUNT(*) FROM positions')),
         documents: Number(await db.valueQueryAsync('SELECT COUNT(*) FROM documents')),
-        tombstones, shared,
+        tombstones: Number(await db.valueQueryAsync('SELECT COUNT(*) FROM deletions')),
+        shared: Number(await db.valueQueryAsync('SELECT COUNT(*) FROM document_positions')),
       };
     } finally {
       await db.closeDatabase();
@@ -145,6 +155,8 @@
       documents: live.sync.shared.documents, rows: live.position.database.rows };
     out.okOnDisk = !out.error && out.quiet && out.native.every(item => item.nativePageUnset &&
       item.nativeReadAloudUnset && item.localReaderStateAbsent) && out.disk.positions === B.positionRows &&
+      out.disk.tombstones === B.positionSyncBefore.tombstones && out.disk.documents === B.positionSyncBefore.shared.documents.documents &&
+      out.disk.shared === B.positionSyncBefore.shared.documents.items &&
       Object.values(out.prefs).every(Boolean) && out.documentVoicesExact &&
       out.fixtureItems.every(item => item.present) && out.window.minimized &&
       out.window.selected === original.selectedID && JSON.stringify(out.window.beforeMinimize.bounds) === JSON.stringify(original.bounds) &&

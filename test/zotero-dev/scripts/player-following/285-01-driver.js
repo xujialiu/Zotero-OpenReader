@@ -90,7 +90,8 @@
         return { kind: 'paginated', page: stats?.pageIndex ?? null, section: flow.currentSectionIndex ?? null,
           x: flow._offsetLeft ?? 0, y: flow._offsetTop ?? 0,
           max: sections ? sections.scrollWidth - sections.offsetWidth : null,
-          h: w.innerHeight, spread: flow._spreadWidth };
+          h: w.innerHeight, w: w.innerWidth, spread: flow._spreadWidth,
+          renderedLeft: sections?.getBoundingClientRect().left ?? null };
       }
       const readingMode = v === waive(internal._primarySDTView) || v === waive(internal._secondarySDTView);
       return { kind: readingMode ? 'reading-mode' : (v.flowMode ?? 'snapshot'),
@@ -224,7 +225,11 @@
     }
 
     async function pause() {
-      if (!manager().paused) click('.play');
+      if (!manager().paused) {
+        const playable = await until(() => doc()?.querySelector('.play'), button => button && !button.disabled, 2500, 80);
+        insist(playable && !playable.disabled, 'Player did not enable Pause after the audio started');
+        if (!manager().paused) playable.click();
+      }
       const after = await until(read, x => x.paused, 2500);
       insist(after.paused, 'Player Pause did not pause the fixture');
       return settle(260);
