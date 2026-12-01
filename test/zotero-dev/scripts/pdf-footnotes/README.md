@@ -14,6 +14,7 @@
 | `13-timing.js` | Time Play on the short fixture and page 200 of a longer PDF | Both captured target positions match and the audio clock advances | Fixture reader and `longPdfPath` |
 | `14-positive-guard.js` | Exercise both buttons for both PDF settings | Dialog names the paused PDF, Cancel keeps the reading, Close and continue writes the setting | `fixturesDir`, clean disposable instance |
 | `15-issue276-ligature-note.js` | Item 6 (#276): use the supplied ligature PDF; compare note speech and counted local synthesis with PDF footnote skipping off/on, plus the ordinary paragraph | PDF.js `fi` glyph count 1; off: `A final note.` speech and one exact-note/`fi` request; on: all 11 non-whitespace units omitted, empty note speech, zero note/`fi` requests; ordinary paragraph remains in the Player and makes one request | `ligaturePdfPath`, `stubBaseURL` |
+| `16-issue277-trailing-tail.js` | Item 7 (#277): Next paragraph from the first body sentence, while playing and paused | Both runs land on `Last body sentence.`; source position/index and pause state recorded; no request contains the tagged note; prefs, fixture and position row restored | `trailingPdfPath`, optional `fixtureTitle` |
 
 Run the [case](../../cases/pdf-footnotes.md) through the shared kit
 runner. Use the [baseline](../../baseline.md) and
@@ -26,6 +27,10 @@ Regenerate the fixture after `.tmp` is removed with:
 `python3 test/fixtures/pdf-footnotes/make_fixture.py --ligature-output .tmp/issue274/ligature.pdf`.
 The fixture is imported and erased in an isolated reader; no paid provider or
 native dialog is used.
+For item 7, generate a fresh PDF with
+`python3 test/fixtures/pdf-footnotes/make_fixture.py --trailing-output .tmp/277-280/trailing.pdf`
+and pass its absolute path as `trailingPdfPath`. The focused script mutes the
+plugin and selects a listed free System voice before opening the Player.
 If Zotero's own first-run Read Aloud dialog appears, select its free Local
 voice to unblock the disposable reader; restore `reader.readAloudVoices` after.
 
@@ -55,7 +60,10 @@ the two spaces, to be marked and used `readAloud.` prefixes for the top-level
 11 non-whitespace offsets, and cleanup restores both keys by their correct
 names; the final pass confirmed exact pref restoration.
 
-The first-run Zotero Read Aloud dialog may appear on this disposable profile.
+## Limits
+
+- The first #277 attempts stopped before navigation: this reader publishes source Segments after the Player opens, and the disposable profile showed Zotero's own first-run Read Aloud window once. The final revision waits for all three PDF pages and confirms the tagged Note, destination anchor, source-index mapping, and body preservation before reporting.
+- The first-run Zotero Read Aloud dialog may appear on this disposable profile.
 The focused run selected its free Local tier (Standard/Premium were disabled),
 then restored `reader.readAloudVoices` after the fixture closed.
 
@@ -71,6 +79,7 @@ open/navigation event. The error ring did not identify the caller.
 
 | Run | Build / Zotero | What was verified | Result |
 | --- | --- | --- | --- |
+| [2026-12-01](https://github.com/xujialiu/Zotero-OpenReader/issues/277#issuecomment-7302388089) | 1.17.5-beta2 / 10.0.9 | Item 7 (#277): source indexes 6→7 resolve to First/Last body sentences; real `Hfootnote.7` anchor resolves page 2→page 1; final page has a tagged Note; 3 pages checked, 2 note Segments omitted, both body Segments unmarked; active/unpaused and paused runs land at position 7; Engine `playing` was true before the jump and false at target capture; no note source reached | PASS; cleanup restored prefs, position rows, fixture and prepared readers |
 | 2026-11-30 | 1.17.5-beta / 10.0.9 | Item 6 (#276): one PDF.js `fi` glyph; note spoken text with skipping off; 11 non-whitespace units omitted with skipping on; no note/`fi` request; ordinary paragraph still requested | Behavior PASS; final audit noted one new untagged dead-object error during PDF reader open (see Limits) |
 
 In Zotero 10.0.9 with 1.17.4-beta4 on November 29, 2026, the late-link

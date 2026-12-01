@@ -19,6 +19,7 @@
 | `18-issue271-273-fixture.js` | Prepare a disposable EPUB reader for items 12–13; snapshot the global rows/pulse and clear only the new fixture's document rows | Reader ready and idle; WebDAV off; volume 0; document key is new | `fixturePath`; writes `state.issue271273` |
 | `18-issue271-273-modal-step.js` | One synchronous modal action per helper call: save `\d+` Document and `\D+` Global with Match case off; exercise 4,000/4,001 fields; edit a legacy oversized row | Both regex rows save and neither is overridden; 4,000 Text and Read as fields save; each 4,001 draft remains open with the limit message; legacy 4,001 Read as remains editable and shortens | `state.issue271273.command`, `.payload` |
 | `20-issue273-reopen-fixture.js` | Save both 4,000-unit fields through the row editor in a second fixture, then reopen them for item 13 | Stored rows are 4,000 units; reopening shows Text 4,000 / Read as 6 and Text 13 / Read as 4,000 | `fixturePath`; replaces `state.issue271273` for the second pass |
+| `24-issue278-japanese-prolonged-mark.js` | Item 14 (#278): one global Exact `ID` → `識別子` row, preview two Japanese forms and a Latin control without selecting a reader | `ユーザーID` → `ユーザー識別子`; `ユーザID` → `ユーザ識別子`; `xID` unchanged; exact global list and user-value flag restored | none |
 | `19-issue271-273-cleanup.js` | Close modal/fixture, restore global rows and pulse, remove document row, erase item, verify transport and WebDAV state | Global/pulse baseline; doc pref and fixture gone; position rows 0; folder off; host minimized | `state.issue271273`, `_shared` acceptance baseline |
 | `98-restore-prefs.js` | Item 11, part 1: session closed, fixture tab closed, owner's tab reselected, prefs restored in the baseline's order (rows first — the refresh reverts the owner's reading; `readAloud.memory` LAST), the owner's revert recorded | Owner reader (active paused session, left alone): held 832 forgotten, `lastEdit` {dropped, [832]} — the replaced clip is out of the reading; rows restored; local/defaultVoice/readAloudVoices/volume 19/layout/memory verbatim | — |
 | `99` (inline, see the 2026-11-03 run) | Item 11, part 2: `item.eraseTx()`, position rows back, WebDAV confirmed, debug store off, host minimized, `run.reset()` | rows 77 = baseline; folder false; `windowState` 2; reset {busy: false} | — |
@@ -86,6 +87,8 @@
   not a product failure.
 
 ## Runs
+
+- [2026-12-01](https://github.com/xujialiu/Zotero-OpenReader/issues/278#issuecomment-7302388659), 1.17.5-beta2: item 14 (#278) PASS. `ユーザーID` → `ユーザー識別子`, `ユーザID` → `ユーザ識別子`, and `xID` unchanged; preview calls took 5, 1 and 1 ms. The global row list and user-value flag restored.
 
 - 2026-11-03, build `1.16.17-beta2` (branch `xujialiu/issues237` at `1c9d9bb`, xpi SHA-256
   `a6eefcb3a53aed2355e192c5ba576d1445c70a3f0b8b6ec9b0a37d91839a9b07`), second live pass,

@@ -12,6 +12,8 @@
 | `232-05-draft.js` | Actual Player Provider/Language commands | `{system, en-US, '', chooseVoice:true}`, missing record retained, W distinct from first native voice V | — |
 | `232-06-choose.js` | Actual Player voice commit | selected/Player/native `en`/saved record all W, manual true, no draft; immediate fixture pause; console changes reported, not treated as failure by themselves | — |
 | `232-99-cleanup.js` | Exact generic rollback | owned fixture only; System/speed restored before native map; voice-list refreshes settled within 5 s; final value/type/user audit after every write/await; owner set unchanged, rows at baseline, memory last, folder isolated | — |
+| `280-01-idle-draft-close-reopen.js` | Item 6.2 (#280): delay the saved Local voice listing, draft another ready Provider, close the idle Player, finish listing, explicitly reopen | No synthesis before or after listing completion while closed; reopen admits `local::af_bella`, `chooseVoice:false`, first request uses `af_bella`; fixture and touched prefs/rows restored | `fixturePath`, `fixtureTitle`, `serverURL` |
+| `280-catalog-fixture-server.mjs` | Silent loopback Kokoro fixture with delayed voice listing, explicit release and redacted synthesis counts | `/__stats` reports list completion and synthesis route/voice only; no text or credentials logged | `node test/zotero-dev/scripts/entry-language-picks/280-catalog-fixture-server.mjs --delay-ms=6000` |
 
 Historical 224 scripts are unchanged. Do not mix the two sequences or run
 this entire folder: some historical scripts select Fish Audio.
@@ -55,6 +57,11 @@ this entire folder: some historical scripts select Fish Audio.
 - Chinese-region and Global-speed permutations are unit coverage. The
   idle ingress retains native activation; it is not the paused-active
   no-audio-before-Play path. Pronunciation/motion remain human judgments.
+- For #280, run only `280-01-idle-draft-close-reopen.js` with a fresh
+  `fixture-a.pdf`, the kit's local fixture server, its loopback URL, and a
+  unique fixture title. The server voice is fixture-only; the alternate
+  Compatible entry is configured to the same loopback server and left
+  unchosen. Stop the server after runner cleanup.
 
 ## Limits and execution status
 
@@ -88,6 +95,7 @@ this entire folder: some historical scripts select Fish Audio.
 
 ## Runs
 
+- [2026-12-01](https://github.com/xujialiu/Zotero-OpenReader/issues/280#issuecomment-7302389638), 1.17.5-beta2 / Zotero 10.0.9: item 6.2 (#280) PASS. The fixture's saved manual voice was `local::af_bella`; the idle Compatible draft had `chooseVoice:true`, no selected voice and no active manager. After the delayed catalog response while closed, synthesis remained 0 and the popup stayed closed. Explicit reopen selected `local::af_bella`, `chooseVoice:false`; the first synthesis request used `af_bella` (31 input characters). All three prepared readers, prefs, fixture voice record, position rows, fixture and minimized state restored; loopback server stopped.
 - 2026-10-26, offline cleanup follow-up, #232: the original and minimized
   reproductions failed before the repair; final-map restoration, final
   audit and pending-list guards pass afterwards. No production code,

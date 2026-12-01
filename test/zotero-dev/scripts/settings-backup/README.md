@@ -42,8 +42,14 @@ before cleanup.
 - To reproduce #270/#272 without `.tmp`, start `dav-memory.mjs` from this kit;
   it prints a loopback port and keeps backups in memory. It never logs or
   writes the backup body to disk.
+- The host transport test for #279 restores backup A over synced values B
+  with the clock behind B. It checks document records on both sides. The
+  native restore dialogs require a human check.
 
 ## Runs
+
+- 2026-12-01, 1.17.5-beta2. The host restore and sync regression passed.
+  Live checks covered WebDAV isolation only. [Issue #279](https://github.com/xujialiu/Zotero-OpenReader/issues/279#issuecomment-7302389203).
 
 | Run | Build | What it verified | Result |
 | --- | --- | --- | --- |
