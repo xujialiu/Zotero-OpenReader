@@ -1510,7 +1510,7 @@ describe('separate follow shortcuts (#153)', () => {
     let automatic = false;
     const locate = vi.fn((_reader: unknown, enable: boolean) => { if (enable) automatic = true; });
     const manual = vi.fn(() => { automatic = false; });
-    const f = setup({ locate, automatic: () => automatic, manual, isPluginPlayerOpen: () => true });
+    const f = setup({ locate, followMode: () => automatic ? 'A' : 'M', manual, isPluginPlayerOpen: () => true });
     f.manager.paused = true;
     for (const [key, code, enable] of [['R', 'KeyR', false], ['Enter', 'Enter', true]] as const) {
       f.shortcuts.handleKeyDown(keyEvent({ key, code }), () => f.reader);
@@ -1532,7 +1532,7 @@ describe('separate follow shortcuts (#153)', () => {
 
 it('leaves the new follow keys alone in editable fields and ignores held repeats', () => {
   const locate = vi.fn(); const manual = vi.fn();
-  const f = setup({ locate, automatic: () => true, manual, isPluginPlayerOpen: () => true });
+  const f = setup({ locate, followMode: () => 'A', manual, isPluginPlayerOpen: () => true });
   for (const [key, code] of [['R', 'KeyR'], ['M', 'KeyM']]) {
     expect(f.shortcuts.handleKeyDown(keyEvent({ key, code, target: { tagName: 'INPUT' } }), () => f.reader)).toBe(false);
     expect(f.shortcuts.handleKeyDown(keyEvent({ key, code, repeat: true }), () => f.reader)).toBe(true);

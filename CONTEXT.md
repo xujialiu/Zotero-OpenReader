@@ -122,9 +122,14 @@ the choice between automatic and manual following.
 _Avoid_: tracking
 
 **Follow choice**:
-Whether a document follows the narration automatically (A) or leaves
-scrolling to the reader (M).
+Whether a document follows the narration automatically (A), leaves
+scrolling to the reader (M), or uses partial automatic follow (P) in a
+split view.
 _Avoid_: scroll style, playback state
+
+**Partial automatic follow**:
+The follow choice in a split view where one pane follows the narration
+and the reader controls scrolling in the other. The Player shows P.
 
 **Default follow choice**:
 The initial follow choice for a newly opened document.

@@ -1,3 +1,4 @@
+import type { FollowMode } from './follow-intent';
 import type { RemainingSnapshot } from '../core/engine/session';
 import type { L10nArgs } from '../core/l10n';
 import { remainingTimeLines, type RemainingTimeLine } from '../ui/remaining-time';
@@ -16,7 +17,7 @@ import type { VoiceChoice } from './engine/voice-pick';
 export interface PlayerOption { value: string; label: string; time?: string; low?: boolean }
 export interface PlayerSnapshot {
   expandOnOpen: boolean; opened: boolean; active: boolean; playing: boolean; buffering: boolean;
-  provider: string; locale: string; voice: string; speed: number; volume: number; automatic: boolean;
+  provider: string; locale: string; voice: string; speed: number; volume: number; automatic: boolean; followMode: FollowMode;
   /** An entry or language was picked and no voice yet (issue #224): Play waits, and the next list opens. */
   chooseVoice: boolean;
   providers: PlayerOption[]; locales: PlayerOption[]; voices: PlayerOption[]; favorites: string[];
@@ -39,7 +40,7 @@ export interface PlayerControllerDeps {
   rememberSpeed(speed: number): void;
   follow(reader: any): void;
   navigate(reader: any, action: NavigationAction): void;
-  automatic(reader: any): boolean;
+  followMode(reader: any): FollowMode;
   manual(reader: any): void;
   anyReading(): boolean;
   affectedTabs?(changes: FlatSettings): string[];
@@ -155,6 +156,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
     let pending: string | null = null;
     try { pending = draft || !m ? null : deps.pendingVoice?.(reader) ?? null; }
     catch { pending = null; }
+    const followMode = m ? deps.followMode(reader) : 'M';
     return {
       expandOnOpen: pref('openExpanded') === true,
       remaining: m && pref('remainingTime') !== false && deps.remainingTime ? remainingTimeLines(deps.remainingTime(reader), deps.message) : [],
@@ -165,7 +167,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       voice: draft ? '' : pending ?? String(m?.selectedVoiceID ?? ''),
       chooseVoice: !!draft,
       speed: Number(m?.speed) || 1, volume: clampVolume(deps.prefs.get(VOLUME_PREF)),
-      automatic: !!m && deps.automatic(reader), providers, locales,
+      followMode, automatic: followMode === 'A', providers, locales,
       voices: voicesOf(draft ? entryVoices(m.allVoices, draft.tier, draft.locale) : m?.voicesForLanguage),
       favorites: parseFavoriteVoices(pref('favoriteVoices')),
       error: errorOf(m, labels) ?? deps.catalogProblem?.(reader) ?? null,

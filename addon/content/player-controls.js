@@ -8,7 +8,7 @@ let strings = {};
 let variant = new URLSearchParams(location.search).get('variant') || 'top';
 let popover = null, anchor = null, refreshPopover = null;
 const $ = selector => document.querySelector(selector);
-const text = key => strings[key] || ({ play: 'Play', pause: 'Pause', provider: 'Provider', locale: 'Locale', voice: 'Voice', speed: 'Speed', volume: 'Volume', layout: 'Layout', replacements: 'Replacements', options: 'Options', previousParagraph: 'Skip to Previous Paragraph', previousSentence: 'Skip to Previous Sentence', nextSentence: 'Skip to Next Sentence', nextParagraph: 'Skip to Next Paragraph', automatic: 'Automatic scroll', manual: 'Manual scroll', bottom: 'Bottom bar', floating: 'Floating panel', top: 'Top bar', search: 'Search', empty: 'No matches', loading: 'Loading voices…', 'no-voices': 'No voices available', favorite: 'Favorite', unfavorite: 'Unfavorite', retry: 'Retry', buffering: 'Buffering…' }[key] || key);
+const text = key => strings[key] || ({ play: 'Play', pause: 'Pause', provider: 'Provider', locale: 'Locale', voice: 'Voice', speed: 'Speed', volume: 'Volume', layout: 'Layout', replacements: 'Replacements', options: 'Options', previousParagraph: 'Skip to Previous Paragraph', previousSentence: 'Skip to Previous Sentence', nextSentence: 'Skip to Next Sentence', nextParagraph: 'Skip to Next Paragraph', automatic: 'Automatic scroll', manual: 'Manual scroll', partial: 'Partially automatic scrolling', bottom: 'Bottom bar', floating: 'Floating panel', top: 'Top bar', search: 'Search', empty: 'No matches', loading: 'Loading voices…', 'no-voices': 'No voices available', favorite: 'Favorite', unfavorite: 'Unfavorite', retry: 'Retry', buffering: 'Buffering…' }[key] || key);
 const formatSpeed = value => Number(value).toFixed(2) + '×';
 const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const choices = key => state[key === 'provider' ? 'providers' : key === 'locale' ? 'locales' : 'voices'];
@@ -115,9 +115,13 @@ function updateControls() {
     button.title = text(key);
     button.setAttribute('aria-label', `${text(key)}: ${value}`);
   }
-  const mode = $('.mode'); mode.textContent = state.automatic ? 'A' : 'M';
-  mode.classList.toggle('automatic', state.automatic); mode.title = text(state.automatic ? 'automatic' : 'manual');
-  mode.setAttribute('aria-label', mode.title); mode.setAttribute('aria-pressed', String(state.automatic));
+  const mode = $('.mode');
+  const letter = state.followMode ?? (state.automatic ? 'A' : 'M');
+  mode.textContent = letter;
+  mode.classList.toggle('automatic', letter === 'A');
+  mode.title = text({ A: 'automatic', P: 'partial', M: 'manual' }[letter]);
+  mode.setAttribute('aria-label', mode.title);
+  mode.setAttribute('aria-pressed', letter === 'P' ? 'mixed' : String(letter === 'A'));
   $('.layout-menu').title = text('layout'); $('.layout-menu').setAttribute('aria-label', text('layout'));
   $('.replacements').title = text('replacements'); $('.replacements').setAttribute('aria-label', text('replacements'));
   const status = $('.status-button');

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 /**
  * The Player's own page (addon/content/player.js + player-controls.js) runs
@@ -15,6 +15,7 @@ class El {
   children: El[] = [];
   parent: El | null = null;
   className = '';
+  textContent = '';
   style: Record<string, string> = {};
   dataset: Record<string, string> = {};
   attrs = new Map<string, string>();
@@ -156,7 +157,7 @@ function loadPlayer(layout: 'top' | 'A') {
     (option.onclick as () => void)();
   };
   const openPicker = (key: 'provider' | 'locale' | 'voice') => (pickers[['provider', 'locale', 'voice'].indexOf(key)].onclick as () => void)();
-  return { sandbox, body, heights, fire, update, pick, openPicker, play: fixed.get('.play')!, replacements: fixed.get('.replacements')!,
+  return { sandbox, body, heights, fire, update, pick, openPicker, mode: fixed.get('.mode')!, play: fixed.get('.play')!, replacements: fixed.get('.replacements')!,
     status: fixed.get('.status-button')!, openVoiceList, clickInTheView,
     isOpen: () => !!popover(), menu: () => popover()?.getAttribute('aria-label') ?? null };
 }
@@ -290,4 +291,16 @@ describe('the Replacements button (issue #237)', () => {
     player.update({ ...base, warning: 'slow row', error: 'failed' });
     expect(status.title).toBe('failed');
   });
+});
+
+
+it('shows partial automatic follow as mixed and clicks back to automatic', () => {
+  const player = loadPlayer('top');
+  const command = vi.fn();
+  player.sandbox.zttsCommand = command;
+  player.update({ followMode: 'P', automatic: false, providers: [], locales: [], voices: [], favorites: [] });
+  expect(player.mode.textContent).toBe('P');
+  expect(player.mode.getAttribute('aria-pressed')).toBe('mixed');
+  (player.mode.onclick as () => void)();
+  expect(command).toHaveBeenCalledWith('automatic', true);
 });

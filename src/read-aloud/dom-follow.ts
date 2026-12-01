@@ -27,7 +27,7 @@ interface Owned {
 }
 
 export function createDOMFollow(deps: SentenceInViewDeps) {
-  const intents = deps.intents ?? createFollowIntents();
+  const intents = deps.intents ?? createFollowIntents(undefined, deps.waiveXrays);
   const records = new Map<any, Owned>();
   /** Internal readers whose state push attaches views made after the first attach, with the undo of that shadow. */
   const watched = new Map<any, () => void>();
@@ -50,11 +50,12 @@ export function createDOMFollow(deps: SentenceInViewDeps) {
 
   function disengage(source: Owned, reason: string) {
     if (source.navigating) return;
+    if (reason !== 'player') intents.used(source.reader, source.view);
     const wasAutomatic = source.intent.automatic;
     source.intent.automatic = false;
     for (const r of records.values()) {
-      if (r.reader !== source.reader || dead(r.view)) continue;
-      if (!wasAutomatic && !r.force && !r.pending) continue;
+      if (r.reader !== source.reader || dead(r.view) || r.intent !== source.intent) continue;
+      if (reason !== 'player' && !wasAutomatic && !r.force && !r.pending) continue;
       r.force = false; r.pending = false; r.reason = reason;
       const win = r.view.iframeWindow;
       win.scrollTo(win.scrollX, win.scrollY);
@@ -107,6 +108,7 @@ export function createDOMFollow(deps: SentenceInViewDeps) {
   function run(r: Owned, state = waive(r.helper.state)) {
     if (deps.enabled?.() === false && !(r.force && r.reason === 'explicit')) return;
     if (disposed || dead(r.view) || !state?.active || !state.popupOpen || state.annotationPopup || !r.view.initialized) return;
+    if (!intents.displayed(r.reader, r.view)) return;
     if (state.paused && !r.force) return;
     if (!r.intent.automatic && !r.force) return;
     if (!visible(r)) { r.pending = true; return; }
@@ -271,7 +273,7 @@ export function createDOMFollow(deps: SentenceInViewDeps) {
       const helper = waive(view._readAloud);
       const state = waive(helper.state);
       const kind: DOMViewKind = readingMode ? 'reading-mode' : ['scrolled', 'paginated'].includes(view.flowMode) ? 'epub' : 'snapshot';
-      const r: Owned = { kind, reader, view, helper, intent: intents.get(reader),
+      const r: Owned = { kind, reader, view, helper, get intent() { return intents.get(reader, view); },
         active: !!state?.active, paused: !!state?.paused, force: false, key: null, mode: autoScrollMode(deps.mode?.()), line: readingLine(deps.line?.()),
         pending: false, reason: 'initial', last: null, navigating: 0, undo: [], regime: null, placedLine: null, words: null };
       try {
@@ -287,6 +289,7 @@ export function createDOMFollow(deps: SentenceInViewDeps) {
         });
         shadow(r, helper, 'setState', original => function(this: any, rawState: any) {
           const state = waive(rawState);
+          intents.session(r.reader, !!state?.active);
           if (state?.active && !r.active) { r.key = null; r.last = null; r.reason = 'session'; }
           if (state?.active && r.active && r.paused && !state.paused) {
             r.force = r.intent.automatic; r.last = null; r.reason = 'resume';
@@ -321,9 +324,10 @@ export function createDOMFollow(deps: SentenceInViewDeps) {
           if (e.isTrusted !== false && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey &&
             ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'].includes(e.key) && content(e)) { disengage(r, 'keyboard'); }
         });
+        listen(r, doc, 'focusin', () => intents.used(r.reader, r.view));
         listen(r, doc, 'pointerdown', e => {
           if (e.isTrusted === false || e.button !== 0 || !content(e)) return;
-
+          intents.used(r.reader, r.view);
           const root = doc.documentElement;
           if ((root.scrollHeight > root.clientHeight && e.clientX >= root.clientWidth) ||
             (root.scrollWidth > root.clientWidth && e.clientY >= root.clientHeight)) disengage(r, 'scrollbar');
@@ -352,8 +356,9 @@ export function createDOMFollow(deps: SentenceInViewDeps) {
       return r ? r.intent.automatic : null;
     },
     locate(reader: any, automatic = false): void {
-      if (automatic) intents.get(reader).automatic = true;
+      if (automatic) intents.set(reader, true);
       for (const r of records.values()) if (r.reader === reader && !dead(r.view)) {
+        if (!intents.locate(reader, r.view)) continue;
         r.reason = 'explicit'; r.force = true; r.last = null; attempt(r);
       }
     },
@@ -361,7 +366,7 @@ export function createDOMFollow(deps: SentenceInViewDeps) {
       for (const r of records.values()) if (r.reader === reader && !dead(r.view)) {
         disengage(r, 'player');
       }
-      intents.get(reader).automatic = false;
+      intents.set(reader, false);
     },
     inspect(reader: any): Record<string, unknown> {
       const view = waive(reader?._internalReader?._lastView ?? reader?._internalReader?._primaryView);

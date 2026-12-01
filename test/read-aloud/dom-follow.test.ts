@@ -478,3 +478,26 @@ describe('M on a web snapshot and in Reading Mode (#188)', () => {
     expect(internal._pushReadAloudToViews).toBe(push);
   });
 });
+
+it.each(['scrolled', 'paginated'])('keeps the reference pane still in a split %s EPUB', flow => {
+  const a = fixture(), b = fixture();
+  a.view.flowMode = b.view.flowMode = flow;
+  Object.assign(a.reader._internalReader, { _secondaryView: b.view, _lastView: a.view });
+  a.module.attach(a.reader);
+  const push = () => { a.push(a.range('a', 1500, 1600)); b.push(b.range('b', 1500, 1600)); };
+  const move = (f: typeof a) => flow === 'paginated' ? f.nativeNavigate : f.win.scrollTo;
+  try {
+    push();
+    a.view.navigateToNextPage();
+    move(a).mockClear(); move(b).mockClear();
+    a.module.locate(a.reader);
+    expect(move(a)).not.toHaveBeenCalled();
+    expect(move(b)).toHaveBeenCalledOnce();
+    b.view.navigateToNextPage();
+    move(a).mockClear(); move(b).mockClear();
+    a.module.locate(a.reader);
+    // The second pane was browsed last, even if Zotero's keyboard focus stayed in the first.
+    expect(move(a)).not.toHaveBeenCalled();
+    expect(move(b)).toHaveBeenCalledOnce();
+  } finally { a.module.dispose(); }
+});

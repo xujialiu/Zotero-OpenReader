@@ -312,14 +312,15 @@ describe('PDF follow ownership (#90)', () => {
     f.win.emit('focus'); f.flush(); expect(f.follow).not.toHaveBeenCalled();
   });
 
-  it('initializes a secondary view on its first state push and shares manual intent within the same document', () => {
+  it('initializes a secondary view on its first state push and keeps its follow choice independent', () => {
     const f = fixture(); f.start();
     const secondary = new f.View();
+    Object.assign(f.reader._internalReader, { _secondaryView: secondary });
     secondary.setReadAloudState(f.state());
     expect(f.controller.inspect(secondary)).toMatchObject({ owned: true, following: true });
     f.view.navigateToNextPage();
     expect(f.controller.inspect(f.view)).toMatchObject({ following: false });
-    expect(f.controller.inspect(secondary)).toMatchObject({ following: false });
+    expect(f.controller.inspect(secondary)).toMatchObject({ following: true });
   });
 
   it('fails atomically when the native lock cannot be shadowed', () => {
@@ -458,13 +459,16 @@ describe('follow defaults and document isolation (#153)', () => {
 });
 
 
-it('cancels pending positioning in both split views when either view is browsed manually', () => {
+it('keeps a pending return in the following pane when the other pane is browsed', () => {
   const f = fixture(); f.start();
-  const secondary = new f.View(); secondary.setReadAloudState(f.state());
+  const secondary = new f.View();
+  Object.assign(f.reader._internalReader, { _secondaryView: secondary });
+  secondary.setReadAloudState(f.state());
   f.document.hidden = true; f.controller.locate(f.reader);
   expect(f.controller.inspect(secondary).pending).toBe(true);
   f.view.navigateToNextPage(); f.follow.mockClear();
   f.document.hidden = false; secondary.setReadAloudState(f.state(2)); f.flush();
-  expect(f.controller.automatic(secondary)).toBe(false);
-  expect(f.follow).not.toHaveBeenCalled(); f.controller.dispose();
+  expect(f.controller.automatic(secondary)).toBe(true);
+  expect(f.follow).toHaveBeenCalledOnce();
+  expect(f.follow.mock.calls[0][1]).toBe(secondary); f.controller.dispose();
 });

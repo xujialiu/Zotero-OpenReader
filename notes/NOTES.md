@@ -919,3 +919,7 @@ then) and is in the git history before that day.
 - Japanese prolonged sound marks and restored document timestamps (issues #278 and #279)
 - Halfwidth voicing marks and EPUB note labels (issues #281 and #282)
 - A shared quotation with two canonical spellings (issue #283)
+
+### [2026-12-02](NOTES_2026-12-02.md)
+
+- Both panes of a split PDF follow the spoken sentence (issue #284)

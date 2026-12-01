@@ -270,9 +270,14 @@ for every document you have listened to.
   estimate. Sections without reliable boundaries are omitted.
 - **Speed controls** in the player, Settings and keyboard shortcuts change
   by 0.05×, within the existing 0.5×–3× range.
-- **A / M** controls following in this document. **A** follows the narration;
+- **A / M** controls following in a single pane. **A** follows the narration;
   **M** leaves scrolling to you. Scrolling by hand or clicking A enters M.
   Later sentences, pause/resume and stopping/restarting do not restore A.
+- **Split view** shows **P** (partial automatic) when one pane follows.
+  Scroll one pane to a figure while the other follows the narration.
+  Browse the second pane too and the Player shows M. Click P to bring
+  both panes back and follow. Starting a new split reading session uses
+  the saved A/M default. Pausing and continuing keeps each pane's choice.
 - **Click M or press `Shift+M`** to return to the spoken sentence and follow
   again. `Shift+M` switches both ways, like the player control.
   `Shift+Enter` returns and switches to A; `Shift+R` returns once without
@@ -561,12 +566,12 @@ provider (or Zotero's Standard / Premium), language, voice.
 - *Default scrolling* — choose *Auto-scroll* (the default) or *Manual-scroll*
   for newly opened PDF, EPUB and web snapshot tabs. Manual-scroll starts
   them in M.
-  Changing this setting leaves existing tabs alone. The default, the
+  A new reading session in split view also uses this default. The default, the
   auto-scroll style and the reading line are backed up and synchronized;
-  a tab's current A/M choice is not.
+  each pane keeps its current choice locally.
 - *Auto-scroll style* — for PDFs (Reading Mode included), EPUBs and web
   snapshots, choose *Scroll at every line* (the default), *Scroll at every
-  sentence* or *Scroll when outside the view*. These styles apply only while A (automatic) is selected.
+  sentence* or *Scroll when outside the view*. These styles apply to each pane that follows.
   Press `Shift+A` to cycle through them; the current style appears briefly.
 - *Scroll at every line* — each time the highlighted word moves onto a
   new line, that line comes to the reading line, so the line being read
@@ -592,13 +597,14 @@ provider (or Zotero's Standard / Premium), language, voice.
   or bottom bar does not count as view. Near the start or the end of a
   document the sentence may stop short of the line. Paginated EPUBs turn
   by page and are unaffected.
-- *Browse while listening* — manual scrolling or page navigation switches
-  the document to M, even if the sentence remains visible. The page stays
+- *Browse while listening* — manual scrolling or page navigation releases
+  the pane you browsed, even if the sentence remains visible. The page stays
   under your control through later sentences, pause/resume and stopping
-  and restarting reading. Click M or press `Shift+M` to follow again.
+  and restarting single-pane reading. Click M or press `Shift+M` to follow again.
   Automatic scrolling, zoom and window changes do not themselves enter M.
 - *Return and skip* — `Shift+R` locates the current sentence once and leaves
-  A/M unchanged. `Shift+Enter` locates it and switches to A. In A, skipping
+  the follow choice unchanged. In P it locates only the following pane.
+  In split M it locates the last pane used. `Shift+Enter` locates it and switches to A. In A, skipping
   a sentence or paragraph locates the new sentence; in M it changes only
   what is read. With Scroll at every line, a return brings the line being
   read to the reading line. Paused audio stays paused. Paginated EPUBs

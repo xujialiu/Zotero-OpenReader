@@ -64,7 +64,7 @@ function ownerOf(view: any, name: string): any {
 }
 
 export function createPdfFollow(deps: Deps) {
-  const intents = deps.intents ?? createFollowIntents();
+  const intents = deps.intents ?? createFollowIntents(undefined, deps.waiveXrays);
   const patches = createProtoPatches(deps);
   const records = new Map<number, OwnedView>();
   const originals = new WeakMap<object, AnyFn>();
@@ -95,6 +95,7 @@ export function createPdfFollow(deps: Deps) {
   function run(r: OwnedView): void {
     if (deps.enabled?.() === false && !(r.force && r.reason === 'explicit')) return;
     if (disposed || dead(r.view) || !records.has(r.id)) return;
+    if (!intents.displayed(r.reader, r.view)) return;
     if (r.paused && !r.force) return;
     if (!r.intent.automatic && !r.force) return;
     bindFind(r);
@@ -123,14 +124,15 @@ export function createPdfFollow(deps: Deps) {
   }
 
   function disengage(source: OwnedView, reason: string): void {
+    if (reason !== 'player') intents.used(source.reader, source.view);
     const wasAutomatic = source.intent.automatic;
     source.intent.automatic = false;
     for (const r of records.values()) {
-      if (r.reader !== source.reader || dead(r.view)) continue;
-      if (!wasAutomatic && !r.force && !r.pending) continue;
+      if (r.reader !== source.reader || dead(r.view) || r.intent !== source.intent) continue;
+      if (reason !== 'player' && !wasAutomatic && !r.force && !r.pending) continue;
       r.force = false; r.reason = reason; r.pending = false; r.reset = true;
       cancelFrame(r);
-      // Stop every split view's animation before the user's movement wins.
+      // Stop this pane's animation before the user's movement wins.
       const c = containerOf(r.view);
       c?.scrollTo(c.scrollLeft, c.scrollTop);
     }
@@ -197,9 +199,11 @@ export function createPdfFollow(deps: Deps) {
       const pageTarget = [win.document.body, win.document.documentElement].some(node => node && (node === e.target || node.isSameNode?.(e.target)));
       if (e.isTrusted !== false && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && PAGE_KEYS.has(e.key) && (pageTarget || inViewer(r, e.target))) { disengage(r, 'keyboard'); }
     }, true);
+    listen(r, win.document, 'focusin', () => intents.used(r.reader, r.view));
     listen(r, c, 'pointerdown', e => {
       if (e.isTrusted === false || e.button !== 0 || !inViewer(r, e.target)) return;
 
+      intents.used(r.reader, r.view);
       const rect = c.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
@@ -259,7 +263,7 @@ export function createPdfFollow(deps: Deps) {
     }
     const state = waive(view._readAloudState);
     const r: OwnedView = { id: ++nextId, reader, view, originalNavigate, descriptor,
-      intent: intents.get(reader),
+      get intent() { return intents.get(reader, view); },
       active: !!state?.active, paused: !!state?.paused, pending: false, reset: true, force: false, reason: 'initial',
       frame: null, frameWindow: null, undo: [], find: null, pointer: null };
     try {
@@ -302,6 +306,7 @@ export function createPdfFollow(deps: Deps) {
         const result = Reflect.apply(original, this, args);
         if (r) {
           const state = waive(args[0]);
+          intents.session(r.reader, !!state?.active);
           if (state?.active && !r.active) { r.reason = 'session'; r.reset = true; deps.clear?.(r.view); }
           if (state?.active && r.active && r.paused && !state.paused) {
             r.reason = 'resume'; r.reset = true; r.force = r.intent.automatic;
@@ -367,8 +372,9 @@ export function createPdfFollow(deps: Deps) {
       return r ? r.intent.automatic : null;
     },
     locate(reader: any, automatic = false): void {
-      if (automatic) intents.get(reader).automatic = true;
+      if (automatic) intents.set(reader, true);
       for (const r of records.values()) if (r.reader === reader && !dead(r.view)) {
+        if (!intents.locate(reader, r.view)) continue;
         r.reason = 'explicit'; r.reset = true; r.force = true; run(r);
       }
     },
@@ -377,7 +383,7 @@ export function createPdfFollow(deps: Deps) {
         // A deliberate M selection cancels any pending one-time return too.
         disengage(r, 'player');
       }
-      intents.get(reader).automatic = false;
+      intents.set(reader, false);
     },
     inspect(view: any): Record<string, unknown> {
       const r = recordOf(waive(view));

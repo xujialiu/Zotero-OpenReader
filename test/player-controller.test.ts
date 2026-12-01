@@ -38,7 +38,7 @@ function fixture(extra: Partial<Parameters<typeof createPlayerController>[0]> = 
     affectedTabs: impact.affectedTabs,
     prefs: { get: key => values.get(key), set: (key, value) => { values.set(key, value); } },
     labels: () => ({ fish: 'Fish Audio', standard: 'Zotero Standard', premium: 'Zotero Premium' }), clone: (_reader, value) => value,
-    start, close, togglePaused, rememberSpeed, follow, navigate, automatic, manual, anyReading: () => manager.active,
+    start, close, togglePaused, rememberSpeed, follow, navigate, followMode: reader => automatic(reader) ? 'A' : 'M', manual, anyReading: () => manager.active,
     message,
     ...extra,
   });

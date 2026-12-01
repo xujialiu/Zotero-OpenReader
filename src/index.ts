@@ -243,7 +243,7 @@ let textSettings: ReturnType<typeof createTextSettings> | null = null;
 const readerSources = new WeakMap<object, RemoteInterface>();
 
 const prefs = createZoteroPrefs();
-const followIntents = createFollowIntents(() => prefs.get(PREF_PREFIX + 'readAloud.defaultAutoScroll') !== false);
+const followIntents = createFollowIntents(() => prefs.get(PREF_PREFIX + 'readAloud.defaultAutoScroll') !== false, waived);
 let liveVoiceList: ReturnType<typeof createLiveVoiceList> | null = null;
 let readingStart: ReturnType<typeof createReadingStart> | null = null;
 const ownsCatalog = (reader: unknown): boolean => !!reader && typeof reader === 'object' && readerSources.has(reader);
@@ -310,7 +310,7 @@ const playerController = createPlayerController({
   rememberSpeed: (speed) => readAloudMemory?.learnSpeed(speed),
   follow: (reader) => locateReadingPosition(reader, true),
   navigate: (reader, action) => { readAloudShortcuts?.navigate(reader, action); },
-  automatic: automaticFollowing,
+  followMode: followIntents.mode,
   manual: manualFollowing,
   anyReading: () => playerStop.open().length > 0,
   affectedTabs: readingImpact.affectedTabs,
@@ -382,20 +382,17 @@ const zoteroRefusals = createZoteroRefusals<any>({
   label: (tier) => zoteroTierLabel(tier),
   log: (e) => Zotero.logError(e),
 });
-function automaticFollowing(reader: any): boolean {
-  return followIntents.get(reader).automatic;
-}
 function manualFollowing(reader: any): void {
   sentenceInView?.manual(reader);
   domFollowing?.manual(reader);
-  followIntents.get(reader).automatic = false;
+  followIntents.set(reader, false);
   if (sentenceInView?.automatic(reader) == null && domFollowing?.automatic(reader) == null) {
     const internal = reader?._internalReader;
     for (const view of [internal?._primaryView, internal?._secondaryView]) view?._readAloud?.setPositionLocked(false);
   }
 }
 function locateReadingPosition(reader: any, automatic: boolean): void {
-  if (automatic) followIntents.get(reader).automatic = true;
+  if (automatic) followIntents.set(reader, true);
   const pdf = sentenceInView?.attach(reader);
   const dom = domFollowing?.attach(reader);
   if (pdf) sentenceInView?.locate(reader, automatic);
@@ -406,7 +403,7 @@ function locateReadingPosition(reader: any, automatic: boolean): void {
     internal?._lockPositionToReadAloud?.();
     forgetViewReadAloudState(reader, waived);
     internal?._readAloudManager?._stateChanged?.();
-    if (!automaticFollowing(reader)) for (const view of [internal?._primaryView, internal?._secondaryView]) view?._readAloud?.setPositionLocked(false);
+    if (followIntents.mode(reader) === 'M') for (const view of [internal?._primaryView, internal?._secondaryView]) view?._readAloud?.setPositionLocked(false);
   }
 }
 function togglePlayerPaused(reader: any): void {
@@ -423,6 +420,7 @@ function playerStrings(): Record<string, string> {
     'volume': t('ztts-player-volume'),
     'automatic': t('ztts-player-automatic'),
     'manual': t('ztts-player-manual'),
+    'partial': t('ztts-player-partial'),
     'options': t('ztts-player-options'),
     'previousParagraph': t('ztts-player-previous-paragraph'),
     'previousSentence': t('ztts-player-previous-sentence'),
@@ -1403,7 +1401,7 @@ function startReadAloudShortcuts(pluginID: string): void {
     },
     // Follow intent and one-time positioning are independent of audio state (#153).
     locate: locateReadingPosition,
-    automatic: automaticFollowing,
+    followMode: followIntents.mode,
     manual: manualFollowing,
     lockPosition: (reader: any) => reader?._internalReader?._lockPositionToReadAloud?.(),
     // The smart key is consumed whenever Read Aloud exists — never left to

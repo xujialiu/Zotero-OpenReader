@@ -1,5 +1,9 @@
 # Manual follow stays manual
 
+For a split document, the two panes can follow independently. Starting a
+new reading session in split view also uses the default follow choice.
+See [Following in split view](0030-follow-in-split-view.md).
+
 The default follow choice determines whether a newly opened document starts
 in automatic or manual follow. The player's A/M control changes the current
 document without changing that default or other open documents.

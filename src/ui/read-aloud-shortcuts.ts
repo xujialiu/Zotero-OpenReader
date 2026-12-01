@@ -1,3 +1,4 @@
+import type { FollowMode } from '../read-aloud/follow-intent';
 import { readHighlightLevels, toggleWord, writeHighlightLevels, type HighlightLevels, type WordTiming } from '../core/highlight-level';
 import { findPersistedSpeed, nextSpeed, persistSpeed, readPersistedSpeed, type SpeedAction } from '../core/read-aloud-speed';
 import { clampVolume, nextVolume, VOLUME_PREF, type VolumeAction } from '../core/read-aloud-volume';
@@ -95,7 +96,7 @@ export interface ReadAloudShortcutsDeps {
   lockPosition?(reader: unknown): void;
   /** Position once, optionally enabling continuous follow; never changes paused audio. */
   locate?(reader: unknown, automatic: boolean): void;
-  automatic?(reader: unknown): boolean;
+  followMode?(reader: unknown): FollowMode;
   manual?(reader: unknown): void;
   /**
    * Whether Read Aloud exists on this reader at all (Zotero's
@@ -346,7 +347,7 @@ export function createReadAloudShortcuts(deps: ReadAloudShortcutsDeps): ReadAlou
       log(e);
     }
     // A paused skip still locates in A; M changes only the spoken position.
-    if (deps.automatic?.(reader) !== false) goToReadingPosition(reader);
+    if (deps.followMode?.(reader) !== 'M') goToReadingPosition(reader);
     return true;
   }
 
@@ -414,9 +415,9 @@ export function createReadAloudShortcuts(deps: ReadAloudShortcutsDeps): ReadAlou
   const canReturnToSpoken = (reader: unknown): boolean => !!(deps.locate || deps.lockPosition) && !!managerOf(reader)?.active;
 
   function toggleFollowing(reader: unknown): boolean {
-    if (!deps.automatic || !deps.manual || !deps.locate) return false;
+    if (!deps.followMode || !deps.manual || !deps.locate) return false;
     try {
-      if (deps.automatic(reader)) deps.manual(reader);
+      if (deps.followMode(reader) === 'A') deps.manual(reader);
       else deps.locate(reader, true);
       return true;
     } catch (e) { log(e); return false; }
@@ -575,7 +576,7 @@ export function createReadAloudShortcuts(deps: ReadAloudShortcutsDeps): ReadAlou
     if (isVolumeAction(action) && !managerOf(reader)?.active) return false;
     if (action === 'startFromSelection' && !canSmartPlay(reader)) return false;
     if ((action === 'returnToSpoken' || action === 'goToReadingPosition') && !canReturnToSpoken(reader)) return false;
-    if (action === 'toggleFollowing' && (!deps.isPluginPlayerOpen?.(reader) || !deps.automatic || !deps.manual || !deps.locate)) return false;
+    if (action === 'toggleFollowing' && (!deps.isPluginPlayerOpen?.(reader) || !deps.followMode || !deps.manual || !deps.locate)) return false;
     if (action === 'toggleOptions' && !optionsButton(reader)) return false;
     if (action === 'cyclePlayerLayout' && !deps.isPluginPlayerOpen?.(reader)) return false;
     if ((action === 'previousVoice' || action === 'nextVoice') && !managerOf(reader)?.active) return false;

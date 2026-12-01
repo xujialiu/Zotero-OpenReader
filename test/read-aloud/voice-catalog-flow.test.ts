@@ -163,7 +163,7 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
     close: () => internal.toggleReadAloudPopup(false),
     catalogProblem: r => listingProblem(lists.catalog(r), 'azure')?.kind === 'unreachable' ? 'Cannot reach Azure' : null,
     togglePaused: () => manager.togglePaused(), rememberSpeed: () => {}, follow: () => {},
-    navigate: () => {}, automatic: () => false, manual: () => {}, anyReading: () => manager.active,
+    navigate: () => {}, followMode: () => 'M', manual: () => {}, anyReading: () => manager.active,
     message: key => key,
   });
   const opening = manager.loadVoices(true);

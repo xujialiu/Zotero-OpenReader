@@ -113,7 +113,7 @@ async function openIdlePlayer(globalSpeed = true) {
     choose: (reader, choice) => pick!.choose(reader, choice), draft: reader => pick!.draft(reader),
     needsVoice: reader => pick!.needsVoice(reader), pendingVoice: reader => pick!.pendingVoice(reader),
     start: () => manager.play(), close: () => manager.deactivate(), togglePaused: () => manager.togglePaused(),
-    rememberSpeed: () => {}, follow: () => {}, navigate: () => {}, automatic: () => true, manual: () => {},
+    rememberSpeed: () => {}, follow: () => {}, navigate: () => {}, followMode: () => 'A', manual: () => {},
     anyReading: () => manager.active, message: key => key,
   });
   return {

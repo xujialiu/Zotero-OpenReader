@@ -1,4 +1,4 @@
-# Player A/M keeps the current document's choice (issues #117, #153)
+# Player follow in single and split views (issues #117, #153, #285)
 
 [Checklist index](../README.md) · [Scripts](../scripts/player-following/README.md)
 
@@ -8,7 +8,7 @@ styles and scrolled/paginated EPUB. Preserve original preferences and their
 user-value flags, voice memory, owner readers and positions. Never start
 or resume an owner document.
 
-The sandbox sources are `diagnostics.pluginPlayer().readers[].state.automatic`
+The sandbox sources are `diagnostics.pluginPlayer().readers[].state.followMode`
 and `diagnostics.autoScroll()`. The visible A/M text, tooltip, aria-label and
 aria-pressed must agree with automatic/following after the normal 250 ms
 Player poll. Record fixture identity, audio state and actual viewport/page
@@ -34,9 +34,8 @@ oracles either and must not control the new behavior.
 - Click A: M. Later sentences, pause/resume and layout/focus changes leave M.
   Any outstanding one-time return is canceled by fresh manual input.
 - Select M in one disposable document; another document retains its own
-  state. Split views within one document share the same choice. Unit tests
-  cover cancellation of pending positioning across split views.
-- Stop/close the Player and reopen it in the same document tab: retain M.
+  state. Each pane in a split document has its own choice (section 8).
+- Stop/close the Player and reopen it in the same single-pane tab: retain M.
   Switching tabs also retains it. Close the document itself and reopen it:
   use the current default, without a saved per-document A/M override.
 
@@ -140,3 +139,32 @@ rows, Auto-scroll for the A rows (snapshot and restore the pref).
 A snapshot whose page scrolls inside an element of its own (not the
 window) is placed through Zotero's navigation instead (`last.reason:
 "element"`); it is unit-tested, and live only if such a page is at hand.
+
+## 8. Partial automatic follow in split view (issue #285)
+
+Use baseline section 0, muted local System voices and disposable fixtures.
+Record the Player letter and `diagnostics.pluginPlayer()` followMode,
+the spoken segment, and the page or physical scroll offset of **each**
+pane before and after each action. Wait for smooth scrolls to settle.
+An unchanged offset proves stillness only when the next target is elsewhere.
+
+1. With the default A, split a PDF, browse a distant page before Play
+   and start a new session with Shift+Space. Expect A and both panes at
+   the spoken sentence. With default M, expect M and neither pane moving.
+2. Browse one pane. Expect P and `aria-pressed="mixed"`. Leave a figure
+   there and observe a later sentence in the other pane. Browse the same
+   pane again, then pause and resume. Expect P and the figure still there.
+   Repeat with the other pane as the reference.
+3. In P, Shift+R and a Skip each locate only the following pane. Browse
+   that pane too and expect M. Shift+R then locates only the most recently
+   used pane. Skip in M keeps both offsets. Clicking P or M, Shift+M from
+   P, and Shift+Enter each return both panes to A. A click on A enters M.
+4. Split an active single-pane session in A and M. Expect the new pane
+   to inherit the original choice. In P, close the split. Expect the
+   surviving pane's own A or M. Changing split orientation retains the
+   two choices. Switching one pane to Reading Mode retains its choice.
+5. Exercise the same P behavior in scrolled and paginated EPUB and a
+   web snapshot. Observe a real page turn or vertical displacement in
+   the following pane. Record any fixture or input limitation explicitly.
+6. Close fixtures, restore the exact baseline and review new errors under
+   the usual isolation. Visual animation comfort remains a human judgment.
