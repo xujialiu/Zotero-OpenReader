@@ -27,6 +27,29 @@ function deps(provider = fakeProvider()) {
 
 const voice = { id: encodeVoiceId('openai-official', 'alloy') };
 
+it('notifies startup listeners only when a shared cache miss reaches synthesis', async () => {
+  let release!: () => void;
+  const lookup = new Promise<void>(resolve => { release = resolve; });
+  const cache = createMemoryCache({ maxBytes: 1024 });
+  const synthesize = vi.fn(async () => ({ audio: new Blob(['audio']) }));
+  const iface = createRemoteInterface({ ...deps(fakeProvider({ synthesize })), cache: () => ({
+    match: async key => { await lookup; return cache.match(key); },
+    put: (key, value) => cache.put(key, value),
+  }) });
+  const segment = { text: 'A shared first sentence.' };
+  const submitted = vi.fn(() => expect(synthesize).toHaveBeenCalledOnce());
+  const first = iface.getAudio(segment, voice, { onRequest: submitted });
+  const second = iface.getAudio(segment, voice, { onRequest: submitted });
+  await Promise.resolve();
+  expect(submitted).not.toHaveBeenCalled();
+  release();
+  await Promise.all([first, second]);
+  expect(submitted).toHaveBeenCalledTimes(2);
+  await iface.getAudio(segment, voice, { onRequest: submitted });
+  expect(submitted).toHaveBeenCalledTimes(2);
+  expect(synthesize).toHaveBeenCalledOnce();
+});
+
 describe('voice preparation cancellation', () => {
   it('does not abort ordinary playback of the same voice and text', async () => {
     let preparation: AbortSignal | undefined;
@@ -586,6 +609,18 @@ describe("alongside Zotero's own interface", () => {
     const iface = createRemoteInterface({ ...deps(fakeProvider({ synthesize })), native: () => native, log, ...extra });
     return { iface, log, synthesize };
   }
+
+  it('signals submission to a Zotero voice without waiting for its audio', async () => {
+    let finish!: (value: { audio: Blob }) => void;
+    const getAudio = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    const { iface } = withNative(fakeNative({ getAudio }));
+    const submitted = vi.fn();
+    const result = iface.getAudio({ text: 'First sentence.' }, { id: 's1' }, { onRequest: submitted });
+    expect(getAudio).toHaveBeenCalledOnce();
+    expect(submitted).toHaveBeenCalledOnce();
+    finish({ audio: new Blob(['native']) });
+    await result;
+  });
 
   it('hides the tiers switched off in the pane: neither offered nor published, credits untouched (issue #111)', async () => {
     const premiumConfig = { voices: { p1: { label: 'Zotero premium' } }, locales: { 'en-US': ['p1'] } };

@@ -42,6 +42,7 @@
  */
 
 import { createReadingSections } from '../reading-sections';
+import type { AudioRequestOptions } from '../remote-interface';
 import type { RemainingSnapshot } from '../../core/engine/session';
 import type { PauseSettings } from '../../core/engine/gap';
 import type { PrefetchSettings } from '../../core/engine/prefetch';
@@ -78,7 +79,7 @@ export interface ZoteroRefusal {
 /** The plugin's composite interface of one reader (remote-interface.ts), called on the plugin's side. */
 export interface SegmentAudioSource {
   /** With `held`, only audio the interface already has: no provider is asked (issue #163). */
-  getAudio(segment: unknown, voice: unknown, options?: { signal?: AbortSignal; held?: boolean }): Promise<any>;
+  getAudio(segment: unknown, voice: unknown, options?: AudioRequestOptions): Promise<any>;
   /** Drop a cached answer whose audio would not decode (remote-interface.ts). */
   forget?(segment: unknown, voice: unknown): Promise<void>;
 }
@@ -282,8 +283,11 @@ export function createEngine(deps: EngineDeps): Engine {
     session = new EngineSession<DecodedClip>({
       clock,
       audio,
-      fetch: (segment, voice, signal) => fetchFor(tab, segment, voice as TabVoice, signal),
-      held: (segment, voice) => fetchFor(tab, segment, voice as TabVoice, undefined, true),
+      fetch: (segment, voice, signal, onRequest) => {
+        const options = signal || onRequest ? { signal: signal as AbortSignal | undefined, onRequest } : undefined;
+        return fetchFor(tab, segment, voice as TabVoice, options);
+      },
+      held: (segment, voice) => fetchFor(tab, segment, voice as TabVoice, { held: true }),
       discard: (segment, voice) => {
         const source = deps.audioSource(tab.reader);
         if (source?.forget) void source.forget(segment, (voice as TabVoice).reader.impl).catch(deps.error);
@@ -332,12 +336,12 @@ export function createEngine(deps: EngineDeps): Engine {
    * providers for its voices, Zotero's own call for Zotero's (ADR 0005);
    * `held`, only what the interface already has (issue #163).
    */
-  async function fetchFor(tab: Tab, segment: EngineSegment, voice: TabVoice, signal?: unknown, held = false): Promise<FetchResult> {
+  async function fetchFor(tab: Tab, segment: EngineSegment, voice: TabVoice, options?: AudioRequestOptions): Promise<FetchResult> {
     const source = deps.audioSource(tab.reader);
     if (!source) return { audio: null, error: 'unknown' };
     // A window gone without Zotero's close (issue #143) ends no session: the prefetch's queue asks nobody for it (issues #116, #166)
     if (!alive(tab.window)) return { audio: null, error: 'unknown' };
-    const options = held ? { held: true } : signal ? { signal: signal as AbortSignal } : undefined;
+    const held = options?.held;
     // A held lookup asks nobody; otherwise a Zotero voice with nothing left is not asked for: the answer would be a refusal (issue #140)
     const result = !held && zoteroTierOf(voice.reader) && usedUp(voice.reader)
       ? { audio: null, error: 'quota-exceeded' }

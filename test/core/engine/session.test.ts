@@ -22,7 +22,11 @@ function setup(options: { settings?: PauseSettings; texts?: string[]; lang?: str
   const session = new EngineSession<FakeClip>({
     clock,
     audio,
-    fetch: fetch.fetch,
+    fetch: (segment, voice, signal, onRequest) => {
+      const result = fetch.fetch(segment, voice, signal);
+      onRequest?.();
+      return result;
+    },
     pauses: () => settings,
     ...(prefetch ? { prefetch: () => prefetch! } : {}),
     emit: log.emit,
@@ -56,6 +60,74 @@ function setup(options: { settings?: PauseSettings; texts?: string[]; lang?: str
 const seconds = (text: string) => text.length * 0.05;
 
 describe('EngineSession: sentence to sentence', () => {
+  it('after 50 ms fetches only the next sentence from the selected start, and plays in order', async () => {
+    const t = setup({ prefetch: { sentences: 5, requests: 2 } });
+    t.fetch.hold = true;
+    t.open(1);
+    await t.clock.advance(49);
+    expect(t.fetch.texts()).toEqual(['Four five.']);
+    await t.clock.advance(1);
+    expect(t.fetch.texts()).toEqual(['Four five.', 'Six seven eight.']);
+    t.fetch.respond('Six seven eight.');
+    await t.clock.advance(200);
+    expect(t.audio.started).toHaveLength(0);
+    expect(t.fetch.texts()).toHaveLength(2);
+    t.fetch.respond('Four five.');
+    await t.clock.advance(0);
+    expect(t.fetch.texts()).toEqual(['Four five.', 'Six seven eight.', 'Nine ten.', 'Eleven.']);
+    await t.clock.advance(500);
+    expect(t.audio.started.map(s => s.clip.name)).toEqual(['openai-official::alloy:Four five.', 'openai-official::alloy:Six seven eight.']);
+  });
+
+  it('waits for first playback at concurrency one', async () => {
+    const t = setup({ prefetch: { sentences: 5, requests: 1 } });
+    t.fetch.hold = true;
+    t.open(1);
+    await t.clock.advance(300);
+    expect(t.fetch.texts()).toEqual(['Four five.']);
+    t.fetch.respond('Four five.');
+    await t.clock.advance(0);
+    expect(t.fetch.texts()).toEqual(['Four five.', 'Six seven eight.']);
+  });
+
+  it('rechecks a pending PDF omission and fetches the next readable sentence only for a live start', async () => {
+    for (const stop of [false, true]) {
+      const t = setup();
+      t.fetch.hold = true;
+      let checked = false;
+      let finish!: () => void;
+      const check = new Promise<void>(resolve => { finish = resolve; });
+      t.session.notePages = {
+        prepare: index => index === 1 && !checked ? check : undefined,
+        omitted: index => checked && index === 1,
+        revision: () => 0,
+      };
+      t.open();
+      await t.clock.advance(51);
+      expect(t.session.prefetchReport).toMatchObject({ startup: true, order: [1], open: 1 });
+      if (stop) t.session.end();
+      checked = true;
+      finish();
+      await flush();
+      expect(t.fetch.texts()).toEqual(stop ? ['One two three.'] : ['One two three.', 'Six seven eight.']);
+    }
+  });
+
+  it('drops the startup request when paused or stopped or when the selection ends', async () => {
+    for (const action of ['pause', 'stop', 'selection', 'skip'] as const) {
+      const t = setup();
+      t.fetch.hold = true;
+      t.session.bind({ voice: t.v, segments: t.list, backwardStopIndex: 1, forwardStopIndex: action === 'selection' ? 2 : null });
+      t.session.setPaused(false);
+      await t.clock.advance(20);
+      if (action === 'pause') t.session.setPaused(true);
+      if (action === 'stop') t.session.end();
+      if (action === 'skip') t.session.skipAhead('sentence');
+      await t.clock.advance(35);
+      expect(t.fetch.texts()).toEqual(['Four five.']);
+    }
+  });
+
   it('fetches the first segment, then plays it from the start at the speed, with its events in Read Aloud’s order', async () => {
     const t = setup();
     t.open(0);

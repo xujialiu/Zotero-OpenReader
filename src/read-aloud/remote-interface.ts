@@ -228,6 +228,13 @@ function wholeSegmentTimestamp(text: string): Timestamp[] {
   return [{ start: 0, end: WHOLE_SEGMENT_END_SECONDS, charStart: 0, charEnd: text.length }];
 }
 
+export interface AudioRequestOptions {
+  signal?: AbortSignal;
+  held?: boolean;
+  /** Called after the first audio request is submitted, including when joining a pending synthesis. */
+  onRequest?: () => void;
+}
+
 export interface RemoteInterface {
   /** Discover the Voice catalog on the plugin's side, one Provider at a time. */
   discoverVoices(publish: (catalog: VoiceCatalogSnapshot) => void): Promise<void>;
@@ -250,7 +257,7 @@ export interface RemoteInterface {
   getAudio(
     segment: ZoteroSegment,
     voice: ZoteroVoice,
-    options?: { signal?: AbortSignal; held?: boolean },
+    options?: AudioRequestOptions,
   ): Promise<{ audio: Blob | null; timestamps?: unknown; error?: string; noStore?: boolean; speechText?: string }>;
   getCreditsRemaining(): Promise<{ standardCreditsRemaining: number | null; premiumCreditsRemaining: number | null }>;
   resetCredits(): Promise<{ standardCreditsRemaining: number | null; premiumCreditsRemaining: number | null }>;
@@ -392,7 +399,8 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
    * synthesized (and billed) more than once. Registered synchronously, before the cache is consulted,
    * so two calls interleaving at the await cannot both start a synthesis.
    */
-  const pending = new Map<string, Promise<{ result: SynthesisResult; cached: boolean }>>();
+  type AudioAnswer = { result: SynthesisResult; cached: boolean };
+  const pending = new Map<string, { answer: Promise<AudioAnswer>; submitted: Promise<void> }>();
   const preparations = new WeakMap<AbortSignal, typeof pending>();
   function ensureAudio(
     providerId: ProviderId,
@@ -401,7 +409,8 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     locale?: string,
     signal?: AbortSignal,
     held = false,
-  ): Promise<{ result: SynthesisResult; cached: boolean }> {
+    onRequest?: () => void,
+  ): Promise<AudioAnswer> {
     // A cancelled preparation must not abort an ordinary playback caller
     // sharing this text/voice. Deduplicate within each preparation instead.
     if (signal?.aborted) return Promise.reject(cancelled());
@@ -413,24 +422,33 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     const languageHint = hintFor(providerId, text, locale);
     const key = cacheKeyFor(providerId, voiceId, text, languageHint);
     if (held) return heldAudio(key);
-    const existing = jobs.get(key);
-    if (existing) return existing;
-    const job = (async () => {
-      const hit = await deps.cache?.()?.match(key);
-      if (signal?.aborted) throw cancelled();
-      if (hit) return { result: hit, cached: true };
-      if (languageHint) deps.debug?.(`fish: language hint ${languageHint.trim()} for short speech`);
-      return { result: await synthesize(providerId, voiceId, text, key, languageHint, signal), cached: false };
-    })();
-    jobs.set(key, job);
-    void job.finally(() => jobs.delete(key)).catch(() => {});
-    return job;
+    let job = jobs.get(key);
+    if (!job) {
+      let notify!: () => void;
+      const submitted = new Promise<void>(resolve => { notify = resolve; });
+      const answer = (async () => {
+        const hit = await deps.cache?.()?.match(key);
+        if (signal?.aborted) throw cancelled();
+        if (hit) return { result: hit, cached: true };
+        if (languageHint) deps.debug?.(`fish: language hint ${languageHint.trim()} for short speech`);
+        const audio = synthesize(providerId, voiceId, text, key, languageHint, signal);
+        notify();
+        return { result: await audio, cached: false };
+      })();
+      job = { answer, submitted };
+      jobs.set(key, job);
+      void answer.finally(() => jobs.delete(key)).catch(() => {});
+    }
+    // Joining an existing synthesis observes its submission too. A cache hit
+    // never submits a request and starts the ordinary window when it plays.
+    if (onRequest) void job.submitted.then(onRequest).catch(log);
+    return job.answer;
   }
 
   /** The audio already here for a key: cached, or a synthesis of it on its way; never a new one (issue #163). */
   async function heldAudio(key: string): Promise<{ result: SynthesisResult; cached: boolean }> {
     const existing = pending.get(key);
-    if (existing) return existing;
+    if (existing) return existing.answer;
     const hit = await deps.cache?.()?.match(key);
     if (hit) return { result: hit, cached: true };
     throw new NotHeld();
@@ -615,7 +633,9 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
         if (!iface) return { audio: null, error: 'unknown' };
         try {
           const speechSegment = prepared.changed && nativeSegment !== 'sample' ? { ...nativeSegment, text: prepared.text } : nativeSegment;
-          const result = await abortable(iface.getAudio(speechSegment, nativeVoice), signal);
+          const request = iface.getAudio(speechSegment, nativeVoice);
+          options?.onRequest?.();
+          const result = await abortable(request, signal);
           if (signal?.aborted) return { audio: null, error: 'network' };
           if (!result?.audio) return result;
           // The text given, for an edit to compare with (issue #237)
@@ -654,7 +674,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
 
         // The cache holds exactly what the provider produced; the sentence
         // fallback below is applied on the way out, never stored.
-        const { result, cached } = await ensureAudio(decoded.provider, decoded.voiceId, prepared.text, segment === 'sample' ? undefined : locale, signal, held);
+        const { result, cached } = await ensureAudio(decoded.provider, decoded.voiceId, prepared.text, segment === 'sample' ? undefined : locale, signal, held, options?.onRequest);
         if (signal?.aborted) return { audio: null, error: 'network' };
 
         // A clean answer with nothing in it: Azure ends the turn with zero

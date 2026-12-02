@@ -75,6 +75,7 @@ export const PREPARING_AFTER_MS = 300;
 export const WORD_TICK_MIN_MS = 1;
 /** A frozen audio clock backs off to the previous polling floor. */
 const WORD_TICK_STALLED_MS = 15;
+const STARTUP_PREFETCH_MS = 50;
 
 export interface RemainingSnapshot {
   status: 'ready' | 'estimating' | 'unavailable' | 'finished';
@@ -96,7 +97,7 @@ export interface SegmentPageChecks {
 export interface SessionDeps<Clip extends EngineClip> {
   clock: EngineClock;
   audio: EngineAudio<Clip>;
-  fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown): Promise<FetchResult>;
+  fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown, onRequest?: () => void): Promise<FetchResult>;
   /** The audio the interface already holds for a segment, never asking a provider (clips.ts `held`). */
   held?(segment: EngineSegment, voice: EngineVoice): Promise<FetchResult>;
   /** A fetched answer whose audio would not decode: drop it wherever it is kept (clips.ts). */
@@ -194,7 +195,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   /** The prefetch: one per session, so requests an earlier start sent keep their slots (prefetch.ts). */
   private readonly prefetcher = new PrefetchRunner();
   /** The last start's prefetch, for the diagnostics (issue #166). */
-  private lastPrefetch: { from: number; sentences: number; requests: number; order: number[] } | null = null;
+  private lastPrefetch: { from: number; sentences: number; requests: number; order: number[]; startup?: boolean } | null = null;
   /** No controller holds the session: the manager destroyed the last one and asked for no other. */
   ended = true;
   /** Set by a carry-on bind: the manager's first `paused` write only restates what plays. */
@@ -311,7 +312,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       omitted: this.notePages?.omitted,
       voice: request.voice,
       clock: this.deps.clock,
-      fetch: this.deps.fetch,
+      fetch: (segment, voice, signal) => this.deps.fetch(segment, voice, signal, this.startupRequest(segment)),
       held: this.deps.held,
       decode: (audio) => this.deps.audio.decode(audio),
       discard: this.deps.discard,
@@ -931,18 +932,39 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.deps.skipped?.();
   }
 
+  /** Give the first Provider request a head start before using one Prefetch slot (#286). */
+  private startupRequest(segment: EngineSegment): (() => void) | undefined {
+    if (this.currentIndex !== null || this.landed || this.handoff || this.currentSegment !== segment) return;
+    const index = this.position;
+    const generation = this.generation;
+    const navigation = this.navigation;
+    const store = this.store;
+    const waiting = () => this.store === store && this.generation === generation && this.navigation === navigation
+      && this.currentIndex === null && !this.waitsForPlay && !this.handoff;
+    return () => {
+      if (!waiting() || this.prefetchSettings().requests <= 1) return;
+      this.deps.clock.setTimeout(() => {
+        if (waiting()) this.prefetchFrom(index + 1, true);
+      }, STARTUP_PREFETCH_MS);
+    };
+  }
+
   /**
    * Fetch ahead after a clip starts (reader.js 40258-40328): as far, and
    * with as many requests at once, as the pane says at this start (issue
    * #166).
    */
-  private prefetchFrom(startIndex: number): void {
+  private prefetchFrom(startIndex: number, startup = false): void {
     const store = this.store;
     const segments = this.segments;
     // While a switch is pending the old voice asks for nothing ahead (issue #163)
     if (!store || !segments || this.handoff) return;
     const generation = this.generation;
     const { sentences, requests } = this.prefetchSettings();
+    if (startup && requests <= 1) return;
+    const navigation = this.navigation;
+    const stopped = () => generation !== this.generation || store.closed || this.handoff !== null
+      || (startup && (navigation !== this.navigation || this.waitsForPlay || this.currentIndex !== null));
     const order = prefetchOrder({
       segments,
       startIndex,
@@ -951,24 +973,31 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       speed: this.speed,
       forwardStopIndex: this.forwardStopIndex,
       timer: store.timer,
-      window: sentences,
+      window: startup ? 1 : sentences,
       omitted: this.notePages?.omitted,
     });
-    this.lastPrefetch = { from: startIndex, sentences, requests, order };
+    this.lastPrefetch = { from: startIndex, sentences, requests, order, ...(startup ? { startup } : {}) };
     this.prefetcher.run(order, {
       fetch: async (index) => {
-        const wait = this.notePages?.prepare(index, false);
-        if (wait) await wait;
-        if (generation === this.generation && !store.closed && !this.handoff && !this.notePages?.omitted(index)) return store.get(index);
+        const end = this.forwardStopIndex ?? segments.length;
+        do {
+          const wait = this.notePages?.prepare(index, false);
+          if (wait) await wait;
+          if (stopped()) return;
+          if (!this.notePages?.omitted(index)) return store.get(index);
+          // A page check can newly omit the candidate. At startup the runner
+          // has only one slot to fill, with the next readable sentence.
+          index++;
+        } while (startup && index < end);
       },
       needed: (index) => !this.notePages?.omitted(index) && !store.clips.has(index) && !store.inflight.has(index),
-      stopped: () => generation !== this.generation || store.closed || this.handoff !== null,
+      stopped,
       requests,
     });
   }
 
   /** The last start's numbers and targets, and the prefetch requests open now and at most (issue #166). */
-  get prefetchReport(): { from: number; sentences: number; requests: number; order: number[]; open: number; peak: number } | null {
+  get prefetchReport(): { from: number; sentences: number; requests: number; order: number[]; startup?: boolean; open: number; peak: number } | null {
     const last = this.lastPrefetch;
     return last ? { ...last, order: [...last.order], open: this.prefetcher.open, peak: this.prefetcher.peak } : null;
   }

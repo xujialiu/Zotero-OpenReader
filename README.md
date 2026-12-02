@@ -540,7 +540,11 @@ provider (or Zotero's Standard / Premium), language, voice.
 - *Custom prefetch* — the sentences ahead are fetched while the current one
   plays, for every voice, so playback does not wait for the server. On, you
   set *Prefetch … sentences ahead* (3 to 20) and *Send … requests at once*
-  (1 to 5); off, the reading uses their defaults, 5 and 2. A sentence
+  (1 to 5); off, the reading uses their defaults, 5 and 2. At two or more
+  requests at once, the second sentence can start loading 50 ms after the
+  first request, so a short first sentence is easier to follow without a
+  wait. Use one request at once for a server that handles one sentence at
+  a time. A sentence
   fetched ahead and then skipped is still billed on a paid provider, and
   uses credits on Zotero's Premium voices.
 - *Cache synthesized audio* — skipping back or reopening a document costs no

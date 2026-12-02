@@ -100,3 +100,20 @@ aligned with its label, in both locales.
    model and repeat. Expect a second request. Repeat in the voice
    browser with a newly opened pane and count sample requests separately.
    Restore both configurations and the cache switch.
+
+### 10
+
+10. **The second sentence gets a head start (#286).** In a disposable
+    profile, use a fixture with distinct sentences, cache off, volume zero
+    and a loopback Provider that timestamps requests and responses. Hold
+    the first response for at least 600 ms. Start at a selected sentence
+    with Shift+Space. At two requests at once, expect the selected
+    sentence first and its successor roughly 50 ms later, before the first
+    response. No third request should precede first playback. The startup
+    Prefetch diagnostic has `startup: true` and one index. Release the
+    first response and verify the normal window and no duplicate request
+    for the second sentence. Repeat with one request at once and expect
+    the second request only after the first response. With a fast first
+    response the full window opens at playback. Stop before the startup
+    timer fires and verify no later request. Use a same-task stop or the
+    virtual clock for the sub-50 ms race and identify which one ran.

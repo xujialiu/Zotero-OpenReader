@@ -924,3 +924,4 @@ then) and is in the git history before that day.
 
 - Both panes of a split PDF follow the spoken sentence (issue #284)
 - A paused Skip and a new split can precede a view update (issue #285)
+- A 50 ms head start for the first synthesis request (issue #286)

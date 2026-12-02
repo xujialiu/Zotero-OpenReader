@@ -171,7 +171,7 @@ describe('the Engine behind Zotero 10.0.7’s manager', () => {
     expect(readDefaultVoice(prefs)).toEqual({ id: ALLOY, lang: 'en' });
     t.manager.play();
     await t.clock.advance(0);
-    expect(t.source.getAudio).toHaveBeenCalledWith(t.segments[2], expect.objectContaining({ id: target }), undefined);
+    expect(t.source.getAudio).toHaveBeenCalledWith(t.segments[2], expect.objectContaining({ id: target }), { onRequest: expect.any(Function) });
     expect(t.errors).toEqual([]);
     pick.dispose();
     memory.dispose();
@@ -205,7 +205,7 @@ describe('the Engine behind Zotero 10.0.7’s manager', () => {
     expect(t.engine.owns(t.manager._controller)).toBe(true);
     expect(t.engine.inspect(t.reader).hooks).toEqual({ getController: true, activeTimestamp: true, setSegments: true, repositionTo: true });
     await t.clock.advance(0);
-    expect(t.source.getAudio).toHaveBeenCalledWith(t.segments[0], expect.objectContaining({ id: ALLOY }), undefined);
+    expect(t.source.getAudio).toHaveBeenCalledWith(t.segments[0], expect.objectContaining({ id: ALLOY }), { onRequest: expect.any(Function) });
     expect(t.manager.activeSegment).toBe(t.segments[0]);
     expect(t.sources()).toHaveLength(1);
     expect(t.errors).toEqual([]);
