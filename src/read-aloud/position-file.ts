@@ -16,7 +16,7 @@ import { isPositionEntry, normalizePosition, type PositionEntry } from './read-a
  * never a replace.
  *
  * The attachment format also carries PDFs and snapshots between desktops.
- * The two filenames are synchronized during the transition (spec section 1).
+ * The legacy filename is read once per WebDAV folder (spec section 1).
  */
 
 export const POSITIONS_FILENAME = 'zotero-openreader-positions.json';
@@ -67,14 +67,14 @@ export function parsePositions(text: string): PositionEntry[] {
   if (!parsed || typeof parsed !== 'object' || parsed.format !== POSITIONS_FORMAT) {
     throw new PositionsFileError('malformed', 'The file on the server is not an OpenReader positions file.');
   }
-  if (typeof parsed.version !== 'number' || !Array.isArray(parsed.items)) {
-    throw new PositionsFileError('malformed', 'The positions file on the server has no readable entries.');
-  }
-  if (parsed.version > POSITIONS_VERSION) {
+  if (typeof parsed.version === 'number' && parsed.version > POSITIONS_VERSION) {
     throw new PositionsFileError(
       'newer',
       `The positions file on the server is version ${parsed.version}; this build reads up to ${POSITIONS_VERSION}. Update OpenReader on this computer.`,
     );
+  }
+  if (typeof parsed.version !== 'number' || !Array.isArray(parsed.items)) {
+    throw new PositionsFileError('malformed', 'The positions file on the server has no readable entries.');
   }
   return parsed.items.filter(isPositionEntry).map((e) => ({ lib: e.lib, key: e.key, pos: normalizePosition(e.pos), ts: e.ts }));
 }

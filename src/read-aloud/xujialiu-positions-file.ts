@@ -169,18 +169,19 @@ export function parseSharedPositions(text: string): ParsedSharedPositions {
   if (!isRecord(parsed) || parsed.format !== SHARED_POSITIONS_FORMAT) {
     throw new SharedPositionsFileError('malformed', `The file on the server is not a ${SHARED_POSITIONS_FORMAT} file.`);
   }
-  if (!Number.isInteger(parsed.version) || (parsed.version as number) < 1 || !Array.isArray(parsed.items)) {
-    throw new SharedPositionsFileError('malformed', 'The positions file on the server has no readable entries.');
-  }
-  if ((parsed.version as number) > SHARED_POSITIONS_VERSION) {
+  const { version, items } = parsed;
+  if (typeof version === 'number' && Number.isInteger(version) && version > SHARED_POSITIONS_VERSION) {
     throw new SharedPositionsFileError(
       'newer',
       `The positions file on the server is version ${parsed.version}; this build reads up to ${SHARED_POSITIONS_VERSION}. Update OpenReader on this computer.`,
     );
   }
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1 || !Array.isArray(items)) {
+    throw new SharedPositionsFileError('malformed', 'The positions file on the server has no readable entries.');
+  }
   const byId = new Map<string, SharedEntry>();
   let dropped = 0;
-  for (const raw of parsed.items as unknown[]) {
+  for (const raw of items as unknown[]) {
     if (!isRecord(raw) || typeof raw.id !== 'string') {
       dropped++;
       continue;

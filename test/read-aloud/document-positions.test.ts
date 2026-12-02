@@ -161,6 +161,8 @@ describe('createDocumentPositions', () => {
     const transport = createSharedTransport({
       enabled: () => true,
       client: () => ({
+        hasMigrated: () => true,
+        markMigrated: () => {},
         download: async () => server,
         upload: async (_name, text) => {
           uploads++;

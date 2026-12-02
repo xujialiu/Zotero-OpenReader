@@ -77,6 +77,7 @@ import { createPositionSync, ACTIVE_TICK_MS, IDLE_TICK_MS, type PositionSync } f
 import { createPositionStore, type PositionStore } from './read-aloud/position-store';
 import { createPositionTransport, entryHere, SYNC_POSITIONS_OBSERVER, withLibrariesOnce, type LibraryLookup, type PositionTransport } from './read-aloud/position-transport';
 import { POSITIONS_FILENAMES } from './read-aloud/position-file';
+import { withPositionFilenameMigration } from './read-aloud/position-file-copies';
 import { createWebDAVClient, type WebDAVDeps } from './core/webdav';
 import { describePosition, resumeTarget, type PositionEntry } from './read-aloud/read-aloud-position';
 import { createDocumentPositions, type DocumentPositions } from './read-aloud/document-positions';
@@ -2034,9 +2035,13 @@ async function startPositionTracking(): Promise<void> {
   // it costs a boolean read. Deps close over this generation's sampler, so
   // a shutdown flush still sees the final captures after the global clears.
   const store = positionStore;
+  const positionClient = () => {
+    const webdav = loadSettings(prefs).webdav;
+    return withPositionFilenameMigration(createWebDAVClient(webdav, webdavDeps()), webdav.username, prefs);
+  };
   positionTransport = createPositionTransport({
     enabled: () => webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions'),
-    client: () => createWebDAVClient(loadSettings(prefs).webdav, webdavDeps()),
+    client: positionClient,
     local: () => sync.list(),
     adopt: (entry) => sync.adopt(entry),
     // An entry is taken under this computer's library number (#187)
@@ -2053,7 +2058,7 @@ async function startPositionTracking(): Promise<void> {
   // the upgrade's backfill of Document Ids before its first sync
   const shared = createSharedTransport({
     enabled: () => webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions'),
-    client: () => createWebDAVClient(loadSettings(prefs).webdav, webdavDeps()),
+    client: positionClient,
     local: () => positions.list(),
     adopt: (item) => positions.adopt(item),
     prepare: async () => {

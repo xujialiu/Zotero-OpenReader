@@ -1,32 +1,66 @@
-import { WebDAVError } from '../core/webdav';
-import type { PositionsClient } from './position-transport';
+import { PREF_PREFIX, type PrefsBackend } from '../core/settings';
+import { WebDAVError, type WebDAVClient } from '../core/webdav';
+
+export interface PositionsClient extends Pick<WebDAVClient, 'download' | 'upload'> {
+  hasMigrated(legacyName: string): boolean;
+  markMigrated(legacyName: string): void;
+}
 
 interface PositionFileCopy {
-  name: string;
   text: string | null;
 }
 
-/** Read both names before either is changed. Only a 404 means an absent copy. */
-export function downloadPositionCopies(client: PositionsClient, names: readonly string[]): Promise<PositionFileCopy[]> {
-  return Promise.all(names.map(async (name) => {
+/** A local pref per format, outside the backed-up and synchronized settings. */
+export function withPositionFilenameMigration(
+  client: Pick<WebDAVClient, 'url' | 'download' | 'upload'>, username: string, prefs: Pick<PrefsBackend, 'get' | 'set'>,
+): PositionsClient {
+  // The same URL can serve different collections for different accounts.
+  const folder = JSON.stringify([new URL(client.url).href, username]);
+  const pref = (name: string) => PREF_PREFIX + 'webdav.positionFilenameMigrations.' + name;
+  function migratedFolders(name: string): unknown[] {
+    const value = prefs.get(pref(name));
+    if (typeof value !== 'string') return [];
     try {
-      return { name, text: await client.download(name) };
-    } catch (error) {
-      if (error instanceof WebDAVError && error.kind === 'not-found') return { name, text: null };
-      throw error;
+      const parsed: unknown = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
     }
-  }));
+  }
+  return {
+    download: (name) => client.download(name),
+    upload: (name, text) => client.upload(name, text),
+    hasMigrated: (name) => migratedFolders(name).includes(folder),
+    markMigrated: (name) => {
+      const done = migratedFolders(name);
+      if (!done.includes(folder)) prefs.set(pref(name), JSON.stringify([...done, folder]));
+    },
+  };
 }
 
-/** A failed PUT leaves the next run to read both copies again before repairing the difference. */
-export async function uploadPositionCopies(
-  client: PositionsClient, copies: PositionFileCopy[], text: string, hasItems: boolean,
-): Promise<boolean> {
-  let uploaded = false;
-  for (const copy of copies) {
-    if (copy.text === text || (copy.text === null && !hasItems)) continue;
-    await client.upload(copy.name, text);
-    uploaded = true;
+async function downloadCopy(client: PositionsClient, name: string): Promise<PositionFileCopy> {
+  try {
+    return { text: await client.download(name) };
+  } catch (error) {
+    if (error instanceof WebDAVError && error.kind === 'not-found') return { text: null };
+    throw error;
   }
-  return uploaded;
+}
+
+/** Read the legacy name until the merged positions are safely under the current name. */
+export async function openPositionFile(client: PositionsClient, [name, legacyName]: readonly [string, string]) {
+  const migrating = !client.hasMigrated(legacyName);
+  const [current, legacy] = await Promise.all([
+    downloadCopy(client, name),
+    migrating ? downloadCopy(client, legacyName) : null,
+  ]);
+  return {
+    copies: legacy ? [current, legacy] : [current],
+    async commit(text: string, hasItems: boolean): Promise<boolean> {
+      const changed = current.text === null ? hasItems : current.text !== text;
+      if (changed) await client.upload(name, text);
+      if (migrating) client.markMigrated(legacyName);
+      return changed;
+    },
+  };
 }

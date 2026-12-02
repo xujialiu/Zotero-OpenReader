@@ -1,5 +1,5 @@
 import { createSingleFlight } from '../core/single-flight';
-import { downloadPositionCopies, uploadPositionCopies } from './position-file-copies';
+import { openPositionFile, type PositionsClient } from './position-file-copies';
 import {
   entryOf,
   mergeSharedPositions,
@@ -39,16 +39,11 @@ import {
 
 export const SHARED_SYNC_RETRY_MS = 60_000;
 
-export interface SharedPositionsClient {
-  download(name: string): Promise<string>;
-  upload(name: string, text: string): Promise<void>;
-}
-
 export interface SharedTransportDeps {
   /** The webdav.syncPositions switch, read per sync so the checkbox applies at once. */
   enabled(): boolean;
   /** A client for the settings as they are now; throws WebDAVError('config') for an unusable URL. */
-  client(): SharedPositionsClient;
+  client(): PositionsClient;
   /** Every item this machine holds a position for. */
   local(): SharedItem[];
   /** Offer one usable item; true when this machine holds the document, the item is strictly newer, and it was taken. */
@@ -152,11 +147,10 @@ export function createSharedTransport(deps: SharedTransportDeps): SharedTranspor
         prepared ??= deps.prepare().catch((e) => report(e));
         await prepared;
       }
-      const client = deps.client();
-      const copies = await downloadPositionCopies(client, SHARED_POSITIONS_FILENAMES);
+      const file = await openPositionFile(deps.client(), SHARED_POSITIONS_FILENAMES);
       const entries: SharedEntry[] = [];
       let droppedNow = 0;
-      for (const copy of copies) {
+      for (const copy of file.copies) {
         if (copy.text === null) continue;
         try {
           const parsed = parseSharedPositions(copy.text);
@@ -186,7 +180,7 @@ export function createSharedTransport(deps: SharedTransportDeps): SharedTranspor
         if (deps.adopt(entry.usable)) adopted++;
       }
       const text = serializeSharedPositions(merged);
-      const uploaded = await uploadPositionCopies(client, copies, text, merged.length > 0);
+      const uploaded = await file.commit(text, merged.length > 0);
       remoteItems = remote.length;
       carried = carriedNow;
       dropped = droppedNow;

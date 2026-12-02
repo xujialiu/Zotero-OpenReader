@@ -381,7 +381,7 @@ describe('a voice list that lands after its tab closed (issue #165)', () => {
 
 describe('a pause sends both positions files up at once (issue #161)', () => {
   const FOLDER = 'https://dav.test/positions/';
-  const FILES = ['zotero-openreader-positions.json', 'zotero-tts-positions.json', 'openreader-positions.json', 'xujialiu-positions.json'];
+  const FILES = ['zotero-openreader-positions.json', 'openreader-positions.json'];
 
   /** A WebDAV folder in memory: GET answers what the last PUT left, or 404; every request is logged with the clock. */
   function davFolder() {
@@ -562,7 +562,7 @@ describe('the shutdown with a WebDAV folder that stops answering (issue #219)', 
 
   it('lets go within one bound at the default switches, both positions files asked for at once', async () => {
     const { heldFor, hung } = await shutdownAgainstHangingFolder({ 'extensions.zotero.zotero-tts.webdav.syncPositions': true });
-    expect(hung.sort()).toEqual(['openreader-positions.json', 'xujialiu-positions.json', 'zotero-openreader-positions.json', 'zotero-tts-positions.json']);
+    expect(hung.sort()).toEqual(['openreader-positions.json', 'zotero-openreader-positions.json']);
     expect(heldFor).toBeLessThanOrEqual(SYNC_SHUTDOWN_TIMEOUT_MS + 1000);
   });
 
@@ -571,7 +571,7 @@ describe('the shutdown with a WebDAV folder that stops answering (issue #219)', 
       'extensions.zotero.zotero-tts.webdav.syncPositions': true,
       'extensions.zotero.zotero-tts.webdav.syncSettings': true,
     });
-    expect(hung.sort()).toEqual(['openreader-positions.json', 'xujialiu-positions.json', 'zotero-openreader-positions.json', 'zotero-tts-positions.json', 'zotero-tts-shared-settings.json']);
+    expect(hung.sort()).toEqual(['openreader-positions.json', 'zotero-openreader-positions.json', 'zotero-tts-shared-settings.json']);
     expect(heldFor).toBeLessThanOrEqual(SYNC_SHUTDOWN_TIMEOUT_MS + 1000);
   });
 });
@@ -609,6 +609,82 @@ describe('diagnostics.sharedSettings() on a file an older copy wrote (issue #203
   });
 });
 
+describe('legacy position filenames (#263)', () => {
+  it('merges into existing files once per folder and remembers completion across restart', async () => {
+    let folder = 'https://dav.test/retirement/';
+    const desktop = 'zotero-openreader-positions.json';
+    const shared = 'openreader-positions.json';
+    const oldDesktop = 'zotero-tts-positions.json';
+    const oldShared = 'xujialiu-positions.json';
+    const pdf = { lib: 1, key: 'PDF00001', pos: { pageIndex: 7, rects: [[1, 2, 1, 2]] }, ts: 3000 };
+    const snapshot = { lib: 1, key: 'HTML0001', pos: { value: 'body > p' }, ts: 2000 };
+    const epub = {
+      id: `sha256:${'c'.repeat(64)}`, format: 'epub', publicationId: null, locator: 'epubcfi(/6/4!/4/2)',
+      anchor: { exact: 'The phone’s sentence.', prefix: '', suffix: '' }, stamp: { at: 3000, device: 'phone' },
+    };
+    const desktopText = (items: unknown[]) => JSON.stringify({ format: 'zotero-tts-positions', version: 1, items });
+    const sharedText = (items: unknown[]) => JSON.stringify({ format: 'xujialiu-positions', version: 1, items });
+    const files = new Map([
+      [desktop, desktopText([snapshot, { ...pdf, ts: 1000 }])], [oldDesktop, desktopText([pdf])],
+      [shared, sharedText([{ ...epub, stamp: { at: 1000, device: 'desktop' } }])], [oldShared, sharedText([epub])],
+    ]);
+    const requests: string[] = [];
+    const folderPref = 'extensions.zotero.zotero-tts.webdav.url';
+    const previousFetch = globalThis.fetch;
+    vi.useFakeTimers();
+    globalThis.fetch = (async (target: string, init: { method: string; body?: string }) => {
+      const name = target.slice(folder.length);
+      requests.push(`${init.method} ${name}`);
+      if (init.method === 'PUT') {
+        files.set(name, init.body ?? '');
+        return new Response(null, { status: 201 });
+      }
+      const body = files.get(name);
+      return body === undefined ? new Response(null, { status: 404 }) : new Response(body);
+    }) as never;
+    try {
+      const { prefs } = await start([], { prefs: {
+        [folderPref]: folder,
+        'extensions.zotero.zotero-tts.webdav.syncPositions': true,
+      } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(requests.sort()).toEqual([`GET ${desktop}`, `GET ${shared}`, `GET ${oldDesktop}`, `GET ${oldShared}`, `PUT ${desktop}`, `PUT ${shared}`].sort());
+      expect(files.get(desktop)).toBe(desktopText([snapshot, pdf]));
+      expect(files.get(shared)).toBe(sharedText([epub]));
+      expect(files.get(oldDesktop)).toBe(desktopText([pdf]));
+      expect(files.get(oldShared)).toBe(sharedText([epub]));
+
+      await running.shutdown(ADDON_UPGRADE);
+      running = null;
+      requests.length = 0;
+      files.set(oldDesktop, desktopText([{ ...pdf, ts: 9000 }]));
+      files.set(oldShared, sharedText([{ ...epub, stamp: { at: 9000, device: 'phone' } }]));
+      const restarted = await start([], { prefs: { ...Object.fromEntries(prefs), [folderPref]: folder.slice(0, -1) } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(requests.sort()).toEqual([`GET ${desktop}`, `GET ${shared}`].sort());
+      expect(files.get(desktop)).toBe(desktopText([snapshot, pdf]));
+      expect(files.get(shared)).toBe(sharedText([epub]));
+
+      await running.shutdown(ADDON_UPGRADE);
+      running = null;
+      requests.length = 0;
+      folder = 'https://dav.test/another-folder/';
+      files.delete(desktop);
+      files.delete(shared);
+      await start([], { prefs: { ...Object.fromEntries(restarted.prefs), [folderPref]: folder } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(requests.sort()).toEqual([`GET ${desktop}`, `GET ${shared}`, `GET ${oldDesktop}`, `GET ${oldShared}`, `PUT ${desktop}`, `PUT ${shared}`].sort());
+      expect(files.get(desktop)).toBe(desktopText([{ ...pdf, ts: 9000 }]));
+      expect(files.get(shared)).toBe(sharedText([{ ...epub, stamp: { at: 9000, device: 'phone' } }]));
+    } finally {
+      await running?.shutdown(ADDON_UPGRADE);
+      running = null;
+      globalThis.fetch = previousFetch;
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('the positions sync across a group library numbered per computer, and the pane’s line (issues #187, #207)', () => {
   const FOLDER = 'https://dav.test/positions/';
   const KEY = 'K0LABPDF';
@@ -627,7 +703,7 @@ describe('the positions sync across a group library numbered per computer, and t
   function serve(files: Map<string, string>) {
     globalThis.fetch = (async (target: string, init: { method: string; body?: string }) => {
       const name = target.slice(FOLDER.length);
-      if (slowSharedFile && name === 'xujialiu-positions.json') await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (slowSharedFile && name === 'openreader-positions.json') await new Promise((resolve) => setTimeout(resolve, 1000));
       if (init.method === 'PUT') {
         files.set(name, init.body ?? '');
         return new Response(null, { status: 201 });
@@ -693,7 +769,7 @@ describe('the positions sync across a group library numbered per computer, and t
     await vi.advanceTimersByTimeAsync(5000);
     expect(JSON.parse(running.diagnostics.positionSync()).shared.transport.lastOutcome).toBe('ok');
     // The phone's app writes a version this build cannot read; then the owner opens the pane
-    files.set('xujialiu-positions.json', JSON.stringify({ format: 'xujialiu-positions', version: 2, items: [] }));
+    files.set('openreader-positions.json', JSON.stringify({ format: 'xujialiu-positions', version: 2, items: [] }));
     const line = { textContent: '', hidden: true as boolean | string | undefined };
     running.prefsPane.onPaneLoad(stub({ getElementById: (id: string) => (id === 'ztts-sync-positions-status' ? line : anything()) }));
     await vi.advanceTimersByTimeAsync(500);

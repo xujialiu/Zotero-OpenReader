@@ -1,5 +1,5 @@
 import { createSingleFlight } from '../core/single-flight';
-import { downloadPositionCopies, uploadPositionCopies } from './position-file-copies';
+import { openPositionFile, type PositionsClient } from './position-file-copies';
 import { mergePositions, parsePositions, POSITIONS_FILENAMES, PositionsFileError, serializePositions } from './position-file';
 import type { PositionEntry } from './read-aloud-position';
 
@@ -50,12 +50,6 @@ export const SYNC_RETRY_MS = 60_000;
 
 /** The switch's pref as Zotero.Prefs.registerObserver wants it: relative to `extensions.zotero.`. */
 export const SYNC_POSITIONS_OBSERVER = 'zotero-tts.webdav.syncPositions';
-
-/** The slice of core/webdav's client the transport drives. */
-export interface PositionsClient {
-  download(name: string): Promise<string>;
-  upload(name: string, text: string): Promise<void>;
-}
 
 /**
  * This computer's libraries, as far as finding an entry's attachment needs
@@ -207,10 +201,9 @@ export function createPositionTransport(deps: PositionTransportDeps): PositionTr
       return;
     }
     try {
-      const client = deps.client();
-      const copies = await downloadPositionCopies(client, POSITIONS_FILENAMES);
+      const file = await openPositionFile(deps.client(), POSITIONS_FILENAMES);
       const entries: PositionEntry[] = [];
-      for (const copy of copies) {
+      for (const copy of file.copies) {
         if (copy.text === null) continue;
         try {
           for (const entry of parsePositions(copy.text)) entries.push(entry);
@@ -257,7 +250,7 @@ export function createPositionTransport(deps: PositionTransportDeps): PositionTr
         }
       }
       const text = serializePositions(merged);
-      const uploaded = await uploadPositionCopies(client, copies, text, merged.length > 0);
+      const uploaded = await file.commit(text, merged.length > 0);
       remoteEntries = remote.length;
       adoptedCount = adopted;
       remappedCount = remapped;

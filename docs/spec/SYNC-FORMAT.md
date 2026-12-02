@@ -26,27 +26,29 @@ reader opens — and a device adopts items only for the documents it has named.
 
 ### Position filenames during the transition
 
-Each table row is a separate format. Starting with plugin 1.17.3 and the
-corresponding OpenReader compatibility release, a writer reads both names
-for its format before adopting or writing anything. With equal timestamps
-the local item wins, then the item under the new name. Otherwise the newest
-position for each document wins. Copying between names preserves timestamps.
-Both names receive the same canonical bytes. Only differing copies need a
-PUT. An absent copy needs no PUT for an empty union.
+Each row is a separate format. The compatibility builds (plugin 1.17.3
+and OpenReader 1.0.8 onward, until retirement) read both names and write
+the merged data to each differing copy. OpenReader reads only the shared
+pair. With equal timestamps the local item wins, then the item under the
+new name. Otherwise the newest position for each document wins. Merging
+preserves timestamps and applies desktop attachment tombstones as usual.
 
-A missing name (HTTP 404) is ordinary. If either GET fails for another
-reason, or either copy requires a newer reader, do not write the pair.
-Malformed data follows section 2.2. If one PUT succeeds and the other
-fails, the next run reads both again. OpenReader reads only the shared
-pair. On the desktop the same tombstone filters the merged attachment rows
-before either copy is written.
+For retirement, Zotero-OpenReader writes only the new names (#263). On
+the first sync for each WebDAV folder and account, it still reads and
+merges both names for each format, even if the new file already exists
+or the user skipped the compatibility release. HTTP 404 counts as a
+missing file. Any other read failure or a newer format prevents that
+format's write and leaves its migration pending. Malformed data follows
+section 2.2. The plugin records completion for each format locally after
+any required upload succeeds. An interrupted sync reads both names again
+on retry. After completion, that profile reads only the new names.
 
-Once mixed-version compatibility has shipped and been verified, a later
-release may finish the rename. On each device, merge the old names one
-last time per folder, even when the new files exist. Mark this complete
-only after success. Later syncs use only the new names. Leave old files
-on the server. Subsequent old-client writes no longer reach these devices.
-See Zotero-OpenReader #263 and OpenReader #379.
+The old files stay on the server. Update all devices that share reading
+positions. Once no compatibility build is syncing both names in a
+folder, new positions from a device using only an old name stop reaching
+upgraded devices after their final merge. Previously exported desktop
+position files can still be imported. OpenReader tracks its retirement
+in xujialiu/OpenReader#379.
 
 ## 2. Rules every shared file follows
 
@@ -81,8 +83,9 @@ file, and its next upload replaces it. This is safe because every device holds
 its own items locally, so an overwrite loses at most the items of a device that
 has not synced since, and that device's next sync puts them back.
 
-A file whose shape is right but whose `version` is too high is **not**
-malformed; section 2.1 applies.
+The two positions files follow section 2.1 as soon as the reader
+recognizes a higher `version`, before it checks the version-specific
+shape.
 
 ### 2.3 Canonical serialisation
 
@@ -415,3 +418,6 @@ playing nothing moves.
 
 - **2026-11-22** — section 1 defines the two-step filename transition. Both
   position formats, their version numbers and their merge keys stay in use.
+- **2026-12-02** — Zotero-OpenReader #263 completes the filename transition
+  on the desktop with a final merge per folder. Both wire formats and the
+  desktop import format stay in use.

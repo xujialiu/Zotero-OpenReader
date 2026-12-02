@@ -178,7 +178,7 @@ counts, not complete rows, so byte equality of every pre-existing native
 row could not be established. The kit records that limit and rejects the
 unsafe restoration sequence; future runs require complete row snapshots.
 
-### WebDAV filename transition (#128)
+### WebDAV filename transition (#128, compatibility builds)
 
 Use a session-owned loopback WebDAV server with a request log, following
 the isolation and restoration procedure in the WebDAV shutdown case. Start
@@ -192,3 +192,34 @@ old name, then only the new one, syncing after each. Check each change
 reaches its peer. Run again without changes and confirm no position PUT.
 Restore the server and local baselines. Partial PUT recovery, failed GETs
 and unsupported versions are covered by the transport unit tests.
+
+### Legacy filename retirement (#263)
+
+Run the baseline with WebDAV and automatic settings operations off.
+Use the session-owned loopback server from the filename transition case,
+with two separate folder paths and a request log. Seed synthetic entries
+that have no matching local attachments. The plugin should carry those
+entries to the new files without adopting them. Never use a personal
+WebDAV folder.
+
+1. **Upgrade and merge.** Give the desktop file pair different PDF and
+   snapshot positions, and the shared pair different EPUB positions.
+   Include an entry with a newer timestamp under an old name. Install
+   the candidate with sync still off and point it at the first folder.
+   Enable position sync. Expect GET for all four names, PUT for only the
+   two current names, and identical bytes under the legacy names. Check
+   the merged entries and original timestamps in the current files.
+2. **Resume after an interruption.** In the second folder, allow both
+   reads but fail one current-name PUT in the first sync. Expect that
+   transport's `lastOutcome` to be `error` and the other transport's to
+   be `ok` in `diagnostics.positionSync()`. Change the legacy source of
+   the failed format and let the retry succeed. Expect both reads for
+   that format, only the current-name read for the completed format, and
+   the latest legacy entry with its original timestamp in the retried
+   upload. Confirm that neither old file was written by the plugin.
+3. **Remember completion.** Change a legacy entry again without editing
+   the current files, then reload the plugin and trigger position sync.
+   Expect only current-name GETs and zero position PUTs. Return to the
+   first folder and verify the same. Disable sync before restoring the
+   test configuration. Confirm the original settings and local position
+   baseline, then stop the loopback server.
