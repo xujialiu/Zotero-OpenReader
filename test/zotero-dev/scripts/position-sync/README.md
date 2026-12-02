@@ -18,6 +18,7 @@ and cleanup.
 | `12-close-verify.js` | 6.14: after B closes, its final position is correct and stable in memory and both files. This does not prove the close capture ran only once | `params.documentId`; `state.fixture`, live `state.readerC`, copied `state.finalB` (`pos`, `sentence`); B closed through the real tab-close path | 2026-10-18 |
 | `13-skip-reopen.js` | 6.15: a backward skip records, stays stable, beats the previous stamp; closing C does not freeze A; a newly reopened reader records | `state.fixture`, paused `state.readerA`, idle `state.readerC`, copied `state.finalB`; no other speaker | 2026-10-18 |
 | `14-filenames.js` | #128: legacy-only, divergent union, legacy→new, new→legacy, unchanged pass for desktop and shared pairs; verifies full canonical bytes, stamps, GET/PUT status, server-only snapshot carry and local non-adoption | `params.stubFilesDir`, `params.stubLog`, `params.loopbackURL` | 2026-11-22, r4 |
+| `263-server.mjs` | #263: two isolated WebDAV folders with a request log and an injectable failure for the current desktop filename | `--state-dir <empty scratch directory>` | 2026-12-02 |
 
 ## Prerequisites and permitted changes
 
@@ -65,6 +66,15 @@ For #128, turn the folder and position switch off on loopback, remove only the
 four synthetic files, verify the stub directory is empty, check the dedicated
 URL locally with switches off, then restore the original URL and flags. The
 shared server-only item is carried through the merge but is never adopted.
+
+For #263, run `node 263-server.mjs --state-dir <empty scratch directory>`
+and use `/dav/folder-one/` and `/dav/folder-two/` on its loopback port.
+Set `/__control/folder-two/PUT?fail=1` to reject the current desktop
+file's PUT, then call it with `fail=0` and wait out the 60-second retry
+window before enabling position sync again. `/__control/status` records
+rejected PUT counts. Use a disposable profile and suspend sync before
+switching folders. Restore the original settings with sync off, remove
+only the synthetic files, then stop the server and close the profile.
 
 ## Limits and rejected attempts
 

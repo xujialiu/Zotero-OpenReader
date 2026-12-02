@@ -196,7 +196,7 @@ and unsupported versions are covered by the transport unit tests.
 ### Legacy filename retirement (#263)
 
 Run the baseline with WebDAV and automatic settings operations off.
-Use the session-owned loopback server from the filename transition case,
+Use the [session-owned loopback server](../scripts/position-sync/263-server.mjs)
 with two separate folder paths and a request log. Seed synthetic entries
 that have no matching local attachments. The plugin should carry those
 entries to the new files without adopting them. Never use a personal
@@ -206,9 +206,10 @@ WebDAV folder.
    snapshot positions, and the shared pair different EPUB positions.
    Include an entry with a newer timestamp under an old name. Install
    the candidate with sync still off and point it at the first folder.
-   Enable position sync. Expect GET for all four names, PUT for only the
-   two current names, and identical bytes under the legacy names. Check
-   the merged entries and original timestamps in the current files.
+   Enable position sync. Expect GET for all four names and PUT for only
+   the two current names. Compare each legacy file with its own bytes
+   before the sync. Check the merged entries and original timestamps in
+   the current files.
 2. **Resume after an interruption.** In the second folder, allow both
    reads but fail one current-name PUT in the first sync. Expect that
    transport's `lastOutcome` to be `error` and the other transport's to
