@@ -8,7 +8,7 @@
  * on a forgotten state (`setPositionLocked`, 53430-53433).
  */
 import { autoScrollMode, readingLine } from '../core/settings';
-import { followTarget, lineInputs, lineWords, RETARGET_MS, type Box, type LineWords, type SentenceInViewDeps } from './sentence-in-view';
+import { followTarget, lineInputs, lineWords, sameLine, RETARGET_MS, type Box, type LineWords, type SentenceInViewDeps } from './sentence-in-view';
 import { createFollowIntents, type FollowIntent } from './follow-intent';
 
 /** Which DOM view a record follows, for the diagnostics. */
@@ -23,6 +23,8 @@ interface Owned {
   last: { at: number; top?: number; left?: number; reason: string } | null;
   /** Scroll at every line (#157): the regime the sentence was last placed in, the line placed last, and what it had to follow. */
   regime: 'line' | 'sentence' | null; placedLine: Box | null; words: LineWords | null;
+  /** Last word placed in an element scroller; its viewport coordinates move during scrolling. */
+  placedWordSelector?: any;
   navigating: number; undo: Array<() => void>;
 }
 
@@ -167,8 +169,20 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
     } else if (!r.view.flowMode && root.scrollHeight <= height + 1 && root.scrollWidth <= width + 1) {
       // A web page that scrolls inside an element of its own: a window scroll
       // cannot reach it, Zotero's navigation can (issue #188)
-      if (r.force || ((entered || changedMode) && (mode !== 'outside' || outside(whole)))) {
-        navigate(r, selector, 'center');
+      let target = null;
+      if (lines?.words === 'word' && wordLine) {
+        const previous = !entered && !reset && r.placedWordSelector
+          ? rects(r.view.toDisplayedRange(r.placedWordSelector))[0] : null;
+        if (!previous || !sameLine(previous, wordLine)) {
+          target = wordSelector;
+          r.placedWordSelector = wordSelector;
+        }
+      } else {
+        r.placedWordSelector = null;
+        if (r.force || (fresh && (mode !== 'outside' || outside(whole)))) target = selector;
+      }
+      if (target) {
+        navigate(r, target, 'center');
         r.last = { at: deps.now?.() ?? Date.now(), reason: 'element' };
       }
     } else {

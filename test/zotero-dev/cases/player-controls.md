@@ -75,6 +75,14 @@ Do not start or resume owner playback.
   overflows the viewport; closing a menu restores the proper expanded/collapsed
   frame without moving the panel. Tiny viewports may constrain the choices.
 
+- **Keyboard focus across refreshes (#289).** Focus the second Provider
+  option and keep the menu open across a remaining-time update. Confirm
+  the active element is still that option, then press Enter and verify
+  the Provider value delivered to the host. In the voice list, focus a
+  favorite button and refresh with the voice in a new sort position.
+  Focus follows that voice’s favorite button. Restore the original
+  Provider, voice and favorites.
+
 ## 3. Floating navigation and speed
 
 - Four independent buttons in native order around Play/Pause: previous

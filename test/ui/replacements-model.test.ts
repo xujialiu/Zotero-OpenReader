@@ -63,6 +63,19 @@ describe('the replacements table (issue #237)', () => {
     expect(model.duplicate(row('il'), 'global')).toBeNull();
   });
 
+  it.each([
+    ['İ', 'i\u0307', false],
+    ['Σ', 'ς', true],
+    ['k.', 'K.', true],
+    ['k.', 'kx', false],
+  ] as const)('checks %s and %s with speech’s Unicode case folding', (first, second, equivalent) => {
+    const a = row(first, 'one', { matchCase: false });
+    const b = row(second, 'two', { matchCase: false });
+    const model = createReplacementsModel({ document: [a], global: [b] });
+    expect(model.duplicate(b, 'document')).toBe(equivalent ? 0 : null);
+    expect(model.overridden(1)).toBe(equivalent);
+  });
+
   it('hands back both lists, and says which changed', () => {
     const model = createReplacementsModel({ document: [row('A')], global: [row('C')] });
     expect(model.changed()).toEqual({ document: false, global: false });

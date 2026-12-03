@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createPdfFootnotes } from '../../src/read-aloud/pdf-footnotes';
 
-function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolean; ligature?: boolean } = {}) {
+function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolean; ligature?: boolean; twoDigitTargetX?: number } = {}) {
   const pagesBehindWrappers = new WeakMap<object, object>();
   const rect = (x: number, y: number) => [x, y, x + 4, y + 8];
   const digit = rect(50, 100), body = rect(10, 20);
   const points = [[rect(10, 100), digit], [body, rect(14, 20)], [rect(10, 200)]];
   const texts = ['44', options.ligature ? '4fi' : '4N', 'A'];
+  if (options.twoDigitTargetX !== undefined) {
+    texts[0] = 'A12';
+    texts[1] = '12N';
+    points[0] = [rect(10, 100), digit, rect(54, 100)];
+    points[1] = [body, rect(16, 20), rect(20, 20)];
+  }
+  const label = options.twoDigitTargetX !== undefined ? '12' : '4';
   const segments = texts.map((text, index) => ({ text, sourcePosition: { pageIndex: index, rects: points[index] },
     position: { start: [index, 0, 0], end: [index, 0, text.length] } }));
   const collection = { segments, getWordTextSpans: (seg: typeof segments[0], at: number) => [segments.indexOf(seg), at] };
@@ -14,7 +21,7 @@ function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolea
   const load = vi.fn(async (num: number) => {
     const p = num - 1;
     const page = {
-      getAnnotations: async () => p === 0 ? [{ subtype: 'Link', dest: 'Hfootnote.1', rect: digit }] : [],
+      getAnnotations: async () => p === 0 ? [{ subtype: 'Link', dest: 'Hfootnote.1', rect: options.twoDigitTargetX !== undefined ? [50, 100, 58, 108] : digit }] : [],
       getStructTree: async () => p === 1 && options.tagged ? { role: 'Note', children: [{ type: 'content', id: 'note' }] } : null,
       getTextContent: async () => ({ items: [
         { type: 'beginMarkedContentProps', id: 'note' },
@@ -28,9 +35,9 @@ function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolea
     return wrapper;
   });
   const content = texts.map((t, i) => ({ type: 'paragraph', flowClass: i === 1 ? 'auxiliary' : 'body',
-    anchor: { pageRects: [[i, 10, 20, 18, 28]] }, content: [{ text: t[0], style: { sup: true } }, { text: t.slice(1) }] }));
+    anchor: { pageRects: [[i, 10, 20, 18, 28]] }, content: [{ text: i === 1 ? label : t[0], style: { sup: true } }, { text: t.slice(i === 1 ? label.length : 1) }] }));
   const doc = { numPages: 3, getPage: load, getMetadata: async () => ({ hasStructTree: !!options.tagged }),
-    getDestination: async () => options.broken ? null : [1, { name: 'XYZ' }, 11, 28, null] };
+    getDestination: async () => options.broken ? null : [1, { name: 'XYZ' }, options.twoDigitTargetX ?? 11, 28, null] };
   const changed = vi.fn();
   const tasks: Array<() => void> = [];
   const create = (markers: boolean, notes: boolean) => createPdfFootnotes({ pdf: doc, collection, mapper, content,
@@ -66,6 +73,15 @@ describe('PDF footnote evidence', () => {
     await checks.prepare(0);
     expect(checks.omitted(1)).toBe(true);
     expect(f.changed).toHaveBeenCalled();
+  });
+
+  it.each([[10, true], [16, true], [26, false]] as const)('checks the printed label at x=%d', async (x, omitted) => {
+    const f = fixture({ twoDigitTargetX: x });
+    const checks = f.create(true, true);
+    await checks.prepare(0);
+    await checks.prepare(1);
+    expect(f.segments[0]).toMatchObject({ openReaderFootnotes: { markers: [1, 2] } });
+    expect(checks.omitted(1)).toBe(omitted);
   });
 
   it('keeps untagged small print when the link has no destination', async () => {

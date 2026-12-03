@@ -86,8 +86,13 @@ export function createPdfFootnotes(options: Options) {
           || !start || start[start.length - 2] !== 0 || start[start.length - 1] !== 0) continue;
         const label = block.content?.[0];
         if (!label?.style?.sup || label.text?.normalize('NFKC') !== link.label || !seg.text.startsWith(label.text)) continue;
-        const rect = charRect(seg, label.text.length - 1, page);
-        if (rect && atDestination(rect, link.target!)) candidates.add(block);
+        for (let at = 0; at < label.text.length; at++) {
+          const rect = charRect(seg, at, page);
+          if (rect && atDestination(rect, link.target!)) {
+            candidates.add(block);
+            break;
+          }
+        }
       }
       if (candidates.size === 1) blocks.add(candidates.values().next().value);
     }

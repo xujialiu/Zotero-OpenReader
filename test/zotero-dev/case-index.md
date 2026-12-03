@@ -38,6 +38,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Fish English voices under their regions (issue #91, beta5)](cases/fish-english-regions.md)
 - [3h. Fish cloud short-text language hints (issue #98)](cases/fish-language-hints.md)
 - [Kokoro word timestamps on rewritten words](cases/kokoro-word-alignment.md) — 3.24, 3.25
+- [Thai word timestamps without spaces](cases/thai-word-timestamps.md)
 
 ## Voices
 

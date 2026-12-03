@@ -185,6 +185,8 @@ function openPicker(button, key) {
   const list = document.createElement('div'); list.className = 'option-list'; popover.append(list);
   function update() {
     const scrollTop = list.scrollTop;
+    const focused = list.contains(document.activeElement) ? document.activeElement : null;
+    let nextFocus = null;
     list.replaceChildren();
     const favorites = new Set(state.favorites);
     let values = [...choices(key)];
@@ -197,6 +199,8 @@ function openPicker(button, key) {
         const heart = document.createElement('button'); const favorite = favorites.has(value.value);
         heart.className = 'favorite-heart' + (favorite ? ' favorite' : ''); heart.textContent = favorite ? '♥' : '♡';
         heart.setAttribute('aria-pressed', String(favorite)); heart.setAttribute('aria-label', `${text(favorite ? 'unfavorite' : 'favorite')} ${value.label}`);
+        heart.dataset.value = value.value;
+        if (focused?.dataset.value === value.value && focused.classList.contains('favorite-heart')) nextFocus = heart;
         heart.onclick = () => send('favorite', value.value); row.append(heart);
       }
       const option = document.createElement('button'); option.className = 'option' + (state[key] === value.value ? ' chosen' : '');
@@ -211,10 +215,13 @@ function openPicker(button, key) {
         if (key !== 'voice' && value.value !== state[key]) followUp = Date.now();
         send(key, value.value); button.focus({ preventScroll: true });
       };
+      option.dataset.value = value.value;
+      if (focused?.dataset.value === value.value && focused.classList.contains('option')) nextFocus = option;
       row.append(option); list.append(row);
     }
     if (!values.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = text('empty'); list.append(empty); }
     place(); list.scrollTop = scrollTop;
+    if (focused) (nextFocus || search || list.querySelector('button') || button).focus({ preventScroll: true });
   }
   refreshPopover = update; if (search) search.oninput = () => { list.scrollTop = 0; update(); }; update();
   (search || list.querySelector('button'))?.focus({ preventScroll: true });

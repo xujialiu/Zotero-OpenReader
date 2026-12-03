@@ -55,3 +55,11 @@ run. Remove files and items imported for the case.
    Next paragraph lands on “Last body sentence.” Repeat while paused
    and compare the source index and paused state. Neither run reads the
    note. Use only the fixture and erase it after the check.
+8. **Named link to the first of two digits (#299).** Generate the PDF
+   with `make_fixture.py --two-digit-output <path>`. Inspect the page 3
+   link and the raised label `12` on page 2. After both pages have been
+   inspected, enable note skipping and verify that the complete
+   “Supporting information for the later claim.” note is omitted.
+   With skipping off the note remains readable. The host regression
+   also checks a destination beyond the label. Restore both switches
+   and remove the fixture.

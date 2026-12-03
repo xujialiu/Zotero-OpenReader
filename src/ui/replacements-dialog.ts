@@ -294,7 +294,12 @@ function initRow(win: any, model: ReplacementsModel, draft: RowDraft, accept: (r
   initHelpTips(doc);
 
   const current = (): { row: Replacement; scope: ReplacementScope } => ({
-    row: { text: String(text.value).trim(), readAs: String(readAs.value), mode: (MODES.find((m) => m === mode.value) ?? 'exact'), matchCase: !!matchCase.checked },
+    row: {
+      text: mode.value === 'regex' ? String(text.value) : String(text.value).trim(),
+      readAs: String(readAs.value),
+      mode: mode.value === 'regex' ? 'regex' : 'exact',
+      matchCase: !!matchCase.checked,
+    },
     scope: model.mode === 'document' && scope.value === 'document' ? 'document' : 'global',
   });
   const problem = (): string | null => {

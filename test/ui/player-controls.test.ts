@@ -157,7 +157,7 @@ function loadPlayer(layout: 'top' | 'A') {
     (option.onclick as () => void)();
   };
   const openPicker = (key: 'provider' | 'locale' | 'voice') => (pickers[['provider', 'locale', 'voice'].indexOf(key)].onclick as () => void)();
-  return { sandbox, body, heights, fire, update, pick, openPicker, mode: fixed.get('.mode')!, play: fixed.get('.play')!, replacements: fixed.get('.replacements')!,
+  return { sandbox, body, heights, fire, update, pick, openPicker, focus, mode: fixed.get('.mode')!, play: fixed.get('.play')!, replacements: fixed.get('.replacements')!,
     status: fixed.get('.status-button')!, openVoiceList, clickInTheView,
     isOpen: () => !!popover(), menu: () => popover()?.getAttribute('aria-label') ?? null };
 }
@@ -303,4 +303,25 @@ it('shows partial automatic follow as mixed and clicks back to automatic', () =>
   expect(player.mode.getAttribute('aria-pressed')).toBe('mixed');
   (player.mode.onclick as () => void)();
   expect(command).toHaveBeenCalledWith('automatic', true);
+});
+
+it('keeps keyboard focus on the same choice or favorite across Player updates', () => {
+  const player = loadPlayer('top');
+  const providers = [{ value: 'local', label: 'Local' }, { value: 'system', label: 'System' }];
+  const state = { providers, provider: 'local', locales: [], voices: providers, favorites: [], remaining: [{ text: '5 min' }] };
+  player.update(state);
+  player.openPicker('provider');
+  player.body.querySelectorAll('.option')[1].focus();
+  const send = vi.fn();
+  player.sandbox.zttsCommand = send;
+  player.update({ ...state, remaining: [{ text: '4 min' }] });
+  const focused = player.focus.active!;
+  expect(player.body.contains(focused)).toBe(true);
+  (focused.onclick as () => void)();
+  expect(send).toHaveBeenCalledWith('provider', 'system');
+
+  player.openPicker('voice');
+  player.body.querySelectorAll('.favorite-heart')[1].focus();
+  player.update({ ...state, favorites: ['system'] });
+  expect(player.focus.active).toBe(player.body.querySelectorAll('.favorite-heart')[0]);
 });

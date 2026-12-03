@@ -168,3 +168,14 @@ An unchanged offset proves stillness only when the next target is elsewhere.
    the following pane. Record any fixture or input limitation explicitly.
 6. Close fixtures, restore the exact baseline and review new errors under
    the usual isolation. Visual animation comfort remains a human judgment.
+
+## 9. Line following inside a snapshot element (#301)
+
+1. Use a snapshot with a viewport-sized document and a scrollable
+   article containing one sentence taller than the viewport. In A,
+   select Scroll at every line and show genuinely timed words. Record
+   the article offset and the current word rectangle for two words on
+   one line, then for a word on a later line. Expect one placement per
+   line, the later word in view, and no root scroll. In M the same word
+   changes leave the article still. Remove the fixture and restore the
+   Follow and highlight settings.

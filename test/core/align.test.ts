@@ -58,6 +58,18 @@ describe('alignWordsToText', () => {
     ]);
   });
 
+  it('keeps all supplied Thai word times and their UTF-16 spans without spaces', () => {
+    const words = ['ฉัน', 'ชอบ', 'อ่าน', 'หนังสือ'].map((text, start) => ({ text, start, end: start + 0.5 }));
+    const source = words.map(w => w.text).join('');
+    const report = alignWords(words, source);
+    expect(report).toEqual({ paired: 4, bridged: 0, dropped: 0, timestamps: [
+      { start: 0, end: 0.5, charStart: 0, charEnd: 3 },
+      { start: 1, end: 1.5, charStart: 3, charEnd: 6 },
+      { start: 2, end: 2.5, charStart: 6, charEnd: 10 },
+      { start: 3, end: 3.5, charStart: 10, charEnd: 17 },
+    ] });
+  });
+
   it('handles Chinese, where words are adjacent with no separators', () => {
     const out = alignWordsToText(
       [

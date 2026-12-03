@@ -115,3 +115,12 @@ Never click the tutorial link: it opens the system browser.
     and Match case on, preview `ﾀｸﾞID` and `ﾏｯﾌﾟID`. Expect `ﾀｸﾞ識別子` and
     `ﾏｯﾌﾟ識別子`. The controls `タグID` and `xID` give `タグ識別子` and `xID`.
     Restore the previous list and its preference's user-value flag.
+16. **Unicode Exact duplicates (#287).** With Match case off, add
+    `İ` and `i̇` in one list. Both save. Across Document and Global
+    replacements the global row stays available. Repeat with `Σ` and
+    `ς`. Expect a duplicate in one list and an overridden row across
+    lists. Restore both lists.
+17. **Literal Regular expression spaces (#288).** Save Text `Fig\.`
+    followed by a space, and Read as `Figure` followed by a space.
+    Reopen the row and verify both terminal spaces. Preview
+    `Fig. 2 and Fig.3` and expect `Figure 2 and Fig.3`. Restore the list.

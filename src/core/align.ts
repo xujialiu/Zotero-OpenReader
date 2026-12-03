@@ -73,6 +73,8 @@ const DIGIT = /\p{Nd}/u;
 const SYMBOL = /\p{S}/u;
 /** Scripts written without spaces between words: every character is a token, so a word is a run of them. */
 const SPACELESS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
+// Thai marks belong to the timed word that contains them. Keep digits in numeric tokens.
+const THAI_LETTER_OR_MARK = /(?=\p{Script=Thai})[\p{L}\p{M}]/u;
 const APOSTROPHE = /['’‘ʼ′]/u;
 
 /**
@@ -116,7 +118,7 @@ export function tokenize(text: string): Token[] {
   for (let c = 0; c < chars.length; c++) {
     const ch = chars[c];
     const next = chars[c + 1] ?? '';
-    if (SPACELESS.test(ch)) {
+    if (SPACELESS.test(ch) || THAI_LETTER_OR_MARK.test(ch)) {
       flush();
       tokens.push({ key: keyOf(ch), start: i, end: i + ch.length });
     } else if (WORD_CHAR.test(ch)) {

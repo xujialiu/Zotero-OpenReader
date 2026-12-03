@@ -112,7 +112,9 @@ export function validateReplacement(row: Replacement): ReplacementProblem | null
 /** Regex operators keep their case even when matching ignores the case of the document text. */
 export function sameReplacement(a: Replacement, b: Replacement): boolean {
   if (a.mode !== b.mode || a.matchCase !== b.matchCase) return false;
-  return a.matchCase || a.mode === 'regex' ? a.text === b.text : a.text.toLocaleLowerCase() === b.text.toLocaleLowerCase();
+  if (a.text === b.text) return true;
+  if (a.matchCase || a.mode === 'regex') return false;
+  return new RegExp(`^${escapeLiteral(a.text)}$`, flags(a, false)).test(b.text);
 }
 
 /** Is a regular-expression row in the list: the list then runs in the worker (ADR 0024). */

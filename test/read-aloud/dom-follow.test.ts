@@ -458,6 +458,21 @@ describe('M on a web snapshot and in Reading Mode (#188)', () => {
     f.module.dispose();
   });
 
+  it('navigates each highlighted line inside the scrolling element, even after the element moves', () => {
+    const f = snapshotFixture();
+    Object.assign(f.view.iframeDocument.documentElement, { scrollHeight: 1000 });
+    f.mode('line');
+    f.module.attach(f.reader);
+    const sentence = f.range('sentence', 100, 1250);
+    f.push(sentence, f.range('first', 100, 120));
+    // Element navigation has scrolled both words on the first line by 80 px.
+    f.range('first', 20, 40);
+    f.push(sentence, f.range('second', 20, 40));
+    f.push(sentence, f.range('later', 1120, 1140));
+    expect(f.nativeNavigate.mock.calls.map(call => call[0])).toEqual(['first', 'later']);
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+  });
+
   it('follows a Reading Mode view, including one switched on after the attach', () => {
     const base = snapshotFixture();
     const sdt = snapshotFixture();
