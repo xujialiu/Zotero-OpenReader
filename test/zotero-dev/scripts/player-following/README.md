@@ -2,6 +2,17 @@
 
 [Case](../../cases/player-following.md) · [Checklist index](../../README.md) · [Runner](../_shared/README.md)
 
+## Issue #301 supplemental run (2026-12-04)
+
+| Script | Checks | Expected / measured | Parameters |
+| --- | --- | --- | --- |
+| `301-snapshot-element.js` | Natural live word following in a real 180-marker internal-scroller snapshot | Snapshot article is the scroller; natural audio must advance before word movement is judged | `snapshotPath` |
+| `301-controlled-active-words.js` | Controlled successive active words delivered to the attached production follower after natural audio clock suspension | Same-line neighbor stable; later offscreen word scrolls inside article; M leaves both article and root fixed | `snapshotPath` |
+
+The controlled supplement imported a real Zotero snapshot, constrained the article to 12rem, and used 26 real Kokoro Provider timings from its Segment. For each selected word, it set the manager's active Segment/timestamp index, called Zotero's `_composeReadAloudStateSnapshot()`, then passed that state to the live view's `setReadAloudState()`. The installed DOM follower and `navigateToSelector` were left intact; no navigation command or follower replacement drove the result.
+
+**2026-12-04 / 1.17.7-beta4 / Zotero 10.0.9: natural audio NOT TESTABLE** because the AudioContext remained suspended at playbackTime 0. The controlled supplement **FAIL**: “This” and “single” shared top 20.85px with `article.scrollTop=0`; later `marker012` began at 548.85px below the 522px article viewport. After 11 deliveries, article scrollTop was still 0 and the word remained below view; root scrollY stayed 0. The follower reported `last.reason="element"`. Clicking the live Player mode control entered M (`following:false`); controlled `marker013` and `marker014` stayed at article scrollTop 0 and root scrollY 0. Cleanup confirmed fixture gone, 0 readers, 0 positions, restored prefs, minimized host.
+
 ## Issue #285 kit (2026-12-02)
 
 | Script | Checks | Expected | Parameters |

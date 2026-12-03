@@ -15,6 +15,7 @@
 | `14-positive-guard.js` | Exercise both buttons for both PDF settings | Dialog names the paused PDF, Cancel keeps the reading, Close and continue writes the setting | `fixturesDir`, clean disposable instance |
 | `15-issue276-ligature-note.js` | Item 6 (#276): use the supplied ligature PDF; compare note speech and counted local synthesis with PDF footnote skipping off/on, plus the ordinary paragraph | PDF.js `fi` glyph count 1; off: `A final note.` speech and one exact-note/`fi` request; on: all 11 non-whitespace units omitted, empty note speech, zero note/`fi` requests; ordinary paragraph remains in the Player and makes one request | `ligaturePdfPath`, `stubBaseURL` |
 | `16-issue277-trailing-tail.js` | Item 7 (#277): Next paragraph from the first body sentence, while playing and paused | Both runs land on `Last body sentence.`; source position/index and pause state recorded; no request contains the tagged note; prefs, fixture and position row restored | `trailingPdfPath`, optional `fixtureTitle` |
+| `17-issue299-two-digit-note.js` | Issue #299: compare a real two-digit PDF note with footnote skipping off/on | Named `Hfootnote.12` from page 3 targets page 2; skip-on marks the note and sends empty speech, skip-off speaks the complete note | `fixturesDir` |
 
 Run the [case](../../cases/pdf-footnotes.md) through the shared kit
 runner. Use the [baseline](../../baseline.md) and
@@ -75,12 +76,20 @@ line or source file. The cleanup loop was changed to retain the item ID before
 closing, then the run was repeated; the final audit still saw the one reader
 open/navigation event. The error ring did not identify the caller.
 
+The first #299 driver revisions passed an invalid cross-compartment `cloneInto`
+target while collecting PDF text and produced harness errors. The corrected
+driver reads the PDF.js text-layer interface in its owning realm; the final
+on/off comparison passed. The session error ring still contained dead-object
+navigation entries, so those are retained as harness/environment noise rather
+than attributed to the PDF skip behavior.
+
 ## Runs
 
 | Run | Build / Zotero | What was verified | Result |
 | --- | --- | --- | --- |
 | [2026-12-01](https://github.com/xujialiu/Zotero-OpenReader/issues/277#issuecomment-7302388089) | 1.17.5-beta2 / 10.0.9 | Item 7 (#277): source indexes 6→7 resolve to First/Last body sentences; real `Hfootnote.7` anchor resolves page 2→page 1; final page has a tagged Note; 3 pages checked, 2 note Segments omitted, both body Segments unmarked; active/unpaused and paused runs land at position 7; Engine `playing` was true before the jump and false at target capture; no note source reached | PASS; cleanup restored prefs, position rows, fixture and prepared readers |
 | 2026-11-30 | 1.17.5-beta / 10.0.9 | Item 6 (#276): one PDF.js `fi` glyph; note spoken text with skipping off; 11 non-whitespace units omitted with skipping on; no note/`fi` request; ordinary paragraph still requested | Behavior PASS; final audit noted one new untagged dead-object error during PDF reader open (see Limits) |
+| 2026-12-04 / 1.17.7-beta4 | 1.17.7-beta4 / Zotero 10.0.9 | #299 fixture has 3 pages; page 3's `Hfootnote.12` link resolves to page 2, where label 12 and the note are present. Skip on: 46 marked units / 40 non-whitespace units, 3 pages checked, 0 failed, empty speech, 6,444 audio bytes. Skip off: full note speech, 32,044 audio bytes. | PASS; isolated fixture and preferences restored; loopback-only audio, no paid provider |
 
 In Zotero 10.0.9 with 1.17.4-beta4 on November 29, 2026, the late-link
 run kept index 5 playing after discovering two notes, advanced to 6,

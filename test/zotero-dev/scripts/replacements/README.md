@@ -25,6 +25,17 @@
 | `98-restore-prefs.js` | Item 11, part 1: session closed, fixture tab closed, owner's tab reselected, prefs restored in the baseline's order (rows first — the refresh reverts the owner's reading; `readAloud.memory` LAST), the owner's revert recorded | Owner reader (active paused session, left alone): held 832 forgotten, `lastEdit` {dropped, [832]} — the replaced clip is out of the reading; rows restored; local/defaultVoice/readAloudVoices/volume 19/layout/memory verbatim | — |
 | `99` (inline, see the 2026-11-03 run) | Item 11, part 2: `item.eraseTx()`, position rows back, WebDAV confirmed, debug store off, host minimized, `run.reset()` | rows 77 = baseline; folder false; `windowState` 2; reset {busy: false} | — |
 | `fake-kokoro-server.mjs` | The word-timed voice + the request log (one JSON line per synthesis: path, voice, chars, the input TEXT). Node, outside Zotero: `ZTTS_FAKE_PORT=8792 ZTTS_FAKE_LOG=<abs .tmp/zotero-dev/replacements/fake-kokoro.log> node fake-kokoro-server.mjs`; stop with SIGTERM | Voices default `af_bella`; `/dev/captioned_speech` answers base64 WAV + word timestamps; about 0.05 s per input character | — |
+| `00-baseline-six-fix.js` | Pre-install named-pref, native-voice, reader, position, window and debug snapshot; mute | READY: zero readers/positions, volume 0, System on, paid tiers off; private raw snapshots | — |
+| `01-preinstall-isolate.js` | Settle transports; switch only WebDAV folder off before install | folder false; position/upload/settings transports idle; volume 0; System on; paid tiers off | — |
+| `02-configure-local-voice.js` | Point Local/Kokoro at loopback, clear headers, verify listed default row, then set free memory | `local::af_bella`, tier `kokoro`, locale `en-US`; memory set after listing; no synthesis | `fakeBaseURL` |
+| `26-import-sixfix-fixture.js` | Import/open the Replacements EPUB; hold reader/key; clear fixture's lists for the scoped check | reader ready, idle; global/document lists empty; window restored for modal checks | `fixturesDir` |
+| `27-open-sixfix-replacements.js` | Open the fixture's document/global modal and seed the #287/#288 row sequence | Main Replacements window opened for the fixture | `state.sixFix.fixture` |
+| `28-sixfix-modal-step.js` | Synchronous row-dialog actions and table state for dotted-I, Sigma and terminal-space regex rows | Global `İ` and `i\u0307` coexist; Document `İ` leaves Global `i\u0307` available; same-list `ς` duplicate refused; Global `ς` overridden by Document `Σ` | `state.sixFix.modal` |
+| `29-audit-sixfix-replacements.js` | Verify the committed list-dialog save and pulse | Global `[İ, i̇, ς, Fig\. ]`; Document `[İ, Σ]`; user values and flags recorded | `state.sixFix` |
+| `30-reopen-sixfix-replacements.js` | Reopen the saved document/global table | Main Replacements window reopened for the same fixture | `state.sixFix.fixture` |
+| `31-preview-sixfix-regex.js` | Preview the saved terminal-space regex on two examples | `Fig. 2 and Fig.3` → `Figure 2 and Fig.3`, no timeout | `state.sixFix.fixture` |
+| `32-cleanup-sixfix-replacements.js` | Restore Replacements values/pulses and remove the issue fixture/Player | Exact global list, both pulses, document records and position rows restored | `state.sixFix.baseline` |
+| `99-cleanup-sixfix.js` | Close/erase fixture, restore named/native prefs and flags, sync, debug store and window | Exact prefs/user flags; rows/readers 0; folder restored; host minimized; runner reset separately | `state.sixFix.baseline` |
 
 ## Before you start
 
@@ -86,8 +97,11 @@
 - 2026-11-30: the virtualized table did not select a legacy row from `.click()`;
   dispatch mouse down/up/click before using Edit. This was a driver detail,
   not a product failure.
+- 2026-12-04: the initial #287 setup paired an identical Document/Global `i̇`, then the table scope label `All documents` missed the script's first matcher; both attempts were harness errors, not product results. The corrected run put `İ` and `i̇` together in Global, then tested Document `İ` against Global `i̇`. The first direct `add.doCommand()` parked for the bridge timeout; subsequent opens were scheduled from the window. The earlier unsaved `Fig\. ` draft was canceled before the corrected run.
 
 ## Runs
+
+- 2026-12-04 / Zotero 10.0.9 / 1.17.7-beta4 (XPI `dcd3e699…`, bundle `47ded5be…`): startup 30/30 PASS. #287 PASS: Global `İ` and `i̇` both saved without override; Document `İ` left Global `i̇` available; Document `Σ` refused `ς` as a same-list duplicate; Global `ς` was overridden. #288 PASS: saved/reopened `Fig\. ` and `Figure ` retained terminal spaces; preview output `Figure 2 and Fig.3` (16 ms, no timeout). Prefs/flags restored after the Replacements and Player checks. No issue comment (tracker actions forbidden); run results and failure/probe records are local, under `.tmp/zotero-dev`.
 
 - 2026-12-01, 1.17.6-beta (bundle `1e424532dfbd…`, item 15 of the #281 pass): `25-issue281-halfwidth-voicing.js` PASS. Preview-only at reader −1; the global row list and its user-value flag restored in the same script. [Verification record](https://github.com/xujialiu/Zotero-OpenReader/issues/281#issuecomment-7306668668)
 
