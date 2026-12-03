@@ -179,3 +179,11 @@ An unchanged offset proves stillness only when the next target is elsewhere.
    line, the later word in view, and no root scroll. In M the same word
    changes leave the article still. Remove the fixture and restore the
    Follow and highlight settings.
+2. If the AudioContext stays suspended, record natural playback as
+   unverified. Drive the manager with the actual local Provider timestamp
+   indices, compose the reader snapshot and deliver it to the attached
+   view. Narrow the article until two words share a line and a later
+   word in that Segment starts below the article. Measure the full word
+   rectangle and article offset before and after each delivery. The
+   later word must finish inside the viewport, with the root still at
+   zero. Switching to M must keep both scroll offsets fixed.

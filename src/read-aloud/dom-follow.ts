@@ -97,11 +97,15 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
   }
   const union = (boxes: Box[]): Box => [Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))];
 
-  function navigate(r: Owned, selector: any, block: 'start' | 'center' = 'start') {
-    const options = { ifNeeded: false, block, behavior: 'smooth', skipHistory: true };
+  function navigate(r: Owned, selector: any, placement: 'start' | 'center' | 'word-line' = 'start') {
+    // An element scroller needs the word's actual range. At a soft wrap a
+    // collapsed caret can land on the preceding line. Place it in one step
+    // so a second navigation cannot leave the article mid-animation.
+    const wordLine = placement === 'word-line';
+    const options = { ifNeeded: false, block: wordLine ? 'center' : placement, behavior: wordLine ? 'instant' : 'smooth', skipHistory: true };
     // A whole range's left/top edge need not be its reading-order start
     // in RTL or vertical pagination. Use Zotero's starting-character probe.
-    const target = r.helper._collapseToStart?.(selector) ?? selector;
+    const target = wordLine ? selector : r.helper._collapseToStart?.(selector) ?? selector;
     r.navigating++;
     try { r.view.navigateToSelector(target, deps.cloneInto ? deps.cloneInto(r.view.iframeDocument.documentElement, options) : options); }
     finally { r.navigating--; }
@@ -182,7 +186,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
         if (r.force || (fresh && (mode !== 'outside' || outside(whole)))) target = selector;
       }
       if (target) {
-        navigate(r, target, 'center');
+        navigate(r, target, target === wordSelector ? 'word-line' : 'center');
         r.last = { at: deps.now?.() ?? Date.now(), reason: 'element' };
       }
     } else {

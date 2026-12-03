@@ -463,6 +463,8 @@ describe('M on a web snapshot and in Reading Mode (#188)', () => {
     Object.assign(f.view.iframeDocument.documentElement, { scrollHeight: 1000 });
     f.mode('line');
     f.module.attach(f.reader);
+    // A collapsed range at a soft wrap can resolve to the previous line.
+    Object.assign(f.helper, { _collapseToStart: () => 'previous-line-end' });
     const sentence = f.range('sentence', 100, 1250);
     f.push(sentence, f.range('first', 100, 120));
     // Element navigation has scrolled both words on the first line by 80 px.
@@ -470,6 +472,7 @@ describe('M on a web snapshot and in Reading Mode (#188)', () => {
     f.push(sentence, f.range('second', 20, 40));
     f.push(sentence, f.range('later', 1120, 1140));
     expect(f.nativeNavigate.mock.calls.map(call => call[0])).toEqual(['first', 'later']);
+    expect(f.nativeNavigate).toHaveBeenLastCalledWith('later', expect.objectContaining({ block: 'center', behavior: 'instant' }));
     expect(f.win.scrollTo).not.toHaveBeenCalled();
   });
 

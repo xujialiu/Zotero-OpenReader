@@ -935,3 +935,4 @@ then) and is in the git history before that day.
 ### [2026-12-04](NOTES_2026-12-04.md)
 
 - Six offline reproductions on Node 22 (issues #287–#289, #299, #301, #303)
+- Word placement at a soft wrap in a snapshot (issue #301)
