@@ -171,8 +171,8 @@ An unchanged offset proves stillness only when the next target is elsewhere.
 
 ## 9. Line following inside a snapshot element (#301)
 
-1. Use a snapshot with a viewport-sized document and a scrollable
-   article containing one sentence taller than the viewport. In A,
+1. Import the [internal-scroller snapshot](../../fixtures/snapshot-internal-scroller.html).
+   Its viewport-sized document holds a scrollable article. In A,
    select Scroll at every line and show genuinely timed words. Record
    the article offset and the current word rectangle for two words on
    one line, then for a word on a later line. Expect one placement per
