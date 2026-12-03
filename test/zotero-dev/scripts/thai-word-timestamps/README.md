@@ -16,3 +16,4 @@ Runs:
 | Date/build | Coverage and result | Run |
 |---|---|---|
 | 2026-12-04 / 1.17.7-beta4 | #303 PASS. Unspaced `ฉันชอบอ่านหนังสือ`: spans 0–3, 3–6, 6–10, 10–17 at 0/1/2/3 seconds; spaced `ฉัน ชอบ อ่าน หนังสือ`: spans 0–3, 4–7, 8–12, 13–20 at the same times. Both reader responses preserved source/speech text and returned 136,044 audio bytes with four exact timestamps. | `2026-12-04-1.17.7-beta4-sixfix-thai303-pass` |
+| 2026-12-04 / 1.17.7-beta5 | #303 PASS with the same two real snapshots and local Kokoro-shaped provider: unspaced spans 0–3, 3–6, 6–10, 10–17; spaced spans 0–3, 4–7, 8–12, 13–20; starts 0/1/2/3 s, four exact timings and 136,044 audio bytes each. | `2026-12-04-1.17.7-beta5-sixfix-session89603-thai303` [#303](https://github.com/xujialiu/Zotero-OpenReader/issues/303#issuecomment-7394019961) |

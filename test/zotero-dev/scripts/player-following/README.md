@@ -13,6 +13,10 @@ The controlled supplement imported a real Zotero snapshot, constrained the artic
 
 **2026-12-04 / 1.17.7-beta4 / Zotero 10.0.9: natural audio NOT TESTABLE** because the AudioContext remained suspended at playbackTime 0. The controlled supplement **FAIL**: “This” and “single” shared top 20.85px with `article.scrollTop=0`; later `marker012` began at 548.85px below the 522px article viewport. After 11 deliveries, article scrollTop was still 0 and the word remained below view; root scrollY stayed 0. The follower reported `last.reason="element"`. Clicking the live Player mode control entered M (`following:false`); controlled `marker013` and `marker014` stayed at article scrollTop 0 and root scrollY 0. Cleanup confirmed fixture gone, 0 readers, 0 positions, restored prefs, minimized host.
 
+**2026-12-04 / 1.17.7-beta5 / Zotero 10.0.9: controlled §9.2 PASS; natural playback NOT TESTABLE.** Natural run confirmed a 522px viewport-sized root, 2,250px article, 180 markers and 26 real Provider timings; AudioContext stayed `suspended`, playbackTime 0→0. The controlled run used the same real snapshot and timings in a 192px-wide article: “This” and “single” both had top 20.85px at article scrollTop 0. Later `marker012` began at 548.85–574.35px; the production element follower placed the full range at `article.scrollTop=300`, rect 248.85–274.35px, fully inside the 522px viewport. Twelve settling samples held that offset; root scrollY remained 0 and `last.reason="element"`. M set `following:false` and kept article offset 300/root 0 for `marker013` (284.05px) and `marker014` (319.25px). The driver delivered actual Provider indices through Zotero's composed reader snapshot to the attached production view. Both snapshots cleaned up with zero readers/positions and restored prefs. [#301](https://github.com/xujialiu/Zotero-OpenReader/issues/301#issuecomment-7394019439)
+
+Run IDs: `2026-12-04-1.17.7-beta5-sixfix-session89603-follow301-natural` and `…-follow301-controlled`.
+
 ## Issue #285 kit (2026-12-02)
 
 | Script | Checks | Expected | Parameters |

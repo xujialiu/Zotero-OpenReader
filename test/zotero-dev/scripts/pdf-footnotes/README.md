@@ -81,7 +81,10 @@ target while collecting PDF text and produced harness errors. The corrected
 driver reads the PDF.js text-layer interface in its owning realm; the final
 on/off comparison passed. The session error ring still contained dead-object
 navigation entries, so those are retained as harness/environment noise rather
-than attributed to the PDF skip behavior.
+than attributed to the PDF skip behavior. The beta5 ring specifically contained
+two `TypeError: can't access dead object` entries next to `Navigated away from page`,
+with no plugin source or caller; it also contained Zotero unsafe-attribute,
+InstallTrigger-deprecation and sandbox warnings.
 
 ## Runs
 
@@ -90,6 +93,7 @@ than attributed to the PDF skip behavior.
 | [2026-12-01](https://github.com/xujialiu/Zotero-OpenReader/issues/277#issuecomment-7302388089) | 1.17.5-beta2 / 10.0.9 | Item 7 (#277): source indexes 6→7 resolve to First/Last body sentences; real `Hfootnote.7` anchor resolves page 2→page 1; final page has a tagged Note; 3 pages checked, 2 note Segments omitted, both body Segments unmarked; active/unpaused and paused runs land at position 7; Engine `playing` was true before the jump and false at target capture; no note source reached | PASS; cleanup restored prefs, position rows, fixture and prepared readers |
 | 2026-11-30 | 1.17.5-beta / 10.0.9 | Item 6 (#276): one PDF.js `fi` glyph; note spoken text with skipping off; 11 non-whitespace units omitted with skipping on; no note/`fi` request; ordinary paragraph still requested | Behavior PASS; final audit noted one new untagged dead-object error during PDF reader open (see Limits) |
 | 2026-12-04 / 1.17.7-beta4 | 1.17.7-beta4 / Zotero 10.0.9 | #299 fixture has 3 pages; page 3's `Hfootnote.12` link resolves to page 2, where label 12 and the note are present. Skip on: 46 marked units / 40 non-whitespace units, 3 pages checked, 0 failed, empty speech, 6,444 audio bytes. Skip off: full note speech, 32,044 audio bytes. | PASS; isolated fixture and preferences restored; loopback-only audio, no paid provider |
+| 2026-12-04 / 1.17.7-beta5 | 1.17.7-beta5 / Zotero 10.0.9 | Repeated the real `Hfootnote.12` page 3→2 check. Skip on marked 46 units/40 non-whitespace, checked 3 pages with 0 failed and returned empty speech (6,444 bytes); skip off spoke the complete note (32,044 bytes). | PASS; fixture removed; all 30 prefs/flags restored in final audit; local audio only [#299](https://github.com/xujialiu/Zotero-OpenReader/issues/299#issuecomment-7394018897) |
 
 In Zotero 10.0.9 with 1.17.4-beta4 on November 29, 2026, the late-link
 run kept index 5 playing after discovering two notes, advanced to 6,
