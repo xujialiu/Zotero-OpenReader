@@ -19,11 +19,21 @@ and cleanup.
 | `13-skip-reopen.js` | 6.15: a backward skip records, stays stable, beats the previous stamp; closing C does not freeze A; a newly reopened reader records | `state.fixture`, paused `state.readerA`, idle `state.readerC`, copied `state.finalB`; no other speaker | 2026-10-18 |
 | `14-filenames.js` | #128: legacy-only, divergent union, legacy→new, new→legacy, unchanged pass for desktop and shared pairs; verifies full canonical bytes, stamps, GET/PUT status, server-only snapshot carry and local non-adoption | `params.stubFilesDir`, `params.stubLog`, `params.loopbackURL` | 2026-11-22, r4 |
 | `263-server.mjs` | #263: two isolated WebDAV folders with a request log and an injectable failure for the current desktop filename | `--state-dir <empty scratch directory>` | 2026-12-02 |
+| `06-27-import-and-harvest.js` | #295 setup: import fixture-c PDF, harvest an included page-4 point from live SDT, close through Zotero, prove no local row; snapshot the native file | pageIndex 3, rect point, native row count unchanged | `fixturePath`, `fixtureTitle` | 2026-12-03 |
+| `06a-erase-harness-attempt.js` | Recovery only: pause position sync, erase an unpositioned PDF after a harness timeout, restore the switch | native row count unchanged; switch on again | runner state | 2026-12-03 |
+| `07-27-open-and-settle.js` | #295: reopen the unpositioned PDF and settle `reader-open` before seeding its peer Position | no local row and no remote item for the PDF key; `reader-open` outcome ok | `state.pdf` | 2026-12-03 |
+| `08-27-stage-and-resume.js` | #295: stage page 4 and issue the first trusted Shift+Space in the same runner step | resume GET 200/344 B, pageIndex 3, one adopted; local System voice, volume 0 | `state.pdf.craftPos`, `state.pdf` | 2026-12-03 |
+| `10-27-empty-remote-fallback.js` | #295 control: fresh PDF, empty native file staged immediately before the same key | GET 200/56 B, starts on pageIndex 0 with local System voice | `fixturePath`, `fallbackTitle` | 2026-12-03 |
+| `08a-27-reset-harness-order.js`, `08b-minimize-verify.js` | Recovery: restore saved native file after an aborted setup, erase its fixture, verify the host minimizes | file byte-identical; native row count restored; `windowState` 2 | runner state | 2026-12-03 |
 
 ## Prerequisites and permitted changes
 
 - Read the tester workflow and case first. Use the dedicated test WebDAV
-  configuration, never the owner's normal folder for a functional test.
+  configuration, never the owner's normal folder. In this run its config
+  held only the URL; a read-only request with the folder and all sync switches
+  off returned HTTP 401. After that match and isolation were confirmed, the
+  run used the settings-backup kit's authenticated in-memory DAV fixture on
+  `127.0.0.1`; no profile credentials were reused.
 - Copy `filename-server.mjs` to an empty scratch directory and run the copy
   with Node. It listens on an ephemeral loopback port and keeps `files/`,
   `port` and `requests.log` beside the copy. Stop the server after cleanup.
@@ -104,6 +114,15 @@ only the synthetic files, then stop the server and close the profile.
   byte-identical against a snapshot that was never taken. The next run must
   take that snapshot. Unexecuted parameterized recovery scripts and failed
   attempts are not retained as reusable methods.
+- #295's first harness revision called `diagnostics.position()` after staging
+  the peer row. That diagnostic also runs the sampler, so it created a local
+  PDF row before the key. The corrected runner stages and presses Shift+Space
+  in one step; the server trace shows the resume GET and its body size.
+- Final cleanup cleared the initially empty loopback file set and returned
+  native rows/local entries to zero. The local shared Positions store still
+  holds the two generated EPUB Document Id items and five deletion tombstones;
+  the build has no removal path for those by design. All WebDAV use switches
+  are off, and the disposable profile is released to main for disposal.
 
 ## Run
 
@@ -111,3 +130,4 @@ only the synthetic files, then stop the server and close the profile.
 | --- | --- | --- |
 | 2026-10-18 | 1.16.12-beta4, `f4ccbbb`, Zotero 11.0-beta.1 on macOS | [Issue #206](https://github.com/xujialiu/Zotero-OpenReader/issues/206): 6.11 real pause +1/+1 then +0; 6.12 eight stored positions follow B, shared anchor matches; 6.13 adoption survives five ticks; 6.14 final captured position stable; 6.15 backward skip/survivor/reopen record. Limits and the corrective recovery above qualify the result. Shutdown remains unit-tested, not run live. |
 | 2026-11-22 | 1.18.0-beta2, READY XPI `f306e6f7021cbe302c4ae23d12754bf23b9c2a0c0b68b342efbda8e420b22c6b`, bundle `0e83427c7e16501225ad9048568cbb06376460dc96e80a4a1b1409602f8507c3`, Zotero 10.0.9 on macOS | [Issue #128](https://github.com/xujialiu/Zotero-OpenReader/issues/128), evidence returned to main session (no issue comment by tester): five passes, 20 GET/10 PUT total; legacy-only GETs 404/200 and new-name PUTs 201; divergent merge PUTs all four names; legacy→new and new→legacy each PUT only the changed peer; unchanged pass 4 GET/0 PUT. Full bytes matched at every stage; desktop winning timestamps were `1795334795023, 1795334795028, 1795334795033, 1795334795038, 1795334795048, 1795334795058`; shared winners by stage were `1795334795108, 1795334795308, 1795334795408, 1795334795508`, with server-only stamp `1795334795020` carried. No local adoption; loopback files emptied and effective settings/local baseline restored. Release target per direction: 1.17.3; tested bundle unchanged. |
+| 2026-12-03 | 1.17.7-beta3 (`ab6432…` XPI; installed bundle `6c9a5b2b…`), Zotero 10.0.9 | #295 / 6.27 PASS: first resume GET 200/344 B, pageIndex 3 (page 4), `resume` outcome ok and 1 adopted. Empty-file control: PUT 204/56 B, first resume GET 200/56 B, reading began on pageIndex 0. Volume 0; local System Daniel. Initial loopback file set empty, cleared after the run; local native rows returned to 0. Two generated shared EPUB items and five tombstones remain locally by design for main disposal. [#295](https://github.com/xujialiu/Zotero-OpenReader/issues/295#issuecomment-7371174018) |

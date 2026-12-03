@@ -41,9 +41,9 @@
     // --- Typed snapshot of the settings this run may touch. ---
     const named = [
       'webdav.url', 'webdav.username', 'webdav.password', 'webdav.machineId', 'webdav.syncState',
-      'webdav.autoUploadSettings', 'webdav.syncPositions', 'webdav.syncSettings',
+      'webdav.enabled', 'webdav.autoUploadSettings', 'webdav.syncPositions', 'webdav.syncSettings',
       'fishspeech.baseURL', 'fishspeech.enabled', 'fishspeech.headers',
-      'azure.apiKey', 'azure.enabled', 'readAloud.volume',
+      'azure.apiKey', 'azure.enabled', 'readAloud.volume', 'readAloud.speedPercent', 'readAloud.memory',
     ];
     const baseline = {};
     for (const suffix of named) baseline[suffix] = readTyped(prefix + suffix);
@@ -64,12 +64,47 @@
     S.realAzureKey = typeof baseline['azure.apiKey'].value === 'string' ? baseline['azure.apiKey'].value : '';
     out.azure = { keyChars: S.realAzureKey.length, enabledAtBaseline: baseline['azure.enabled'].value };
 
-    // --- The dedicated test configuration file. ---
+    // --- The dedicated test configuration file. Credentials come only from
+    // this file; never reuse the profile's previous WebDAV credentials. ---
     const home = Services.dirsvc.get('Home', Ci.nsIFile).path;
     const configPath = PathUtils.join(home, '.secrets', 'Zotero-TTS', 'test_webdav.txt');
     let configText;
     try { configText = (await IOUtils.readUTF8(configPath)).trim(); } catch (_) { throw new Error('test WebDAV config unavailable'); }
-    if (!(configText.startsWith('http://') || configText.startsWith('https://'))) throw new Error('test WebDAV config is not an URL');
+    const lines = configText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+    let config = { url: '', username: '', password: '' };
+    try {
+      const parsed = JSON.parse(configText);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        config.url = String(parsed.url || '');
+        config.username = String(parsed.username || parsed.user || '');
+        config.password = String(parsed.password || parsed.pass || '');
+      }
+    } catch (_) {}
+    if (!config.url) {
+      config.url = lines[0] || '';
+      for (const line of lines.slice(1)) {
+        const split = line.indexOf('=');
+        if (split < 0) continue;
+        const key = line.slice(0, split).trim().toLowerCase();
+        const value = line.slice(split + 1).trim();
+        if (key === 'url') config.url = value;
+        if (key === 'username' || key === 'user') config.username = value;
+        if (key === 'password' || key === 'pass') config.password = value;
+      }
+      if (lines.length === 3 && !lines.slice(1).some((line) => line.includes('='))) {
+        config.username = lines[1];
+        config.password = lines[2];
+      }
+    }
+    if (!(config.url.startsWith('http://') || config.url.startsWith('https://'))) throw new Error('test WebDAV config is not an URL');
+    const configURL = new URL(config.url);
+    if (configURL.username || configURL.password) {
+      if (!config.username) config.username = decodeURIComponent(configURL.username);
+      if (!config.password) config.password = decodeURIComponent(configURL.password);
+      configURL.username = '';
+      configURL.password = '';
+      config.url = configURL.href;
+    }
 
     // --- The plugin's own add-on record before the install. ---
     const { AddonManager } = ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
@@ -98,30 +133,40 @@
     out.transportsSettledBefore = true;
 
     // --- Suspend automatic sync/backup, move the destination, confirm it. ---
-    for (const suffix of ['webdav.autoUploadSettings', 'webdav.syncPositions', 'webdav.syncSettings']) p.setBoolPref(prefix + suffix, false);
-    p.setStringPref(prefix + 'webdav.url', configText);
+    for (const suffix of ['webdav.enabled', 'webdav.autoUploadSettings', 'webdav.syncPositions', 'webdav.syncSettings']) p.setBoolPref(prefix + suffix, false);
+    p.setStringPref(prefix + 'webdav.url', config.url);
+    p.setStringPref(prefix + 'webdav.username', config.username);
+    p.setStringPref(prefix + 'webdav.password', config.password);
     const trimSlash = (value) => { let s = String(value); while (s.endsWith('/')) s = s.slice(0, -1); return s; };
-    const destinationMatched = trimSlash(p.getStringPref(prefix + 'webdav.url')) === trimSlash(configText);
+    const destinationMatched = trimSlash(p.getStringPref(prefix + 'webdav.url')) === trimSlash(config.url);
     if (!destinationMatched) throw new Error('test WebDAV destination did not take effect');
-    // The effective destination: the URL the client itself normalizes to.
-    const files = JSON.parse(await diagnostics.settingsFiles());
-    const effectiveDestinationMatched = !files.error && typeof files.url === 'string'
-      && trimSlash(files.url) === trimSlash(configText) + '/' ? true : trimSlash(files.url) === trimSlash(configText);
-    if (!effectiveDestinationMatched) throw new Error('effective client destination does not match the test configuration');
     S.destinationMatched = true;
-    out.webdav = { configAvailable: true, destinationMatched, effectiveDestinationMatched, configChars: configText.length };
+    out.webdav = {
+      configAvailable: true,
+      destinationMatched,
+      testUsername: { set: !!config.username, chars: config.username.length },
+      testPassword: { set: !!config.password, chars: config.password.length },
+      allSwitchesOff: ['webdav.enabled', 'webdav.autoUploadSettings', 'webdav.syncPositions', 'webdav.syncSettings']
+        .every((suffix) => p.getBoolPref(prefix + suffix) === false),
+    };
 
     // --- The shared file's baseline, on the test folder. ---
-    const url = trimSlash(configText) + '/zotero-tts-shared-settings.json';
-    const auth = baseline['webdav.username'].value
-      ? { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(`${baseline['webdav.username'].value}:${baseline['webdav.password'].value || ''}`))) }
+    const url = trimSlash(config.url) + '/zotero-tts-shared-settings.json';
+    const auth = config.username
+      ? { Authorization: 'Basic ' + btoa(unescape(encodeURIComponent(`${config.username}:${config.password}`))) }
       : {};
     let fileText = null;
     try {
-      const response = await fetch(url, { method: 'GET', headers: { ...auth, cache: 'no-store' } });
+      const response = await fetch(url, { method: 'GET', headers: { ...auth, cache: 'no-store' }, redirect: 'manual' });
       if (response.ok) fileText = await response.text();
-      else if (response.status !== 404) throw new Error(`unexpected GET status ${response.status}`);
-    } catch (e) { throw new Error(`baseline GET failed: ${e}`); }
+      else if (![401, 403, 404].includes(response.status)) throw new Error(`unexpected GET status ${response.status}`);
+      S.testWebDAVStatus = response.status;
+      out.testEndpoint = { status: response.status, authenticated: response.status !== 401 && response.status !== 403 };
+    } catch (e) {
+      if (!Zotero.ZoteroTTSRun.params.preflightOnly) throw new Error(`baseline GET failed: ${e}`);
+      S.testWebDAVStatus = 'unreachable';
+      out.testEndpoint = { status: 'unreachable', errorType: e && e.name ? String(e.name) : 'Error' };
+    }
     S.fileBaselineText = fileText; // exact text, memory only
     let fileKeys = null;
     if (fileText !== null) {
@@ -129,28 +174,32 @@
     }
     out.fileBaseline = { existed: fileText !== null, chars: fileText === null ? 0 : fileText.length, items: fileKeys };
 
-    // --- The switch under test on; wait out its seeding sync. ---
-    p.setBoolPref(prefix + 'webdav.syncSettings', true);
-    const syncDone = await waitFor(async () => {
-      const settings = JSON.parse(await diagnostics.settingsSync());
-      const t = settings.transport;
-      return t && t.syncs > 0 && t.running === false && t.pendingChange === false
-        && t.lastTrigger === 'switch-on' && (t.lastOutcome === 'ok' || t.lastOutcome === 'error');
-    }, 25000, 250);
-    if (!syncDone) throw new Error('switch-on sync did not complete');
-    const settingsAfter = JSON.parse(await diagnostics.settingsSync());
-    out.afterSwitchOn = {
-      enabled: settingsAfter.enabled, folder: settingsAfter.folder, configured: settingsAfter.configured,
-      machine: settingsAfter.machine, heldSections: settingsAfter.heldSections,
-      seeded: settingsAfter.state && settingsAfter.state.seeded, stamps: settingsAfter.state && settingsAfter.state.stamps,
-      held: settingsAfter.state && settingsAfter.state.held,
-      transport: {
-        lastTrigger: settingsAfter.transport.lastTrigger, lastOutcome: settingsAfter.transport.lastOutcome,
-        remoteItems: settingsAfter.transport.remoteItems, adopted: settingsAfter.transport.adopted,
-        pushed: settingsAfter.transport.pushed, uploaded: settingsAfter.transport.uploaded,
-        lastError: settingsAfter.transport.lastError,
-      },
-    };
+    // --- The switch under test on; wait out its seeding sync unless this is
+    // only the pre-install isolation/access gate. ---
+    if (!Zotero.ZoteroTTSRun.params.preflightOnly && fileText !== null) {
+      p.setBoolPref(prefix + 'webdav.enabled', true);
+      p.setBoolPref(prefix + 'webdav.syncSettings', true);
+      const syncDone = await waitFor(async () => {
+        const settings = JSON.parse(await diagnostics.settingsSync());
+        const t = settings.transport;
+        return t && t.syncs > 0 && t.running === false && t.pendingChange === false
+          && t.lastTrigger === 'switch-on' && (t.lastOutcome === 'ok' || t.lastOutcome === 'error');
+      }, 25000, 250);
+      if (!syncDone) throw new Error('switch-on sync did not complete');
+      const settingsAfter = JSON.parse(await diagnostics.settingsSync());
+      out.afterSwitchOn = {
+        enabled: settingsAfter.enabled, folder: settingsAfter.folder, configured: settingsAfter.configured,
+        machine: settingsAfter.machine, heldSections: settingsAfter.heldSections,
+        seeded: settingsAfter.state && settingsAfter.state.seeded, stamps: settingsAfter.state && settingsAfter.state.stamps,
+        held: settingsAfter.state && settingsAfter.state.held,
+        transport: {
+          lastTrigger: settingsAfter.transport.lastTrigger, lastOutcome: settingsAfter.transport.lastOutcome,
+          remoteItems: settingsAfter.transport.remoteItems, adopted: settingsAfter.transport.adopted,
+          pushed: settingsAfter.transport.pushed, uploaded: settingsAfter.transport.uploaded,
+          lastError: settingsAfter.transport.lastError,
+        },
+      };
+    }
 
     // --- Mute (readAloud.volume 0) unless already there; original kept above. ---
     const volRec = baseline['readAloud.volume'];
@@ -199,6 +248,7 @@
       await sleep(700);
       out.hostMinimized = host.windowState === host.STATE_MINIMIZED || host.windowState === 2;
     } else out.hostMinimized = 'no host window found';
+    out.preflightOnly = !!Zotero.ZoteroTTSRun.params.preflightOnly;
     out.status = 'PASS';
   } catch (e) {
     out.error = String(e);

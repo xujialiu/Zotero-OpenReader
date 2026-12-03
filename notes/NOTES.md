@@ -930,3 +930,4 @@ then) and is in the git history before that day.
 
 - A replaced EPUB and an already open PDF (issues #295 and #296)
 - What an interrupted or restored settings sync preserves (issues #291–#294)
+- Cross-device fixes in Zotero 10.0.9 (issues #291–#296)
