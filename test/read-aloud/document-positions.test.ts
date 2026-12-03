@@ -81,6 +81,7 @@ describe('createDocumentPositions', () => {
     expect(h.items.map((i) => i.stamp.at)).toEqual([50, 51]);
     expect(h.positions.itemFor(1, 'EPUB0001')?.stamp).toEqual({ at: 51, device: 'iPhone-1' });
     expect(h.positions.stats().adopted).toBe(2);
+    await h.positions.name(1, 'EPUB0001');
     // Reading on here again outranks the adopted item at once
     h.positions.recorded(1, 'EPUB0001', capture('desk'), 30);
     expect(h.positions.itemFor(1, 'EPUB0001')).toMatchObject({ anchor: { exact: 'desk' }, stamp: { at: 52, device: 'Desk' } });
@@ -111,6 +112,39 @@ describe('createDocumentPositions', () => {
     await expect(h.positions.name(1, 'PDF00001')).resolves.toBeNull();
     expect(h.asked).toEqual(['1/EPUB0001', '1/PDF00001']);
     expect(h.positions.stats()).toMatchObject({ documents: 1, unnamed: 1, identifying: 0, adopted: 1 });
+  });
+
+  it('keeps both editions when recording overlaps identification after a restart', async () => {
+    const old = harness();
+    await old.positions.name(1, 'EPUB0001');
+    old.positions.recorded(1, 'EPUB0001', capture('old edition'), 10);
+    const fresh = harness();
+    fresh.ids.set('1/EPUB0001', OTHER);
+    fresh.positions.load({ documents: old.documents, positions: old.positions.list() });
+    const opening = fresh.positions.name(1, 'EPUB0001');
+    fresh.positions.recorded(1, 'EPUB0001', capture('new edition'), 20);
+    await opening;
+    await settle();
+    expect(fresh.positions.list().map(item => [item.id, item.anchor.exact])).toEqual([
+      [ID, 'old edition'], [OTHER, 'new edition'],
+    ]);
+    expect(fresh.positions.itemFor(1, 'EPUB0001')?.id).toBe(OTHER);
+  });
+
+  it('holds captures through a new open and retries a missing replacement on its next open', async () => {
+    const h = harness();
+    await h.positions.name(1, 'EPUB0001');
+    h.positions.recorded(1, 'EPUB0001', capture('original'), 10);
+    h.ids.delete('1/EPUB0001');
+    const opening = h.positions.name(1, 'EPUB0001', true);
+    expect(h.positions.itemFor(1, 'EPUB0001')).toBeNull();
+    h.positions.recorded(1, 'EPUB0001', capture('unidentified'), 20);
+    await expect(opening).resolves.toBeNull();
+    expect(h.positions.list().map(item => item.anchor.exact)).toEqual(['original']);
+    h.ids.set('1/EPUB0001', OTHER);
+    await expect(h.positions.name(1, 'EPUB0001', true)).resolves.toBe(OTHER);
+    h.positions.recorded(1, 'EPUB0001', capture('replacement'), 30);
+    expect(h.positions.list().map(item => item.anchor.exact)).toEqual(['original', 'replacement']);
   });
 
   it('backfills the attachments it is given, skipping the ones already named', async () => {
@@ -192,7 +226,7 @@ describe('createDocumentPositions', () => {
     expect(h.errors).toEqual([]);
   });
 
-  it('lets two attachments of one book share the item, and re-points an attachment whose file changed', () => {
+  it('lets two attachments of one book share the item', async () => {
     const h = harness();
     h.positions.load({
       documents: [
@@ -202,6 +236,8 @@ describe('createDocumentPositions', () => {
       positions: [{ ...capture('held'), id: ID, format: 'epub', publicationId: null, stamp: { at: 10, device: 'Desk' } }],
     });
     expect(h.positions.itemFor(1, 'COPY0002')?.anchor.exact).toBe('held');
+    h.ids.set('1/COPY0002', ID);
+    await h.positions.name(1, 'COPY0002');
     h.positions.recorded(1, 'COPY0002', capture('read on the second copy'), 11);
     expect(h.positions.itemFor(1, 'COPY0001')?.anchor.exact).toBe('read on the second copy');
   });

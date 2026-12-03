@@ -2,7 +2,7 @@
 
 ## Settings backup: the file, this computer's copy on the server, the pane's groups
 
-Against the user's real WebDAV folder; every test file deleted from the
+In the dedicated test WebDAV folder; every test file deleted from the
 server at the end, every switch restored (bool prefs through
 `zotero_execute_js` with `Zotero.Prefs.set(name, false, true)` and a
 read-back — `zotero_set_pref` cannot write false). The folder's starting state as found on 2026-09-05
@@ -117,3 +117,19 @@ Items 3.21 and 6.6–6.9 of the checklist, under their original numbers.
     any network run. The host transport test covers the restore and
     both copies with an in-memory server and a clock behind B. Leave
     native file and confirmation dialogs to human checks.
+
+### 6.30
+
+**Restore over an equal ordinary setting (#293).** Use a generated server
+backup with speed 1.25× and volume 75%. Keep that speed locally, change
+volume to 50%, and seed an unseen older edit of 1.50× and 80% remotely.
+Restore the backup and observe a settings sync. Both local and remote
+must hold 1.25× and 75%. The file dialog stays a unit-test path.
+
+### 6.31
+
+**A received document setting reaches the machine backup (#294).** Start
+with a settled fixture document and server backup. Change only its voice
+in shared settings, let this computer adopt it, and inspect its machine
+backup. Repeat with only Document replacements. The backup must contain
+each new record with the received timestamp. Restore both files.

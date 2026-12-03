@@ -224,3 +224,13 @@ WebDAV folder.
    first folder and verify the same. Disable sync before restoring the
    test configuration. Confirm the original settings and local position
    baseline, then stop the loopback server.
+
+### 6.27
+
+**First desktop resume in an open PDF (#295).** Open a generated PDF
+with no Position and wait for its opening sync to settle. Seed its first
+desktop Position in the isolated folder for a different page. With no
+selection, press Shift+Space. Record the resume GET and its target page.
+The target must match the seeded page. With an empty remote file, the
+same key must still start reading. Remove the fixture and restore the
+previous file.

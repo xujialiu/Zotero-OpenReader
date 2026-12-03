@@ -141,6 +141,7 @@ export interface SettingsSyncTransport {
    * shutdown. Final: a run still in flight records its outcome and arms
    * nothing, and a run queued behind it does not start (issue #220).
    */
+  disabled(): void;
   stop(): void;
   stats(): SettingsSyncStats;
 }
@@ -153,6 +154,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
   let timer: unknown = null;
   // Set by stop(): a run still in flight then arms nothing, and a queued one does not start (issue #220)
   let stopped = false;
+  let generation = 0;
   let pendingChange = false;
   /** The transport's own pref writes: the observer neither stamps nor schedules them. */
   let applying = false;
@@ -255,7 +257,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     }
     if (!deps.enabled()) return;
     pendingChange = true;
-    arm(SETTINGS_SYNC_DEBOUNCE_MS, 'change');
+    arm(Math.max(SETTINGS_SYNC_DEBOUNCE_MS, lastFailureAt + SETTINGS_SYNC_RETRY_MS - now), 'change');
   }
 
   async function safeCheck(id: SwitchId): Promise<{ ok: boolean; message: string }> {
@@ -283,6 +285,12 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       lastOutcome = 'skipped';
       return;
     }
+    const started = generation;
+    const expired = () => {
+      if (started === generation && deps.enabled() && !stopped) return false;
+      lastOutcome = 'skipped';
+      return true;
+    };
     try {
       const client = deps.client();
       let remoteText: string | null = null;
@@ -292,6 +300,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         // No file yet is the ordinary first run, not a failure
         if (!(e instanceof WebDAVError) || e.kind !== 'not-found') throw e;
       }
+      if (expired()) return;
       let remote: SharedItem[] = [];
       if (remoteText !== null) {
         try {
@@ -398,6 +407,11 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
           if (on) toCheck.push(section);
         }
         const outcomes = await Promise.all(toCheck.map(async (id) => ({ id, outcome: await safeCheck(id) })));
+        if (expired()) {
+          // The settings already adopted still need their local capability check.
+          for (const id of toCheck) pendingChecks.add(id);
+          return;
+        }
         for (const { id, outcome } of outcomes) {
           const enabledKey = `${id}.enabled`;
           if (outcome.ok) {
@@ -431,7 +445,9 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       const text = serializeSharedSettings(plan.items);
       let uploaded = false;
       if (remoteText === null ? plan.items.length > 0 : plan.changed) {
+        if (expired()) return;
         await client.upload(SHARED_SETTINGS_FILENAME, text);
+        if (expired()) return;
         uploaded = true;
       }
 
@@ -454,6 +470,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         `settings sync (${trigger}): ${remote.length} remote, ${applied.length} applied, ${deferred} deferred, ${plan.pushed.length} pushed, ${plan.skipped.length} skipped${uploaded ? ', uploaded' : ''}${Object.keys(held).length ? `, held ${Object.keys(held).join(' ')}` : ''}`,
       );
     } catch (e) {
+      if (expired()) return;
       lastOutcome = 'error';
       lastError = String(e);
       lastFailureAt = deps.now();
@@ -487,6 +504,12 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       pendingChange = false;
       if (options?.pushOnly) pushOnlyRequested = true;
       return flight.flush(trigger);
+    },
+    disabled: () => {
+      generation++;
+      disarm();
+      pendingChange = false;
+      lastFailureAt = Number.NEGATIVE_INFINITY;
     },
     stop: () => {
       stopped = true;

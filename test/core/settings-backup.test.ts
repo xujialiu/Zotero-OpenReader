@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULTS, loadSettings, PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
-import { SYNCABLE_KEYS } from '../../src/core/settings-sync';
+import { mergeSharedSettings, readSyncState, SYNCABLE_KEYS, writeSyncState } from '../../src/core/settings-sync';
 import {
   applyBackup,
   BACKUP_FORMAT,
@@ -19,6 +19,17 @@ function fakePrefs(initial: Record<string, unknown> = {}): PrefsBackend & { stor
 const everyKey = Object.keys(flattenSettings(DEFAULTS)).sort();
 
 describe('createBackup', () => {
+  it('dates an equal restored setting so the following sync honors the restore (#293)', () => {
+    const key = 'readAloud.speedPercent';
+    const prefs = fakePrefs({ [PREF_PREFIX + key]: 125 });
+    writeSyncState(prefs, { seeded: true, held: {}, stamps: { [key]: 100 } });
+    applyBackup(prefs, { settings: { [key]: 125 }, ignored: [] }, 300);
+    const plan = mergeSharedSettings({
+      values: flattenSettings(loadSettings(prefs)), stamps: readSyncState(prefs).stamps, machine: 'Desktop',
+    }, [{ key, value: 150, ts: 200, by: 'Laptop' }]);
+    expect(plan.items.find(item => item.key === key)).toMatchObject({ value: 125, ts: 300 });
+  });
+
   it('backs up the two default-off EPUB note settings independently', () => {
     const source = fakePrefs({ [PREF_PREFIX + 'readAloud.skipEpubFootnotes']: true });
     const target = fakePrefs();

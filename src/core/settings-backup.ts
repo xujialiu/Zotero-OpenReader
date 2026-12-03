@@ -1,10 +1,11 @@
+import { readSyncState, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
+import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings } from './settings-values';
 import { documentReplacementSettings, isDocumentReplacementsKey } from './document-replacements';
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
-import { DEFAULTS, fishModelOfFreeOnly, loadSettings, PREF_PREFIX, type PrefsBackend, type Settings } from './settings';
+import { DEFAULTS, fishModelOfFreeOnly, loadSettings, PREF_PREFIX, type PrefsBackend } from './settings';
 
-/** The Fish Audio switch issue #182 replaced, as a backup or the sync names it. */
-export const FISH_FREE_ONLY_KEY = 'fish.freeOnly';
+export { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings, type SettingValue } from './settings-values';
 
 /**
  * The settings as one JSON file, for moving them to another machine or
@@ -34,10 +35,6 @@ export function machineSettingsFilename(machineId: string): string {
  */
 export const SETTINGS_FILE_PATTERN = /^zotero-tts-settings(?:_(.+))?\.json$/;
 
-export type SettingValue = string | number | boolean;
-/** `{ 'openai.apiKey': … }`: the pref names without their prefix, as in prefs.js. */
-export type FlatSettings = Record<string, SettingValue>;
-
 export interface SettingsBackup {
   format: typeof BACKUP_FORMAT;
   version: number;
@@ -46,19 +43,6 @@ export interface SettingsBackup {
   /** Which computer wrote it (core/machine-id.ts); absent in files from before 1.11 and in ones old builds write. */
   machine?: string;
   settings: FlatSettings;
-}
-
-export function flattenSettings(s: Settings): FlatSettings {
-  const out: FlatSettings = {};
-  const walk = (value: unknown, prefix: string) => {
-    if (value && typeof value === 'object') {
-      for (const [k, v] of Object.entries(value as Record<string, unknown>)) walk(v, prefix ? `${prefix}.${k}` : k);
-    } else {
-      out[prefix] = value as SettingValue;
-    }
-  };
-  walk(s, '');
-  return out;
 }
 
 /** Every setting this version knows, with the kind of value each holds. */
@@ -81,24 +65,6 @@ export interface ParsedBackup {
   pluginVersion?: string;
   exportedAt?: string;
   machine?: string;
-}
-
-/** The value as the kind `like` is, when the reading is unambiguous; undefined otherwise. */
-export function coerceSetting(value: unknown, like: SettingValue): SettingValue | undefined {
-  switch (typeof like) {
-    case 'boolean':
-      if (typeof value === 'boolean') return value;
-      if (value === 'true') return true;
-      if (value === 'false') return false;
-      return undefined;
-    case 'number': {
-      const n = typeof value === 'number' ? value : typeof value === 'string' && value.trim() ? Number(value) : NaN;
-      return Number.isFinite(n) ? n : undefined;
-    }
-    default:
-      if (typeof value === 'string') return value;
-      return typeof value === 'number' || typeof value === 'boolean' ? String(value) : undefined;
-  }
 }
 
 export function parseBackup(text: string): ParsedBackup {
@@ -164,23 +130,35 @@ export function parseBackup(text: string): ParsedBackup {
 export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredAt = Date.now()): number {
   let applied = 0;
   const pulses = new Set<string>();
-  for (const [key, value] of Object.entries(parsed.settings)) {
-    const full = PREF_PREFIX + key;
-    let restored = key === 'webdav.enabled' ? false : value;
-    const voice = isDocumentVoiceKey(key);
-    if (voice || isDocumentReplacementsKey(key)) {
-      const parse = voice ? parseDocumentVoice : parseDocumentReplacements;
-      const record = parse(value);
-      if (!record) continue;
-      // The sync compares these embedded times. Restoring an old backup is
-      // a new edit even when this machine's clock trails the last known edit.
-      const previous = parse(prefs.get(full));
-      record.ts = Math.min(Number.MAX_SAFE_INTEGER, Math.max(restoredAt, record.ts, (previous?.ts ?? 0) + 1));
-      restored = JSON.stringify(record);
-      pulses.add(voice ? 'documentVoiceChanged' : 'documentReplacementsChanged');
+  const ordinary: string[] = [];
+  try {
+    for (const [key, value] of Object.entries(parsed.settings)) {
+      const full = PREF_PREFIX + key;
+      let restored = key === 'webdav.enabled' ? false : value;
+      const voice = isDocumentVoiceKey(key);
+      if (voice || isDocumentReplacementsKey(key)) {
+        const parse = voice ? parseDocumentVoice : parseDocumentReplacements;
+        const record = parse(value);
+        if (!record) continue;
+        // The sync compares these embedded times. Restoring an old backup is
+        // a new edit even when this machine's clock trails the last known edit.
+        const previous = parse(prefs.get(full));
+        record.ts = Math.min(Number.MAX_SAFE_INTEGER, Math.max(restoredAt, record.ts, (previous?.ts ?? 0) + 1));
+        restored = JSON.stringify(record);
+        pulses.add(voice ? 'documentVoiceChanged' : 'documentReplacementsChanged');
+      }
+      prefs.set(full, restored);
+      if (SYNCABLE_KEYS.includes(key)) ordinary.push(key);
+      applied++;
     }
-    prefs.set(full, restored);
-    applied++;
+  } finally {
+    // Unchanged prefs send no observer notification. Stamp every successful
+    // ordinary restore, including a partial restore if a later write fails.
+    if (ordinary.length) {
+      const state = readSyncState(prefs);
+      for (const key of ordinary) state.stamps[key] = Math.max(restoredAt, (state.stamps[key] ?? 0) + 1);
+      writeSyncState(prefs, state);
+    }
   }
   for (const key of pulses) {
     const pulse = PREF_PREFIX + key;

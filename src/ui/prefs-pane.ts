@@ -492,6 +492,7 @@ export interface PaneHooks {
   };
   /** A prod at settings-autoupload (src/index.ts): the machine-id rename should reach the server soon. */
   settingsUploadSoon?(): void;
+  settingsRestored?(): void;
   /** The replacements window with the global rows alone (issue #237, ui/replacements-dialog.ts), over the settings window. */
   openReplacements?(parent: Window): void;
   /** The Sync group's two status lines (src/index.ts, #68): each transport's stats, a listener per completed sync, and a poke of both when the pane opens. */
@@ -782,24 +783,28 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
 
   // The folder's switch and lock, repainted by a restore like the provider switches (issue #173)
   let webdavRows: WebDAVRows | null = null;
+  // Bound inputs redraw themselves (Zotero observes every bound pref); these rows do not
+  const refreshRestoredRows = () => {
+    shortcutRows.refresh();
+    highlightRows.refresh();
+    prefetchRows.refresh();
+    guardedReadingSwitches.refresh();
+    bracketRows.refresh();
+    voiceBrowserRows.refresh();
+    // Provider settings refresh their switches and nested controls together.
+    providerRows?.refresh();
+    void voiceBrowserRows.load();
+    webdavRows?.refresh();
+  };
   const restoreDeps = {
     prefs,
     ...readingGuard,
     pluginVersion,
     now: () => new Date().toISOString(),
     confirm: (message: string): boolean => Services.prompt.confirm(win, 'OpenReader', message),
-    // Bound inputs redraw themselves (Zotero observes every bound pref); these rows do not
     onRestored: () => {
-      shortcutRows.refresh();
-      highlightRows.refresh();
-      prefetchRows.refresh();
-      guardedReadingSwitches.refresh();
-      bracketRows.refresh();
-      voiceBrowserRows.refresh();
-      // Provider settings refresh their switches and nested controls together.
-      providerRows?.refresh();
-      void voiceBrowserRows.load();
-      webdavRows?.refresh();
+      refreshRestoredRows();
+      hooks.settingsRestored?.();
     },
     // A restore writes the provider switches straight to the prefs, so it
     // ends in the check Enable would have run: a provider the restored
@@ -847,7 +852,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       stats: () => hooks.sync?.settings.stats() ?? null,
       watch: (onSynced) => hooks.sync?.settings.watch(onSynced) ?? (() => {}),
       watchSwitch: (onChange) => watchSwitchAndFolder(SYNC_SETTINGS_OBSERVER, onChange),
-      onApplied: () => restoreDeps.onRestored(),
+      onApplied: refreshRestoredRows,
       naming: () => providerNaming(loadSettings(prefs)),
     },
     positions: {

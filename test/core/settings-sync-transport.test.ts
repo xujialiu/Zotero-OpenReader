@@ -168,6 +168,35 @@ function harness(opts: { values?: Record<string, SettingValue>; state?: SyncStat
 }
 
 describe('createSettingsSyncTransport', () => {
+  it('syncs an edit automatically after the server becomes available inside the retry window', async () => {
+    const h = harness({ remote: new Error('offline') });
+    await h.transport.flush('startup');
+    await h.advance(5000);
+    h.setRemote(file());
+    h.userSets('readAloud.speedPercent', 125);
+    await h.advance(SETTINGS_SYNC_RETRY_MS);
+    expect(h.remoteItems()).toContainEqual(expect.objectContaining({ key: 'readAloud.speedPercent', value: 125 }));
+    expect(h.downloads).toHaveLength(2);
+  });
+
+  it.each([false, true])('drops a late download after Disable, re-enabled=%s', async (reenabled) => {
+    let release!: (text: string) => void;
+    const uploads: string[] = [];
+    const h = harness({ over: { client: () => ({
+      download: () => new Promise(resolve => { release = resolve; }),
+      upload: async (_name, text) => { uploads.push(text); },
+    }) } });
+    const sync = h.transport.flush('startup');
+    h.setEnabled(false);
+    h.transport.disabled();
+    h.userSets('readAloud.speedPercent', 125);
+    if (reenabled) h.setEnabled(true);
+    release(file(item({ key: 'readAloud.volume', value: 75 })));
+    await sync;
+    expect(h.store['readAloud.volume']).toBe(defaults['readAloud.volume']);
+    expect(uploads).toEqual([]);
+  });
+
   it('publishes restored Document voices and replacements over the last synced choices', async () => {
     const h = harness();
     const prefs: PrefsBackend = {

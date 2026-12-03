@@ -718,6 +718,49 @@ describe('the positions sync across a group library numbered per computer, and t
     'extensions.zotero.zotero-tts.webdav.syncPositions': true,
   };
 
+  it('pulls the first desktop Position on Shift+Space in an already open PDF (#295)', async () => {
+    vi.useFakeTimers();
+    const files = new Map<string, string>();
+    serve(files);
+    const item = { id: 5, libraryID: 1, key: KEY, attachmentContentType: 'application/pdf' };
+    const frame = new EventTarget();
+    const startAt = vi.fn();
+    const reader = readerInstance({ _item: item, _type: 'pdf', _iframeWindow: frame,
+      _internalReader: { _readAloudManager: { active: false }, startReadAloudAtPosition: startAt } });
+    await start([reader], { prefs: syncOn, zotero: {
+      Items: stub({ get: () => item, getIDFromLibraryAndKey: () => item.id }),
+      Libraries: stub({ exists: () => true, userLibraryID: 1, getAll: () => [{ libraryID: 1, libraryType: 'user' }] }),
+    } });
+    await vi.advanceTimersByTimeAsync(5000);
+    files.set('zotero-openreader-positions.json', JSON.stringify({ format: 'zotero-tts-positions', version: 1,
+      items: [{ lib: 1, key: KEY, pos: { pageIndex: 8, rects: [[4, 4, 4, 4]] }, ts: Date.now() }] }));
+    frame.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), {
+      key: ' ', code: 'Space', shiftKey: true, ctrlKey: false, altKey: false, metaKey: false,
+    }));
+    await vi.advanceTimersByTimeAsync(50);
+    expect(startAt).toHaveBeenCalledWith(expect.objectContaining({ pageIndex: 8 }));
+  });
+
+  it.each([
+    ['documentVoices', { voice: { id: 'VoiceB', lang: 'en' }, manual: true, ts: 200 }],
+    ['documentReplacements', { rows: [{ text: 'Dr', readAs: 'Doctor', mode: 'exact', matchCase: true }], ts: 200 }],
+  ] as const)('backs up a received %s record even when it is the only change (#294)', async (branch, record) => {
+    vi.useFakeTimers();
+    const key = branch + '.user/ABCD1234';
+    const prefix = 'extensions.zotero.zotero-tts.';
+    const files = new Map([['zotero-tts-shared-settings.json', JSON.stringify({ format: 'zotero-tts-shared-settings', version: 1,
+      items: [{ key, value: JSON.stringify(record), ts: 200, by: 'Laptop' }] })]]);
+    serve(files);
+    const { prefs } = await start([], { prefs: { [prefix + 'webdav.url']: FOLDER, [prefix + 'webdav.machineId']: 'Desktop',
+      [prefix + 'webdav.autoUploadSettings']: true, [prefix + 'webdav.syncSettings']: true } });
+    Services.prefs.getChildList = (name: string) => [...prefs.keys()].filter(k => k.startsWith(name));
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(JSON.parse(String(prefs.get(prefix + key)))).toEqual(record);
+    const backup = files.get('zotero-tts-settings_Desktop.json');
+    expect(backup).toBeDefined();
+    expect(JSON.parse(JSON.parse(backup!).settings[key])).toEqual(record);
+  });
+
   it('takes the other computer’s entry for a group PDF under this computer’s number, never looking in a feed (#187)', async () => {
     vi.useFakeTimers();
     // The other computer numbers the group 2; here 2 is a feed, the group is 3

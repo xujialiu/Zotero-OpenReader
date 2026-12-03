@@ -10,7 +10,7 @@ import type { SharedItem } from './xujialiu-positions-file';
  * adopted from the file when a phone read further.
  *
  * A document is named — its Document Id computed from its file (`identify`,
- * async, index.ts) and stored — when its reader opens (`name`, issue #129),
+ * async, index.ts) and rechecked — when its reader opens (`name`, issue #129),
  * so that an item a phone wrote for a book never read on this machine has a
  * holder before the open's sync offers it; a resume asks `name` too, in case
  * the key lands before the id does. Before 1.14.2 only a sentence read here,
@@ -24,7 +24,7 @@ import type { SharedItem } from './xujialiu-positions-file';
  * then, and every later capture of an attachment whose id is known is
  * written at once. An attachment `identify` could not name — not an EPUB, a
  * file that is not a ZIP, a missing file — is not asked about again this
- * session.
+ * session until its reader opens again.
  *
  * The store (position-store.ts) persists both maps; nothing here is awaited
  * by anything that speaks. The transport (xujialiu-positions-transport.ts)
@@ -66,8 +66,8 @@ export interface DocumentPositionsStats {
 export interface DocumentPositions {
   /** Seed from the store, once, after it opened. */
   load(loaded: { documents: DocumentRow[]; positions: SharedItem[] }): void;
-  /** Name an attachment now — its reader opened, or a resume is about to pull: the id computed and stored once; null, remembered for the session, when it cannot be named. */
-  name(lib: number, key: string): Promise<string | null>;
+  /** Name an attachment now — its reader opened, or a resume is about to pull: recheck the file on open, sharing an in-flight identification with captures and resume. */
+  name(lib: number, key: string, recheck?: boolean): Promise<string | null>;
   /** The sampler recorded a new sentence: the shared half, stamped and written, once the attachment's id is known. */
   recorded(lib: number, key: string, capture: SharedCapture, at: number): void;
   /** A native row's place, derived when its reader opened: written at the row's own time, only for a named attachment and only when newer than the item held now; true when written. */
@@ -90,6 +90,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
   const byId = new Map<string, SharedItem>();
   /** Which attachments hold each document: one book can be two attachments (spec's default; two rows adopt one item). */
   const holders = new Map<string, Set<string>>();
+  const verified = new Set<string>();
   const identifying = new Map<string, Promise<string | null>>();
   const unnamed = new Set<string>();
   /** The latest capture of an attachment whose id is still on its way. */
@@ -121,14 +122,22 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     set.add(k);
   }
 
-  /** The attachment's id, computing and storing it once; null, remembered, when it cannot be named. */
-  function ensureId(lib: number, key: string): Promise<string | null> {
+  /** Reuse only an identity checked in this session. A reader open requests a fresh check. */
+  function ensureId(lib: number, key: string, recheck = false): Promise<string | null> {
     const k = keyOf(lib, key);
     const known = byAttachment.get(k);
-    if (known) return Promise.resolve(known.documentId);
-    if (unnamed.has(k)) return Promise.resolve(null);
     const running = identifying.get(k);
     if (running) return running;
+    if (!recheck && verified.has(k) && known) return Promise.resolve(known.documentId);
+    if (!recheck && unnamed.has(k)) return Promise.resolve(null);
+    // Until the new file has been identified, no capture or resume may use
+    // the previous binding. Its shared item remains in byId for that edition.
+    verified.delete(k);
+    unnamed.delete(k);
+    if (known) {
+      byAttachment.delete(k);
+      holders.get(known.documentId)?.delete(k);
+    }
     const promise = (async () => {
       let id: string | null = null;
       try {
@@ -137,16 +146,20 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
         report(e);
       }
       if (id) {
-        const row: DocumentRow = { lib, key, documentId: id, publicationId: null, identifiedAt: deps.now() };
+        verified.add(k);
+        const row: DocumentRow = known?.documentId === id ? known : { lib, key, documentId: id, publicationId: null, identifiedAt: deps.now() };
         remember(row);
         try {
-          deps.saveDocument(row);
+          if (row !== known) deps.saveDocument(row);
         } catch (e) {
           report(e);
         }
       } else {
         unnamed.add(k);
       }
+      const latest = waiting.get(k);
+      waiting.delete(k);
+      if (id && latest) write(id, latest.capture, latest.at);
       return id;
     })().finally(() => identifying.delete(k));
     identifying.set(k, promise);
@@ -184,17 +197,13 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     recorded: (lib, key, capture, at) => {
       const k = keyOf(lib, key);
       const known = byAttachment.get(k);
-      if (known) {
+      if (known && verified.has(k)) {
         write(known.documentId, capture, at);
         return;
       }
       if (unnamed.has(k)) return;
       waiting.set(k, { capture, at });
-      void ensureId(lib, key).then((id) => {
-        const latest = waiting.get(k);
-        waiting.delete(k);
-        if (id && latest) write(id, latest.capture, latest.at);
-      });
+      void ensureId(lib, key);
     },
     derived: (lib, key, capture, at) => {
       const known = byAttachment.get(keyOf(lib, key));

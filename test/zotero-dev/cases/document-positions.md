@@ -251,3 +251,13 @@ the first Read Aloud. Diagnostics: `Zotero.ZoteroTTS.diagnostics.positionSync()`
     sync after the owner's folder is restored uploads it there (2026-09-24:
     the first beta4 run's crafted `b` item did): the report names every
     fixture Document Id left held.
+
+### 18
+
+**A replacement EPUB keeps its own Position (#296).** In the isolated
+folder and disposable library, import generated edition A and pause on a
+known sentence. Replace the file under the same attachment with generated
+edition B. Reopen the reader, read and pause on a distinct sentence.
+Inspect the shared file for both generated Document Ids. A must retain
+its original quotation and B must carry its own. Repeat across a plugin
+restart. Restore the fixture files and remove the test items.

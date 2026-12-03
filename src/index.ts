@@ -1,4 +1,4 @@
-import { createDocumentVoices, documentVoiceSettings, readDefaultVoice, DOCUMENT_VOICE_CHANGED } from './core/document-voices';
+import { createDocumentVoices, documentVoiceSettings, isDocumentVoiceKey, readDefaultVoice, DOCUMENT_VOICE_CHANGED } from './core/document-voices';
 import { createLiveVoiceList } from './read-aloud/live-voice-list';
 import { createReadingStart, listingProblem, voiceSource, type StartProblem } from './read-aloud/reading-start';
 import { createReadingImpact } from './read-aloud/settings-impact';
@@ -1099,20 +1099,23 @@ function watchReader(reader: any): void {
  * named, and before 1.14.2 nothing named a book until a sentence of it was
  * read here, so a phone's place for a book never read on this computer was
  * never taken — and the first sentence read here then overwrote it. The id
- * is computed once per attachment and stored (document-positions.ts); a
- * later open answers from the store. A PDF has nothing to name and is
- * synced at once. The debug line is what a live run greps for.
+ * is rechecked on open because an attachment may now hold a new edition.
+ * A PDF has nothing to name and is synced at once. The debug line is what a live run greps for.
  */
 async function nameThenSyncOnOpen(reader: any): Promise<void> {
   const positions = documentPositions;
   const attachment = readerAttachment(reader);
   if (positions && attachment?.epub) {
     const known = positions.documentIdOf(attachment.lib, attachment.key);
-    const id = await positions.name(attachment.lib, attachment.key);
-    if (id && !known) Zotero.debug(`[zotero-tts] document named on open: ${attachment.lib}/${attachment.key}`);
+    const id = await positions.name(attachment.lib, attachment.key, true);
+    if (id && id !== known) Zotero.debug(`[zotero-tts] document named on open: ${attachment.lib}/${attachment.key}`);
+    sharedTransport?.poke('reader-open');
+    // An attachment-keyed desktop row saved for the previous edition cannot
+    // supply the first shared Position of the replacement.
+    if (id && (!known || known === id)) await deriveSharedFromNative(reader);
+  } else {
+    sharedTransport?.poke('reader-open');
   }
-  sharedTransport?.poke('reader-open');
-  await deriveSharedFromNative(reader);
 }
 
 /**
@@ -1440,7 +1443,7 @@ function startReadAloudShortcuts(pluginID: string): void {
     // Since 1.13.2 the resume pulls both positions files first, bounded, and
     // starts from the newest place — this machine's row or a phone's item
     // (resumeAfterPull, spec 6.8, 6.9). True means something is stored, or
-    // may come down for an EPUB under sync (issue #129), and the resume is
+    // may come down for a synced attachment, and the resume is
     // under way; the key must not fall through to Zotero's own start
     // meanwhile.
     resumeLastPosition: (reader: any) => {
@@ -1450,11 +1453,8 @@ function startReadAloudShortcuts(pluginID: string): void {
       const attachment = readerAttachment(reader);
       const entry = attachment ? positionSync.entryOf(attachment.lib, attachment.key) : null;
       const shared = attachment ? (documentPositions?.itemFor(attachment.lib, attachment.key) ?? null) : null;
-      // Nothing held, but for an EPUB under sync the pull may still bring a
-      // phone's place — the open's naming may not have landed (issue #129);
-      // resumeAfterPull falls through to Zotero's own start when it brings
-      // nothing, which is what returning false would do
-      if (!entry && !shared && !canPullShared(attachment)) return false;
+      // The first desktop or phone Position may have arrived since this tab opened.
+      if (!entry && !shared && !canPullPosition(attachment)) return false;
       const start = readingStart;
       const token = start?.token(reader) ?? null;
       const current = () => !start || start.current(reader, token);
@@ -1712,9 +1712,9 @@ function syncAfterPause(): void {
   sharedTransport?.poke('pause');
 }
 
-/** Whether a pull may bring a Positions File item for this attachment: an EPUB, with the switch on and the transport up. */
-function canPullShared(attachment: { epub: boolean } | null): boolean {
-  return !!attachment?.epub && !!sharedTransport && !!documentPositions && webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions');
+/** A desktop Position is possible for any attachment, a phone Position for an EPUB. */
+function canPullPosition(attachment: { epub: boolean } | null): boolean {
+  return !!attachment && (!!positionTransport || (attachment.epub && !!sharedTransport && !!documentPositions)) && webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions');
 }
 
 /**
@@ -1916,6 +1916,8 @@ async function deriveSharedFromNative(reader: any): Promise<void> {
   const sync = positionSync;
   const positions = documentPositions;
   if (!attachment?.epub || !sync || !positions) return;
+  const documentId = positions.documentIdOf(attachment.lib, attachment.key);
+  if (!documentId) return;
   const entry = sync.entryOf(attachment.lib, attachment.key);
   if (!entry) return;
   const held = positions.itemFor(attachment.lib, attachment.key);
@@ -1923,7 +1925,7 @@ async function deriveSharedFromNative(reader: any): Promise<void> {
   const internal = reader?._internalReader;
   if (!internal || typeof internal._loadSDT !== 'function') return;
   const sdt = await internal._loadSDT();
-  if (!sdt?.mapper || !sdt.structure) return;
+  if (!sdt?.mapper || !sdt.structure || positions.documentIdOf(attachment.lib, attachment.key) !== documentId) return;
   // `_sdt.mapper` arrives behind an Xray wrapper — unlike `_internalReader`
   // and `_readAloudManager` — and an Xray of a class instance shows its own
   // data properties and none of its prototype's methods: measured live
@@ -2308,6 +2310,7 @@ function startSettingsSync(): void {
     write: (key, value) => {
       prefs.set(PREF_PREFIX + key, value);
       // A document's replacements from another computer: a reading of it hears them (issue #237)
+      if (isDocumentReplacementsKey(key) || isDocumentVoiceKey(key)) settingsAutoUpload?.changed();
       if (isDocumentReplacementsKey(key)) scheduleReplacementRefresh();
     },
     // Any open player, paused included: the list-editing settings wait for it
@@ -2340,7 +2343,8 @@ function startSettingsSync(): void {
   // Ticking the checkbox syncs right away — the user is at the pane,
   // watching for exactly that; and so does enabling the folder (issue #173)
   const settingsSwitchedOn = () => {
-    if (webdavSwitchOn(loadSettings(prefs).webdav, 'syncSettings')) settingsSyncTransport?.poke('switch-on');
+    if (webdavSwitchOn(loadSettings(prefs).webdav, 'syncSettings')) transport.poke('switch-on');
+    else transport.disabled();
   };
   for (const name of [SYNC_SETTINGS_OBSERVER, WEBDAV_FOLDER_OBSERVER]) {
     try {
@@ -3853,7 +3857,9 @@ const diagnostics = {
             ? 'startReadAloud (from the selection)'
             : stored !== null && stored !== undefined
               ? 'resume at the stored position'
-              : 'startReadAloud (plain start)';
+              : safe(() => canPullPosition(readerAttachment(r)))
+                ? 'pull the latest position, then resume or start'
+                : 'startReadAloud (plain start)';
       return { itemID: safe(() => r?.itemID), canReadAloud, active, paused, hasSelection, stored, wouldDo };
     });
     return JSON.stringify({ shortcut: loadSettings(prefs).shortcuts.startFromSelection, readers }, null, 1);
@@ -4625,6 +4631,7 @@ Zotero.ZoteroTTS = {
         },
         // The machine-id rename should reach the server soon (#41)
         settingsUploadSoon: () => settingsAutoUpload?.changed(),
+        settingsRestored: () => settingsSyncTransport?.poke('restore'),
         // The Sync group's two status lines (#68, ui/sync-status-rows.ts):
         // each transport's stats, a listener per completed sync, and a poke
         // of both transports when the pane opens — where the user looks

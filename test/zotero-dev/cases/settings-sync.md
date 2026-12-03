@@ -2,7 +2,7 @@
 
 ## Settings sync over WebDAV (issue #68, 1.11.7)
 
-Against the user's real WebDAV folder; every test file deleted from the
+In the dedicated test WebDAV folder; every test file deleted from the
 server at the end, every switch restored (bool prefs through
 `zotero_execute_js` with `Zotero.Prefs.set(name, false, true)` and a
 read-back — `zotero_set_pref` cannot write false). The items create
@@ -189,3 +189,19 @@ under their original numbers.
     same made-up key: `sharedSettings()` lists both as `<N chars>`, and its
     output does not contain the made-up key. Remove the crafted items.
 
+### 6.28
+
+**Disable during a settings download (#291).** Use an isolated delayable
+WebDAV fixture. Begin downloading a newer Document voice, disable the
+folder, change Global speed, then release the reply. Record the local
+voice and requests. The previous voice must remain, with zero new PUTs.
+Also disable and re-enable while the old reply is held. Only the new
+run may apply its reply or upload to the enabled destination.
+
+### 6.29
+
+**Recovery after a settings edit (#292).** Fail one settings GET, restore
+service and change Global speed five seconds later. Without another edit
+or tab change, observe the next GET and PUT after the retry window.
+The remote file must hold the new speed. Restore the prior settings
+and fixture files.

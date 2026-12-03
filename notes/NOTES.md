@@ -925,3 +925,8 @@ then) and is in the git history before that day.
 - Both panes of a split PDF follow the spoken sentence (issue #284)
 - A paused Skip and a new split can precede a view update (issue #285)
 - A 50 ms head start for the first synthesis request (issue #286)
+
+### [2026-12-03](NOTES_2026-12-03.md)
+
+- A replaced EPUB and an already open PDF (issues #295 and #296)
+- What an interrupted or restored settings sync preserves (issues #291–#294)
