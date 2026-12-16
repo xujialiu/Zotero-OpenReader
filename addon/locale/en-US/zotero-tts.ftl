@@ -27,10 +27,9 @@ ztts-field-extra-headers =
 ztts-help-extra-headers =
     .value = ?
     .help = Only for a server behind Cloudflare Access (see the README's Cloudflare tutorial): its service token as CF-Access-Client-Id: …; CF-Access-Client-Secret: …. Otherwise leave empty.
-# The three sections that speak OpenAI's API (issue #113)
-ztts-help-openai =
-    .value = ?
-    .help = Key and model from platform.openai.com; billed per character. Leave Voices empty for OpenAI's own voices; sentences are highlighted, not words.
+ztts-compatible-address-locked = Clear the transferred OpenAI key before changing servers.
+ztts-compatible-kept-official = Kept OpenAI under OpenAI Compatible. Some documents may need a new voice.
+ztts-compatible-kept-server = Kept your OpenAI Compatible server. Some documents may need a new voice.
 ztts-help-mimo =
     .value = ?
     .help = Key from platform.xiaomimimo.com; free for now. Leave Voices empty for MiMo's built-in Chinese and English voices; sentences are highlighted, not words.

@@ -160,6 +160,13 @@ export function initProviderRows(
     // The generic field lock and Fish's Manual voices restriction are one
     // paint, including checks and external switch/account changes.
     if (id === 'fish') fishVoiceSources.refresh();
+    if (id === 'compatible') {
+      const address = doc.getElementById('ztts-compatible-address');
+      const bound = deps.prefs.get(PREF_PREFIX + 'compatible.officialKey') === true && !!deps.prefs.get(PREF_PREFIX + 'compatible.apiKey');
+      if (address) address.disabled = locked(id) || bound;
+      if (!locked(id) && bound && !result?.textContent) say(id, t('ztts-compatible-address-locked'));
+      if (!bound && result?.textContent === t('ztts-compatible-address-locked')) say(id, '');
+    }
   }
 
   function hold(id: SwitchId): void {
@@ -250,6 +257,14 @@ export function initProviderRows(
     locked: () => locked('fish'),
     watch: deps.watch,
   });
+
+  const keyWatch = deps.watch?.('zotero-tts.compatible.apiKey', () => {
+    if (!deps.prefs.get(PREF_PREFIX + 'compatible.apiKey') && deps.prefs.get(PREF_PREFIX + 'compatible.officialKey') === true) {
+      deps.prefs.set(PREF_PREFIX + 'compatible.officialKey', false);
+    }
+    paint('compatible');
+  });
+  if (keyWatch) stops.push(keyWatch);
 
   for (const id of SWITCH_IDS) {
     const { toggle, test } = elements(id);

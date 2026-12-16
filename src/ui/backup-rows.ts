@@ -139,7 +139,7 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
       const applied = applyBackup(deps.prefs, parsed);
       deps.onRestored?.();
       const skipped = parsed.ignored.length ? t('ztts-skipped', { count: parsed.ignored.length, keys: parsed.ignored.join(', ') }) : '';
-      const restored = sentences(t('ztts-restored', { count: applied, path }), skipped);
+      const restored = sentences(t('ztts-restored', { count: applied, path }), skipped, parsed.conflict ? t(parsed.conflict.official ? 'ztts-compatible-kept-official' : 'ztts-compatible-kept-server') : '');
       if (!deps.verifyProviders) {
         message(restored);
         return;

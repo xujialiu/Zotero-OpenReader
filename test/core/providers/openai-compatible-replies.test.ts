@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createCompatibleProvider } from '../../../src/core/providers/compatible';
 import { createOpenAICompatibleProvider, type OpenAICompatibleConfig } from '../../../src/core/providers/openai-compatible';
-import { OPENAI_DEFAULT_VOICES } from '../../../src/core/providers/openai';
+import { OPENAI_DEFAULT_VOICES } from '../../../src/core/providers/compatible';
 import { collectCatalog } from '../../../src/read-aloud/catalog';
 import { testConnection } from '../../../src/ui/prefs-pane';
 
 const cfg: OpenAICompatibleConfig = {
-  id: 'openai-official',
+  id: 'compatible',
   label: 'OpenAI',
   apiKey: 'sk-test',
   baseURL: 'https://api.openai.com',

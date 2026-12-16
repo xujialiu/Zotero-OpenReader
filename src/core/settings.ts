@@ -5,7 +5,7 @@ import type { ShortcutAction } from './shortcut-actions';
 import { VOLUME_DEFAULT, VOLUME_MAX, VOLUME_MIN } from './read-aloud-volume';
 import type { PrefetchSettings } from './engine/prefetch';
 
-export const PROVIDER_IDS: readonly ProviderId[] = ['openai-official', 'mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system'];
+export const PROVIDER_IDS: readonly ProviderId[] = ['mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system'];
 
 /** Zotero's own two cloud tiers, as its voices response keys them. */
 export type ZoteroTier = 'standard' | 'premium';
@@ -38,18 +38,6 @@ export const readingLine = (value: unknown, fallback = 50): number =>
   typeof value === 'number' && Number.isFinite(value) ? Math.round(Math.min(100, Math.max(0, value))) : fallback;
 
 export interface Settings {
-  /**
-   * Each provider is switched on independently; every enabled one
-   * contributes voices. OpenAI itself (core/providers/openai.ts, issue
-   * #113): the address is api.openai.com and fixed — a proxy or a mirror
-   * goes through `compatible` — and `voices` empty means OpenAI's
-   * documented voices, since the API lists none. The id is not `openai`:
-   * that prefix belonged to the one section that held four servers until
-   * 1.12.11, and a copy still on that version reads `openai.apiKey` as
-   * the key of whichever server its dropdown has in force — through the
-   * settings sync, a shared key would carry the wrong meaning both ways.
-   */
-  'openai-official': { enabled: boolean; apiKey: string; model: string; voices: string };
   /** Xiaomi MiMo (core/providers/mimo.ts, issues #50, #113): its address is fixed too; `voices` empty offers MiMo's documented voices. */
   mimo: { enabled: boolean; apiKey: string; model: string; voices: string };
   /**
@@ -58,7 +46,7 @@ export interface Settings {
    * OpenAI. The key may stay empty; `headers` are extra request headers,
    * `Name: value` pairs separated by `;` or newlines (core/headers.ts).
    */
-  compatible: { enabled: boolean; baseURL: string; apiKey: string; model: string; voices: string; headers: string };
+  compatible: { enabled: boolean; officialKey: boolean; baseURL: string; apiKey: string; model: string; voices: string; headers: string };
   azure: { enabled: boolean; apiKey: string; region: string; voice: string };
   /**
    * Cloudflare Workers AI (core/providers/cloudflare.ts, issue #72): the
@@ -243,6 +231,7 @@ export interface PrefsBackend {
 }
 
 export const PREF_PREFIX = 'extensions.zotero.zotero-tts.';
+export const COMPATIBLE_MIGRATION = PREF_PREFIX + 'compatibleMigration';
 
 /** The longest pause the pane accepts, in milliseconds; both pause settings are clamped to 0..this. */
 export const MAX_PAUSE_MS = 5000;
@@ -259,9 +248,8 @@ export const PREFETCH_REQUESTS_MIN = 1;
 export const PREFETCH_REQUESTS_MAX = 5;
 
 export const DEFAULTS: Settings = {
-  'openai-official': { enabled: false, apiKey: '', model: 'gpt-4o-mini-tts', voices: '' },
   mimo: { enabled: false, apiKey: '', model: 'mimo-v2.5-tts', voices: '' },
-  compatible: { enabled: false, baseURL: '', apiKey: '', model: '', voices: '', headers: '' },
+  compatible: { enabled: false, officialKey: false, baseURL: '', apiKey: '', model: '', voices: '', headers: '' },
   azure: { enabled: false, apiKey: '', region: 'eastasia', voice: 'zh-CN-XiaoxiaoNeural' },
   cloudflare: { enabled: false, accountId: '', apiToken: '' },
   speechify: { enabled: false, apiKey: '' },
@@ -370,20 +358,16 @@ function bool(prefs: PrefsBackend, key: string, fallback: boolean): boolean {
 }
 
 export function loadSettings(prefs: PrefsBackend): Settings {
+  const migration = prefs.get(COMPATIBLE_MIGRATION);
   return {
-    'openai-official': {
-      enabled: bool(prefs, 'openai-official.enabled', DEFAULTS['openai-official'].enabled),
-      apiKey: str(prefs, 'openai-official.apiKey', DEFAULTS['openai-official'].apiKey),
-      model: str(prefs, 'openai-official.model', DEFAULTS['openai-official'].model),
-      voices: str(prefs, 'openai-official.voices', DEFAULTS['openai-official'].voices),
-    },
     mimo: {
       enabled: bool(prefs, 'mimo.enabled', DEFAULTS.mimo.enabled),
       apiKey: str(prefs, 'mimo.apiKey', DEFAULTS.mimo.apiKey),
       model: str(prefs, 'mimo.model', DEFAULTS.mimo.model),
       voices: str(prefs, 'mimo.voices', DEFAULTS.mimo.voices),
     },
-    compatible: {
+    compatible: migration && migration !== 'done' ? { ...DEFAULTS.compatible } : {
+      officialKey: bool(prefs, 'compatible.officialKey', false),
       enabled: bool(prefs, 'compatible.enabled', DEFAULTS.compatible.enabled),
       baseURL: str(prefs, 'compatible.baseURL', DEFAULTS.compatible.baseURL),
       apiKey: str(prefs, 'compatible.apiKey', DEFAULTS.compatible.apiKey),
@@ -529,7 +513,6 @@ export function prefetchOf(readAloud: Settings['readAloud']): PrefetchSettings {
  */
 export function audioSetup(s: Settings, provider: ProviderId): string {
   switch (provider) {
-    case 'openai-official':
     case 'mimo':
     case 'fish':
       return s[provider].model;
@@ -559,7 +542,6 @@ export function hiddenZoteroTiers(s: Settings): ZoteroTier[] {
 }
 
 export function saveSettings(prefs: PrefsBackend, s: Settings): void {
-  for (const [k, v] of Object.entries(s['openai-official'])) prefs.set(PREF_PREFIX + 'openai-official.' + k, v);
   for (const [k, v] of Object.entries(s.mimo)) prefs.set(PREF_PREFIX + 'mimo.' + k, v);
   for (const [k, v] of Object.entries(s.compatible)) prefs.set(PREF_PREFIX + 'compatible.' + k, v);
   for (const [k, v] of Object.entries(s.azure)) prefs.set(PREF_PREFIX + 'azure.' + k, v);

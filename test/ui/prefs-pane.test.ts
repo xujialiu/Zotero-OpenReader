@@ -215,7 +215,7 @@ describe('testConnection probeSynthesis', () => {
   it('probes with the first listed voice when no voice is configured', async () => {
     const check = vi.fn(async () => {});
     const provider = {
-      id: 'openai-official',
+      id: 'compatible',
       capabilities: { wordTimestamps: false },
       listVoices: async () => [
         { id: 'Emily.wav', label: 'Emily.wav', locale: 'mul' },
@@ -233,7 +233,7 @@ describe('testConnection probeSynthesis', () => {
   it('skips the probe when the server lists no voices at all', async () => {
     const check = vi.fn(async () => {});
     const provider = {
-      id: 'openai-official',
+      id: 'compatible',
       capabilities: { wordTimestamps: false },
       listVoices: async () => [],
       synthesize: vi.fn(),
@@ -265,11 +265,11 @@ describe('testConnection word-timestamp probe', () => {
 
   it('carries the provider detail when word timestamps are missing, still connected', async () => {
     const result = await testConnection(
-      provider(async () => ({ ok: false, detail: '/dev/captioned_speech returned 404 — those belong in the OpenAI provider' })),
+      provider(async () => ({ ok: false, detail: '/dev/captioned_speech returned 404 — those belong in OpenAI Compatible' })),
     );
     expect(result.ok).toBe(true);
     expect(result.message).toMatch(/^Connected\./);
-    expect(result.message).toMatch(/No word timestamps: .*404.*OpenAI provider/);
+    expect(result.message).toMatch(/No word timestamps: .*404.*OpenAI Compatible/);
   });
 
   it('reports a probe error as a failed check, not as a missing capability', async () => {

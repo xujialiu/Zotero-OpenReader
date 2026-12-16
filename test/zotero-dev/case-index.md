@@ -24,7 +24,8 @@ One case, one behavior. Item numbers stay stable across moves; see
 
 - [Providers on first installation (issue #132)](cases/first-install-providers.md)
 
-- [OpenAI, Xiaomi MiMo and OpenAI Compatible (issues #113 and #115)](cases/openai-split.md)
+- [OpenAI moves to OpenAI Compatible (issue #306)](cases/compatible-upgrade.md)
+- [Xiaomi MiMo and OpenAI Compatible (issues #113 and #115)](cases/openai-split.md)
 - [System voices](cases/system-voices.md) — 1.8, 1.17, 1.18
 - [Newly installed Windows voices appear after Test connection or Enable (issue #241)](cases/system-voice-refresh.md)
 - [Exact Windows voice selection despite overlapping names (issue #243)](cases/system-voice-selection.md)

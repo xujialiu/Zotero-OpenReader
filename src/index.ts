@@ -1,3 +1,4 @@
+import { displayVoiceId } from './core/providers/compatible-voice';
 import { createDocumentVoices, documentVoiceSettings, isDocumentVoiceKey, readDefaultVoice, DOCUMENT_VOICE_CHANGED } from './core/document-voices';
 import { createLiveVoiceList } from './read-aloud/live-voice-list';
 import { createReadingStart, listingProblem, voiceSource, type StartProblem } from './read-aloud/reading-start';
@@ -33,7 +34,8 @@ import { FTL_FILE, hasMessageSource, paneElementBlank, sentences, setMessageSour
 import { installOwnSource, OWN_SOURCE_NAME, unregisterOwnSource } from './core/l10n-source';
 import { createMemoryCache } from './core/memory-cache';
 import type { ProviderId } from './core/providers/types';
-import { audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
+import { migrateCompatible, type MigrationReport } from './core/compatible-migration';
+import { COMPATIBLE_MIGRATION, audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
 import { createBackup, flattenSettings, machineSettingsFilename, serializeBackup, SETTINGS_FILE_PATTERN } from './core/settings-backup';
 import { createSettingsAutoUpload, type SettingsAutoUpload } from './core/settings-autoupload';
 import { machineId } from './core/machine-id';
@@ -244,6 +246,13 @@ let textSettings: ReturnType<typeof createTextSettings> | null = null;
 const readerSources = new WeakMap<object, RemoteInterface>();
 
 const prefs = createZoteroPrefs();
+let compatibleMigration: MigrationReport | null = null;
+let migrationNotice: (() => void) | undefined;
+function showMigrationNotice(win: any): void {
+  if (!compatibleMigration?.conflict || migrationNotice || !win?.document) return;
+  const message = compatibleMigration.official ? t('ztts-compatible-kept-official') : t('ztts-compatible-kept-server');
+  migrationNotice = showToast(win.document, message, undefined, 9000, 'ztts-compatible-notice');
+}
 const followIntents = createFollowIntents(() => prefs.get(PREF_PREFIX + 'readAloud.defaultAutoScroll') !== false, waived);
 let liveVoiceList: ReturnType<typeof createLiveVoiceList> | null = null;
 let readingStart: ReturnType<typeof createReadingStart> | null = null;
@@ -256,7 +265,7 @@ function catalogSourceName(source: CatalogSource): string {
 function startProblemText(reader: unknown, problem: StartProblem): string {
   if (problem.kind === 'no-voice') return t('ztts-default-voice-required');
   if (problem.kind === 'unavailable') {
-    const voice = liveVoiceList?.catalog(reader)?.published.find(v => v.id === problem.id)?.label ?? problem.id;
+    const voice = liveVoiceList?.catalog(reader)?.published.find(v => v.id === problem.id)?.label ?? displayVoiceId(problem.id);
     return t('ztts-document-voice-unavailable', { voice });
   }
   const provider = catalogSourceName(problem.source);
@@ -3126,6 +3135,7 @@ function removeOwnStrings(): void {
 
 async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
   pluginVersion = version;
+  let settingsReady = false;
   // Each step on its own (core/startup-steps.ts): a Zotero internal that
   // moved, a pane id already taken, a database that will not open — any of
   // them costs what that step installs and nothing else, lands in the
@@ -3142,9 +3152,13 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
       // Zotero's shared entry after this instance has started, and ours is
       // what the pane, t() and the rest of the settings window read then
       ['own strings source', () => installOwnStrings(rootURI)],
-      // Before anything rewrites the old memory JSON (the OpenAI split
-      // below) and before the settings sync listens, so the copy carries no
-      // sync stamp and the update moves no computer's speed (issue #82)
+      // Complete the move before any reader or transport observes settings.
+      // After a failed write leave the source intact for the next startup.
+      ['Compatible account', () => {
+        compatibleMigration = migrateCompatible(prefs);
+        settingsReady = true;
+      }],
+      // Before anything rewrites memory and before the sync listens (issue #82).
       [
         'global speed',
         () => {
@@ -3182,7 +3196,8 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
           if (migrateFishFreeOnly(prefs)) Zotero.debug('[zotero-tts] Fish Audio reads with s2.1-pro: the free-model switch was off');
         },
       ],
-      ['settings pane', () => registerPrefsPane(rootURI, id, version)],
+      ['Compatible migration notice', () => showMigrationNotice(Zotero.getMainWindow())],
+      ['settings pane', () => { if (settingsReady) registerPrefsPane(rootURI, id, version); }],
       ['plugin player', () => {
         // Gecko retains resource stylesheet/script caches across in-place upgrades.
         playerResourceName = 'zotero-tts-player-' + interfaceInstanceToken;
@@ -3244,8 +3259,8 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
       // Awaited: the database rows must be in memory before the sampler and
       // the resume path run; open-failure is handled inside (in-memory mode)
       ['reading-position store', startPositionTracking],
-      ['settings auto-upload', startSettingsAutoUpload],
-      ['settings sync', startSettingsSync],
+      ['settings auto-upload', () => { if (settingsReady) startSettingsAutoUpload(); }],
+      ['settings sync', () => { if (settingsReady) startSettingsSync(); }],
       ['highlight levels', startHighlightLevels],
       ['highlight colors', startHighlightStyling],
       ['sentence in view', startSentenceInView],
@@ -3351,6 +3366,8 @@ async function shutdown(reason?: number): Promise<void> {
   stopTextSettings();
   // The worker stops and the windows' chrome package goes with this instance (issue #237)
   stopReplacements();
+  migrationNotice?.();
+  migrationNotice = undefined;
   // The plugin's copy of its strings leaves with it; a reload's successor
   // registers its own (issue #64)
   removeOwnStrings();
@@ -3360,6 +3377,7 @@ async function shutdown(reason?: number): Promise<void> {
 }
 
 function onMainWindowLoad(win: any): void {
+  showMigrationNotice(win);
   watchWindow(win);
 }
 
@@ -3399,6 +3417,7 @@ const appLanguageNames = (locales: readonly string[]) => languageNames(locales, 
 
 /** For Tools → Developer → Run JavaScript: `Zotero.ZoteroTTS.diagnostics.highlight()` etc. */
 const diagnostics = {
+  compatibleMigration: () => JSON.stringify({ completed: prefs.get(COMPATIBLE_MIGRATION) === 'done', report: compatibleMigration }),
   pluginPlayer: async () => JSON.stringify(pluginPlayer?.inspect() ?? null),
   /** direction is optional; readerIndex makes fixture checks independent of tab routing. */
   voiceSwitch(direction?: -1 | 1, readerIndex?: number): string {

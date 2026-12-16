@@ -9,7 +9,7 @@ import { encodeVoiceId } from '../../src/read-aloud/voice-catalog';
 
 function fakeProvider(overrides: Partial<TTSProvider> = {}): TTSProvider {
   return {
-    id: 'openai-official',
+    id: 'compatible',
     capabilities: { wordTimestamps: false },
     listVoices: async () => [{ id: 'alloy', label: 'Alloy', locale: 'en-US' }],
     synthesize: async () => ({ audio: new Blob(['audio']) }),
@@ -19,13 +19,13 @@ function fakeProvider(overrides: Partial<TTSProvider> = {}): TTSProvider {
 
 function deps(provider = fakeProvider()) {
   return {
-    listCatalog: async () => [{ provider: 'openai-official' as const, voices: await provider.listVoices() }],
+    listCatalog: async () => [{ provider: 'compatible' as const, voices: await provider.listVoices() }],
     getProvider: () => provider,
     cacheVersion: () => 'v1',
   };
 }
 
-const voice = { id: encodeVoiceId('openai-official', 'alloy') };
+const voice = { id: encodeVoiceId('compatible', 'alloy') };
 
 it('notifies startup listeners only when a shared cache miss reaches synthesis', async () => {
   let release!: () => void;
@@ -117,7 +117,7 @@ describe('getVoices', () => {
         { id: 'echo', label: 'Echo', locale: 'en-US' },
       ],
     });
-    const favorite = encodeVoiceId('openai-official', 'echo');
+    const favorite = encodeVoiceId('compatible', 'echo');
     const result = await createRemoteInterface({ ...deps(provider), getFavoriteVoices: () => [favorite] }).getVoices();
     const configs = result.voices!.local as { voices: Record<string, unknown> }[];
     expect(configs).toHaveLength(1);
@@ -148,8 +148,8 @@ describe('getVoices', () => {
         { id: 'echo', label: 'Echo', locale: 'en-US' },
       ],
     });
-    const alloy = encodeVoiceId('openai-official', 'alloy');
-    const echo = encodeVoiceId('openai-official', 'echo');
+    const alloy = encodeVoiceId('compatible', 'alloy');
+    const echo = encodeVoiceId('compatible', 'echo');
     const onVoicesListed = vi.fn();
     await createRemoteInterface({ ...deps(provider), getFavoriteVoices: () => [echo], onVoicesListed }).getVoices();
     expect(onVoicesListed).toHaveBeenCalledTimes(1);
@@ -166,11 +166,11 @@ describe('getVoices', () => {
   // Issue #179: a document voice of a provider that could not list is not one that is gone
   it('names the providers whose voices could not be listed, the favorites trim notwithstanding', async () => {
     const onVoicesListed = vi.fn();
-    const echo = encodeVoiceId('openai-official', 'echo');
+    const echo = encodeVoiceId('compatible', 'echo');
     await createRemoteInterface({
       ...deps(),
       listCatalog: async () => [
-        { provider: 'openai-official' as const, voices: [{ id: 'echo', label: 'Echo', locale: 'en-US' }] },
+        { provider: 'compatible' as const, voices: [{ id: 'echo', label: 'Echo', locale: 'en-US' }] },
         { provider: 'compatible' as const, voices: [], failure: { reason: 'unreachable' as const, detail: 'fetch failed' } },
         { provider: 'azure' as const, voices: [], failure: { reason: 'key' as const, detail: 'HTTP 401' } },
         // Fish Audio with no list fetched this session answers with Default and a stale notice (fish.ts listVoices)
@@ -263,7 +263,7 @@ describe('getAudio', () => {
     expect(put).toHaveBeenCalledTimes(1);
   });
 
-  it('reuses OpenAI audio after an unrelated setting changes and refreshes it for a new OpenAI model', async () => {
+  it('reuses Compatible audio after an unrelated setting changes and refreshes it for a new Compatible model', async () => {
     const settings = structuredClone(DEFAULTS);
     const provider = fakeProvider({ synthesize: vi.fn(async () => ({ audio: new Blob(['audio']) })) });
     const cache = createMemoryCache({ maxBytes: 1024 });
@@ -273,7 +273,7 @@ describe('getAudio', () => {
     settings.fishspeech.baseURL = 'http://new.example';
     await read();
     expect(provider.synthesize).toHaveBeenCalledTimes(1);
-    settings['openai-official'].model += '-changed';
+    settings['compatible'].model += '-changed';
     await read();
     expect(provider.synthesize).toHaveBeenCalledTimes(2);
   });
@@ -382,12 +382,12 @@ describe('getAudio', () => {
       debug,
     });
     await withWords.getAudio({ text: 'Hello' }, voice);
-    expect(debug).toHaveBeenCalledWith(expect.stringMatching(/openai.*1 word timestamp/));
+    expect(debug).toHaveBeenCalledWith(expect.stringMatching(/compatible.*1 word timestamp/));
 
     debug.mockClear();
     const without = createRemoteInterface({ ...deps(fakeProvider({ synthesize: async () => ({ audio: new Blob(['x']) }) })), debug });
     await without.getAudio({ text: 'Hello' }, voice);
-    expect(debug).toHaveBeenCalledWith(expect.stringMatching(/openai.*no word timestamps.*sentence/));
+    expect(debug).toHaveBeenCalledWith(expect.stringMatching(/compatible.*no word timestamps.*sentence/));
   });
 
   // Speechify names its model in the note (issue #79): the line with the words is where a live run reads the routing
@@ -399,7 +399,7 @@ describe('getAudio', () => {
       debug,
     });
     await iface.getAudio({ text: 'Hello' }, voice);
-    expect(debug).toHaveBeenCalledWith('openai-official: 1 word timestamp for 5 chars (simba-3.2)');
+    expect(debug).toHaveBeenCalledWith('compatible: 1 word timestamp for 5 chars (simba-3.2)');
   });
 
   it('synthesises a fixed sample when asked for the sample segment', async () => {
@@ -446,7 +446,7 @@ describe('getAudio', () => {
   it('uses JSON.stringify for cache keys to prevent collisions', async () => {
     const put = vi.fn(async () => {});
     const cacheVersion = 'v1';
-    const provider = 'openai-official' as const;
+    const provider = 'compatible' as const;
 
     // Request A: voiceId='alloy h', text='i'
     const iface1 = createRemoteInterface({
@@ -609,6 +609,15 @@ describe("alongside Zotero's own interface", () => {
     const iface = createRemoteInterface({ ...deps(fakeProvider({ synthesize })), native: () => native, log, ...extra });
     return { iface, log, synthesize };
   }
+
+  it('rejects a retired OpenAI voice left in a tab without falling through to Zotero (#306)', async () => {
+    const native = fakeNative();
+    const { iface, synthesize } = withNative(native);
+    const result = await iface.getAudio({ text: 'Private document.' }, { id: 'openai-official::alloy' });
+    expect(result.audio).toBeNull();
+    expect(synthesize).not.toHaveBeenCalled();
+    expect(native.getAudio).not.toHaveBeenCalled();
+  });
 
   it('signals submission to a Zotero voice without waiting for its audio', async () => {
     let finish!: (value: { audio: Blob }) => void;

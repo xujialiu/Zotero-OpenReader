@@ -1,5 +1,5 @@
 import { SynthesisError } from './errors';
-import { OPENAI_DEFAULT_VOICES } from './openai';
+import { compatibleVoicePrefix, officialAddress } from './compatible-voice';
 import { createOpenAICompatibleProvider } from './openai-compatible';
 import type { TTSProvider } from './types';
 
@@ -15,6 +15,20 @@ import type { TTSProvider } from './types';
 
 /** The section's name, the player's entry and the errors' prefix; the same in every language, like Kokoro-FastAPI. */
 export const COMPATIBLE_LABEL = 'OpenAI Compatible';
+
+export const OPENAI_DEFAULT_VOICES = [
+  'alloy',
+  'ash',
+  'ballad',
+  'coral',
+  'echo',
+  'fable',
+  'nova',
+  'onyx',
+  'sage',
+  'shimmer',
+  'verse',
+] as const;
 
 export type CompatibleConfig = {
   baseURL: string;
@@ -46,4 +60,27 @@ export function createCompatibleProvider(cfg: CompatibleConfig, deps: { fetch: t
   // No address yet: every call says so instead of fetching a bare path
   const noAddress = () => Promise.reject(new SynthesisError('network', `${COMPATIBLE_LABEL}: no server address`));
   return { ...provider, listVoices: noAddress, listModels: noAddress, checkConnection: noAddress, checkSynthesis: noAddress, synthesize: noAddress };
+}
+
+/** A stale catalog (including an open preview) cannot speak on a new server. */
+export function createCompatibleCatalogProvider(cfg: CompatibleConfig & { officialKey: boolean }, deps: { fetch: typeof fetch }): TTSProvider {
+  if (cfg.officialKey && cfg.apiKey && !officialAddress(cfg.baseURL)) {
+    const blocked = () => Promise.reject(new SynthesisError('auth', 'Clear the transferred OpenAI key before changing servers.'));
+    return { id: 'compatible', capabilities: { wordTimestamps: false }, listVoices: blocked, listModels: blocked,
+      checkConnection: blocked, checkSynthesis: blocked, synthesize: blocked };
+  }
+  const server = createCompatibleProvider(cfg, deps);
+  const prefix = compatibleVoicePrefix(cfg.baseURL);
+  const raw = (voice: string) => {
+    if (!voice.startsWith(prefix)) throw new SynthesisError('unknown', 'Choose a voice on the current OpenAI Compatible server.');
+    return voice.slice(prefix.length);
+  };
+  return {
+    ...server,
+    async listVoices(options) {
+      return (await server.listVoices(options)).map(v => ({ ...v, id: prefix + v.id }));
+    },
+    async checkSynthesis(voice) { return server.checkSynthesis!(raw(voice)); },
+    async synthesize(text, options) { return server.synthesize(text, { ...options, voice: raw(options.voice) }); },
+  };
 }

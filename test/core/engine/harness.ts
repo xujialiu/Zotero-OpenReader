@@ -273,7 +273,7 @@ export class EventLog {
   }
 }
 
-export const voice = (id = 'openai-official::alloy', lang = 'en-US', sentenceDelay = 0): EngineVoice => ({ id, lang, sentenceDelay });
+export const voice = (id = 'compatible::alloy', lang = 'en-US', sentenceDelay = 0): EngineVoice => ({ id, lang, sentenceDelay });
 
 /** Segments with the given texts; a leading `¶` marks a paragraph start. */
 export function segments(...texts: string[]): EngineSegment[] {

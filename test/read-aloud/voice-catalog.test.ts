@@ -40,7 +40,7 @@ describe('voice id encoding', () => {
 // provider's, since `local` is Zotero's own tier: its engine's name, lower-cased.
 describe('tierForProvider', () => {
   it('keys every provider by its id, and the local engine by its name', () => {
-    expect(tierForProvider('openai-official')).toBe('openai-official');
+    expect(tierForProvider('compatible')).toBe('compatible');
     expect(tierForProvider('azure')).toBe('azure');
     expect(tierForProvider('cloudflare')).toBe('cloudflare');
     expect(tierForProvider('speechify')).toBe('speechify');
@@ -57,11 +57,8 @@ describe('tierForProvider', () => {
     expect(UNKNOWN_ENGINE_TIER).not.toBe('local');
   });
 
-  // Only the local provider's key depends on the second argument: the
-  // OpenAI section's server preset changes the label, never the key, so
-  // the memory kept under `openai` survives a switch of server
   it('ignores a name for every provider but local', () => {
-    expect(tierForProvider('openai-official', 'Xiaomi MiMo')).toBe('openai-official');
+    expect(tierForProvider('compatible', 'Xiaomi MiMo')).toBe('compatible');
     expect(tierForProvider('azure', 'Kokoro')).toBe('azure');
   });
 });
@@ -92,13 +89,12 @@ describe('providerTierLabel', () => {
     expect(providerTierLabel('local')).toBe('Local');
   });
 
-  // Issue #113: three sections speak OpenAI's API, each an entry with a fixed
+  // Issue #113: two sections speak OpenAI's API, each an entry with a fixed
   // name; OpenAI Compatible keeps its English name in every language
-  it('names the three OpenAI-API sections by fixed names', () => {
-    expect(providerTierLabel('openai-official')).toBe('OpenAI');
+  it('names the two OpenAI-API sections by fixed names', () => {
     expect(providerTierLabel('mimo')).toBe('Xiaomi MiMo');
     expect(providerTierLabel('compatible')).toBe('OpenAI Compatible');
-    expect(providerTierLabel('openai-official', { localEngine: 'Kokoro' })).toBe('OpenAI');
+    expect(providerTierLabel('compatible', { localEngine: 'Kokoro' })).toBe('OpenAI Compatible');
   });
 
   // Translated like the pane's heading (系统 in zh-CN), through the plugin's strings
@@ -119,8 +115,8 @@ describe('zoteroTierLabel', () => {
 // as the Player names its entry, never by the switch's id
 describe('switchLabel', () => {
   it('names every switch as the Player names its entry', () => {
-    expect(['openai-official', 'mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'system', 'zotero-standard', 'zotero-premium'].map((id) => switchLabel(id))).toEqual([
-      'OpenAI', 'Xiaomi MiMo', 'OpenAI Compatible', 'Azure', 'Cloudflare', 'Speechify', 'Fish Audio', 'Fish Speech', 'System', 'Zotero Standard', 'Zotero Premium',
+    expect(['mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'system', 'zotero-standard', 'zotero-premium'].map((id) => switchLabel(id))).toEqual([
+      'Xiaomi MiMo', 'OpenAI Compatible', 'Azure', 'Cloudflare', 'Speechify', 'Fish Audio', 'Fish Speech', 'System', 'Zotero Standard', 'Zotero Premium',
     ]);
   });
 
@@ -144,7 +140,7 @@ describe('compareVoiceLabels', () => {
 describe('buildVoicesResponse', () => {
   const entries = [
     {
-      provider: 'openai-official' as const,
+      provider: 'compatible' as const,
       voices: [{ id: 'nova', label: 'nova', locale: MULTILINGUAL }, { id: 'alloy', label: 'alloy', locale: MULTILINGUAL }],
     },
     {
@@ -198,7 +194,7 @@ describe('buildVoicesResponse', () => {
     const xiaoxiao = configs().find((c) => labelOf(c) === '晓晓 多语言');
     expect(xiaoxiao.locales).toEqual({ mul: [encodeVoiceId('azure', 'zh-CN-XiaoxiaoMultilingualNeural')] });
     const alloy = configs().find((c) => labelOf(c) === 'alloy');
-    expect(alloy.locales).toEqual({ mul: [encodeVoiceId('openai-official', 'alloy')] });
+    expect(alloy.locales).toEqual({ mul: [encodeVoiceId('compatible', 'alloy')] });
   });
 
   // The provider's name is the dropdown entry the voice sits under (issue
@@ -221,7 +217,7 @@ describe('buildVoicesResponse', () => {
   });
 
   it('produces no tier at all when there are no voices', () => {
-    expect(buildVoicesResponse([{ provider: 'openai-official', voices: [] }], 'v1')).toEqual({});
+    expect(buildVoicesResponse([{ provider: 'compatible', voices: [] }], 'v1')).toEqual({});
     expect(buildVoicesResponse([], 'v1')).toEqual({});
   });
 });
@@ -229,7 +225,7 @@ describe('buildVoicesResponse', () => {
 describe('multilingual locales', () => {
   const entries = [
     {
-      provider: 'openai-official' as const,
+      provider: 'compatible' as const,
       voices: [{ id: 'Emily.wav', label: 'Emily.wav', locale: MULTILINGUAL }],
     },
     {

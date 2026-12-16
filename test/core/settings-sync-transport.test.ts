@@ -661,3 +661,55 @@ describe('a setting changed here right after it was adopted from a computer whos
     expect(h.state().stamps['readAloud.volume']).toBe(h.now());
   });
 });
+
+describe('Compatible accounts across upgrades (#306)', () => {
+  const setup = {
+    'compatible.enabled': true, 'compatible.officialKey': true, 'compatible.apiKey': 'test',
+    'compatible.baseURL': 'https://api.openai.com', 'compatible.headers': '',
+    'compatible.voices': 'alloy', 'compatible.model': 'gpt-4o-mini-tts',
+  };
+  const remote = file(item({ key: 'compatible.accountWithApiKey', value: JSON.stringify(setup), ts: 2_000_000 }),
+    item({ key: 'compatible.baseURL', value: 'https://old.example', ts: 3_000_000 }),
+    item({ key: 'compatible.headers', value: 'X-Test: old', ts: 3_000_000 }));
+
+  it('defers as one unit, checks once and stamps the next local edit above the whole account', async () => {
+    const h = harness({ remote });
+    h.setReading(['Paper']);
+    await h.transport.flush('startup');
+    expect(h.checks).toEqual([]);
+    expect(h.store['compatible.apiKey']).toBe('');
+    h.setReading([]);
+    await h.transport.flush('player-close');
+    expect(h.checks).toEqual(['compatible']);
+    expect(h.store).toMatchObject(setup);
+    h.userSets('compatible.voices', 'nova');
+    await h.transport.flush('edit');
+    expect(h.remoteItems().find(i => i.key === 'compatible.accountWithApiKey')?.ts).toBe(2_000_001);
+    expect(h.remoteItems().find(i => i.key === 'compatible.baseURL')?.value).toBe('https://old.example');
+  });
+
+  it('does not check partial writes, and retries after a rejected setting', async () => {
+    const h = harness({ remote, values: { 'compatible.baseURL': 'https://other.example', 'compatible.headers': 'X-Test: original' } });
+    h.refused.add('compatible.baseURL');
+    await h.transport.flush('startup');
+    expect(h.checks).toEqual([]);
+    expect(h.store['compatible.apiKey']).toBe('');
+    expect(h.store['compatible.headers']).toBe('X-Test: original');
+    expect(h.uploads).toHaveLength(0);
+    h.refused.clear();
+    await h.transport.flush('retry');
+    expect(h.checks).toEqual(['compatible']);
+    expect(h.store).toMatchObject(setup);
+  });
+
+  it('does not turn off the originating computer on a failed local check', async () => {
+    const h = harness({ remote });
+    h.checkOutcomes.compatible = { ok: false, message: 'offline' };
+    await h.transport.flush('startup');
+    await h.transport.flush('again');
+    expect(h.checks).toEqual(['compatible']);
+    expect(h.store['compatible.enabled']).toBe(false);
+    expect(h.uploads).toHaveLength(0);
+    expect(h.state().held.compatible?.reason).toBe('offline');
+  });
+});

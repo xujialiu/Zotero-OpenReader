@@ -1,3 +1,4 @@
+import { displayVoiceId } from '../core/providers/compatible-voice';
 import { readDefaultVoice } from '../core/document-voices';
 import type { FlatSettings } from '../core/settings-backup';
 import { t } from '../core/l10n';
@@ -337,7 +338,7 @@ export function defaultVoiceLine(choice: VoiceChoice | null, home: BrowserVoice 
       ? t('ztts-zotero-own-choice')
       : home
         ? [tierLabelOf(tiers, home.tier), languageNameOf(tiers, home), home.label].join(' | ')
-        : t('ztts-not-listed-now', { id: choice.id });
+        : t('ztts-not-listed-now', { id: displayVoiceId(choice.id) });
   const pace = speed === null ? null : formatSpeed(speed);
   if (voice) return pace ? t('ztts-default-voice-speed', { voice, speed: pace }) : t('ztts-default-voice', { voice });
   if (pace) return t('ztts-default-speed', { speed: pace });

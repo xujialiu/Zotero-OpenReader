@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { EngineSession } from '../../../src/core/engine/session';
 import { EventLog, FakeAudio, FakeFetch, segments, VirtualClock, voice, type FakeClip } from './harness';
 
-const alloy = voice('openai-official::alloy');
-const nova = voice('openai-official::nova');
+const alloy = voice('compatible::alloy');
+const nova = voice('compatible::nova');
 
 /**
  * Issue #196: the old voice answers late, after the new voice took the
@@ -44,7 +44,7 @@ async function takenOver() {
   session.setPaused(true);
   session.setPaused(false);
   await clock.advance(50);
-  expect(audio.current?.clip.name).toBe('openai-official::nova:One two three.');
+  expect(audio.current?.clip.name).toBe('compatible::nova:One two three.');
   return { clock, fetch, log, session, audio };
 }
 
@@ -55,7 +55,7 @@ describe('the old voice answers after the new voice took the Segment (#196)', ()
     await t.clock.advance(0);
     expect(t.log.of('Error')).toEqual([]);
     expect(t.session.error).toBe(null);
-    expect(t.audio.current?.clip.name).toBe('openai-official::nova:One two three.');
+    expect(t.audio.current?.clip.name).toBe('compatible::nova:One two three.');
   });
 
   it('reports no playback Error when the old Provider fails late', async () => {

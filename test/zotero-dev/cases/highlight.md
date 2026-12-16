@@ -8,7 +8,7 @@ Items 3.5 and 5.5 of the checklist, under their original numbers.
 
 5. **Highlight.** While speaking, `diagnostics.highlight()` → `patched:
    true`, `sentenceSlot: "ours"`, `activeWordTimestamp: "real"` (Azure,
-   Kokoro, System on Windows) or the stand-in kind (OpenAI, System on
+   Kokoro, System on Windows) or the stand-in kind (OpenAI Compatible, System on
    macOS, granularity down to `sentence`), `style` = the pane's six
    prefs — the two colors, their opacities, and the `sentence` and `word`
    switches of issue #114; the log `highlight style

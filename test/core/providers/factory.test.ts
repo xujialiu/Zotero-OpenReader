@@ -11,12 +11,6 @@ const deps = {
 };
 
 describe('createProvider', () => {
-  it('builds the OpenAI provider', () => {
-    const p = createProvider('openai-official', DEFAULTS, deps);
-    expect(p.id).toBe('openai-official');
-    expect(p.capabilities.wordTimestamps).toBe(false);
-  });
-
   it('builds the Xiaomi MiMo and OpenAI Compatible providers (issue #113)', () => {
     expect(createProvider('mimo', DEFAULTS, deps).id).toBe('mimo');
     expect(createProvider('compatible', DEFAULTS, deps).id).toBe('compatible');
@@ -81,19 +75,9 @@ describe('createProvider', () => {
   });
 });
 
-// The three sections that speak OpenAI's API (issue #113): each provider is
+// The two sections that speak OpenAI's API (issue #113): each provider is
 // built from its own section, so nothing typed for one reaches another
-describe('the OpenAI, Xiaomi MiMo and OpenAI Compatible sections', () => {
-  it('sends the OpenAI section to api.openai.com with its key', async () => {
-    const fetchImpl = vi.fn(async () => new Response(new Blob(['a']), { status: 200 }));
-    const settings = { ...DEFAULTS, 'openai-official': { ...DEFAULTS['openai-official'], apiKey: 'sk-1' }, compatible: { ...DEFAULTS.compatible, baseURL: 'http://localhost:8004', headers: 'X-Token: abc' } };
-    await createProvider('openai-official', settings, { ...deps, fetch: fetchImpl as unknown as typeof fetch }).synthesize('Hello', { voice: 'alloy', signal: new AbortController().signal });
-    const [url, init] = (fetchImpl as any).mock.calls[0];
-    expect(url).toBe('https://api.openai.com/v1/audio/speech');
-    expect(init.headers).toMatchObject({ Authorization: 'Bearer sk-1' });
-    expect(init.headers).not.toHaveProperty('X-Token');
-  });
-
+describe('the Xiaomi MiMo and OpenAI Compatible sections', () => {
   it('sends the Xiaomi MiMo section to api.xiaomimimo.com through chat completions, with its documented voices', async () => {
     const fetchImpl = vi.fn(async (url: string) =>
       url.endsWith('/v1/chat/completions')
@@ -117,16 +101,17 @@ describe('the OpenAI, Xiaomi MiMo and OpenAI Compatible sections', () => {
     );
     const settings = {
       ...DEFAULTS,
-      'openai-official': { ...DEFAULTS['openai-official'], apiKey: 'sk-openai' },
       compatible: { ...DEFAULTS.compatible, baseURL: 'http://localhost:8004', headers: 'X-Token: abc; CF-Access-Client-Id: id' },
     };
     const p = createProvider('compatible', settings, { ...deps, fetch: fetchImpl as unknown as typeof fetch });
-    await p.synthesize('Hello', { voice: 'Emily.wav', signal: new AbortController().signal });
-    const [url, init] = (fetchImpl as any).mock.calls[0];
+    const [voice] = await p.listVoices();
+    expect(voice.label).toBe('Emily.wav');
+    await p.synthesize('Hello', { voice: voice.id, signal: new AbortController().signal });
+    const [url, init] = (fetchImpl as any).mock.calls[1];
     expect(url).toBe('http://localhost:8004/v1/audio/speech');
     expect(init.headers).toMatchObject({ 'X-Token': 'abc', 'CF-Access-Client-Id': 'id' });
     expect(init.headers).not.toHaveProperty('Authorization');
-    expect((await p.listVoices()).map((v) => v.id)).toEqual(['Emily.wav']);
+    expect(JSON.parse(init.body).voice).toBe('Emily.wav');
   });
 });
 

@@ -16,7 +16,7 @@ function setup(rows: () => Replacement[], options: { brackets?: boolean } = {}) 
   const replacements = vi.fn(async (text: string) => findReplacements(text, rows()));
   const remote = createRemoteInterface({
     listCatalog: async () => [],
-    getProvider: () => ({ id: 'openai-official', synthesize } as any),
+    getProvider: () => ({ id: 'compatible', synthesize } as any),
     getStripAngleBrackets: () => options.brackets ?? false,
     getBracketPairs: () => '<> []',
     cacheVersion: () => 'v1',
@@ -27,7 +27,7 @@ function setup(rows: () => Replacement[], options: { brackets?: boolean } = {}) 
   return { remote, calls, synthesize, nativeAudio, replacements, cache };
 }
 
-const voice = { id: 'openai-official::alloy' };
+const voice = { id: 'compatible::alloy' };
 const words = (text: string, timestamps: any[]) => timestamps.map((t) => text.slice(t.charStart, t.charEnd));
 
 describe('replacements in the speech text (issue #237)', () => {

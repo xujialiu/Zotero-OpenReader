@@ -15,8 +15,8 @@ const OLD: WordTiming[] = [
 /** The new voice speaks the same words half again as slowly. */
 const NEW: WordTiming[] = OLD.map((t) => ({ ...t, start: t.start * 1.5, end: t.end * 1.5 }));
 
-const alloy = voice('openai-official::alloy');
-const nova = voice('openai-official::nova');
+const alloy = voice('compatible::alloy');
+const nova = voice('compatible::nova');
 
 /** Longer than the old voice's read-ahead: it has only the first four when a switch begins early. */
 const LONG = [TEXT, 'Four five.', 'Six seven eight.', 'Nine ten.', 'Eleven twelve.', 'Thirteen fourteen.'];
@@ -65,7 +65,7 @@ function setup(options: { newTimings?: boolean; settings?: PauseSettings; texts?
   return { clock, audio, fetch, log, errors, session, list, notices, commits, report, prepare, setValid: (v: boolean) => (valid = v) };
 }
 
-const playing = (t: ReturnType<typeof setup>) => t.audio.started.map((s) => [s.clip.name.replace('openai-official::', ''), Math.round(s.offset * 1000) / 1000]);
+const playing = (t: ReturnType<typeof setup>) => t.audio.started.map((s) => [s.clip.name.replace('compatible::', ''), Math.round(s.offset * 1000) / 1000]);
 
 describe('Handoff: at a word', () => {
   it('prepares after 120 ms, cuts the old voice at the first shared word boundary and plays the new one from the same word', async () => {
@@ -142,7 +142,7 @@ describe('Handoff: at a word', () => {
   it('coalesces picks within 120 ms: only the last voice is asked for', async () => {
     const t = setup();
     t.session.setPaused(false);
-    t.prepare(voice('openai-official::echo'));
+    t.prepare(voice('compatible::echo'));
     await t.clock.advance(60);
     t.prepare(nova);
     await t.clock.advance(120);

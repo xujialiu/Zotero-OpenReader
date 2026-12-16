@@ -48,9 +48,9 @@ values below were derived from `src/` and corrected by the first run
    `Enable` when it is `false`, a button `ztts-test-zotero-<tier>` `Test
    connection`, and a `description#ztts-test-result-zotero-<tier>`. The
    pane's provider groupboxes stand Azure · Cloudflare Workers AI · Fish
-   Audio · Fish Speech · Kokoro-FastAPI · OpenAI · OpenAI Compatible ·
+   Audio · Fish Speech · Kokoro-FastAPI · OpenAI Compatible ·
    Speechify · System voices · Xiaomi MiMo · Zotero (#112, #113); the pane
-   holds 21 groupboxes in all (counted live on 1.16.2-beta5).
+   holds 20 groupboxes in all (preferences.xhtml, #306).
 2. **The check, headless.** `Zotero.ZoteroTTS.diagnostics.zoteroTiers()`
    (async) → `feature: "zotero-tiers"`, `switches: { "zotero-standard":
    true, "zotero-premium": true }`, `hidden: []`, `signedIn: true` (the

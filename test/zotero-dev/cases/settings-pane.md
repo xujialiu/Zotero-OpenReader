@@ -15,9 +15,9 @@ clipped.
 ### 1.2
 
 2. **The pane renders.** Open per the rulebook; screenshot every group:
-   the six provider sections (OpenAI, Azure, Cloudflare Workers AI,
-   Speechify, the Local engine named after its engine — `Kokoro-FastAPI`, System
-   voices), Voice browser, Reading, Highlight, Keyboard shortcuts,
+   the provider sections (Azure, Cloudflare Workers AI, Fish Audio, Fish
+   Speech, Kokoro-FastAPI, OpenAI Compatible, Speechify, System voices,
+   Xiaomi MiMo and Zotero), Voice browser, Reading, Highlight, Keyboard shortcuts,
    WebDAV, Sync, Backup, About. No
    clipped or overlapping text, no empty label; every `?` on its line,
    its glyph the pane's own size (issue #53, 1.10.15): every

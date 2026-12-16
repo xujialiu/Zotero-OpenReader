@@ -12,8 +12,8 @@ import { EngineSession } from '../../../src/core/engine/session';
 import type { EngineSegment, EngineVoice, FetchResult, WordTiming } from '../../../src/core/engine/types';
 import { FakeAudio, VirtualClock, voice, type FakeAudioData, type FakeClip } from './harness';
 
-const alloy = voice('openai-official::alloy');
-const nova = voice('openai-official::nova');
+const alloy = voice('compatible::alloy');
+const nova = voice('compatible::nova');
 /** The new voice speaks a fifth slower. */
 const SLOW = 1.2;
 /** Ten sentences of 59 characters: 2.95 s each in the old voice, 3.54 s in the new. */

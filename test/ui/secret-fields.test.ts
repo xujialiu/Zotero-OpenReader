@@ -25,7 +25,7 @@ describe('addon/content/preferences.xhtml', () => {
   const prefOf = (markup: string) => attr(markup, 'preference')?.replace(/^extensions\.zotero\.zotero-tts\./, '');
 
   /** Every field of the pane whose value is a secret: the keys, the gateway headers, the WebDAV password. */
-  const SECRETS = ['openai-official.apiKey', 'mimo.apiKey', 'compatible.apiKey', 'compatible.headers', 'azure.apiKey', 'cloudflare.apiToken', 'speechify.apiKey', 'fish.apiKey', 'fishspeech.headers', 'local.headers', 'webdav.password'];
+  const SECRETS = ['mimo.apiKey', 'compatible.apiKey', 'compatible.headers', 'azure.apiKey', 'cloudflare.apiToken', 'speechify.apiKey', 'fish.apiKey', 'fishspeech.headers', 'local.headers', 'webdav.password'];
 
   it('marks every secret field, and leaves it an ordinary text box', () => {
     for (const name of SECRETS) {

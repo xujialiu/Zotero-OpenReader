@@ -1,3 +1,4 @@
+import { displayVoiceId } from '../core/providers/compatible-voice';
 import { initFollowChoice } from './follow-choice';
 import { readDefaultVoice, DEFAULT_VOICE_KEY } from '../core/document-voices';
 import type { FlatSettings } from '../core/settings-backup';
@@ -380,8 +381,8 @@ function confirmClose(win: any, message: string): boolean {
  * list, since a fixed name would be wrong); the local engine has neither. The server's
  * models, when it lists them, become the Model field's suggestions.
  */
-/** The three sections that speak OpenAI's API (issue #113): a Model field with the server's list as suggestions, and a synthesis probe. */
-const isOpenAIApiSection = (id: SwitchId): id is 'openai-official' | 'mimo' | 'compatible' => id === 'openai-official' || id === 'mimo' || id === 'compatible';
+/** The two sections that speak OpenAI's API (issue #113): a Model field with the server's list as suggestions, and a synthesis probe. */
+const isOpenAIApiSection = (id: SwitchId): id is 'mimo' | 'compatible' => id === 'mimo' || id === 'compatible';
 
 /**
  * The check without the pane: what the settings sync runs after it adopted
@@ -597,7 +598,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       const settings = loadSettings(prefs);
       const voice = readDefaultVoice(prefs);
       if (!voice || parseFavoriteVoices(settings.readAloud.favoriteVoices).includes(voice.id)) return null;
-      return voiceBrowserRows.labelOf(voice.id) ?? voice.id;
+      return voiceBrowserRows.labelOf(voice.id) ?? displayVoiceId(voice.id);
     },
   });
   const voiceBrowserRows = initVoiceBrowserRows(doc, {

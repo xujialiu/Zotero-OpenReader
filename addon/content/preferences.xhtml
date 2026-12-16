@@ -27,7 +27,7 @@
        The switch's label is painted by provider-rows on load (Enable or
        Disable, by the pref), so it carries none here. The sections stand
        in alphabetical order of their headings, and a heading names the
-       provider's site in parentheses as a link (issue #112); OpenAI's
+       provider's site in parentheses as a link (issue #112); OpenAI Compatible
        does not, since that section serves several servers. -->
   <groupbox id="ztts-player-settings">
     <label><html:h2 data-l10n-id="ztts-player-heading"/></label>
@@ -175,37 +175,11 @@
     </hbox>
   </groupbox>
 
-  <!-- The three sections that speak OpenAI's API (issue #113), each its own
-       provider: OpenAI itself and Xiaomi MiMo at their fixed addresses, and
-       OpenAI Compatible for any other server that speaks it. -->
-  <groupbox id="ztts-provider-openai-official">
-    <label><html:h2>OpenAI (<label is="zotero-text-link" href="https://platform.openai.com">platform.openai.com</label>)</html:h2></label>
-    <hbox align="center">
-      <label data-l10n-id="ztts-field-api-key" class="ztts-field-label"/>
-      <html:input type="text" class="ztts-secret" preference="extensions.zotero.zotero-tts.openai-official.apiKey"/>
-      <label class="ztts-help" value="?" data-l10n-id="ztts-help-openai" data-l10n-attrs="help"/>
-    </hbox>
-    <!-- Free text: Test connection fills the datalist with the account's model list. -->
-    <hbox align="center">
-      <label data-l10n-id="ztts-field-model" class="ztts-field-label"/>
-      <html:input type="text" list="ztts-openai-official-models" preference="extensions.zotero.zotero-tts.openai-official.model"/>
-      <html:datalist id="ztts-openai-official-models"/>
-    </hbox>
-    <hbox align="center">
-      <label data-l10n-id="ztts-field-voices" class="ztts-field-label"/>
-      <html:input type="text" data-l10n-id="ztts-voices-input-builtin" preference="extensions.zotero.zotero-tts.openai-official.voices"/>
-    </hbox>
-    <hbox align="center">
-      <button id="ztts-enable-openai-official"/>
-      <button id="ztts-test-openai-official" data-l10n-id="ztts-test-connection"/>
-      <description id="ztts-test-result-openai-official"/>
-    </hbox>
-  </groupbox>
   <groupbox id="ztts-provider-compatible">
     <label><html:h2>OpenAI Compatible</html:h2></label>
     <hbox align="center">
       <label data-l10n-id="ztts-field-address" class="ztts-field-label"/>
-      <html:input type="text" placeholder="http://localhost:8004" preference="extensions.zotero.zotero-tts.compatible.baseURL"/>
+      <html:input id="ztts-compatible-address" type="text" placeholder="http://localhost:8004" preference="extensions.zotero.zotero-tts.compatible.baseURL"/>
       <label class="ztts-help" value="?" data-l10n-id="ztts-help-compatible" data-l10n-attrs="help"/>
     </hbox>
     <hbox align="center">

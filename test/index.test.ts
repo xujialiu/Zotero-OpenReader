@@ -179,6 +179,21 @@ afterEach(async () => {
   running = null;
 });
 
+it('moves an official account before catalog startup and does not publish credentials in diagnostics (#306)', async () => {
+  const prefix = 'extensions.zotero.zotero-tts.';
+  const { diagnostics, prefs, report } = await start([], { prefs: {
+    [prefix + 'openai-official.apiKey']: 'fixture',
+    [prefix + 'openai-official.voices']: 'alloy',
+    [prefix + 'openai-official.enabled']: true,
+    [prefix + 'compatible.baseURL']: 'https://other.example',
+  } });
+  expect(report.failed).toEqual([]);
+  expect(JSON.parse(diagnostics.compatibleMigration())).toEqual({ completed: true, report: { conflict: true, official: true } });
+  expect(prefs.has(prefix + 'openai-official.apiKey')).toBe(false);
+  expect(prefs.get(prefix + 'compatible.apiKey')).toBe('fixture');
+  expect(prefs.get(prefix + 'compatible.baseURL')).toBe('https://api.openai.com');
+});
+
 it('starts with current settings and SQLite positions when retired preferences are present', async () => {
   const prefix = 'extensions.zotero.zotero-tts.';
   const obsolete = {

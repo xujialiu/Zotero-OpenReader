@@ -25,9 +25,9 @@ differently; step by step, it will stop depending on Read Aloud.
 1. **Honest signals.** A voice that does not report word timings highlights
    by sentence; the plugin never invents timings. Network calls time out
    and report; they do not hang.
-2. **Bring your own provider.** No vendor is required or hard-coded;
-   "OpenAI" means any server that speaks that API. Keys go only to the
-   provider they belong to and to the backups you choose.
+2. **Bring your own Provider.** No vendor is required. With OpenAI
+   Compatible you choose the server that handles speech requests. Keys
+   go only to the Provider they belong to and to the backups you choose.
 3. **No silent spending.** The plugin never spends your money without you
    knowing.
 4. **Uninstalling is safe.** Remove the plugin and Zotero keeps working.
@@ -36,6 +36,12 @@ differently; step by step, it will stop depending on Read Aloud.
    [notes/NOTES.md](../notes/NOTES.md) and pinned to one Zotero major.
 6. **A setting must do something.** A setting that turns out to have no
    effect is removed, as the synthesis speed was.
+7. **Choose Providers that read faithfully.** I prefer services that
+   reliably read the supplied text aloud. A question in a novel should
+   be read as written. Answering it or adding a few words breaks the
+   connection between the voice and the highlighted text. I will not
+   add a separate Provider for a conversational Model that needs a
+   prompt to act as a narrator.
 
 ## What stays out
 

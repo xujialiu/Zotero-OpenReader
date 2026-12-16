@@ -295,7 +295,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     const applied = applyBackup(deps.prefs, parsed);
     deps.onRestored?.();
     const skipped = parsed.ignored.length ? t('ztts-skipped', { count: parsed.ignored.length, keys: parsed.ignored.join(', ') }) : '';
-    const restored = sentences(t('ztts-restored', { count: applied, path: `${client.url}${file.name}` }), skipped);
+    const restored = sentences(t('ztts-restored', { count: applied, path: `${client.url}${file.name}` }), skipped, parsed.conflict ? t(parsed.conflict.official ? 'ztts-compatible-kept-official' : 'ztts-compatible-kept-server') : '');
     if (!deps.verifyProviders) return restored;
     backupLine(sentences(restored, checkingProviders()));
     const verdict = await verifyRestoredProviders(deps, parsed.settings);

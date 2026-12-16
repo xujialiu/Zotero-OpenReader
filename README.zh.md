@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:6bcf036f17fe -->
+<!-- translated-from: README.md sha256:d468df88bb2c -->
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader 图标"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
@@ -22,7 +22,7 @@
 
 Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都是播放器第一个下拉框里的一个条目，而 Zotero 自己的标准和高级是另外两个，各自都有自己的开关。它按作者自己的阅读习惯来做——[为什么这样做、往哪里去](docs/PHILOSOPHY.zh.md)。
 
-- 🗣️ **朗读播放器里更多语音**，每个服务商都是一个条目——Fish Audio（免费，最值得先试）、Azure Speech、Cloudflare Workers AI、Speechify、装在你机器上的 [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) 或 [Fish Speech](https://github.com/fishaudio/fish-speech) 服务器、OpenAI、Xiaomi MiMo 或任何 OpenAI 兼容服务器——旁边是 Zotero 自己的标准和高级，各自都有一个开关。[→ 服务商](#服务商)
+- 🗣️ **朗读播放器里更多语音**，每个服务商都是一个条目——Fish Audio（免费，最值得先试）、Azure Speech、Cloudflare Workers AI、Speechify、装在你机器上的 [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) 或 [Fish Speech](https://github.com/fishaudio/fish-speech) 服务器、Xiaomi MiMo 或你通过 OpenAI Compatible 选择的服务器——旁边是 Zotero 自己的标准和高级，各自都有一个开关。[→ 服务商](#服务商)
 - 🎛️ **三种布局的播放器**——底部栏、工具栏下方的顶部栏，或悬浮面板。更改布局不会中断朗读。[→ 播放器](#播放器)
 - 🔖 **从上次停下的地方接着读**——关掉文档，过些天再打开，按 `Shift+Space`，朗读就从你上次停下的那一句开始。[→ 从上次停下的地方接着读](#从上次停下的地方接着读)
 - 📄 **整句都在屏幕内**——读 PDF 时，一句话如果超出窗口底部、延伸到下一页或下一栏，会被滚动到可见范围内，而不是被截断在外，`Shift+Enter` 也能用同样的方式把它带回来。[→ 朗读](#朗读)
@@ -50,6 +50,7 @@ Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都
 
 - **1.9.x 及更早版本。**要保留阅读位置，请先安装 [1.17.2](https://github.com/xujialiu/Zotero-OpenReader/releases/tag/v1.17.2)，启动一次 Zotero，再继续升级。
 - **1.12.11 及更早版本。**先经过 1.17.2 升级，也能保留 OpenAI、Xiaomi MiMo 和 OpenAI Compatible 的设置。如果需要使用旧设置备份，请先在 1.17.2 中恢复，再重新备份。
+- **以前用 OpenAI**？原来的独立设置将并入 OpenAI Compatible，一次只能用一台服务器。如果两边都配置过，建议升级前先备份设置。优先保留已启用的那一套。两边都启用或都停用时，保留原来的 OpenAI Compatible 设置。另一套设置会被移除。[语音怎么处理](#compatible-servers)
 
 <p align="center"><img src="assets/player.png" width="720" alt="顶部栏的播放器，正在用 Fish Audio 的语音朗读：正在读的词是蓝色，它所在的句子是黄色"></p>
 
@@ -72,7 +73,6 @@ Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都
 | **Fish Audio** | 一个 fish.audio 的 API 密钥 · 可选模型 · 官方语音、你自己克隆的语音，以及 Model ID，每种来源都有独立开关 · [教程](tutorials/fish-audio.zh.md) | 免费模型不花钱、不限量、不保证速度，免费到 Fish Audio 公布的日期为止；付费模型按 [Fish Audio 的价格](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits)收费 | 逐词 |
 | **Kokoro-FastAPI** | 一台跑在本机或局域网里的服务器 · [教程](tutorials/kokoro-fastapi.zh.md) | 免费；CPU 也能跑，有 GPU 更快 | 逐词 |
 | **Fish Speech** | 一台跑在 24 GB 显卡上的 [fish-speech](https://github.com/fishaudio/fish-speech) 服务器，语音由你自己的录音克隆而来 · [教程](tutorials/fish-speech-server.zh.md) | 免费 | 逐句 |
-| **OpenAI** | 一个 platform.openai.com 的 API 密钥 | 按字符计费 | 逐句 |
 | **Xiaomi MiMo** | 一个 platform.xiaomimimo.com 的 API 密钥 | 限时免费 | 逐句 |
 | **OpenAI Compatible** | 任何说 OpenAI 接口的服务器地址，服务器若要密钥再加一个：自建的 [Chatterbox](tutorials/chatterbox-tts-server.zh.md)、托管服务、OpenAI 的代理 | 服务器自己的价钱；自建的服务器不花钱 | 逐句 |
 | **系统语音** | 普通 Windows/macOS 语音无需配置；讲述人自然语音需要桥接工具 | 系统自带语音免费、离线 | Windows 逐词，macOS 逐句 |
@@ -80,7 +80,7 @@ Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都
 
 播放器第一个下拉框列出眼下有语音的每一个已启用服务商，以及开关开着时 Zotero 自己的 **Zotero 标准**和 **Zotero 高级**，按名称排序。
 
-- **这些条目**是 Azure、Cloudflare、Fish Audio、Fish Speech、Kokoro、OpenAI、OpenAI Compatible、Speechify、系统、Xiaomi MiMo、Zotero 高级和 Zotero 标准；条目下面的语音各自带着自己的名字。
+- **这些条目**是 Azure、Cloudflare、Fish Audio、Fish Speech、Kokoro、OpenAI Compatible、Speechify、系统、Xiaomi MiMo、Zotero 高级和 Zotero 标准；条目下面的语音各自带着自己的名字。
 - **已就绪的语音不用等别的服务商。**在线服务商还在加载时，也能选择并使用系统语音。之后到来的语音不会改变你的选择，也不会打断朗读。
 - **没有语音可提供的服务商**——关着、服务器没起来，或者只提供收藏的语音时自己一个都没收藏——在它又有语音之前都不会列出来。
 - **没有登录 Zotero 账户时**，其他服务商照常可用；只有 Zotero 标准和 Zotero 高级不会列出，和 Zotero 自己一样。
@@ -97,14 +97,16 @@ Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都
 - **密钥、网关请求头和 WebDAV 密码**用圆点遮住。字段旁边的眼睛可以露出内容，方便查看、选中和复制；服务商开着时，它自己的这些字段一律遮住。
 - **存放位置**：和其他插件设置一样，以明文存在 Zotero 的首选项里，也会进入设置备份文件。
 
+<a id="compatible-servers"></a>
 <details>
-<summary><b>OpenAI、Xiaomi MiMo 和 OpenAI Compatible：各项怎么填</b></summary>
+<summary><b>OpenAI Compatible 和 Xiaomi MiMo</b></summary>
 
-- **OpenAI** 和 **Xiaomi MiMo** 各有自己的一节：API 密钥、**模型**，以及**语音**——自己用逗号分隔列出语音 id，留空就用该服务自己的语音。它们的地址是固定的。
-- **OpenAI Compatible** 是给任何说 OpenAI 接口的其他服务器用的：你自己的 [Chatterbox](tutorials/chatterbox-tts-server.zh.md)、一个托管服务、OpenAI 的代理或镜像。**地址**填服务器地址，带不带 `/v1` 都行；**API 密钥**在服务器没有的时候可以留空；**模型**填服务器认的名字，**测试连接**会列出它有的模型；**语音**留空就用服务器自己的列表。一次只接一个服务器。
-- 三节都按句高亮——都不带词级时间戳。
-- Kokoro 请改用 **Kokoro-FastAPI** 那一节：逐词高亮是那条路才有的。
-- 以前三个服务器共用一节、用**服务器**下拉框选择时存的设置，会在插件第一次启动时分别挪进各自的新一节：当时选中的那个保留原来开着的开关，另外两个从关着开始；那时候做的设置备份，恢复时也按这个规则分。
+- **OpenAI Compatible**一次可接一台服务器，比如自建的 [Chatterbox](tutorials/chatterbox-tts-server.zh.md)、托管服务或代理。**地址**带不带 `/v1` 都可以。按服务器要求填写**API 密钥**和**模型**，不需要密钥时可以留空。**测试连接**会列出服务器公布的模型，并试读一小段文字，可能产生费用。
+- **OpenAI 官方服务**的地址是 `https://api.openai.com`。如果升级时保留了这套设置，模型也会保留。如果这个模型不再可用，请自行选择支持语音合成的模型。更换服务器前，请先清空迁移过来的 OpenAI 密钥。
+- **更换服务器**后，原服务器的语音会变为不可用，即使新服务器有同名语音也一样。请为受影响的文档重新选择语音。继续使用原服务器时，默认语音、各文档的语音和收藏都会保留。在同一台服务器上只改模型或密钥也会保留这些选择。
+- **恢复备份**时，如果备份里有两套设置，就按升级时的顺序选择。所有电脑都升级后，相关设置和语音就能重新同步。本地服务器的设置仍留在各自的电脑上。
+- **Xiaomi MiMo**有单独的一节，地址固定。在那里填写**API 密钥**和**模型**。
+- 两节的**语音**都可以填用逗号分隔的语音 ID，留空就用服务器提供的语音。两节都按句高亮。用 Kokoro 时，要逐词高亮，请用 **Kokoro-FastAPI** 那一节。
 
 </details>
 

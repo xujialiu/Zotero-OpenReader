@@ -33,11 +33,11 @@ describe('collectCatalog', () => {
   });
 
   it('lists the voices of every requested provider, in order', async () => {
-    const providers = { 'openai-official': provider('openai-official', [alloy]), azure: provider('azure', [xiaoxiao]) } as Record<ProviderId, TTSProvider>;
-    const catalog = await collectCatalog(['azure', 'openai-official'], (id) => providers[id]);
+    const providers = { 'compatible': provider('compatible', [alloy]), azure: provider('azure', [xiaoxiao]) } as Record<ProviderId, TTSProvider>;
+    const catalog = await collectCatalog(['azure', 'compatible'], (id) => providers[id]);
     expect(catalog).toEqual([
       { provider: 'azure', voices: [xiaoxiao] },
-      { provider: 'openai-official', voices: [alloy] },
+      { provider: 'compatible', voices: [alloy] },
     ]);
   });
 
@@ -45,31 +45,31 @@ describe('collectCatalog', () => {
   // provider is announced as unreachable rather than as gone
   it('keeps a provider that cannot list as an empty entry saying why, names it in the log, and keeps the others', async () => {
     const log = vi.fn();
-    const providers = { 'openai-official': provider('openai-official', new Error('no key')), azure: provider('azure', [xiaoxiao]) } as Record<ProviderId, TTSProvider>;
-    const catalog = await collectCatalog(['openai-official', 'azure'], (id) => providers[id], log);
+    const providers = { 'compatible': provider('compatible', new Error('no key')), azure: provider('azure', [xiaoxiao]) } as Record<ProviderId, TTSProvider>;
+    const catalog = await collectCatalog(['compatible', 'azure'], (id) => providers[id], log);
     expect(catalog).toEqual([
-      { provider: 'openai-official', voices: [], failure: { reason: 'unreachable', detail: 'no key' } },
+      { provider: 'compatible', voices: [], failure: { reason: 'unreachable', detail: 'no key' } },
       { provider: 'azure', voices: [xiaoxiao] },
     ]);
     expect(log).toHaveBeenCalledTimes(1);
     const logged = log.mock.calls[0][0] as Error;
-    expect(logged.message).toMatch(/openai/);
+    expect(logged.message).toMatch(/compatible/);
     expect(logged.message).toMatch(/no key/);
   });
 
   it('treats a provider that cannot even be built the same way', async () => {
     const log = vi.fn();
     const catalog = await collectCatalog(
-      ['local', 'openai-official'],
+      ['local', 'compatible'],
       (id) => {
         if (id === 'local') throw new Error('Unknown local engine: piper');
-        return provider('openai-official', [alloy]);
+        return provider('compatible', [alloy]);
       },
       log,
     );
     expect(catalog).toEqual([
       { provider: 'local', voices: [], failure: { reason: 'unreachable', detail: 'Unknown local engine: piper' } },
-      { provider: 'openai-official', voices: [alloy] },
+      { provider: 'compatible', voices: [alloy] },
     ]);
     expect((log.mock.calls[0][0] as Error).message).toMatch(/local.*piper/);
   });
@@ -158,10 +158,10 @@ describe('collectCatalog with a provider that never answers', () => {
   });
 
   it('is bounded through listNamedCatalog the same way', async () => {
-    const settings = { ...DEFAULTS, 'openai-official': { ...DEFAULTS['openai-official'], enabled: true }, azure: { ...DEFAULTS.azure, enabled: true } };
-    const providers = { 'openai-official': hanging('openai-official'), azure: provider('azure', [xiaoxiao]) } as Record<ProviderId, TTSProvider>;
+    const settings = { ...DEFAULTS, 'compatible': { ...DEFAULTS['compatible'], enabled: true }, azure: { ...DEFAULTS.azure, enabled: true } };
+    const providers = { 'compatible': hanging('compatible'), azure: provider('azure', [xiaoxiao]) } as Record<ProviderId, TTSProvider>;
     const catalog = await listNamedCatalog(settings, (id) => providers[id], undefined, { timeoutMs: 20 });
-    expect(catalog.map((entry) => [entry.provider, entry.voices, entry.failure?.reason])).toEqual([['openai-official', [], 'unreachable'], ['azure', [xiaoxiao], undefined]]);
+    expect(catalog.map((entry) => [entry.provider, entry.voices, entry.failure?.reason])).toEqual([['compatible', [], 'unreachable'], ['azure', [xiaoxiao], undefined]]);
   });
 
   // The bound is the one Test connection puts on a provider's list, so the
@@ -179,24 +179,23 @@ describe('listNamedCatalog', () => {
   const bella = { id: 'af_bella', label: 'af_bella', locale: 'en-US' };
 
   it('lists the enabled providers and names local voices after their engine', async () => {
-    const settings = { ...DEFAULTS, 'openai-official': { ...DEFAULTS['openai-official'], enabled: true }, local: { ...DEFAULTS.local, enabled: true } };
-    const providers = { 'openai-official': provider('openai-official', [alloy]), local: provider('local', [bella]) } as Record<ProviderId, TTSProvider>;
+    const settings = { ...DEFAULTS, 'compatible': { ...DEFAULTS['compatible'], enabled: true }, local: { ...DEFAULTS.local, enabled: true } };
+    const providers = { 'compatible': provider('compatible', [alloy]), local: provider('local', [bella]) } as Record<ProviderId, TTSProvider>;
     const catalog = await listNamedCatalog(settings, (id) => providers[id]);
     expect(catalog).toEqual([
-      { provider: 'openai-official', voices: [alloy] },
+      { provider: 'compatible', voices: [alloy] },
       { provider: 'local', name: 'Kokoro', voices: [bella] },
     ]);
   });
 
-  // Issue #113: the three sections that speak OpenAI's API are entries of
+  // Issue #113: the two sections that speak OpenAI's API are entries of
   // their own, named by their ids (voice-catalog.ts providerTierLabel), so
   // the catalog gives them no name of its own
-  it('leaves the OpenAI, Xiaomi MiMo and OpenAI Compatible entries to their fixed names', async () => {
+  it('leaves the Xiaomi MiMo and OpenAI Compatible entries to their fixed names', async () => {
     const bingtang = { id: '冰糖', label: '冰糖', locale: 'mul' };
-    const settings = { ...DEFAULTS, 'openai-official': { ...DEFAULTS['openai-official'], enabled: true }, mimo: { ...DEFAULTS.mimo, enabled: true }, compatible: { ...DEFAULTS.compatible, enabled: true } };
-    const providers = { 'openai-official': provider('openai-official', [alloy]), mimo: provider('mimo', [bingtang]), compatible: provider('compatible', [alloy]) } as Record<ProviderId, TTSProvider>;
+    const settings = { ...DEFAULTS, mimo: { ...DEFAULTS.mimo, enabled: true }, compatible: { ...DEFAULTS.compatible, enabled: true } };
+    const providers = { mimo: provider('mimo', [bingtang]), compatible: provider('compatible', [alloy]) } as Record<ProviderId, TTSProvider>;
     expect(await listNamedCatalog(settings, (id) => providers[id])).toEqual([
-      { provider: 'openai-official', voices: [alloy] },
       { provider: 'mimo', voices: [bingtang] },
       { provider: 'compatible', voices: [alloy] },
     ]);
@@ -210,7 +209,7 @@ describe('listNamedCatalog', () => {
       timeoutMs: 5000,
       run: async () => ({ output: Promise.resolve({ exitCode: 0, stdout: JSON.stringify([samantha, samantha]), stderr: '' }), kill() {} }),
     });
-    const settings = { ...DEFAULTS, 'openai-official': { ...DEFAULTS['openai-official'], enabled: false }, system: { enabled: true } };
+    const settings = { ...DEFAULTS, 'compatible': { ...DEFAULTS['compatible'], enabled: false }, system: { enabled: true } };
     const system = createSystemProvider({ backend } as unknown as SystemProviderDeps);
     const catalog = await listNamedCatalog(settings, () => system);
     expect(listVoicesResponse(buildVoicesResponse(catalog, 'v1')).map((v) => v.id)).toEqual(['system::osx/com.apple.voice.compact.en-US.Samantha']);
@@ -219,7 +218,7 @@ describe('listNamedCatalog', () => {
   it('leaves an unknown engine nameless instead of failing', async () => {
     const settings = {
       ...DEFAULTS,
-      'openai-official': { ...DEFAULTS['openai-official'], enabled: false },
+      'compatible': { ...DEFAULTS['compatible'], enabled: false },
       local: { ...DEFAULTS.local, enabled: true, engine: 'piper' },
     };
     const catalog = await listNamedCatalog(settings, () => provider('local', [bella]));
@@ -238,7 +237,6 @@ describe('provider tiers from the settings', () => {
 
   it('keys every provider by its id and the local provider by its engine', () => {
     expect(providerTierKeys(DEFAULTS)).toEqual({
-      'openai-official': 'openai-official',
       mimo: 'mimo',
       compatible: 'compatible',
       azure: 'azure',
@@ -256,7 +254,6 @@ describe('provider tiers from the settings', () => {
     expect(labels).toEqual({
       standard: 'Zotero Standard',
       premium: 'Zotero Premium',
-      'openai-official': 'OpenAI',
       mimo: 'Xiaomi MiMo',
       compatible: 'OpenAI Compatible',
       azure: 'Azure',
@@ -270,15 +267,15 @@ describe('provider tiers from the settings', () => {
   });
 
   it('lists the enabled providers as columns, and Zotero’s two while their switches are on', () => {
-    const settings = { ...DEFAULTS, 'openai-official': { ...DEFAULTS['openai-official'], enabled: true }, azure: { ...DEFAULTS.azure, enabled: true }, local: { ...DEFAULTS.local, enabled: true } };
+    const settings = { ...DEFAULTS, 'compatible': { ...DEFAULTS['compatible'], enabled: true }, azure: { ...DEFAULTS.azure, enabled: true }, local: { ...DEFAULTS.local, enabled: true } };
     expect(providerTierColumns(settings)).toEqual([
-      { tier: 'openai-official', label: 'OpenAI' },
+      { tier: 'compatible', label: 'OpenAI Compatible' },
       { tier: 'azure', label: 'Azure' },
       { tier: 'kokoro', label: 'Kokoro' },
       { tier: 'standard', label: 'Zotero Standard' },
       { tier: 'premium', label: 'Zotero Premium' },
     ]);
-    const none = { ...settings, 'openai-official': { ...settings['openai-official'], enabled: false }, azure: { ...settings.azure, enabled: false }, local: { ...settings.local, enabled: false } };
+    const none = { ...settings, 'compatible': { ...settings['compatible'], enabled: false }, azure: { ...settings.azure, enabled: false }, local: { ...settings.local, enabled: false } };
     expect(providerTierColumns(none).map((c) => c.tier)).toEqual(['standard', 'premium']);
     // A tier switched off has no column (issue #111)
     expect(providerTierColumns({ ...none, 'zotero-standard': { enabled: false } }).map((c) => c.tier)).toEqual(['premium']);

@@ -34,7 +34,7 @@ function setup(options: { settings?: PauseSettings; texts?: string[]; lang?: str
     log: (e) => errors.push(e),
   });
   const list = segments(...(options.texts ?? ['¶One two three.', 'Four five.', 'Six seven eight.', '¶Nine ten.', 'Eleven.']));
-  const v = voice('openai-official::alloy', options.lang ?? 'en-US', options.sentenceDelay ?? 0);
+  const v = voice('compatible::alloy', options.lang ?? 'en-US', options.sentenceDelay ?? 0);
   return {
     clock,
     audio,
@@ -76,7 +76,7 @@ describe('EngineSession: sentence to sentence', () => {
     await t.clock.advance(0);
     expect(t.fetch.texts()).toEqual(['Four five.', 'Six seven eight.', 'Nine ten.', 'Eleven.']);
     await t.clock.advance(500);
-    expect(t.audio.started.map(s => s.clip.name)).toEqual(['openai-official::alloy:Four five.', 'openai-official::alloy:Six seven eight.']);
+    expect(t.audio.started.map(s => s.clip.name)).toEqual(['compatible::alloy:Four five.', 'compatible::alloy:Six seven eight.']);
   });
 
   it('waits for first playback at concurrency one', async () => {
@@ -135,7 +135,7 @@ describe('EngineSession: sentence to sentence', () => {
     expect(t.log.list()).toEqual(['BufferingChange:One two three.']);
     await t.clock.advance(0);
     expect(t.log.list()).toEqual(['BufferingChange:One two three.', 'BufferingChange:One two three.', 'ActiveSegmentChange:One two three.']);
-    expect(t.audio.started.map((s) => [s.clip.name, s.offset, s.rate])).toEqual([['openai-official::alloy:One two three.', 0, 1]]);
+    expect(t.audio.started.map((s) => [s.clip.name, s.offset, s.rate])).toEqual([['compatible::alloy:One two three.', 0, 1]]);
     expect(t.session.buffering).toBe(false);
     expect(t.session.position).toBe(0);
   });
@@ -217,7 +217,7 @@ describe('EngineSession: sentence to sentence', () => {
     await t.clock.advance(299);
     expect(t.audio.started).toHaveLength(1);
     await t.clock.advance(1);
-    expect(t.audio.started.map((s) => s.clip.name)).toEqual(['openai-official::alloy:One two three.', 'openai-official::alloy:Four five.']);
+    expect(t.audio.started.map((s) => s.clip.name)).toEqual(['compatible::alloy:One two three.', 'compatible::alloy:Four five.']);
     expect(t.log.list().slice(2)).toEqual(['BufferingChange:Four five.', 'BufferingChange:Four five.', 'ActiveSegmentChange:Four five.']);
   });
 
@@ -284,7 +284,7 @@ describe('EngineSession: sentence to sentence', () => {
     // The manager pauses itself on Complete; Play sets paused = false again
     t.session.setPaused(false);
     await t.clock.advance(0);
-    expect(t.audio.started.at(-1)?.clip.name).toBe('openai-official::alloy:Nine ten.');
+    expect(t.audio.started.at(-1)?.clip.name).toBe('compatible::alloy:Nine ten.');
   });
 
   it('stops at a forward stop, one past it, and completes (reader.js 39493-39498)', async () => {
@@ -366,7 +366,7 @@ describe('EngineSession: pause and resume', () => {
     expect(t.session.position).toBe(1);
     t.session.skipBack('sentence');
     await t.clock.advance(600);
-    expect(t.audio.started.at(-1)?.clip.name).toBe('openai-official::alloy:One two three.');
+    expect(t.audio.started.at(-1)?.clip.name).toBe('compatible::alloy:One two three.');
     expect(t.audio.started.at(-1)?.offset).toBe(0);
   });
 
@@ -421,7 +421,7 @@ describe('EngineSession: skipping', () => {
     await t.clock.advance(599);
     expect(t.audio.started).toHaveLength(1);
     await t.clock.advance(1);
-    expect(t.audio.started.at(-1)?.clip.name).toBe('openai-official::alloy:Six seven eight.');
+    expect(t.audio.started.at(-1)?.clip.name).toBe('compatible::alloy:Six seven eight.');
     expect(t.session.lastSkipGranularity).toBe('sentence');
   });
 
@@ -543,7 +543,7 @@ describe('EngineSession: errors and Retry', () => {
     expect(t.log.list()[0]).toBe('ErrorCleared:One two three.');
     expect(t.session.error).toBe(null);
     await t.clock.advance(0);
-    expect(t.audio.started.map((s) => s.clip.name)).toEqual(['openai-official::alloy:One two three.']);
+    expect(t.audio.started.map((s) => s.clip.name)).toEqual(['compatible::alloy:One two three.']);
     t.session.retry();
     expect(t.fetch.requests).toHaveLength(2 + 3);
   });
@@ -566,7 +566,7 @@ describe('EngineSession: errors and Retry', () => {
     expect(t.audio.started).toHaveLength(0);
     t.session.setPaused(false);
     await t.clock.advance(0);
-    expect(t.audio.started.map((s) => s.clip.name)).toEqual(['openai-official::alloy:One two three.']);
+    expect(t.audio.started.map((s) => s.clip.name)).toEqual(['compatible::alloy:One two three.']);
   });
 
   it('reports audio that will not decode as unknown, so the error shows and Retry works', async () => {
@@ -600,7 +600,7 @@ describe('EngineSession: errors and Retry', () => {
     session.setPaused(false);
     await t.clock.advance(0);
     expect(session.error).toBe('unknown');
-    expect(discarded).toEqual(['openai-official::alloy:One two three.']);
+    expect(discarded).toEqual(['compatible::alloy:One two three.']);
   });
 
   it('asks once more for a segment whose read-ahead failed, when playback reaches it', async () => {
@@ -615,7 +615,7 @@ describe('EngineSession: errors and Retry', () => {
     fourFails = false;
     await t.clock.advance(seconds('One two three.') * 1000);
     expect(t.fetch.texts().filter((x) => x === 'Four five.')).toHaveLength(2);
-    expect(t.audio.started.at(-1)?.clip.name).toBe('openai-official::alloy:Four five.');
+    expect(t.audio.started.at(-1)?.clip.name).toBe('compatible::alloy:Four five.');
     expect(t.log.of('Error')).toEqual([]);
   });
 
@@ -884,7 +884,7 @@ describe('EngineSession: rebuilds', () => {
     t.session.setPaused(false);
     expect(t.session.inGap).toBe(true);
     await t.clock.advance(400);
-    expect(t.audio.started.at(-1)?.clip.name).toBe('openai-official::alloy:Six seven eight.');
+    expect(t.audio.started.at(-1)?.clip.name).toBe('compatible::alloy:Six seven eight.');
     expect(t.session.backwardStopIndex).toBe(1);
   });
 

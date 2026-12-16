@@ -86,8 +86,7 @@ export function writeMemory(prefs: PrefsBackend, memory: ReadAloudMemory): void 
  * Once per profile, first at startup: the speed each computer had becomes
  * its global speed — the old JSON's speed, else the first one Zotero
  * stores (memoryFromVoices), else none, which leaves the default 1.0×. It
- * runs before anything rewrites the JSON (the OpenAI split's writeMemory
- * would drop the old speed) and before the settings sync starts listening,
+ * runs before any write that discards the old speed and before the sync,
  * so the copy carries no sync stamp: the update moves no computer's speed
  * to another (design 0012). Returns the speed copied, null when none was.
  */
@@ -182,14 +181,14 @@ export interface SyncPlan {
  * `lang === 'mul'` marker — but pref entries written while the removed
  * multilingualEverywhere switch published them under every language hold
  * them under `en` or `zh`, and this is what still recognizes those. Every
- * voice of the three sections that speak OpenAI's API is multilingual by
+ * voice of the two sections that speak OpenAI's API is multilingual by
  * construction; Azure's say so in their id ("en-US-AvaMultilingualNeural");
  * the local engines' voices all have concrete locales.
  */
 export function isMultilingualVoiceId(id: string): boolean {
   const decoded = decodeVoiceId(id);
   if (!decoded) return false;
-  if (decoded.provider === 'openai-official' || decoded.provider === 'mimo' || decoded.provider === 'compatible') return true;
+  if (decoded.provider === 'mimo' || decoded.provider === 'compatible') return true;
   if (decoded.provider === 'azure') return /multilingual/i.test(decoded.voiceId);
   return false;
 }

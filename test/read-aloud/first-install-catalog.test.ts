@@ -15,8 +15,9 @@ runInNewContext(readFileSync(new URL('../../addon/prefs.js', import.meta.url), '
 describe.each(['installed', 'fallback'] as const)('first-install catalog (%s defaults)', (source) => {
   async function list(enabled?: boolean) {
     const settings = loadSettings({
-      get: (key) => key === PREF_PREFIX + 'openai-official.enabled' && enabled !== undefined
+      get: (key) => key === PREF_PREFIX + 'compatible.enabled' && enabled !== undefined
         ? enabled
+        : key === PREF_PREFIX + 'compatible.baseURL' && enabled ? 'https://fixture.example'
         : source === 'installed' ? installedDefaults.get(key) : undefined,
       set: vi.fn(),
     });
@@ -37,13 +38,13 @@ describe.each(['installed', 'fallback'] as const)('first-install catalog (%s def
 
   it('preserves an explicit enabled choice and its unavailable-provider feedback', async () => {
     const { groups, fetch } = await list(true);
-    expect(groups.find((group) => group.label === 'OpenAI')?.count).toBe(0);
+    expect(groups.find((group) => group.label === 'OpenAI Compatible')?.count).toBe(0);
     expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('preserves an explicit disabled choice', async () => {
     const { groups, fetch } = await list(false);
-    expect(groups.some((group) => group.label === 'OpenAI')).toBe(false);
+    expect(groups.some((group) => group.label === 'OpenAI Compatible')).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
   });
 });

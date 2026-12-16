@@ -1,3 +1,4 @@
+import { displayVoiceId } from '../core/providers/compatible-voice';
 import { t } from '../core/l10n';
 import { createDocumentVoices, readDefaultVoice, writeDefaultVoice } from '../core/document-voices';
 import { PREF_PREFIX } from '../core/settings';
@@ -433,7 +434,7 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
       const message = why.reason === 'key' ? t('ztts-document-voice-key', { provider: name }) : t('ztts-document-voice-unreachable', { provider: name });
       return { message, cause: why.reason };
     }
-    return { message: t('ztts-document-voice-unavailable', { voice: internal ? labelOf(internal, id, listed) : id }) };
+    return { message: t('ztts-document-voice-unavailable', { voice: displayVoiceId(internal ? labelOf(internal, id, listed) : id) }) };
   }
 
   /**

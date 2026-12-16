@@ -33,8 +33,8 @@ Expected values below are derived from `src/` (`buildTierOptions`,
    worktree may name the same `-betaN`; `labels` holding
    `standard: "Zotero Standard"`, `premium: "Zotero Premium"` (#111), `kokoro: "Kokoro"`,
    `fish: "Fish Audio"`, `fishspeech: "Fish Speech"` (#112), `system: "System"`,
-   `azure`, `cloudflare`, `speechify`, `openai` (`OpenAI`, or the
-   Server preset's name: `Xiaomi MiMo` / `Chatterbox-TTS-Server`).
+   `azure`, `cloudflare`, `speechify`, `compatible` (`OpenAI Compatible`) and
+   `mimo` (`Xiaomi MiMo`).
 2. After the fixture's popup opened, its reader in `readers` →
    `resolveShadow: true`, `tierMemoryHook: true`; `tiers` = the
    enabled providers' keys plus `standard` / `premium` (signed in) and

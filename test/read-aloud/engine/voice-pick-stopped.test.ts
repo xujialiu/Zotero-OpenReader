@@ -4,8 +4,8 @@ import { createEngine } from '../../../src/read-aloud/engine';
 import { VirtualClock } from '../../core/engine/harness';
 import { fakeAudio, FakeAudioContext, loadZoteroReadAloud, readerWindow, voicesResponse } from './zotero';
 
-const ALLOY = 'openai-official::alloy';
-const NOVA = 'openai-official::nova';
+const ALLOY = 'compatible::alloy';
+const NOVA = 'compatible::nova';
 
 /**
  * Issue #194: one reader tab with Zotero 10.0.7's own manager (verbatim

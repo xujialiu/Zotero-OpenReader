@@ -7,14 +7,14 @@ import {
   parseVoiceIds,
   parseVoiceList,
 } from '../../../src/core/providers/openai-compatible';
-import { OPENAI_DEFAULT_VOICES } from '../../../src/core/providers/openai';
+import { OPENAI_DEFAULT_VOICES } from '../../../src/core/providers/compatible';
 import { MULTILINGUAL } from '../../../src/core/providers/types';
 
-// The client the three sections share (issue #113): what the caller says
+// The client the two sections share (issue #113): what the caller says
 // decides what the hostname used to — whether a key is required, the route
 // the server synthesizes on, the voices it documents.
 const cfg: OpenAICompatibleConfig = {
-  id: 'openai-official',
+  id: 'compatible',
   label: 'OpenAI',
   apiKey: 'sk-test',
   baseURL: 'https://api.openai.com',
@@ -35,8 +35,8 @@ const notFound = () => new Response('', { status: 404 });
 
 describe('createOpenAICompatibleProvider', () => {
   it('carries the id it is given and declares that it cannot produce word timestamps', () => {
-    expect(provider(vi.fn()).id).toBe('openai-official');
-    expect(provider(vi.fn(), { id: 'compatible' }).id).toBe('compatible');
+    expect(provider(vi.fn()).id).toBe('compatible');
+    expect(provider(vi.fn(), { id: 'mimo' }).id).toBe('mimo');
     expect(provider(vi.fn()).capabilities.wordTimestamps).toBe(false);
   });
 

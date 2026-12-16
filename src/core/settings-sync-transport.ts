@@ -1,6 +1,10 @@
+import { compatibleKeys, compatibleSetup, writeCompatible } from './compatible-settings';
 import type { SwitchId } from './settings';
 import type { FlatSettings, SettingValue } from './settings-backup';
 import {
+  accountValues,
+  COMPATIBLE_ACCOUNT,
+  compatibleStamp,
   editsPlayerList,
   heldSections,
   mergeSharedSettings,
@@ -245,7 +249,8 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         // an adopted item keeps the other computer's stamp, which may be
         // ahead of this clock, and a change made here must still outrank it
         // (the rule of document-voices.ts and SYNC-FORMAT.md 6.6)
-        state.stamps[key] = Math.max(now, (state.stamps[key] ?? 0) + 1);
+        const previous = section === 'compatible' ? compatibleStamp(state.stamps) : state.stamps[key] ?? 0;
+        state.stamps[key] = Math.max(now, previous + 1);
         // The user switched a provider the sync held off back on (#192):
         // the hold was the sync's, and the Enable that passed its own check ends it
         if (key === `${section}.enabled` && isSwitchId(section, providerIds) && state.held[section] && deps.values()[key] === true) {
@@ -315,6 +320,12 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       }
       const remoteByKey = new Map(remote.map((item) => [item.key, item]));
 
+      const account = remoteByKey.get(COMPATIBLE_ACCOUNT);
+      const incoming = account && accountValues(account);
+      if (account && incoming) {
+        remoteByKey.set('compatible.enabled', { ...account, key: 'compatible.enabled', value: incoming['compatible.enabled'] });
+      } else remoteByKey.delete('compatible.enabled');
+
       // The first sync with the switch on: what differs from its default
       // counts as set now, what is still at its default takes the file's
       const values = deps.values();
@@ -359,10 +370,15 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
             : reading && items.some(item => editsPlayerList(item.key));
           if (affected) for (const item of items) blocked.add(item.key);
         }
+        const accountItems = groups.get('compatible');
+        if (accountItems && !blocked.has('compatible.enabled')) {
+          const values = Object.fromEntries(accountItems.map(i => [i.key, i.value]));
+          silently(() => writeCompatible(compatibleSetup(values), compatibleSetup(deps.values()), (key, value) => deps.write(key, value)));
+        }
         for (const item of plan.adopt) {
           if (blocked.has(item.key)) { deferred++; continue; }
           try {
-            silently(() => deps.write(item.key, item.value));
+            if (!compatibleKeys.includes(item.key)) silently(() => deps.write(item.key, item.value));
           } catch (e) {
             // A value the pref refuses: left out, unstamped, said once
             reportGated(e);

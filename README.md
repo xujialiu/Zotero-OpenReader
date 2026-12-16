@@ -25,7 +25,7 @@ two more, each behind a switch of its own. It
 is built for the way its author reads —
 [why, and where it is going](docs/PHILOSOPHY.md).
 
-- 🗣️ **More voices in the Read Aloud player**, one entry per provider — Fish Audio (free, and the one to start with), Azure Speech, Cloudflare Workers AI, Speechify, a [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) or a [Fish Speech](https://github.com/fishaudio/fish-speech) server on your machine, OpenAI, Xiaomi MiMo or any OpenAI-compatible server — with Zotero's own Standard and Premium beside them, each behind a switch. [→ Providers](#providers)
+- 🗣️ **More voices in the Read Aloud player**, one entry per provider — Fish Audio (free, and the one to start with), Azure Speech, Cloudflare Workers AI, Speechify, a [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) or a [Fish Speech](https://github.com/fishaudio/fish-speech) server on your machine, Xiaomi MiMo or a server you choose through OpenAI Compatible — with Zotero's own Standard and Premium beside them, each behind a switch. [→ Providers](#providers)
 - 🎛️ **A player in three layouts** — a bottom bar, a top bar below the toolbar, or a floating panel. Change layout without interrupting playback. [→ Player](#player)
 - 🔖 **Resume where you stopped** — close a document, open it again later, press `Shift+Space`, and Read Aloud starts at the sentence you left off on. [→ Resume where you stopped](#resume-where-you-stopped)
 - 📄 **The whole sentence on screen** — while a PDF is read, a sentence that runs past the bottom of the window, onto the next page or into the next column is scrolled into view instead of left cut, and `Shift+Enter` brings it back the same way. [→ Reading](#reading)
@@ -58,6 +58,11 @@ is built for the way its author reads —
 - **1.12.11 or earlier.** The same intermediate upgrade carries your OpenAI,
   Xiaomi MiMo and OpenAI Compatible settings forward. If you rely on an old
   settings backup, restore it in 1.17.2 and make a fresh backup there.
+- **Previously using OpenAI?** Its separate settings move to **OpenAI
+  Compatible**, which holds one server. If you configured both, save a
+  settings backup before upgrading. The enabled setup wins. If both are
+  on or both are off, the existing OpenAI Compatible setup wins. The
+  other setup is removed. [What happens to voices](#compatible-servers)
 
 <p align="center"><img src="assets/player.png" width="720" alt="The player as a top bar, reading with a Fish Audio voice: the word being read in blue, its sentence in yellow"></p>
 
@@ -85,7 +90,6 @@ is built for the way its author reads —
 | **Fish Audio** | An API key from fish.audio · a choice of model · official voices, your own clones, and Model IDs, with a switch for each source · [tutorial](tutorials/fish-audio.md) | Free with its free model: no cap, no guarantee, until the date Fish Audio announced; the paid models at [Fish Audio's prices](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits) | word |
 | **Kokoro-FastAPI** | A server on your machine or LAN · [tutorial](tutorials/kokoro-fastapi.md) | Free; CPU works, a GPU is faster | word |
 | **Fish Speech** | A [fish-speech](https://github.com/fishaudio/fish-speech) server on a 24 GB GPU, with voices cloned from your own recordings · [tutorial](tutorials/fish-speech-server.md) | Free | sentence |
-| **OpenAI** | An API key from platform.openai.com | Billed per character | sentence |
 | **Xiaomi MiMo** | An API key from platform.xiaomimimo.com | Free for a limited time | sentence |
 | **OpenAI Compatible** | The address of any server that speaks OpenAI's API, and a key if it wants one: a self-hosted [Chatterbox](tutorials/chatterbox-tts-server.md), a hosted service, a proxy of OpenAI | The server's own price; self-hosted servers are free | sentence |
 | **System voices** | Nothing for standard Windows/macOS voices; Narrator Natural voices need a bridge | Free/offline for built-in voices | word on Windows, sentence on macOS |
@@ -96,7 +100,7 @@ right now, and Zotero's own **Zotero Standard** and **Zotero Premium**
 while their switches are on, sorted by name.
 
 - **The entries** are Azure, Cloudflare, Fish Audio, Fish Speech, Kokoro,
-  OpenAI, OpenAI Compatible, Speechify, System, Xiaomi MiMo, Zotero
+  OpenAI Compatible, Speechify, System, Xiaomi MiMo, Zotero
   Premium and Zotero Standard; the voices under them carry their own
   names.
 - **Ready voices do not wait for another provider.** You can choose and
@@ -146,27 +150,32 @@ while their switches are on, sorted by name.
 - **Where they are kept**: like every plugin setting, in Zotero's
   preferences in plain text, and in the settings backup file.
 
+<a id="compatible-servers"></a>
 <details>
-<summary><b>OpenAI, Xiaomi MiMo and OpenAI Compatible: how to fill the settings in</b></summary>
+<summary><b>OpenAI Compatible and Xiaomi MiMo</b></summary>
 
-- **OpenAI** and **Xiaomi MiMo** each have a section of their own: the
-  API key, the **Model**, and **Voices** to list voice ids yourself,
-  comma-separated — left empty, the service's own voices are offered.
-  Their addresses are fixed.
-- **OpenAI Compatible** is for any other server that speaks OpenAI's API:
-  a [Chatterbox](tutorials/chatterbox-tts-server.md) of your own, a hosted
-  service, a proxy or mirror of OpenAI. **Address** is the server, with or
-  without `/v1`; the **API key** may stay empty for a server that has
-  none; **Model** is the name the server expects, and **Test connection**
-  lists the models it has; **Voices** left empty takes the server's own
-  list. One server at a time.
-- All three highlight by sentence: none of them reports word timings.
-- For Kokoro use the **Kokoro-FastAPI** section instead: that is what gets
-  you word-level highlighting.
-- Settings saved when the three were one section with a **Server**
-  dropdown move into their sections on the first start: the server that
-  was chosen keeps its switch, the other two start off, and a settings
-  backup from that time restores the same way.
+- **OpenAI Compatible** accepts one server, such as a self-hosted
+  [Chatterbox](tutorials/chatterbox-tts-server.md), a hosted service or
+  a proxy. Enter its **Address** with or without `/v1`, the **API key**
+  if required and the **Model** the server expects. **Test connection**
+  lists the Models the server publishes and tries a short sample that
+  may be billed.
+- **OpenAI's own service** uses `https://api.openai.com`. The upgrade
+  keeps your Model if this setup wins. If that Model stops working,
+  choose a supported speech Model yourself. Clear a transferred OpenAI
+  key before changing servers.
+- **Changing servers** leaves the previous server's voices unavailable,
+  even when names match. Choose a new voice for affected documents.
+  The retained setup keeps its default, document choices and favorites.
+  Changing just the Model or key on the same server keeps them too.
+- **Restoring a backup** with both setups uses the same priority as
+  upgrading. Update all computers to sync the affected settings and
+  voices again. Local servers stay on each computer.
+- **Xiaomi MiMo** has its own section with a fixed address. Enter your
+  **API key** and **Model** there.
+- **Voices** in either section accepts a comma-separated list of voice
+  IDs. Leave it empty for the server's voices. Both sections highlight
+  by sentence. For word highlighting with Kokoro, use **Kokoro-FastAPI**.
 
 </details>
 

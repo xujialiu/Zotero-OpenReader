@@ -7,12 +7,12 @@ for this release; the automated regression is
 ### 1. A provider with no saved enable choice starts off
 
 Complete the baseline and test WebDAV isolation first. Privately preserve
-OpenAI's enabled preference and whether it has a user value. Clear only
+OpenAI Compatible's enabled preference and whether it has a user value. Clear only
 that user value, reopen the settings pane, and inspect the effective value,
 its default branch value and the voice browser's first column.
 
 Expected: both values are false, the section offers Enable, and the browser
-has no OpenAI entry. Listing the catalog must not contact OpenAI. Keep
+has no OpenAI Compatible entry. No server is contacted. Keep
 Zotero's Standard and Premium settings as found. Do not clear API keys,
 voice memory or other providers to simulate this condition.
 

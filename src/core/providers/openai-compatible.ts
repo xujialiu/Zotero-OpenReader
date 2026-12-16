@@ -4,7 +4,7 @@ import { joinMp3, splitText } from './split-text';
 import { MULTILINGUAL, type ListVoicesOptions, type ProviderId, type SynthesisOptions, type SynthesisResult, type TTSProvider, type VoiceInfo } from './types';
 
 /**
- * The client the OpenAI, Xiaomi MiMo and OpenAI Compatible sections share
+ * The client the Xiaomi MiMo and OpenAI Compatible sections share
  * (issue #113): OpenAI's speech API as every server that speaks it has it —
  * `/v1/audio/speech` for the bytes, `/v1/models` as the cheapest
  * authenticated probe, `/v1/audio/voices` where a server publishes its

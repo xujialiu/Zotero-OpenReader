@@ -1,13 +1,10 @@
 /* eslint-disable no-undef */
-pref('extensions.zotero.zotero-tts.openai-official.enabled', false);
-pref('extensions.zotero.zotero-tts.openai-official.apiKey', '');
-pref('extensions.zotero.zotero-tts.openai-official.model', 'gpt-4o-mini-tts');
-pref('extensions.zotero.zotero-tts.openai-official.voices', '');
 pref('extensions.zotero.zotero-tts.mimo.enabled', false);
 pref('extensions.zotero.zotero-tts.mimo.apiKey', '');
 pref('extensions.zotero.zotero-tts.mimo.model', 'mimo-v2.5-tts');
 pref('extensions.zotero.zotero-tts.mimo.voices', '');
 pref('extensions.zotero.zotero-tts.compatible.enabled', false);
+pref('extensions.zotero.zotero-tts.compatible.officialKey', false);
 pref('extensions.zotero.zotero-tts.compatible.baseURL', '');
 pref('extensions.zotero.zotero-tts.compatible.apiKey', '');
 pref('extensions.zotero.zotero-tts.compatible.model', '');

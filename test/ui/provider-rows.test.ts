@@ -108,7 +108,9 @@ function setup(
     const eye = new FakeElement();
     eye.setAttribute('class', REVEAL_CLASS);
     secret.nextElementSibling = eye;
-    sections.set(ids.section, new FakeSection([new FakeElement(), secret]));
+    const field = new FakeElement();
+    if (id === 'compatible') els.set('ztts-compatible-address', field);
+    sections.set(ids.section, new FakeSection([field, secret]));
   }
   const doc = { getElementById: (id: string) => els.get(id) ?? sections.get(id) ?? null };
   const prefs = fakePrefs(options.prefs);
@@ -187,8 +189,8 @@ describe('initProviderRows', () => {
   });
   it('paints every switch from its pref on load: off is "Enable" with the fields open, on is "Disable" with them locked', () => {
     const t = setup({ prefs: { [enabledPref('azure')]: true } });
-    expect(t.of('openai-official').label()).toBe('Enable');
-    expect(t.of('openai-official').locked()).toEqual([false, false]);
+    expect(t.of('mimo').label()).toBe('Enable');
+    expect(t.of('mimo').locked()).toEqual([false, false]);
     expect(t.of('azure').label()).toBe('Disable');
     expect(t.of('azure').locked()).toEqual([true, true]);
     expect(t.of('local').label()).toBe('Enable');
@@ -244,29 +246,29 @@ describe('initProviderRows', () => {
   it('enables while a tab is reading without asking anything, the check and the write as ever', async () => {
     const askToClose = vi.fn(async (_message: string) => true);
     const t = setup({ reading: ['Deep learning'], askToClose, closable: true });
-    await t.of('openai-official').toggle.fire('command');
+    await t.of('mimo').toggle.fire('command');
     expect(askToClose).not.toHaveBeenCalled();
     expect(t.warn).not.toHaveBeenCalled();
-    expect(t.check).toHaveBeenCalledWith('openai-official');
-    expect(t.of('openai-official').enabled()).toBe(true);
-    expect(t.of('openai-official').label()).toBe('Disable');
-    expect(t.of('openai-official').result()).toBe('Connected. 3 voices available.');
+    expect(t.check).toHaveBeenCalledWith('mimo');
+    expect(t.of('mimo').enabled()).toBe(true);
+    expect(t.of('mimo').label()).toBe('Disable');
+    expect(t.of('mimo').result()).toBe('Connected. 3 voices available.');
     expect(t.onVoicesChanged).toHaveBeenCalledTimes(1);
   });
 
   it('disabling switches off at once, unlocks the fields, clears the line, and lists the voices again', async () => {
-    const t = setup({ prefs: { [enabledPref('openai-official')]: true } });
-    const openai = t.of('openai-official');
-    expect(openai.locked()).toEqual([true, true]);
-    await openai.test.fire('command');
-    expect(openai.result()).toBe('Connected. 3 voices available.');
+    const t = setup({ prefs: { [enabledPref('mimo')]: true } });
+    const mimo = t.of('mimo');
+    expect(mimo.locked()).toEqual([true, true]);
+    await mimo.test.fire('command');
+    expect(mimo.result()).toBe('Connected. 3 voices available.');
     t.onVoicesChanged.mockClear();
-    await openai.toggle.fire('command');
-    expect(openai.enabled()).toBe(false);
-    expect(openai.label()).toBe('Enable');
-    expect(openai.locked()).toEqual([false, false]);
+    await mimo.toggle.fire('command');
+    expect(mimo.enabled()).toBe(false);
+    expect(mimo.label()).toBe('Enable');
+    expect(mimo.locked()).toEqual([false, false]);
     // The last check's outcome no longer holds
-    expect(openai.result()).toBe('');
+    expect(mimo.result()).toBe('');
     expect(t.onVoicesChanged).toHaveBeenCalledTimes(1);
     expect(t.check).toHaveBeenCalledTimes(1);
     expect(t.warn).not.toHaveBeenCalled();
@@ -275,13 +277,13 @@ describe('initProviderRows', () => {
   // Its voices stop being published: an open player keeps listing them and
   // the next one to open does not, which is the divergence issue #11 is about
   it('refuses to disable while a tab is reading: the provider stays on and the fields stay locked', async () => {
-    const t = setup({ prefs: { [enabledPref('openai-official')]: true }, reading: ['Deep learning'] });
-    const openai = t.of('openai-official');
-    await openai.toggle.fire('command');
+    const t = setup({ prefs: { [enabledPref('mimo')]: true }, reading: ['Deep learning'] });
+    const mimo = t.of('mimo');
+    await mimo.toggle.fire('command');
     expect(t.warn).toHaveBeenCalledWith(expect.stringContaining('Deep learning'));
-    expect(openai.enabled()).toBe(true);
-    expect(openai.label()).toBe('Disable');
-    expect(openai.locked()).toEqual([true, true]);
+    expect(mimo.enabled()).toBe(true);
+    expect(mimo.label()).toBe('Disable');
+    expect(mimo.locked()).toEqual([true, true]);
     expect(t.onVoicesChanged).not.toHaveBeenCalled();
   });
 
@@ -305,19 +307,19 @@ describe('initProviderRows', () => {
 
   // Issue #160: Close and continue closes the listed players, and the switch follows
   it('disables once the user closes the listed players, and stays on after Cancel', async () => {
-    const cancel = setup({ prefs: { [enabledPref('openai-official')]: true }, reading: ['Deep learning'], askToClose: async () => false, closable: true });
-    await cancel.of('openai-official').toggle.fire('command');
-    expect(cancel.of('openai-official').enabled()).toBe(true);
-    expect(cancel.of('openai-official').label()).toBe('Disable');
+    const cancel = setup({ prefs: { [enabledPref('mimo')]: true }, reading: ['Deep learning'], askToClose: async () => false, closable: true });
+    await cancel.of('mimo').toggle.fire('command');
+    expect(cancel.of('mimo').enabled()).toBe(true);
+    expect(cancel.of('mimo').label()).toBe('Disable');
     expect(cancel.onVoicesChanged).not.toHaveBeenCalled();
     const reading = ['Deep learning'];
     const askToClose = vi.fn(async (_message: string) => true);
-    const close = setup({ prefs: { [enabledPref('openai-official')]: true }, reading, askToClose, closable: true });
-    await close.of('openai-official').toggle.fire('command');
+    const close = setup({ prefs: { [enabledPref('mimo')]: true }, reading, askToClose, closable: true });
+    await close.of('mimo').toggle.fire('command');
     expect(askToClose).toHaveBeenCalledWith(expect.stringContaining('Deep learning'));
     expect(reading).toEqual([]);
-    expect(close.of('openai-official').enabled()).toBe(false);
-    expect(close.of('openai-official').label()).toBe('Enable');
+    expect(close.of('mimo').enabled()).toBe(false);
+    expect(close.of('mimo').label()).toBe('Enable');
     expect(close.onVoicesChanged).toHaveBeenCalledTimes(1);
     expect(close.warn).not.toHaveBeenCalled();
   });
@@ -325,10 +327,10 @@ describe('initProviderRows', () => {
   it('Test connection probes without switching anything, and lists the voices again only for a provider that is on', async () => {
     const t = setup({ prefs: { [enabledPref('azure')]: true } });
     // Off: the outcome is shown, the pref and the fields stay as they are
-    await t.of('openai-official').test.fire('command');
-    expect(t.of('openai-official').result()).toBe('Connected. 3 voices available.');
-    expect(t.of('openai-official').enabled()).toBeUndefined();
-    expect(t.of('openai-official').label()).toBe('Enable');
+    await t.of('mimo').test.fire('command');
+    expect(t.of('mimo').result()).toBe('Connected. 3 voices available.');
+    expect(t.of('mimo').enabled()).toBeUndefined();
+    expect(t.of('mimo').label()).toBe('Enable');
     expect(t.onVoicesChanged).not.toHaveBeenCalled();
     // On: the server may have come back, so the browser lists again
     await t.of('azure').test.fire('command');
@@ -368,7 +370,7 @@ describe('initProviderRows', () => {
     t.rows.refresh();
     expect(t.of('local').label()).toBe('Disable');
     expect(t.of('local').locked()).toEqual([true, true]);
-    expect(t.of('openai-official').label()).toBe('Enable');
+    expect(t.of('mimo').label()).toBe('Enable');
     expect(t.onVoicesChanged).not.toHaveBeenCalled();
   });
 
@@ -414,9 +416,9 @@ describe('initProviderRows', () => {
   // (issue #21). verifyEnabled is the commit point Enable would have been.
   describe('verifyEnabled, after a settings restore', () => {
     it('checks every provider the restored prefs turn on, and no others', async () => {
-      const t = setup({ prefs: { [enabledPref('openai-official')]: true, [enabledPref('azure')]: true } });
+      const t = setup({ prefs: { [enabledPref('mimo')]: true, [enabledPref('azure')]: true } });
       await t.rows.verifyEnabled();
-      expect(t.check.mock.calls.map(([id]) => id).sort()).toEqual(['azure', 'openai-official']);
+      expect(t.check.mock.calls.map(([id]) => id).sort()).toEqual(['azure', 'mimo']);
     });
 
     it('switches off a provider whose check fails, with the failure beside it', async () => {
@@ -443,10 +445,10 @@ describe('initProviderRows', () => {
       // Named as the Player names them (issue #193), the local engine by its name
       expect(said).toContain('Azure, Kokoro');
       expect(said).toMatch(/turned off/i);
-      const ids = setup({ prefs: { [enabledPref('openai-official')]: true, [enabledPref('compatible')]: true, [enabledPref('zotero-premium')]: true }, check: async () => REFUSED });
+      const ids = setup({ prefs: { [enabledPref('mimo')]: true, [enabledPref('compatible')]: true, [enabledPref('zotero-premium')]: true }, check: async () => REFUSED });
       const named = await ids.rows.verifyEnabled();
-      expect(named).toContain('OpenAI, OpenAI Compatible, Zotero Premium');
-      expect(named).not.toMatch(/openai-official|compatible,|zotero-premium/);
+      expect(named).toContain('Xiaomi MiMo, OpenAI Compatible, Zotero Premium');
+      expect(named).not.toMatch(/mimo,|compatible,|zotero-premium/);
       const good = setup({ prefs: { [enabledPref('local')]: true } });
       expect(await good.rows.verifyEnabled()).not.toMatch(/turned off/i);
       const none = setup();
@@ -680,4 +682,19 @@ describe('initProviderRows', () => {
     const deps = { prefs: fakePrefs(), check: vi.fn(async () => CONNECTED), loadFishModels: async () => ({ ok: false as const, reason: 'Not needed' }), onVoicesChanged: vi.fn(), readingTabs: () => [], warn: vi.fn() };
     expect(() => initProviderRows(doc, deps).refresh()).not.toThrow();
   });
+});
+
+
+it('keeps the address locked until the transferred key is cleared (#306)', () => {
+  const t = setup({ observe: true, prefs: {
+    [PREF_PREFIX + 'compatible.officialKey']: true,
+    [PREF_PREFIX + 'compatible.apiKey']: 'test',
+  } });
+  const row = t.of('compatible');
+  expect(row.locked()).toEqual([true, false]);
+  expect(row.result()).toContain('Clear the transferred');
+  t.prefs.set(PREF_PREFIX + 'compatible.apiKey', '');
+  expect(row.locked()).toEqual([false, false]);
+  expect(row.result()).toBe('');
+  expect(t.prefs.get(PREF_PREFIX + 'compatible.officialKey')).toBe(false);
 });

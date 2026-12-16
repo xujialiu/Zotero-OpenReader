@@ -597,6 +597,9 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       const input = snapshotSpeechSegment(segment === 'sample' ? SAMPLE_TEXT : segment);
       const originalText = input.text;
       const voiceId = voice?.id ?? '';
+      // An in-place upgrade can leave an old voice object in an open tab.
+      // Never hand its document to Zotero's native speech service.
+      if (voiceId.startsWith('openai-official::')) return { audio: null, error: 'unknown' };
       const decoded = decodeVoiceId(voiceId);
       const context: TextCleaningContext = {
         ...(segment !== 'sample' ? deps.getTextCleaningContext?.(voiceId) : {}),

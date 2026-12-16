@@ -72,7 +72,7 @@ describe('loadSettings', () => {
   // Providers are switched on independently; there is no single "provider"
   it('has no provider field either — each provider carries its own enabled flag', () => {
     expect('provider' in DEFAULTS).toBe(false);
-    expect(DEFAULTS['openai-official'].enabled).toBe(false);
+    expect(DEFAULTS['compatible'].enabled).toBe(false);
     expect(DEFAULTS.azure.enabled).toBe(false);
     expect(DEFAULTS.local.enabled).toBe(false);
   });
@@ -181,7 +181,6 @@ describe('enabledProviders', () => {
     expect(enabledProviders(DEFAULTS)).toEqual([]);
     const all = {
       ...DEFAULTS,
-      'openai-official': { ...DEFAULTS['openai-official'], enabled: true },
       mimo: { ...DEFAULTS.mimo, enabled: true },
       compatible: { ...DEFAULTS.compatible, enabled: true },
       azure: { ...DEFAULTS.azure, enabled: true },
@@ -193,7 +192,7 @@ describe('enabledProviders', () => {
       system: { ...DEFAULTS.system, enabled: true },
     };
     expect(enabledProviders(all)).toEqual(PROVIDER_IDS);
-    expect(enabledProviders({ ...all, 'openai-official': { ...DEFAULTS['openai-official'], enabled: false } })).toEqual(['mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system']);
+    expect(enabledProviders(all)).toEqual(['mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system']);
   });
 });
 
@@ -202,7 +201,6 @@ describe('audioSetup', () => {
   it('includes the Fish Speech endpoint alongside the other settings that change a voice\'s audio', () => {
     const s = {
       ...DEFAULTS,
-      'openai-official': { ...DEFAULTS['openai-official'], model: 'tts-1-hd' },
       mimo: { ...DEFAULTS.mimo, model: 'mimo-tts' },
       compatible: { ...DEFAULTS.compatible, baseURL: 'http://box:8004', model: 'chatterbox' },
       azure: { ...DEFAULTS.azure, region: 'eastus' },
@@ -210,7 +208,6 @@ describe('audioSetup', () => {
       fishspeech: { ...DEFAULTS.fishspeech, baseURL: 'http://fish-box/v1/' },
       local: { ...DEFAULTS.local, engine: 'kokoro', baseURL: 'http://localhost:8880' },
     };
-    expect(audioSetup(s, 'openai-official')).toBe('tts-1-hd');
     expect(audioSetup(s, 'mimo')).toBe('mimo-tts');
     expect(JSON.parse(audioSetup(s, 'compatible'))).toEqual(['http://box:8004', 'chatterbox']);
     expect(audioSetup(s, 'azure')).toBe('eastus');
@@ -243,7 +240,7 @@ describe('migrateLegacyProviderPref', () => {
     const prefs = fakePrefs({ [key('provider')]: 'azure' });
     expect(migrateLegacyProviderPref(prefs)).toBe(true);
     expect(loadSettings(prefs).azure.enabled).toBe(true);
-    expect(loadSettings(prefs)['openai-official'].enabled).toBe(false);
+    expect(loadSettings(prefs)['compatible'].enabled).toBe(false);
     expect(loadSettings(prefs).local.enabled).toBe(false);
     expect(prefs.clear).toHaveBeenCalledWith(key('provider'));
     expect(key('provider') in prefs.store).toBe(false);
@@ -264,7 +261,7 @@ describe('migrateLegacyProviderPref', () => {
   });
 
   it('blanks the old pref when the backend cannot clear it', () => {
-    const store: Record<string, unknown> = { [key('provider')]: 'openai-official' };
+    const store: Record<string, unknown> = { [key('provider')]: 'compatible' };
     const prefs: PrefsBackend = { get: (k) => store[k], set: (k, v) => void (store[k] = v) };
     expect(migrateLegacyProviderPref(prefs)).toBe(true);
     expect(store[key('provider')]).toBe('');
@@ -502,15 +499,12 @@ describe('readAloud favorites', () => {
 // and read by nothing: readAloud.multilingualEverywhere (1.6.0) and
 // readAloud.hideZoteroLocalVoices (issue #17, hiding is unconditional)
 
-// Issue #113: the one OpenAI section of 1.12.11 became three, none of them
-// under the old `openai` prefix
-describe('the three sections that speak OpenAI’s API', () => {
-  it('are openai-official, mimo and compatible, and no section is called openai', () => {
+describe('the speech and chat sections', () => {
+  it('keeps only Xiaomi MiMo and OpenAI Compatible and ignores the old dropdown', () => {
     expect(Object.keys(DEFAULTS)).not.toContain('openai');
-    expect(PROVIDER_IDS.slice(0, 3)).toEqual(['openai-official', 'mimo', 'compatible']);
-    expect(DEFAULTS['openai-official']).toEqual({ enabled: false, apiKey: '', model: 'gpt-4o-mini-tts', voices: '' });
+    expect(PROVIDER_IDS.slice(0, 2)).toEqual(['mimo', 'compatible']);
     expect(DEFAULTS.mimo).toEqual({ enabled: false, apiKey: '', model: 'mimo-v2.5-tts', voices: '' });
-    expect(DEFAULTS.compatible).toEqual({ enabled: false, baseURL: '', apiKey: '', model: '', voices: '', headers: '' });
+    expect(DEFAULTS.compatible).toEqual({ enabled: false, officialKey: false, baseURL: '', apiKey: '', model: '', voices: '', headers: '' });
     const stored = loadSettings(fakePrefs({ [PREF_PREFIX + 'compatible.baseURL']: 'http://localhost:8004', [PREF_PREFIX + 'openai.server']: 'chatterbox' }));
     expect(stored.compatible.baseURL).toBe('http://localhost:8004');
     expect('openai' in stored).toBe(false);

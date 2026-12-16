@@ -1,3 +1,4 @@
+import { compatibleKeys, compatibleSetup, validSetup } from './compatible-settings';
 import { compareDocumentReplacements, isDocumentReplacementsKey } from './document-replacements';
 import { compareDocumentVoices, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
@@ -337,6 +338,53 @@ export interface MergePlan {
   skipped: string[];
 }
 
+// The name also lets old diagnostic clients mask the entire value (#203).
+export const COMPATIBLE_ACCOUNT = 'compatible.accountWithApiKey';
+const scoped = 'scopedVoices.';
+const voiceSetting = (key: string) => key === 'readAloud.defaultVoice' || key === 'readAloud.favoriteVoices' || isDocumentVoiceKey(key);
+const mentionsServer = (value: unknown) => typeof value === 'string' && /"(?:compatible|openai-official)::/.test(value);
+
+export function compatibleStamp(stamps: Record<string, number>): number {
+  return Math.max(0, ...compatibleKeys.map(key => stamps[key] ?? 0));
+}
+
+/** A single shared item prevents the per-field merge from joining different servers' credentials. */
+export function accountValues(item: SharedItem): FlatSettings | null {
+  if (typeof item.value !== 'string') return null;
+  let fields;
+  try { fields = JSON.parse(item.value); } catch { return null; }
+  if (!fields || !compatibleKeys.every(key => typeof fields[key] === typeof KNOWN_DEFAULTS[key])) return null;
+  const values = Object.fromEntries(compatibleKeys.map(key => [key, fields[key]]));
+  return validSetup(compatibleSetup(values)) ? values : null;
+}
+
+function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Omit<MergePlan, 'items' | 'changed'>): void {
+  const theirs = next.get(COMPATIBLE_ACCOUNT);
+  const incoming = theirs && accountValues(theirs);
+  const mine = compatibleSetup(local.values);
+  if (heldSections(local.values).has('compatible') || !validSetup(mine)) {
+    if (theirs) plan.skipped.push(theirs.key);
+    return;
+  }
+  const ts = compatibleStamp(local.stamps);
+  if (theirs && (!incoming || heldSections(incoming).has('compatible'))) {
+    plan.skipped.push(theirs.key);
+    return;
+  }
+  if (theirs && incoming && theirs.ts > ts) {
+    // Deliver the entire group to the guarded writer, even unchanged fields.
+    if (compatibleKeys.some(key => incoming[key] !== local.values[key])) {
+      for (const key of compatibleKeys) plan.adopt.push({ ...theirs, key, value: incoming[key] });
+    } else {
+      for (const key of compatibleKeys) plan.restamp[key] = theirs.ts;
+    }
+  } else if (ts && (!theirs || ts > theirs.ts)) {
+    const value = JSON.stringify(Object.fromEntries(compatibleKeys.map(key => [key, local.values[key]])));
+    next.set(COMPATIBLE_ACCOUNT, { key: COMPATIBLE_ACCOUNT, value, ts, by: local.machine });
+    plan.pushed.push(COMPATIBLE_ACCOUNT);
+  }
+}
+
 export function mergeSharedSettings(local: MergeInput, remote: readonly SharedItem[]): MergePlan {
   const remoteByKey = new Map<string, SharedItem>();
   const remoteValues: Partial<FlatSettings> = {};
@@ -354,11 +402,22 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
   const pushed: string[] = [];
   const skipped: string[] = [];
 
+  mergeAccount(local, next, { adopt, restamp, pushed, skipped });
+  // Only choices involving these servers need a new namespace. Old clients
+  // retain their own records and pass the unknown ones through unchanged.
+  const wireKey = (key: string) => voiceSetting(key) &&
+    (remoteByKey.has(scoped + key) || mentionsServer(local.values[key]) || mentionsServer(remoteByKey.get(key)?.value))
+    ? scoped + key : key;
   for (const key of SYNCABLE_KEYS) {
+    if (compatibleKeys.includes(key)) {
+      if (remoteByKey.has(key)) skipped.push(key);
+      continue;
+    }
     const section = sectionOf(key);
-    const theirs = remoteByKey.get(key);
+    const wire = wireKey(key);
+    const theirs = remoteByKey.get(wire);
     const mine = local.values[key];
-    const myTs = local.stamps[key] ?? 0;
+    const myTs = local.stamps[key] ?? (wire !== key && mentionsServer(mine) ? 1 : 0);
     if (heldHere.has(section)) {
       if (theirs) skipped.push(key);
       continue;
@@ -368,13 +427,13 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
       if (value === undefined || heldThere.has(section)) {
         skipped.push(key);
       } else if (theirs.ts > myTs) {
-        if (value !== mine) adopt.push({ ...theirs, value });
+        if (value !== mine) adopt.push({ ...theirs, key, value });
         else restamp[key] = theirs.ts;
         continue;
       }
     }
     if (myTs > 0 && (!theirs || myTs > theirs.ts)) {
-      next.set(key, { key, value: mine, ts: myTs, by: local.machine });
+      next.set(wire, { key: wire, value: mine, ts: myTs, by: local.machine });
       pushed.push(key);
     }
   }
@@ -386,17 +445,19 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
     { is: isDocumentVoiceKey, parse: parseDocumentVoice, compare: compareDocumentVoices, write: (r: unknown) => JSON.stringify(r) },
     { is: isDocumentReplacementsKey, parse: parseDocumentReplacements, compare: compareDocumentReplacements, write: serializeDocumentReplacements },
   ] as const;
-  const documentKeys = new Set([...Object.keys(local.values), ...remoteByKey.keys()].filter((key) => kinds.some((kind) => kind.is(key))));
+  const remoteKeys = [...remoteByKey.keys()].map(key => key.startsWith(scoped) ? key.slice(scoped.length) : key);
+  const documentKeys = new Set([...Object.keys(local.values), ...remoteKeys].filter(key => kinds.some(kind => kind.is(key))));
   for (const key of documentKeys) {
     const kind = kinds.find((k) => k.is(key))!;
     const parse = kind.parse as (value: unknown) => ({ ts: number } | null);
     const compare = kind.compare as (a: unknown, b: unknown) => number;
     const write = kind.write as (record: unknown) => string;
     const mine = parse(local.values[key]);
-    const theirs = remoteByKey.get(key);
+    const wire = wireKey(key);
+    const theirs = remoteByKey.get(wire);
     const other = parse(theirs?.value);
     if (mine && (!other || compare(mine, other) > 0)) {
-      next.set(key, { key, value: write(mine), ts: mine.ts, by: local.machine });
+      next.set(wire, { key: wire, value: write(mine), ts: mine.ts, by: local.machine });
       pushed.push(key);
     } else if (other && (!mine || compare(other, mine) > 0)) {
       adopt.push({ key, value: write(other), ts: other.ts, by: theirs!.by });

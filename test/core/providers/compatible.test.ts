@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { COMPATIBLE_LABEL, createCompatibleProvider } from '../../../src/core/providers/compatible';
-import { OPENAI_DEFAULT_VOICES } from '../../../src/core/providers/openai';
+import { OPENAI_DEFAULT_VOICES, COMPATIBLE_LABEL, createCompatibleProvider } from '../../../src/core/providers/compatible';
 
 // The OpenAI Compatible section (issue #113): any server that speaks
 // OpenAI's API — Chatterbox-TTS-Server, a hosted service, a proxy of OpenAI

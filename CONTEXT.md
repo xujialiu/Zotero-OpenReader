@@ -210,6 +210,12 @@ dropdown, the provider dropdown.
 _Avoid_: entry, vendor, engine, backend, tier (Zotero's word for its own
 three), voice mode
 
+**OpenAI Compatible**:
+The Provider for one server of the reader's choice that accepts OpenAI's
+speech requests. The server can be OpenAI's own service, a third-party
+service or a server the reader runs.
+_Avoid_: OpenAI (the service), custom Provider
+
 **Model**:
 What a provider turns text into speech with. One provider can offer
 several, each at its own price, and every voice is spoken by one of them.

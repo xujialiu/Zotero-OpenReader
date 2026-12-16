@@ -82,7 +82,7 @@ describe('the sync set', () => {
   it('is every setting but the WebDAV connection, its switches and the System voices switch', () => {
     const expected = Object.keys(defaults).filter((k) => !k.startsWith('webdav.') && k !== 'system.enabled');
     expect([...SYNCABLE_KEYS].sort()).toEqual(expected.sort());
-    expect(SYNCABLE_KEYS).toContain('openai-official.apiKey');
+    expect(SYNCABLE_KEYS).toContain('compatible.apiKey');
     expect(SYNCABLE_KEYS).toContain('compatible.headers');
     expect(SYNCABLE_KEYS).toContain('local.baseURL');
     expect(SYNCABLE_KEYS).toContain('readAloud.volume');
@@ -107,12 +107,12 @@ describe('the sync set', () => {
     expect(heldSections({ 'compatible.apiKey': 'sk' })).toEqual(new Set());
     // The hosted sections have no address to be local, and an empty address
     // is not a local one: a fresh machine must be able to receive a server (issue #113)
-    expect(heldSections(values({ ...publicServers, 'openai-official.apiKey': 'sk', 'mimo.apiKey': 'k' }))).toEqual(new Set());
+    expect(heldSections(values({ ...publicServers, 'mimo.apiKey': 'k' }))).toEqual(new Set());
     expect(heldSections(values({ ...publicServers, 'compatible.baseURL': '  ' }))).toEqual(new Set());
   });
 
   it('knows which settings edit the player’s list', () => {
-    for (const key of ['openai-official.enabled', 'mimo.apiKey', 'compatible.baseURL', 'local.voice', 'azure.apiKey', 'zotero-standard.enabled', 'zotero-premium.enabled', 'readAloud.favoritesOnly', 'readAloud.favoriteVoices']) {
+    for (const key of ['mimo.apiKey', 'compatible.baseURL', 'local.voice', 'azure.apiKey', 'zotero-standard.enabled', 'zotero-premium.enabled', 'readAloud.favoritesOnly', 'readAloud.favoriteVoices']) {
       expect(editsPlayerList(key), key).toBe(true);
     }
     for (const key of ['shortcuts.speedUp', 'readAloud.volume', 'highlight.wordColor', 'prefetch', 'readAloud.sentenceDelayMs']) {
@@ -306,7 +306,7 @@ describe('mergeSharedSettings', () => {
     expect(plan.pushed.sort()).toEqual(['fishspeech.baseURL', 'fishspeech.enabled']);
   });
 
-  it('never applies a section the file itself puts at a local address, and heals it when this machine’s is newer', () => {
+  it('never applies a section the file itself puts at a local address, and publishes the new setup separately', () => {
     const remote = [item({ key: 'compatible.baseURL', value: 'http://localhost:8004', ts: 500 }), item({ key: 'compatible.model', value: 'tts-1', ts: 500 })];
     const publicMine = values({ 'compatible.baseURL': 'https://api.groq.com/openai', 'compatible.model': 'playai-tts' });
     const older = mergeSharedSettings({ values: publicMine, stamps: {}, machine }, remote);
@@ -314,10 +314,8 @@ describe('mergeSharedSettings', () => {
     expect(older.skipped.sort()).toEqual(['compatible.baseURL', 'compatible.model']);
     expect(older.changed).toBe(false);
     const newer = mergeSharedSettings({ values: publicMine, stamps: { 'compatible.baseURL': 600, 'compatible.model': 600 }, machine }, remote);
-    expect(newer.items).toEqual([
-      { key: 'compatible.baseURL', value: 'https://api.groq.com/openai', ts: 600, by: machine },
-      { key: 'compatible.model', value: 'playai-tts', ts: 600, by: machine },
-    ]);
+    expect(newer.items.filter(i => i.key === 'compatible.baseURL' || i.key === 'compatible.model')).toEqual(remote);
+    expect(newer.items.find(i => i.key === 'compatible.accountWithApiKey')?.value).toContain('playai-tts');
   });
 
   it('passes through what it does not sync — the connection, the System switch, a newer build’s key, an older build’s — untouched and unapplied', () => {

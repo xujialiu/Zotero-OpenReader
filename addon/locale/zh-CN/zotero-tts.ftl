@@ -20,10 +20,9 @@ ztts-field-extra-headers =
 ztts-help-extra-headers =
     .value = ?
     .help = 仅用于经 Cloudflare Access 访问的服务器（见 README 里的 Cloudflare 教程）：把服务令牌写成 CF-Access-Client-Id: …; CF-Access-Client-Secret: …。其他情况留空。
-# 说 OpenAI 接口的三节（issue #113）
-ztts-help-openai =
-    .value = ?
-    .help = 密钥和模型来自 platform.openai.com，按字符计费。语音留空则用 OpenAI 自带的语音；按句高亮，不逐词。
+ztts-compatible-address-locked = 更换服务器前，请先清空迁移过来的 OpenAI 密钥。
+ztts-compatible-kept-official = 已将 OpenAI 保留在 OpenAI Compatible 中。部分文档可能需要重新选择语音。
+ztts-compatible-kept-server = 已保留原有的 OpenAI Compatible 服务器。部分文档可能需要重新选择语音。
 ztts-help-mimo =
     .value = ?
     .help = 密钥来自 platform.xiaomimimo.com，目前免费。语音留空则用 MiMo 内置的中英文语音；按句高亮，不逐词。

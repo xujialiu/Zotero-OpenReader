@@ -191,7 +191,7 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ model: 'kokoro', input: 'Test.', voice, response_format: 'mp3', return_timestamps: true, stream: false }),
       };
-      const notKokoro = 'this looks like a plain OpenAI-compatible server (those belong in the OpenAI provider), or an old Kokoro-FastAPI';
+      const notKokoro = 'this looks like a plain OpenAI-compatible server (those belong in OpenAI Compatible), or an old Kokoro-FastAPI';
       const captioned = await call('/dev/captioned_speech', init);
       if (captioned.status === 401 || captioned.status === 403) {
         throw statusError('Kokoro speech', captioned.status);

@@ -95,13 +95,13 @@ describe('configurable bracket pairs', () => {
     memory.dispose();
     settings.dispose();
   });
-  it.each(['openai-official::alloy', 'native'])('passes cleaned text and restores cached ranges for %s', async id => {
+  it.each(['compatible::alloy', 'native'])('passes cleaned text and restores cached ranges for %s', async id => {
     const raw = { audio: new Blob(['audio']), timestamps: [{ start: 0, end: 1, charStart: 0, charEnd: 5 }] };
     const synthesize = vi.fn(async () => raw);
     const nativeAudio = vi.fn(async () => raw);
     const cache = new Map();
     const remote = createRemoteInterface({
-      listCatalog: async () => [], getProvider: () => ({ id: 'openai-official', synthesize } as any),
+      listCatalog: async () => [], getProvider: () => ({ id: 'compatible', synthesize } as any),
       getBracketPairs: () => '【】', cacheVersion: () => 'v1',
       cache: () => ({ match: async key => cache.get(key), put: async (key, value) => { cache.set(key, value); } }),
       native: () => ({ getAudio: nativeAudio } as any),
@@ -156,7 +156,7 @@ describe('brackets inside a sentence (#127)', () => {
     const times = [0, 2, 4].map(charStart => ({ start: 0, end: 1, charStart, charEnd: charStart + 1 }));
     expect(restoreSpeechOffsets(times, prepared.removed).map(t => source.slice(t.charStart, t.charEnd))).toEqual(['A', 'B', 'C']);
   });
-  it.each(['openai-official::alloy', 'native'])('sends %s the bracketed words and maps them back', async id => {
+  it.each(['compatible::alloy', 'native'])('sends %s the bracketed words and maps them back', async id => {
     const original = 'He cast [Fireball] at the wolf.';
     const cleaned = 'He cast Fireball at the wolf.';
     const words = ['He', 'cast', 'Fireball', 'at', 'the', 'wolf'];
@@ -171,7 +171,7 @@ describe('brackets inside a sentence (#127)', () => {
     const nativeAudio = vi.fn(async () => raw);
     const cache = new Map();
     const remote = createRemoteInterface({
-      listCatalog: async () => [], getProvider: () => ({ id: 'openai-official', synthesize } as any),
+      listCatalog: async () => [], getProvider: () => ({ id: 'compatible', synthesize } as any),
       getBracketPairs: () => '<> []', cacheVersion: () => 'v1',
       cache: () => ({ match: async key => cache.get(key), put: async (key, value) => { cache.set(key, value); } }),
       native: () => ({ getAudio: nativeAudio } as any),

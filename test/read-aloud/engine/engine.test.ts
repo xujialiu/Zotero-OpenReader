@@ -7,8 +7,8 @@ import { createEngine } from '../../../src/read-aloud/engine';
 import { VirtualClock } from '../../core/engine/harness';
 import { fakeAudio, FakeAudioContext, loadZoteroReadAloud, NativeController, readerWindow, voicesResponse } from './zotero';
 
-const ALLOY = 'openai-official::alloy';
-const NOVA = 'openai-official::nova';
+const ALLOY = 'compatible::alloy';
+const NOVA = 'compatible::nova';
 const TEXTS = ['One two three.', 'Four five.', 'Six seven eight.', 'Nine ten.'];
 const WORDS = [
   { start: 0, end: 0.2, charStart: 0, charEnd: 3 },

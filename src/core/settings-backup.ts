@@ -1,3 +1,5 @@
+import { convertCompatibleBackup, type MigrationReport } from './compatible-migration';
+import { compatibleKeys, compatibleSetup, validSetup, writeCompatible } from './compatible-settings';
 import { readSyncState, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
 import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings } from './settings-values';
 import { documentReplacementSettings, isDocumentReplacementsKey } from './document-replacements';
@@ -59,6 +61,7 @@ export function serializeBackup(backup: SettingsBackup): string {
 export class BackupError extends Error {}
 
 export interface ParsedBackup {
+  conflict?: MigrationReport;
   settings: FlatSettings;
   /** Keys that were skipped: unknown to this version, or holding a value of the wrong kind. */
   ignored: string[];
@@ -80,7 +83,9 @@ export function parseBackup(text: string): ParsedBackup {
   }
   const settings: FlatSettings = {};
   const ignored: string[] = [];
-  for (const [key, raw] of Object.entries(backup.settings)) {
+  const converted = convertCompatibleBackup(backup.settings);
+  if (!validSetup(compatibleSetup(converted.settings))) throw new BackupError('The OpenAI key requires the official address.');
+  for (const [key, raw] of Object.entries(converted.settings)) {
     if (isDocumentVoiceKey(key)) {
       const record = parseDocumentVoice(raw);
       if (record) settings[key] = JSON.stringify(record);
@@ -114,6 +119,7 @@ export function parseBackup(text: string): ParsedBackup {
   return {
     settings,
     ignored,
+    ...(converted.report.conflict ? { conflict: converted.report } : {}),
     pluginVersion: typeof backup.pluginVersion === 'string' ? backup.pluginVersion : undefined,
     exportedAt: typeof backup.exportedAt === 'string' ? backup.exportedAt : undefined,
     machine: typeof backup.machine === 'string' ? backup.machine : undefined,
@@ -132,7 +138,13 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
   const pulses = new Set<string>();
   const ordinary: string[] = [];
   try {
+    if (compatibleKeys.some(key => key in parsed.settings)) {
+      writeCompatible(compatibleSetup(parsed.settings), loadSettings(prefs).compatible, (key, value) => prefs.set(PREF_PREFIX + key, value));
+      ordinary.push(...compatibleKeys);
+      applied += compatibleKeys.length;
+    }
     for (const [key, value] of Object.entries(parsed.settings)) {
+      if (compatibleKeys.includes(key)) continue;
       const full = PREF_PREFIX + key;
       let restored = key === 'webdav.enabled' ? false : value;
       const voice = isDocumentVoiceKey(key);

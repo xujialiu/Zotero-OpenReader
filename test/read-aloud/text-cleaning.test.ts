@@ -54,7 +54,7 @@ describe('Text cleaning in voice requests (issue #240)', () => {
     expect(native.timestamps).toEqual([{ start: 0, end: 1, charStart: 4, charEnd: 8 }]);
   });
 
-  it.each(['openai-official', 'mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system'])('gives %s the same cleaned text', async (provider) => {
+  it.each(['compatible', 'mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system'])('gives %s the same cleaned text', async (provider) => {
     const { remote, synthesize } = setup();
     await remote.getAudio(Object.freeze({ text: '中 文' }), { id: `${provider}::voice`, locale: 'en-US' });
     expect(synthesize).toHaveBeenCalledWith('中文', expect.objectContaining({ voice: 'voice' }));

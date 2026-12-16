@@ -936,3 +936,7 @@ then) and is in the git history before that day.
 
 - Six offline reproductions on Node 22 (issues #287–#289, #299, #301, #303)
 - Word placement at a soft wrap in a snapshot (issue #301)
+
+### [2026-12-16](NOTES_2026-12-16.md)
+
+- A shared voice name and a transferred key during an address change (issue #306)

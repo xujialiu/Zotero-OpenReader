@@ -12,7 +12,7 @@ import { VirtualClock } from '../core/engine/harness';
 import { fakeAudio, FakeAudioContext, loadZoteroReadAloud, readerWindow, voicesResponse } from './engine/zotero';
 
 const KEY = 'user/ABCDEFGH';
-const ALLOY = 'openai-official::alloy';
+const ALLOY = 'compatible::alloy';
 const ARIA = 'azure::en-US-AriaNeural';
 const JENNY = 'azure::en-US-JennyNeural';
 const MANDARIN = 'azure::zh-CN-XiaoxiaoNeural';

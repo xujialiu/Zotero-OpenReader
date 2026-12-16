@@ -1,10 +1,9 @@
 import { t } from '../core/l10n';
 import type { ProviderId, VoiceInfo } from '../core/providers/types';
-import { isZoteroSwitch, zoteroSwitchTier } from '../core/settings';
+import { PROVIDER_IDS, isZoteroSwitch, zoteroSwitchTier } from '../core/settings';
 import { ZOTERO_TIERS } from './zotero-voices';
 
 const SEPARATOR = '::';
-const PROVIDERS: readonly ProviderId[] = ['openai-official', 'mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system'];
 
 /**
  * The key the plugin's voices travel under in the voices response. Zotero's
@@ -48,9 +47,6 @@ export interface TierNaming {
 }
 
 const PROVIDER_NAMES: Record<Exclude<ProviderId, 'system'>, string> = {
-  // The three sections that speak OpenAI's API (issue #113), each an entry
-  // of its own; OpenAI Compatible keeps its English name in every language
-  'openai-official': 'OpenAI',
   mimo: 'Xiaomi MiMo',
   compatible: 'OpenAI Compatible',
   azure: 'Azure',
@@ -97,7 +93,7 @@ export function zoteroTierLabel(tier: string): string {
  */
 export function switchLabel(id: string, naming: TierNaming = {}): string {
   if (isZoteroSwitch(id)) return zoteroTierLabel(zoteroSwitchTier(id));
-  return (PROVIDERS as readonly string[]).includes(id) ? providerTierLabel(id as ProviderId, naming) : id;
+  return (PROVIDER_IDS as readonly string[]).includes(id) ? providerTierLabel(id as ProviderId, naming) : id;
 }
 
 /** Whether a tier key is one of Zotero's own cloud tiers. */
@@ -118,7 +114,7 @@ export function decodeVoiceId(encoded: string): { provider: ProviderId; voiceId:
   const at = encoded.indexOf(SEPARATOR);
   if (at === -1) return null;
   const provider = encoded.slice(0, at);
-  if (!(PROVIDERS as readonly string[]).includes(provider)) return null;
+  if (!(PROVIDER_IDS as readonly string[]).includes(provider)) return null;
   // Split only on the first separator so a voice id that itself contains the separator isn't truncated
   return { provider: provider as ProviderId, voiceId: encoded.slice(at + SEPARATOR.length) };
 }

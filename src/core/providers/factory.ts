@@ -6,9 +6,8 @@ import { createFishProvider, FishVoiceCache, loadFishModelList, type FishModelLi
 import { createFishSpeechProvider } from './fishspeech';
 import { SynthesisError } from './errors';
 import { getLocalEngine } from './local/registry';
-import { createOpenAIProvider } from './openai';
 import { createMiMoProvider } from './mimo';
-import { createCompatibleProvider } from './compatible';
+import { createCompatibleCatalogProvider } from './compatible';
 import { createSystemProvider, type SystemProviderDeps } from './system';
 import { parseHeaderList } from '../headers';
 import type { ProviderId, TTSProvider } from './types';
@@ -56,16 +55,11 @@ export function getFishVoiceCacheStats(fetchImpl: typeof fetch): FishVoiceCacheS
 /** Build one provider from its section of the settings; enabled or not, the settings only say how to reach it. */
 export function createProvider(id: ProviderId, settings: Settings, deps: ProviderDeps): TTSProvider {
   switch (id) {
-    // The three sections that speak OpenAI's API (issue #113), each with
-    // its own settings: nothing typed for one is ever sent to another
-    case 'openai-official':
-      return createOpenAIProvider(settings['openai-official'], { fetch: deps.fetch });
-
     case 'mimo':
       return createMiMoProvider(settings.mimo, { fetch: deps.fetch });
 
     case 'compatible':
-      return createCompatibleProvider({ ...settings.compatible, headers: parseHeaderList(settings.compatible.headers) }, { fetch: deps.fetch });
+      return createCompatibleCatalogProvider({ ...settings.compatible, headers: parseHeaderList(settings.compatible.headers) }, { fetch: deps.fetch });
 
     case 'azure':
       return createAzureProvider(settings.azure, deps);

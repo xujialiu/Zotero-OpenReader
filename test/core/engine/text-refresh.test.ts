@@ -19,7 +19,7 @@ const TIMED: WordTiming[] = [
   { start: 0.5, end: 0.7, charStart: 7, charEnd: 11 },
 ];
 
-const alloy = voice('openai-official::alloy');
+const alloy = voice('compatible::alloy');
 
 function setup(options: { timed?: boolean } = {}) {
   const clock = new VirtualClock();

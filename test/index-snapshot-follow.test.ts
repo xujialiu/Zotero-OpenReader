@@ -102,6 +102,7 @@ describe('Shift+R in M on a web snapshot (#188)', () => {
     vi.resetModules();
     Object.assign(globalThis, {
       Zotero,
+      Services: { prefs: { getChildList: () => [] } },
       ADDON_DISABLE: 4, ADDON_UNINSTALL: 6,
       Components: stub({ utils: stub({ isDeadWrapper: () => false, waiveXrays: (v: unknown) => v, exportFunction: (fn: unknown) => fn, cloneInto: (v: unknown) => v }) }),
     });
