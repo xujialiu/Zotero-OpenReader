@@ -35,7 +35,8 @@ explicit request.
 
 | Platform/scope | Required configuration |
 | --- | --- |
-| Codex `zotero-tester` and `perpare-zotero` | `glm-5.3-flash`, `model_reasoning_effort = "max"` |
+| Codex `zotero-tester` | `gpt-6.3-astra`, `model_reasoning_effort = "low"` |
+| Codex `perpare-zotero` | `glm-5.3-flash`, `model_reasoning_effort = "max"` |
 | Codex `docs-translator` | `gpt-6.1-terra`, `model_reasoning_effort = "max"` |
 | Codex agents without a definition in `.codex/agents/` | Omit the model override to inherit the dispatching session's model. Choose the reasoning effort for each task. |
 | Claude `perpare-zotero` | `model: glm-5.3-flash`, `effort: max`; requires a provider serving that ID |
