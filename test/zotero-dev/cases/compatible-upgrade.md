@@ -1,4 +1,4 @@
-[Checklist index](../README.md)
+[Checklist index](../README.md) · [Scripts](../scripts/compatible-upgrade/README.md)
 
 ## OpenAI moves to OpenAI Compatible (issue #306)
 
