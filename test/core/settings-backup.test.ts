@@ -48,6 +48,17 @@ describe('createBackup', () => {
     expect(SYNCABLE_KEYS).toContain('readAloud.skipPdfFootnotes');
   });
 
+  it('keeps PDF tables by default and backs up and syncs the independent opt-out', () => {
+    const key = 'readAloud.skipPdfTables';
+    const target = fakePrefs();
+    expect(loadSettings(target).readAloud.skipPdfTables).toBe(false);
+    applyBackup(target, parseBackup(serializeBackup(createBackup(fakePrefs({ [PREF_PREFIX + key]: true })))));
+    expect(loadSettings(target).readAloud).toMatchObject({
+      skipPdfTables: true, skipPdfFootnotes: false, skipPdfFootnoteMarkers: false,
+    });
+    expect(SYNCABLE_KEYS).toContain(key);
+  });
+
   it('enables remaining time by default and retains an opt-out through backup and sync', () => {
     expect(loadSettings(fakePrefs()).readAloud.remainingTime).toBe(true);
     const source = fakePrefs({ [PREF_PREFIX + 'readAloud.remainingTime']: false });

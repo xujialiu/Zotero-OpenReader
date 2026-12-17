@@ -27,9 +27,28 @@ interface FilteredList {
   finish(): void;
 }
 
+/** A table can contain several sentences. Keep mixed and unmapped sentences intact. */
+function pdfTableSegments(collection: {
+  segments: ArrayLike<SpeechSegment>;
+  getSegmentTextSpans(segment: SpeechSegment): ArrayLike<{ block?: { type?: string } }>;
+}): Set<SpeechSegment> {
+  const omitted = new Set<SpeechSegment>();
+  for (let i = 0; i < collection.segments.length; i++) {
+    const segment = collection.segments[i];
+    const spans = collection.getSegmentTextSpans(segment);
+    if (!spans?.length) continue;
+    // Reader-realm arrays cannot run a sandbox callback through every().
+    let j = 0;
+    while (j < spans.length && spans[j]?.block?.type === 'table') j++;
+    if (j === spans.length) omitted.add(segment);
+  }
+  return omitted;
+}
+
 export function createSegmentPreparation(deps: ProtoPatchDeps & {
   waiveXrays?<T>(value: T): T;
   epubChoices?(): NoteChoices;
+  skipPdfTables?(): boolean;
   copyOmissions?(value: FootnoteOmissions, readerWindow: object): FootnoteOmissions;
 }) {
   const patches = createProtoPatches(deps);
@@ -38,11 +57,12 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
   const bookPaths = new WeakMap<object, NotePaths>();
   const filters = new WeakMap<object, FilteredList>();
   const footnotes = new WeakMap<object, { skipped: number; marked: number }>();
+  const pdfTables = new WeakMap<object, { skipped: number }>();
   let disposed = false;
 
-  // Native start lookup sees the full source list, including a note the user selected.
+  // Native start lookup sees the full source list, including a selected note or table.
   // Map that index to the next retained sentence only when publishing the reading list.
-  function attachNoteNavigation(internal: NativeReader): boolean {
+  function attachFilteredNavigation(internal: NativeReader): boolean {
     const managerProto = ownerOf(waive(internal._readAloudManager), 'setSegments');
     const readerProto = ownerOf(internal, '_findReadAloudStartIndex');
     if (!managerProto || !readerProto) return false;
@@ -126,7 +146,8 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
       const internal = waive(reader?._internalReader);
       const proto = internal && ownerOf(internal, '_requestReadAloudSegments');
       if (!proto) return false;
-      const useNotes = !!deps.epubChoices && internal?._type === 'epub' && attachNoteNavigation(internal);
+      const useNotes = !!deps.epubChoices && internal?._type === 'epub' && attachFilteredNavigation(internal);
+      const useTables = !!deps.skipPdfTables && internal?._type === 'pdf' && attachFilteredNavigation(internal);
       const materializer = ownerOf(internal, '_materializeSourcePositions');
       if (materializer) patches.shadow(materializer, '_materializeSourcePositions', original => function (this: unknown, list: any) {
         const result = Reflect.apply(original, this, [list]);
@@ -134,6 +155,10 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
         try {
           const collection = self._readAloudSegments;
           const segments = waive(list);
+          footnotes.delete(self);
+          pdfTables.delete(self);
+          let omitted: Set<SpeechSegment> | undefined;
+          let marked: number | undefined;
           const choices = useNotes && deps.epubChoices?.();
           if (choices && (choices.markers || choices.notes) && collection?.segments === segments && self._sdt?.structure) {
             const book = self._primaryView?.book;
@@ -142,18 +167,25 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
               paths = epubNotePaths(book);
               if (book?.spine?.spineItems?.length) bookPaths.set(book, paths);
             }
-            const { omitted, marked } = inspectEpubSegments(collection, self._sdt.structure.content, paths, choices,
+            const notes = inspectEpubSegments(collection, self._sdt.structure.content, paths, choices,
               value => reader?._iframeWindow && deps.copyOmissions ? deps.copyOmissions(value, reader._iframeWindow) : value);
-            divideLongSegments(collection, segments, self._sdt.mapper, omitted);
-            footnotes.set(self, { skipped: omitted.size, marked });
-            if (omitted.size) {
-              const before = [0];
-              for (let i = 0; i < segments.length; i++) before.push(before[i] + (omitted.has(segments[i]) ? 0 : 1));
-              filters.set(segments, { original: segments.slice(), before, published: false, finish: () => self.toggleReadAloudPopup(false) });
+            omitted = notes.omitted;
+            marked = notes.marked;
+          } else if (useTables && deps.skipPdfTables?.() && collection?.segments === segments) {
+            try {
+              omitted = pdfTableSegments(collection);
+              pdfTables.set(self, { skipped: omitted.size });
+            } catch (error) {
+              // Preserve ordinary long-Segment handling if Zotero cannot resolve the spans.
+              deps.error(error);
             }
-          } else {
-            footnotes.delete(self);
-            divideLongSegments(collection, segments, self._sdt?.mapper);
+          }
+          divideLongSegments(collection, segments, self._sdt?.mapper, omitted);
+          if (marked !== undefined && omitted) footnotes.set(self, { skipped: omitted.size, marked });
+          if (omitted?.size) {
+            const before = [0];
+            for (let i = 0; i < segments.length; i++) before.push(before[i] + (omitted.has(segments[i]) ? 0 : 1));
+            filters.set(segments, { original: segments.slice(), before, published: false, finish: () => self.toggleReadAloudPopup(false) });
           }
         } catch (error) { deps.error(error); }
         return result;
@@ -190,6 +222,7 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
       return {
         patched: !!proto && patches.has(proto, '_requestReadAloudSegments'),
         footnotes: footnotes.get(internal) ?? null,
+        pdfTables: pdfTables.get(internal) ?? null,
         pending: state?.pending ?? false,
         started: state?.started ?? 0,
         coalesced: state?.coalesced ?? 0,

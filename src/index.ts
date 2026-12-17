@@ -2579,6 +2579,7 @@ function startSelectionStart(): void {
 function startSegmentPreparation(): void {
   segmentPreparation?.dispose();
   segmentPreparation = createSegmentPreparation({
+    skipPdfTables: () => prefs.get(PREF_PREFIX + 'readAloud.skipPdfTables') === true,
     epubChoices: () => ({
       markers: prefs.get(PREF_PREFIX + 'readAloud.skipEpubFootnoteMarkers') === true,
       notes: prefs.get(PREF_PREFIX + 'readAloud.skipEpubFootnotes') === true,
@@ -3354,7 +3355,7 @@ async function shutdown(reason?: number): Promise<void> {
   stopHighlightLevels();
   stopSkippedLines();
   stopHtmlDocuments();
-  // The EPUB note lookup wraps the selection-boundary correction.
+  // The filtered reading list lookup wraps the selection-boundary correction.
   segmentPreparation?.dispose();
   segmentPreparation = null;
   selectionStart?.dispose();

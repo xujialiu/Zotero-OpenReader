@@ -4,12 +4,12 @@ import { DEFAULTS } from '../../src/core/settings';
 import { flattenSettings } from '../../src/core/settings-backup';
 
 describe('settings changes during reading', () => {
-  it('guards footnote choices only for open Players of the affected format', () => {
+  it('guards footnote and table choices only for open Players of the affected format', () => {
     const reader = (type: string) => ({ _internalReader: { _type: type, _readAloudManager: { active: true } } });
     const readers = [reader('epub'), reader('pdf'), reader('snapshot')];
     const impact = createReadingImpact({ readers: () => readers, values: () => flattenSettings(DEFAULTS),
       pending: () => [], title: item => item._internalReader._type });
-    for (const pref of ['readAloud.skipPdfFootnotes', 'readAloud.skipPdfFootnoteMarkers']) {
+    for (const pref of ['readAloud.skipPdfFootnotes', 'readAloud.skipPdfFootnoteMarkers', 'readAloud.skipPdfTables']) {
       expect(impact.affectedTabs({ [pref]: true })).toEqual(['pdf']);
       expect(impact.affectedTabs({ [pref]: false })).toEqual([]);
     }

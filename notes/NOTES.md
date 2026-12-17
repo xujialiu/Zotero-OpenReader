@@ -940,3 +940,7 @@ then) and is in the git history before that day.
 ### [2026-12-16](NOTES_2026-12-16.md)
 
 - A shared voice name and a transferred key during an address change (issue #306)
+
+### [2026-12-17](NOTES_2026-12-17.md)
+
+- A PDF table can include its caption or a note in the same block

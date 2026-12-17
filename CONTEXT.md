@@ -37,6 +37,13 @@ includes notes at the foot of a page and endnotes collected at the end
 of a chapter or book.
 _Avoid_: footnote marker (the reference in the main text)
 
+**Table content**:
+The text in a table's cells, including row and column headings. The
+caption, notes below the table and references to it in the surrounding
+text are separate from the table content.
+_Avoid_: table body (can exclude headings), table data (can imply numbers
+alone)
+
 **Text cleaning**:
 Built-in corrections to the text read aloud, such as removing extra
 whitespace in Chinese, without changing the document. Distinct from the
