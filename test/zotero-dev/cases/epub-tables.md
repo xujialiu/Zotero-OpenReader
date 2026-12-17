@@ -1,4 +1,4 @@
-[Checklist index](../README.md)
+[Checklist index](../README.md) · [Scripts](../scripts/epub-tables/README.md)
 
 ## Skip EPUB tables (issue #308)
 
