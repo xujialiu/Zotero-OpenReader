@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { EngineSession } from '../../src/core/engine/session';
 import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
+import { FakeAudio, FakeFetch, VirtualClock, voice } from '../core/engine/harness';
 
 function setup(enabled = true, type = 'pdf') {
   const entries = [
@@ -88,6 +90,37 @@ describe('Skip PDF tables (#307)', () => {
     tableOnly.start(2, 4);
     expect(tableOnly.manager.active).toBe(false);
     expect(tableOnly.manager.segments).toBeNull();
+  });
+
+  it('prefetches and hands off directly from the caption to the note without requesting table text', async () => {
+    const f = setup();
+    f.start(1);
+    const clock = new VirtualClock();
+    const audio = new FakeAudio(clock);
+    const provider = new FakeFetch();
+    const session = new EngineSession({
+      clock, audio, fetch: provider.fetch, emit() {},
+      pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+    });
+    const first = voice('system::first'), next = voice('system::next');
+    const segments = f.manager.segments!;
+    session.bind({ voice: first, segments, backwardStopIndex: f.manager.start, forwardStopIndex: null });
+    session.setPaused(false);
+    await clock.advance(100);
+    expect(provider.of(first.id).slice(0, 2)).toEqual(['Table 2. Results.', 'Higher is better.']);
+    session.prepareHandoff({
+      target: next,
+      notice() {},
+      report: { pending: next.id, stage: 'preparing', prepared: [], last: null, wordDecision: null, audioReady: [] },
+      commit() {
+        session.bind({ voice: next, segments, backwardStopIndex: session.position, forwardStopIndex: null });
+        session.setPaused(false);
+      },
+    });
+    await clock.advance(10_000);
+    expect(provider.of(next.id)).toContain('Higher is better.');
+    expect(audio.started[1].clip.name).toBe('system::next:Higher is better.');
+    for (const i of [2, 3, 9]) expect(provider.texts()).not.toContain(f.original[i].text);
   });
 
   it.each(['tail', 'whole document'])('ends instead of replaying text for a table-only %s', scope => {

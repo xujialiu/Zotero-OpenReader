@@ -1,4 +1,4 @@
-[Checklist index](../README.md)
+[Checklist index](../README.md) · [Scripts](../scripts/pdf-tables/README.md)
 
 ## Skip PDF tables (issue #307)
 
@@ -34,7 +34,7 @@ settings changes except when checking the guard.
    and paragraph Skip across a table, including while paused. A Jump
    into the last table ends reading without replaying the last sentence.
    The host tests cover an all-table document, selection limits, unknown
-   or mixed spans and other formats.
+   or mixed spans, Handoff requests and other formats.
 5. **With PDF footnotes.** Enable **Skip PDF footnotes (beta)** too.
    Expect the same seven published Segments. Once the page checks finish,
    the Engine diagnostic should report one omitted note. A Jump into

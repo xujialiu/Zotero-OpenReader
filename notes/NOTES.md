@@ -944,3 +944,4 @@ then) and is in the git history before that day.
 ### [2026-12-17](NOTES_2026-12-17.md)
 
 - A PDF table can include its caption or a note in the same block
+- PDF table membership is available before long Segments are divided (issue #307)
