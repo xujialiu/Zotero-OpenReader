@@ -2579,6 +2579,7 @@ function startSelectionStart(): void {
 function startSegmentPreparation(): void {
   segmentPreparation?.dispose();
   segmentPreparation = createSegmentPreparation({
+    skipEpubTables: () => prefs.get(PREF_PREFIX + 'readAloud.skipEpubTables') === true,
     skipPdfTables: () => prefs.get(PREF_PREFIX + 'readAloud.skipPdfTables') === true,
     epubChoices: () => ({
       markers: prefs.get(PREF_PREFIX + 'readAloud.skipEpubFootnoteMarkers') === true,

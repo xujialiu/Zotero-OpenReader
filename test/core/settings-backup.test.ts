@@ -48,6 +48,17 @@ describe('createBackup', () => {
     expect(SYNCABLE_KEYS).toContain('readAloud.skipPdfFootnotes');
   });
 
+  it('keeps EPUB tables by default and syncs and restores the setting independently', () => {
+    const key = 'readAloud.skipEpubTables';
+    const target = fakePrefs();
+    expect(loadSettings(target).readAloud.skipEpubTables).toBe(false);
+    applyBackup(target, parseBackup(serializeBackup(createBackup(fakePrefs({ [PREF_PREFIX + key]: true })))));
+    expect(loadSettings(target).readAloud).toMatchObject({
+      skipEpubTables: true, skipPdfTables: false, skipEpubFootnotes: false, skipEpubFootnoteMarkers: false,
+    });
+    expect(SYNCABLE_KEYS).toContain(key);
+  });
+
   it('keeps PDF tables by default and backs up and syncs the independent opt-out', () => {
     const key = 'readAloud.skipPdfTables';
     const target = fakePrefs();

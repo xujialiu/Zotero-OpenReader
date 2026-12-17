@@ -945,3 +945,4 @@ then) and is in the git history before that day.
 
 - A PDF table can include its caption or a note in the same block
 - PDF table membership is available before long Segments are divided (issue #307)
+- EPUB cell paragraphs keep their table paths through Segmentation (issue #308)

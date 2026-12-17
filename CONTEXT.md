@@ -38,9 +38,9 @@ of a chapter or book.
 _Avoid_: footnote marker (the reference in the main text)
 
 **Table content**:
-The text in a table's cells, including row and column headings. The
-caption, notes below the table and references to it in the surrounding
-text are separate from the table content.
+The text in a table's cells, including row and column headings, notes
+in cells and passages laid out in a table. A separate caption, notes
+below the table and references in the surrounding text are outside it.
 _Avoid_: table body (can exclude headings), table data (can imply numbers
 alone)
 

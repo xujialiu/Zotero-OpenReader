@@ -27,11 +27,29 @@ interface FilteredList {
   finish(): void;
 }
 
+interface Block { type?: string; content?: ArrayLike<Block> }
+interface Span { block?: Block; blockRef?: ArrayLike<number> }
+
+// EPUB text usually belongs to a paragraph inside a cell. Follow the entire
+// source path so a stale reference below a table cannot silence other text.
+function inEpubTable(span: Span, content: ArrayLike<Block>): boolean {
+  const ref = span.blockRef;
+  if (!span.block || !ref?.length) return false;
+  let block: Block | undefined;
+  let inTable = false;
+  for (let i = 0; i < ref.length; i++) {
+    block = i === 0 ? content[ref[i]] : block?.content?.[ref[i]];
+    if (!block) return false;
+    if (block.type === 'table') inTable = true;
+  }
+  return inTable && block === span.block;
+}
+
 /** A table can contain several sentences. Keep mixed and unmapped sentences intact. */
-function pdfTableSegments(collection: {
+function tableSegments(collection: {
   segments: ArrayLike<SpeechSegment>;
-  getSegmentTextSpans(segment: SpeechSegment): ArrayLike<{ block?: { type?: string } }>;
-}): Set<SpeechSegment> {
+  getSegmentTextSpans(segment: SpeechSegment): ArrayLike<Span>;
+}, belongs: (span: Span) => boolean): Set<SpeechSegment> {
   const omitted = new Set<SpeechSegment>();
   for (let i = 0; i < collection.segments.length; i++) {
     const segment = collection.segments[i];
@@ -39,7 +57,7 @@ function pdfTableSegments(collection: {
     if (!spans?.length) continue;
     // Reader-realm arrays cannot run a sandbox callback through every().
     let j = 0;
-    while (j < spans.length && spans[j]?.block?.type === 'table') j++;
+    while (j < spans.length && spans[j] && belongs(spans[j])) j++;
     if (j === spans.length) omitted.add(segment);
   }
   return omitted;
@@ -48,6 +66,7 @@ function pdfTableSegments(collection: {
 export function createSegmentPreparation(deps: ProtoPatchDeps & {
   waiveXrays?<T>(value: T): T;
   epubChoices?(): NoteChoices;
+  skipEpubTables?(): boolean;
   skipPdfTables?(): boolean;
   copyOmissions?(value: FootnoteOmissions, readerWindow: object): FootnoteOmissions;
 }) {
@@ -57,6 +76,7 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
   const bookPaths = new WeakMap<object, NotePaths>();
   const filters = new WeakMap<object, FilteredList>();
   const footnotes = new WeakMap<object, { skipped: number; marked: number }>();
+  const epubTables = new WeakMap<object, { skipped: number }>();
   const pdfTables = new WeakMap<object, { skipped: number }>();
   let disposed = false;
 
@@ -146,8 +166,8 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
       const internal = waive(reader?._internalReader);
       const proto = internal && ownerOf(internal, '_requestReadAloudSegments');
       if (!proto) return false;
-      const useNotes = !!deps.epubChoices && internal?._type === 'epub' && attachFilteredNavigation(internal);
-      const useTables = !!deps.skipPdfTables && internal?._type === 'pdf' && attachFilteredNavigation(internal);
+      const useEpub = internal?._type === 'epub' && !!(deps.epubChoices || deps.skipEpubTables) && attachFilteredNavigation(internal);
+      const usePdf = internal?._type === 'pdf' && !!deps.skipPdfTables && attachFilteredNavigation(internal);
       const materializer = ownerOf(internal, '_materializeSourcePositions');
       if (materializer) patches.shadow(materializer, '_materializeSourcePositions', original => function (this: unknown, list: any) {
         const result = Reflect.apply(original, this, [list]);
@@ -156,32 +176,43 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
           const collection = self._readAloudSegments;
           const segments = waive(list);
           footnotes.delete(self);
+          epubTables.delete(self);
           pdfTables.delete(self);
           let omitted: Set<SpeechSegment> | undefined;
           let marked: number | undefined;
-          const choices = useNotes && deps.epubChoices?.();
-          if (choices && (choices.markers || choices.notes) && collection?.segments === segments && self._sdt?.structure) {
+          const nativeList = collection?.segments === segments;
+          const content = useEpub && nativeList && self._sdt?.structure?.content;
+          let tableCount = 0;
+          try {
+            if (content && deps.skipEpubTables?.()) {
+              omitted = tableSegments(collection, span => inEpubTable(span, content));
+              tableCount = omitted.size;
+              epubTables.set(self, { skipped: tableCount });
+            } else if (usePdf && nativeList && deps.skipPdfTables?.()) {
+              omitted = tableSegments(collection, span => span.block?.type === 'table');
+              pdfTables.set(self, { skipped: omitted.size });
+            }
+          } catch (error) {
+            // Keep note handling and long-Segment division if spans are unavailable.
+            deps.error(error);
+          }
+          const choices = content && deps.epubChoices?.();
+          if (choices && (choices.markers || choices.notes)) {
             const book = self._primaryView?.book;
             let paths = book && bookPaths.get(book);
             if (!paths) {
               paths = epubNotePaths(book);
               if (book?.spine?.spineItems?.length) bookPaths.set(book, paths);
             }
-            const notes = inspectEpubSegments(collection, self._sdt.structure.content, paths, choices,
-              value => reader?._iframeWindow && deps.copyOmissions ? deps.copyOmissions(value, reader._iframeWindow) : value);
+            const notes = inspectEpubSegments(collection, content, paths, choices,
+              value => reader?._iframeWindow && deps.copyOmissions ? deps.copyOmissions(value, reader._iframeWindow) : value,
+              omitted);
             omitted = notes.omitted;
             marked = notes.marked;
-          } else if (useTables && deps.skipPdfTables?.() && collection?.segments === segments) {
-            try {
-              omitted = pdfTableSegments(collection);
-              pdfTables.set(self, { skipped: omitted.size });
-            } catch (error) {
-              // Preserve ordinary long-Segment handling if Zotero cannot resolve the spans.
-              deps.error(error);
-            }
           }
           divideLongSegments(collection, segments, self._sdt?.mapper, omitted);
-          if (marked !== undefined && omitted) footnotes.set(self, { skipped: omitted.size, marked });
+          // A note inside an omitted table is already counted with its table.
+          if (marked !== undefined && omitted) footnotes.set(self, { skipped: omitted.size - tableCount, marked });
           if (omitted?.size) {
             const before = [0];
             for (let i = 0; i < segments.length; i++) before.push(before[i] + (omitted.has(segments[i]) ? 0 : 1));
@@ -222,6 +253,7 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
       return {
         patched: !!proto && patches.has(proto, '_requestReadAloudSegments'),
         footnotes: footnotes.get(internal) ?? null,
+        epubTables: epubTables.get(internal) ?? null,
         pdfTables: pdfTables.get(internal) ?? null,
         pending: state?.pending ?? false,
         started: state?.started ?? 0,

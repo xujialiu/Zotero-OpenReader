@@ -522,6 +522,11 @@ provider (or Zotero's Standard / Premium), language, voice.
   Starting in a skipped note moves to the next passage, or ends the
   reading if it was the last one. Changing either setting offers to close
   the affected EPUB players first.
+- *Skip EPUB tables (beta)* starts off. Turn it on to skip the tables
+  Zotero recognizes in any EPUB. You may miss notes in cells or passages
+  laid out in a table. Separate titles and notes follow your usual
+  reading settings. Starting or resuming inside a table moves to the
+  next readable passage, or ends the reading if nothing follows.
 - *Skip PDF footnote markers (beta)* and *Skip PDF footnotes (beta)* both
   start off. Choose whether to skip identifiable markers and whether to
   skip confirmed note text. Reading checks the starting page first and

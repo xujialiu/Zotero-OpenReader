@@ -44,14 +44,15 @@ function affectedSessions<S extends ReadingSession>(current: FlatSettings, chang
   const providerKeys = changed.filter(key => (SWITCH_IDS as readonly string[]).includes(sectionOf(key)));
   const protectedProviders = new Set(providerKeys.filter(key => !turnsOn(key, changes[key])).map(sectionOf));
   const playbackChanged = changed.some(key => PLAYBACK_SETTINGS.has(key));
-  const epubNotesChanged = changed.some(key => key === 'readAloud.skipEpubFootnoteMarkers' || key === 'readAloud.skipEpubFootnotes');
+  const epubReadingChanged = changed.some(key => key === 'readAloud.skipEpubFootnoteMarkers'
+    || key === 'readAloud.skipEpubFootnotes' || key === 'readAloud.skipEpubTables');
   const pdfReadingChanged = changed.some(key => key === 'readAloud.skipPdfFootnoteMarkers'
     || key === 'readAloud.skipPdfFootnotes' || key === 'readAloud.skipPdfTables');
   const favoritesEdited = changed.some(key => key === 'readAloud.favoritesOnly' || key === 'readAloud.favoriteVoices');
   const favorites = new Set(next['readAloud.favoritesOnly'] === true && favoritesEdited
     ? parseFavoriteVoices(next['readAloud.favoriteVoices']) : []);
   return sessions.filter(session => {
-    if ((epubNotesChanged && session.documentType === 'epub') || (pdfReadingChanged && session.documentType === 'pdf')) return true;
+    if ((epubReadingChanged && session.documentType === 'epub') || (pdfReadingChanged && session.documentType === 'pdf')) return true;
     if (playbackChanged || (session.uncertain && protectedProviders.size > 0)) return true;
     if (session.voices.some(voice => protectedProviders.has(voice.provider))) return true;
     if (!favorites.size || !session.voices.some(voice => !favorites.has(voice.id))) return false;

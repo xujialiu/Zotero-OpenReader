@@ -79,6 +79,7 @@ pref('extensions.zotero.zotero-tts.readAloud.openExpanded', true);
 pref('extensions.zotero.zotero-tts.readAloud.remainingTime', true);
 pref('extensions.zotero.zotero-tts.readAloud.skipEpubFootnoteMarkers', false);
 pref('extensions.zotero.zotero-tts.readAloud.skipEpubFootnotes', false);
+pref('extensions.zotero.zotero-tts.readAloud.skipEpubTables', false);
 pref('extensions.zotero.zotero-tts.readAloud.skipPdfFootnoteMarkers', false);
 pref('extensions.zotero.zotero-tts.readAloud.skipPdfFootnotes', false);
 pref('extensions.zotero.zotero-tts.readAloud.skipPdfTables', false);

@@ -181,12 +181,12 @@ function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths): 
 
 /** Keep the native Segment and its source registration. Omit complete note bodies from navigation. */
 export function inspectEpubSegments(collection: Collection, content: ArrayLike<Block>, paths: NotePaths, choices: NoteChoices,
-  copy: (value: FootnoteOmissions) => FootnoteOmissions) {
-  const omitted = new Set<Segment>();
+  copy: (value: FootnoteOmissions) => FootnoteOmissions, omitted = new Set<SpeechSegment>()) {
   let marked = 0;
   const chains = new WeakMap<Chain, Span[]>();
   for (let i = 0; i < collection.segments.length; i++) {
     const segment = collection.segments[i];
+    if (omitted.has(segment)) continue; // The table switch already removed the entire Segment.
     const source = collection._sources?.get(segment);
     if (!source) continue;
     let spans = chains.get(source.chain);
