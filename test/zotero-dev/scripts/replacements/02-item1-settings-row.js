@@ -1,59 +1,42 @@
-// Item 1 (issue #237): the settings row and the global window. Opens the
-// preferences, navigates to the plugin pane, reads the Replacements row
-// (label, the Edit… button `ztts-replacements-open`, the ? whose help
-// mentions the player), then opens the replacements window with no index —
-// the global rows alone: the intro says "For every document", the columns
-// have no Applies to. Closes both windows again (the baseline had none
-// open). Never the tutorial link. params: none. state: reads baseline.
+// Items 1 and 18. Leave the pane open for the switch combinations when
+// requested. Inspect the modal in a separate step inside its event loop.
 (async () => {
-  const out = {};
-  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-  const safe = (fn, d = null) => { try { return fn(); } catch (e) { return d; } };
-  const topId = () => safe(() => Services.wm.getMostRecentWindow(null)?.document?.documentElement?.id);
-  // 1. the settings pane
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const host = Zotero.getMainWindow();
+  if (host.windowState === 2) host.restore();
   Zotero.Utilities.Internal.openPreferences('zotero-tts@xujialiu.top');
-  let prefWin = null;
+  let win;
   for (let i = 0; i < 30; i++) {
-    await sleep(300);
-    prefWin = Services.wm.getMostRecentWindow('zotero:pref');
-    if (prefWin) break;
-  }
-  if (!prefWin) throw new Error('the settings window did not open');
-  await prefWin.Zotero_Preferences.navigateToPane('zotero-tts-pane');
-  for (let i = 0; i < 40; i++) {
     await sleep(250);
-    if (prefWin.document.getElementById('ztts-replacements-open')) break;
+    win = Services.wm.getMostRecentWindow('zotero:pref');
+    if (win?.Zotero_Preferences?.panes?.has('zotero-tts-pane')) break;
   }
-  const doc = prefWin.document;
-  out.settingsRow = {
-    labelText: safe(() => doc.querySelector('label[control="ztts-replacements-open"]')?.textContent),
-    buttonLabel: safe(() => doc.getElementById('ztts-replacements-open')?.label),
-    buttonExists: !!doc.getElementById('ztts-replacements-open'),
-    helpText: safe(() => doc.querySelector('[data-l10n-id="ztts-help-replacements"]')?.getAttribute('help')),
-    helpMentionsPlayer: safe(() => /player/i.test(doc.querySelector('[data-l10n-id="ztts-help-replacements"]')?.getAttribute('help') ?? '')),
-  };
-  // 2. the global window (no index)
-  await Zotero.ZoteroTTS.diagnostics.openReplacementsWindow();
-  let win = null;
-  for (let i = 0; i < 60; i++) {
-    await sleep(150);
-    if (topId() === 'ztts-replacements-window') { win = Services.wm.getMostRecentWindow(null); break; }
+  await win.Zotero_Preferences.navigateToPane('zotero-tts-pane');
+  const doc = win.document;
+  const find = selector => doc.querySelector(selector);
+  const global = find('[data-l10n-id="ztts-global-replacements"]');
+  const documentBox = find('[data-l10n-id="ztts-document-replacements"]');
+  const edit = find('#ztts-replacements-open');
+  const caption = find('[control="ztts-auto-scroll-mode"]');
+  for (let i = 0; i < 40; i++) {
+    await sleep(100);
+    if (global?.label && documentBox?.label && win.getComputedStyle(caption).minHeight === '20px') break;
   }
-  if (!win) throw new Error('the replacements window did not open');
-  const wdoc = win.document;
-  out.window = {
-    intro: safe(() => wdoc.getElementById('ztts-replacements-intro')?.textContent),
-    columns: safe(() => Array.from(wdoc.querySelectorAll('#ztts-replacements-tree .virtualized-table-header .cell .label')).map((l) => l.textContent)),
-    hasAppliesToColumn: safe(() => Array.from(wdoc.querySelectorAll('#ztts-replacements-tree .virtualized-table-header .cell .label')).some((l) => /applies/i.test(l.textContent))),
-    rows: safe(() => wdoc.querySelectorAll('#ztts-replacements-tree .row').length),
-    tutorialLinkText: safe(() => wdoc.querySelector('#ztts-replacements-intro a')?.textContent),
+  const center = el => {
+    const rect = el.getBoundingClientRect();
+    return rect.y + rect.height / 2;
   };
-  // 3. close the window, then the settings window (the baseline had none open)
-  safe(() => wdoc.getElementById('ztts-replacements-dialog').cancelDialog());
-  for (let i = 0; i < 40; i++) { await sleep(150); if (topId() !== 'ztts-replacements-window') break; }
-  out.windowGone = topId() !== 'ztts-replacements-window';
-  safe(() => prefWin.close());
-  for (let i = 0; i < 40; i++) { await sleep(150); if (!Services.wm.getMostRecentWindow('zotero:pref')) break; }
-  out.settingsWindowGone = !Services.wm.getMostRecentWindow('zotero:pref');
-  return JSON.stringify(out, null, 1);
+  const [first, second, third] = Array.from(doc.querySelectorAll('#ztts-auto-scroll-mode radio'), center);
+  const out = {
+    switches: [global, documentBox].map(el => ({ label: el.label, checked: el.checked,
+      help: el.parentNode.querySelector('.ztts-help').getAttribute('help') })),
+    consecutive: global.parentNode.nextElementSibling === documentBox.parentNode,
+    edit: edit.label, besideGlobal: edit.parentNode === global.parentNode && !edit.disabled,
+    captionDelta: center(caption) - first, pitch: [second - first, third - second],
+    prefetchGap: find('#ztts-prefetch-requests').getBoundingClientRect().top
+      - find('#ztts-prefetch-sentences').getBoundingClientRect().bottom,
+  };
+  if (Zotero.ZoteroTTSRun.params.openEditor) win.setTimeout(() => edit.doCommand(), 100);
+  else win.close();
+  return JSON.stringify(out);
 })()

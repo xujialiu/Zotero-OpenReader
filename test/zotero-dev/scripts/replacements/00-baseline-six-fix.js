@@ -12,10 +12,12 @@
     'readAloud.readingLine', 'readAloud.defaultAutoScroll', 'readAloud.skipPdfFootnoteMarkers',
     'readAloud.skipPdfFootnotes', 'readAloud.favoriteVoices', 'readAloud.favoritesOnly',
     'readAloud.replacements', 'documentReplacementsChanged', 'documentVoiceChanged', 'highlight.word',
+    'readAloud.globalReplacementsEnabled', 'readAloud.documentReplacementsEnabled',
+    'readAloud.speedPercent', 'readAloud.stripAngleBrackets',
     'system.enabled', 'local.enabled', 'local.engine', 'local.baseURL', 'local.voice', 'local.headers',
     'zotero-standard.enabled', 'zotero-premium.enabled',
   ];
-  const nativeNames = ['reader.readAloudVoices'];
+  const nativeNames = ['reader.readAloudVoices', 'reader.readAloud.highlightGranularity', 'lastSelectedPrefPane'];
   const readOne = name => {
     const type = Services.prefs.getPrefType(name);
     const value = type === 32 ? Services.prefs.getStringPref(name, '')

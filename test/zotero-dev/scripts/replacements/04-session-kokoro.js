@@ -59,7 +59,7 @@
   await sleep(400);
   out.paused = safe(() => reader._internalReader._readAloudManager.paused);
   // 7. what the fake server received so far
-  const logPath = Zotero.ZoteroTTSRun.params.tmpDir + '/replacements/fake-kokoro.log';
+  const logPath = Zotero.ZoteroTTSRun.params.logPath ?? Zotero.ZoteroTTSRun.params.tmpDir + '/replacements/fake-kokoro.log';
   let logText = '';
   try { logText = await IOUtils.readUTF8(logPath); } catch (e) { /* none yet */ }
   out.serverRequests = logText.split('\n').filter((l) => l.trim()).map((l) => { try { const j = JSON.parse(l); return { path: j.path, voice: j.voice, input: j.input }; } catch (e) { return { raw: l.slice(0, 80) }; } });
