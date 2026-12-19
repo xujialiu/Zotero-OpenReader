@@ -153,6 +153,19 @@ label.ztts-help[value]:hover {
   margin-inline-end: 0;
 }
 
+/* Center the caption and the first option in matching rows. Keep half
+   the 5px saved per gap at each outer edge of the group. */
+.ztts-pane .ztts-scroll-style {
+  padding-block: 2.5px;
+}
+
+.ztts-pane .ztts-scroll-style > label,
+.ztts-pane .ztts-scroll-style radio {
+  margin-block: 0;
+  min-height: 20px;
+  align-items: center;
+}
+
 /* macOS only, told by the ztts-mac class ui/platform-class.ts puts on the
    root: Zotero's preferences.css gives every XUL button there
    `margin: 0 -2px -1px` (scss/components/_button.scss, "Prevent ugly
@@ -202,6 +215,17 @@ label.ztts-help[value]:hover {
 }
 .ztts-pane .ztts-fish-voices-label > label {
   margin: 0;
+}
+
+/* Pull the indented fields closer to their switches. Two adjacent inputs
+   have only 2px of toolkit margin each, so keep their native boxes apart. */
+.ztts-pane .ztts-bracket-row,
+.ztts-pane .ztts-prefetch-row {
+  margin-block-start: -5px;
+}
+
+.ztts-pane .ztts-prefetch-row + .ztts-prefetch-row {
+  margin-block-start: -4px;
 }
 
 /* Align the second-line bracket field with the checkbox's label. */
