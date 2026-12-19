@@ -95,6 +95,7 @@ import { createProtoPatches } from './proto-patches';
 import type { WordTiming } from '../core/highlight-level';
 import { WHOLE_SEGMENT_END_SECONDS } from './remote-interface';
 import { rangeParts, rangeSpells } from './range-text';
+import { isInvisibleSegment } from './invisible-text';
 
 export interface HighlightStyle {
   /** '#rrggbb' */
@@ -419,6 +420,19 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     return deps.cloneIntoReader ? deps.cloneIntoReader(reader, trimmed) : trimmed;
   }
 
+  // Source geometry is fixed at materialization. Do not rescan it on every paint.
+  const invisible = new WeakMap<object, boolean>();
+  function hiddenPDF(segment: any): boolean {
+    const position = segment?.sourcePosition;
+    if (!position || typeof position !== 'object') return false;
+    let hidden = invisible.get(position);
+    if (hidden === undefined) {
+      hidden = isInvisibleSegment(segment);
+      invisible.set(position, hidden);
+    }
+    return hidden;
+  }
+
   function keepSentencePDF(reader: unknown, view: any, state: any): void {
     const style = deps.style();
     const on = !!(style.sentence && state?.popupOpen && pdfRawGranularity(view) === 'word');
@@ -427,7 +441,7 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     // stays on the page, now in the sentence color. Taking the sentence from
     // around it would leave that one word alone there.
     if (on && !state.activeSegment) return;
-    let want: any = on ? (state.activeSegment?.sourcePosition ?? null) : null;
+    let want: any = on && !hiddenPDF(state.activeSegment) ? (state.activeSegment?.sourcePosition ?? null) : null;
     if (want && want.pageIndex === undefined) want = null;
     const slot = view._readAloudSentenceHighlightedPosition ?? null;
     const mine = oursPDF.get(view) ?? null;
@@ -482,6 +496,9 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
           const layer = page?._layer;
           const drawn = waive(position);
           if (drawn && layer) {
+            // Native sentence mode and Skip flashes can paint during the original state update.
+            if ((drawn === layer._readAloudHighlightedPosition || drawn === layer._readAloudSentenceHighlightedPosition)
+              && hiddenPDF(layer._readAloudState?.activeSegment)) return undefined;
             if (drawn === layer._readAloudHighlightedPosition) {
               const style = deps.style();
               replaced = primaryHighlightColor(style, pdfGranularity(reader, layer)) ?? color;
@@ -592,7 +609,11 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       if (!range) return false;
       if (normText(range.toString()) === text) return true;
       const parts = rangeParts(range);
-      return parts !== null && rangeSpells(parts, text, normText);
+      if (!parts) return false;
+      if (rangeSpells(parts, text, normText)) return true;
+      // Only accept a linked-marker omission if all surrounding text still agrees.
+      const withoutMarkers = rangeParts(range, true);
+      return !!withoutMarkers && withoutMarkers.length < parts.length && rangeSpells(withoutMarkers, text, normText);
     } catch (e) {
       deps.error(e);
       return false;

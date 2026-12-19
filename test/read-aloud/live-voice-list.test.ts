@@ -180,3 +180,17 @@ describe('live player voice choices', () => {
     expect(f.manager._voice).toBeNull();
   });
 });
+
+it('can retry listing only in the requesting reader (#315)', async () => {
+  const other = fixture();
+  const open: any[] = [other.reader];
+  const f = fixture({ readers: () => open });
+  open.push(f.reader);
+  const job = f.lists.refresh(f.reader);
+  const count = f.requests.length + other.requests.length;
+  other.requests.forEach(resolve => resolve());
+  f.requests.forEach(resolve => resolve());
+  await job;
+  expect(count).toBe(1);
+  expect(f.lists.inspect(other.reader)).toBeNull();
+});

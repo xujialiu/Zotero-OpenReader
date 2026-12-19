@@ -1211,3 +1211,142 @@ it('rechecks an in-flight PDF sentence before playing stale audio', async () => 
   await flush();
   expect(t.audio.started.map(s => s.clip.name)).toEqual([t.v.id + ':Still readable.']);
 });
+
+/** Hold a page inspection until the test supplies its omission decision. */
+function deferPage(session: EngineSession<FakeClip>, index: number, omitted: number[] = []) {
+  let checked = false;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  session.notePages = {
+    prepare: i => i === index && !checked ? wait : undefined,
+    omitted: i => checked && omitted.includes(i),
+    revision: () => 0,
+  };
+  return () => { checked = true; release(); };
+}
+
+it.each(['two sentences', 'mixed directions and units'])('accumulates PDF Skips during inspection: %s', async sequence => {
+  const t = setup({ texts: ['¶First.', 'Note.', '¶Second.', 'Third.', '¶Fourth.', 'Fifth.', '¶Sixth.'] });
+  const checked = deferPage(t.session, 1, [1]);
+  t.open(0, true);
+  t.session.skipAhead('sentence');
+  if (sequence === 'two sentences') {
+    t.session.skipAhead('sentence');
+  } else {
+    t.session.skipAhead('paragraph');
+    t.session.skipBack('sentence');
+  }
+  checked();
+  await t.clock.advance(650);
+  // First -> Second -> Third, or First -> Second -> Fourth -> Third.
+  expect(t.session.currentSegment?.text).toBe('Third.');
+  expect(t.log.of('ActiveSegmentChange')).toEqual(['Third.']);
+  expect(t.audio.started).toEqual([]);
+  expect(t.fetch.requests).toEqual([]);
+});
+
+it.each(['Pause', 'Jump', 'end and rebind', 'Retry'])('discards queued PDF Skips on %s', async command => {
+  const t = setup();
+  const checked = deferPage(t.session, 1);
+  if (command === 'Retry') t.fetch.hold = true;
+  t.open();
+  if (command === 'Retry') {
+    t.fetch.respond(t.list[0].text, { audio: null, error: 'network' });
+    t.fetch.hold = false;
+  }
+  await t.clock.advance(0);
+  t.session.skipAhead('sentence');
+  t.session.skipAhead('sentence');
+  if (command === 'Retry') {
+    t.session.retry();
+    await t.clock.advance(0);
+    expect(t.audio.current?.clip.name).toBe(t.v.id + ':' + t.list[0].text);
+  } else if (command === 'Pause') {
+    t.session.setPaused(true);
+  } else {
+    if (command === 'end and rebind') t.session.end();
+    t.session.bind({ voice: t.v, segments: t.list, backwardStopIndex: 0, forwardStopIndex: null, jump: true });
+    t.session.setPaused(true);
+  }
+  // A fresh Skip before the abandoned inspection returns must stand on its own.
+  const starts = t.audio.started.length;
+  t.session.skipAhead('paragraph');
+  checked();
+  await t.clock.advance(601);
+  expect(t.session.position).toBe(3);
+  expect(t.audio.started.slice(starts).map(s => s.clip.name)).toEqual(
+    command === 'Retry' ? [t.v.id + ':' + t.list[3].text] : [],
+  );
+});
+
+it('drops late audio while a playing PDF Skip waits, then plays only the final readable sentence', async () => {
+  const t = setup();
+  const checked = deferPage(t.session, 1);
+  t.fetch.hold = true;
+  t.open();
+  t.session.skipAhead('sentence');
+  t.session.skipAhead('sentence');
+  t.fetch.respond(t.list[0].text);
+  await t.clock.advance(1000);
+  expect(t.audio.started).toEqual([]);
+  expect(t.fetch.texts()).toEqual([t.list[0].text]);
+  t.fetch.hold = false;
+  checked();
+  await t.clock.advance(599);
+  expect(t.audio.started).toEqual([]);
+  await t.clock.advance(1);
+  expect(t.audio.started.map(s => s.clip.name)).toEqual([t.v.id + ':' + t.list[2].text]);
+});
+
+it('keeps a late Handoff waiting for the final PDF Skip target', async () => {
+  const t = setup({ prefetch: { sentences: 0, requests: 1 } });
+  const target = voice('system::next');
+  const checked = deferPage(t.session, 2);
+  t.open();
+  await t.clock.advance(0);
+  t.fetch.holding = v => v.id === target.id;
+  t.session.prepareHandoff({
+    target, notice: () => {}, commit: () => true,
+    report: { pending: target.id, stage: '', prepared: [], last: null, wordDecision: null, audioReady: [] },
+  });
+  // Reach a sentence for which the old voice has no audio before the new voice answers.
+  await t.clock.advance(710);
+  expect(t.session.position).toBe(1);
+  t.session.skipAhead('sentence');
+  t.session.skipAhead('sentence');
+  t.fetch.holding = null;
+  t.fetch.respond(t.list[0].text);
+  await t.clock.advance(100);
+  expect(t.audio.started.map(s => s.clip.name)).toEqual([t.v.id + ':' + t.list[0].text]);
+  checked();
+  await t.clock.advance(650);
+  expect(t.audio.current?.clip.name).toBe(target.id + ':' + t.list[3].text);
+});
+
+it('keeps queued paragraph Skips inside a PDF selection starting mid-paragraph', async () => {
+  const t = setup({ texts: ['¶Outside.', 'First selected.', '¶Omitted.', '¶Last selected.', 'After.'] });
+  const checked = deferPage(t.session, 2, [2]);
+  t.session.bind({ voice: t.v, segments: t.list, backwardStopIndex: 1, forwardStopIndex: 4 });
+  t.session.setPaused(true);
+  t.session.skipAhead('paragraph');
+  t.session.skipBack('paragraph');
+  checked();
+  await t.clock.advance(650);
+  expect(t.session.currentSegment).toBe(t.list[1]);
+  expect(t.fetch.requests).toEqual([]);
+});
+
+it('accepts a fresh Skip after a deferred PDF inspection rejects', async () => {
+  const t = setup();
+  let reject!: (error: Error) => void;
+  const wait = new Promise<void>((_, fail) => { reject = fail; });
+  t.session.notePages = { prepare: i => i === 1 ? wait : undefined, omitted: () => false, revision: () => 0 };
+  t.open(0, true);
+  t.session.skipAhead('sentence');
+  t.session.skipAhead('sentence');
+  reject(new Error('page unavailable'));
+  await flush();
+  t.session.skipAhead('paragraph');
+  expect(t.session.currentSegment).toBe(t.list[3]);
+  expect(t.audio.started).toEqual([]);
+});

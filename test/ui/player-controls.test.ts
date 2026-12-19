@@ -325,3 +325,27 @@ it('keeps keyboard focus on the same choice or favorite across Player updates', 
   player.update({ ...state, favorites: ['system'] });
   expect(player.focus.active).toBe(player.body.querySelectorAll('.favorite-heart')[0]);
 });
+
+it('updates the open status on failure and closes it on recovery (#364)', () => {
+  const p = loadPlayer('top');
+  const state = { providers: [], voices: [], locales: [], favorites: [] };
+  p.update({ ...state, loading: true });
+  (p.status.onclick as () => void)();
+  p.update({ ...state, error: 'Cannot reach Azure' });
+  expect(p.body.querySelector('.error-message')?.textContent).toBe('Cannot reach Azure');
+  expect(p.body.querySelector('.retry')).not.toBeNull();
+  p.update({ ...state, voices: [{ value: 'x', label: 'X' }] });
+  expect(p.isOpen()).toBe(false);
+});
+
+it('requires a Provider before Language and distinguishes a missing language from an empty catalog (#363)', () => {
+  const p = loadPlayer('top');
+  const state = { provider: '', providers: [{ value: 'p', label: 'P' }], locales: [{ value: 'en', label: 'English' }], voices: [], favorites: [] };
+  p.update(state);
+  const { document } = p.sandbox as unknown as { document: Document };
+  const button = document.querySelector<HTMLButtonElement>('[data-pick="locale"]')!;
+  expect(button.disabled).toBe(true);
+  p.update({ ...state, provider: 'p', chooseVoice: true });
+  expect(button.disabled).toBe(false);
+  expect((p.status as unknown as HTMLElement).hidden).toBe(true);
+});

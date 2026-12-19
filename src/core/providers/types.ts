@@ -55,7 +55,7 @@ export type SynthesisOptions = {
  * The signal a caller that bounds the listing hands over. Providers may use
  * it to cancel a private request; a provider sharing an in-flight cache must
  * cancel only that caller's wait so another caller can keep using the load.
- * Optional: Test connection lists without one.
+ * Optional for callers that cannot create an AbortController.
  */
 export type ListVoicesOptions = {
   signal?: AbortSignal;
@@ -83,9 +83,9 @@ export interface TTSProvider {
    * Kokoro) leave this out; OpenAI needs it because its voice list is
    * static and would "succeed" against any URL and any key.
    */
-  checkConnection?(): Promise<void>;
+  checkConnection?(signal?: AbortSignal): Promise<void>;
   /** The model ids the server offers, for servers that have a model list (OpenAI and its look-alikes). Rejects like checkConnection. */
-  listModels?(): Promise<string[]>;
+  listModels?(signal?: AbortSignal): Promise<string[]>;
   /**
    * Prove the account can actually synthesize — quota not exhausted, voice
    * accepted — with the smallest possible request (a couple of characters).
@@ -93,7 +93,7 @@ export interface TTSProvider {
    * quota ran out. Rejects with a SynthesisError whose kind tells quota
    * from auth from network.
    */
-  checkSynthesis?(voice: string): Promise<void>;
+  checkSynthesis?(voice: string, signal?: AbortSignal): Promise<void>;
   /**
    * Whether this configuration yields word timestamps, proven with a tiny
    * real synthesis (Test connection runs it with the first listed voice).
@@ -101,5 +101,5 @@ export interface TTSProvider {
    * without timestamps — a wrong server behind the Kokoro provider looks
    * exactly like that. Rejects like synthesize (auth, server down).
    */
-  checkWordTimestamps?(voice: string): Promise<{ ok: boolean; detail?: string }>;
+  checkWordTimestamps?(voice: string, signal?: AbortSignal): Promise<{ ok: boolean; detail?: string }>;
 }

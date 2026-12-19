@@ -5,7 +5,7 @@ import {
   createSettingsAutoUpload,
   type SettingsAutoUploadDeps,
 } from '../../src/core/settings-autoupload';
-import { WebDAVError } from '../../src/core/webdav';
+import { createWebDAVClient, WebDAVError } from '../../src/core/webdav';
 
 function harness(over: Partial<SettingsAutoUploadDeps> = {}) {
   let clock = 0;
@@ -77,6 +77,25 @@ function harness(over: Partial<SettingsAutoUploadDeps> = {}) {
 }
 
 describe('createSettingsAutoUpload', () => {
+  it('expires the backup client across a folder restart during PUT (#406)', async () => {
+    let release!: (r: Response) => void;
+    const first = new Promise<Response>(resolve => { release = resolve; });
+    const fetch = vi.fn(async () => new Response(null, { status: 201 })).mockReturnValueOnce(first);
+    const h = harness({ upload: async isCurrent => {
+      await createWebDAVClient({ url: 'https://dav.example/', username: '', password: '' }, { fetch, isCurrent }).upload('settings.json', '{}');
+      return { name: 'settings.json', count: 1 };
+    } });
+    h.auto.changed();
+    const running = h.auto.flush();
+    h.setEnabled(false);
+    h.auto.changed();
+    h.setEnabled(true);
+    release(new Response(null, { status: 409 }));
+    await running;
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(h.errors).toEqual([]);
+  });
+
   it('start() watches every key, and a pref change uploads after the quiet period', async () => {
     const h = harness();
     h.auto.start();

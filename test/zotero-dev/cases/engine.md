@@ -333,3 +333,36 @@ isolation rules, and close only the fixtures opened for this run.
     `session.paused` true, `playing` false, `playbackTime` unchanged, and
     the TypeError at `reader.js:82616` once per press. A pause shorter than
     5 s resumes at the exact place (item 11).
+
+### 26
+
+26. **Play after a paused Skip (#297).** In a muted disposable reader
+    with a long target sentence and local audio, pause, Skip ahead, and
+    press Play within 100 ms. Observe the target source starts or its
+    playback clock across the 600 ms Skip delay. Expect one start, with
+    elapsed audio continuing past the delay. Repeat with Play after
+    650 ms and expect one start again.
+
+### 27
+
+27. **Skip after the reading stops (#298).** Let a short fixture finish,
+    leave its Player open, and Skip to a readable sentence. Repeat after
+    a local Provider fails one sentence, and after a manual pause. With
+    each Skip, expect the target position to move, the Player to show
+    Play, and zero new audio starts after 600 ms. Press Play and expect
+    the target to start once. Restore the fixture Position and Provider.
+
+### Regression check (issues #379, #381, #383, #387, #388, #390)
+
+Change Voice at the last sentence or while PDF evidence is pending. Deliver
+stale failures and omissions. Expect the new Voice at the selected readable
+sentence, no old refusal ending it, and continued Prefetch after omitted
+notes. Pause and resume before the page answer and check the intended
+target.
+
+### Regression check (issues #391, #393, #396, #399)
+
+With host doubles reject a native account lookup and a cached decode. Expect
+bounded completion and fresh audio on explicit Retry. Check that a delayed
+final word is signalled and two-word rewind counts a 200 ms silence only
+once.

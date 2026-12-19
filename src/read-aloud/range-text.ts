@@ -14,10 +14,8 @@
  * anything, and the text either side of it must still be the Segment's,
  * which keeps a range on the wrong node (#4) refused.
  *
- * Only `nodeType`, `childNodes`, `localName`, `data` and the range's
- * boundary points and `intersectsNode` are read, all of which read fine from
- * the plugin sandbox through the reader's Xrays (verified live on
- * 1.16.16-beta4).
+ * When native Segmentation skipped a linked reference, compare again
+ * without the reference. The surrounding words must still agree (#327).
  */
 
 const TEXT_NODE = 3;
@@ -28,28 +26,58 @@ export const IMAGE: unique symbol = Symbol('image');
 
 export type RangePart = string | typeof IMAGE;
 
+// Zotero elides linked bracket groups and superscript references from a
+// Segment but its CFI still covers the link (reader.js 71483–71509).
+function linkedMarker(node: any, wrapped: boolean): boolean {
+  const href = node.getAttribute?.('href');
+  if (!href?.includes('#')) return false;
+  const label = String(node.textContent ?? '').trim();
+  if (!label || label.length > 40) return false;
+  const bracketed = /^\[.+\]$|^\(.+\)$/u.test(label);
+  const roles = [node.getAttribute('epub:type'), node.getAttribute('role')].join(' ').split(/\s+/);
+  if (!wrapped && !bracketed && !roles.includes('noteref') && !roles.includes('doc-noteref')
+    && !node.closest?.('sup') && !node.querySelector?.('sup')) return false;
+  const inner = bracketed ? label.slice(1, -1) : label;
+  return /^(?:[\p{N}*†‡§¶][\p{N}*†‡§¶,;.\s–—-]*[a-z]?|[a-z]|[ivxlcdm]+)$/iu.test(inner);
+}
+
 /**
  * What the range covers, in document order: each text node's covered slice,
  * `'\n'` for a `<br>`, `IMAGE` for an `<img>`. Null when the range cannot be
  * walked; the caller then has `toString()` alone. A dead node throws, as a
  * read of it does anywhere; the caller reports it.
  */
-export function rangeParts(range: any): RangePart[] | null {
+export function rangeParts(range: any, omitLinkedMarkers = false): RangePart[] | null {
   const root = range?.commonAncestorContainer;
   if (!root || typeof range.intersectsNode !== 'function') return null;
   const start = range.startContainer;
   const end = range.endContainer;
   const parts: RangePart[] = [];
+  let closingNode: unknown;
   const visit = (node: any): void => {
     const type = node?.nodeType;
     if (type === TEXT_NODE) {
       if (node !== start && node !== end && !range.intersectsNode(node)) return;
       const data = String(node.data ?? '');
-      parts.push(data.slice(node === start ? range.startOffset : 0, node === end ? range.endOffset : data.length));
+      const from = node === start ? range.startOffset : node === closingNode ? 1 : 0;
+      parts.push(data.slice(from, node === end ? range.endOffset : data.length));
       return;
     }
     if (type !== ELEMENT_NODE || !range.intersectsNode(node)) return;
     const name = String(node.localName ?? '').toLowerCase();
+    if (omitLinkedMarkers && name === 'a') {
+      const previous = parts.at(-1);
+      const next = node.nextSibling;
+      const pair = (node.previousSibling?.data?.at(-1) ?? '') + (next?.data?.[0] ?? '');
+      const wrapped = (pair === '[]' || pair === '()') && typeof previous === 'string' && previous.endsWith(pair[0]);
+      if (linkedMarker(node, wrapped)) {
+        if (wrapped) {
+          parts[parts.length - 1] = previous.slice(0, -1);
+          closingNode = next;
+        }
+        return;
+      }
+    }
     if (name === 'br') {
       parts.push('\n');
       return;

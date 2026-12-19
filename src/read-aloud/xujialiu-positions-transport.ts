@@ -1,4 +1,4 @@
-import { createSingleFlight } from '../core/single-flight';
+import { positionRuns } from './position-runs';
 import { openPositionFile, type PositionsClient } from './position-file-copies';
 import {
   entryOf,
@@ -43,7 +43,7 @@ export interface SharedTransportDeps {
   /** The webdav.syncPositions switch, read per sync so the checkbox applies at once. */
   enabled(): boolean;
   /** A client for the settings as they are now; throws WebDAVError('config') for an unusable URL. */
-  client(): PositionsClient;
+  client(isCurrent: () => boolean): PositionsClient;
   /** Every item this machine holds a position for. */
   local(): SharedItem[];
   /** Offer one usable item; true when this machine holds the document, the item is strictly newer, and it was taken. */
@@ -59,7 +59,7 @@ export interface SharedTransportDeps {
 
 /**
  * The last completed run's numbers — a skipped run leaves them, an erroring
- * run reports `uploaded` false, `adopted` 0 and the rest null. `adopted` is
+ * run reports `uploaded` false and preserves completed adoptions. `adopted` is
  * per run; `lastAdoption` is the durable record of the last run that took
  * something, as `documents.adopted` in document-positions.ts counts the
  * session's.
@@ -86,6 +86,8 @@ export interface SharedTransport {
   poke(trigger: string): void;
   /** One awaited sync — the shutdown's final push and the pull before a resume; runs even inside the failure window. */
   flush(trigger: string): Promise<void>;
+  invalidate(): void;
+  stop(): void;
   stats(): SharedTransportStats;
 }
 
@@ -128,7 +130,7 @@ export function createSharedTransport(deps: SharedTransportDeps): SharedTranspor
     }
   }
 
-  async function sync(trigger: string, force: boolean): Promise<void> {
+  async function sync(trigger: string, force: boolean, current: () => boolean): Promise<void> {
     syncs++;
     lastTrigger = trigger;
     lastAt = deps.now();
@@ -140,14 +142,17 @@ export function createSharedTransport(deps: SharedTransportDeps): SharedTranspor
       lastOutcome = 'skipped';
       return;
     }
+    let adopted = 0;
     try {
       if (deps.prepare) {
         // Once per session; a backfill that failed is reported, never retried
         // inside every sync — the next start runs it again
         prepared ??= deps.prepare().catch((e) => report(e));
         await prepared;
+        if (!current()) return;
       }
-      const file = await openPositionFile(deps.client(), SHARED_POSITIONS_FILENAMES);
+      const file = await openPositionFile(deps.client(current), SHARED_POSITIONS_FILENAMES);
+      if (!current()) return;
       const entries: SharedEntry[] = [];
       let droppedNow = 0;
       for (const copy of file.copies) {
@@ -169,7 +174,6 @@ export function createSharedTransport(deps: SharedTransportDeps): SharedTranspor
       // machine's own (it won the merge, or nothing else had the id) is
       // the same object the map was given, and adopting it would be a no-op
       const own = new Set(local);
-      let adopted = 0;
       let carriedNow = 0;
       for (const entry of merged) {
         if (!entry.usable) {
@@ -179,27 +183,28 @@ export function createSharedTransport(deps: SharedTransportDeps): SharedTranspor
         if (own.has(entry)) continue;
         if (deps.adopt(entry.usable)) adopted++;
       }
+      if (!current()) return;
+      if (adopted > 0) lastAdoption = { at: deps.now(), count: adopted };
       const text = serializeSharedPositions(merged);
-      const uploaded = await file.commit(text, merged.length > 0);
+      const uploaded = await file.commit(text, merged.length > 0, current);
+      if (!current()) return;
       remoteItems = remote.length;
       carried = carriedNow;
       dropped = droppedNow;
       adoptedCount = adopted;
       uploadedFlag = uploaded;
-      if (adopted > 0) lastAdoption = { at: deps.now(), count: adopted };
       lastOutcome = 'ok';
       lastError = null;
       lastFailureAt = Number.NEGATIVE_INFINITY;
       deps.debug(`shared position sync (${trigger}): ${remote.length} remote, ${merged.length} merged, ${adopted} adopted, ${carriedNow} carried${droppedNow ? `, ${droppedNow} dropped` : ''}${uploaded ? ', uploaded' : ''}`);
       notify();
     } catch (e) {
+      if (!current()) return;
       lastOutcome = 'error';
+      adoptedCount = adopted;
       lastError = String(e);
       lastFailureAt = deps.now();
-      // This run's numbers, not the last good run's: nothing went up and
-      // nothing was taken; what the file held is unknown
       uploadedFlag = false;
-      adoptedCount = 0;
       remoteItems = null;
       carried = null;
       dropped = null;
@@ -208,9 +213,14 @@ export function createSharedTransport(deps: SharedTransportDeps): SharedTranspor
     }
   }
 
-  const flight = createSingleFlight(sync);
+  const flight = positionRuns(() => deps.enabled(), sync, () => {
+    lastFailureAt = lastReportAt = Number.NEGATIVE_INFINITY;
+    lastOutcome = lastError = lastAt = lastAdoption = null;
+  });
 
   return {
+    invalidate: flight.invalidate,
+    stop: flight.stop,
     poke: flight.poke,
     flush: flight.flush,
     stats: () => ({

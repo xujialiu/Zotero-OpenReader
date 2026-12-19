@@ -164,3 +164,12 @@ fixture's document voice record; close and erase the fixture.
 
 **What only a human judges**: that the menu opening by itself after the
 pick feels right in each layout (Top bar, Bottom bar, Floating panel).
+
+### Regression check (issues #318, #335, #356, #357, #358, #361, #363, #395)
+
+Leave a Voice unchosen after selecting a Provider. Refresh, invoke Read
+Aloud from Here and check that the old Provider receives no new requests.
+Check the first and last shortcuts against the visible favorite order,
+including an idle Player. A Language needs a Provider. Select a Voice
+offered under two Languages and reopen. Expect the chosen Language and the
+correct sentence on Play.

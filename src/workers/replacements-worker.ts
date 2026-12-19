@@ -10,6 +10,12 @@ declare const self: { postMessage(message: unknown): void; onmessage: ((event: {
 self.onmessage = (event) => {
   const { id, text, rows, skip } = event.data ?? {};
   try {
+    if (event.data.type === 'validate') {
+      const { row } = event.data;
+      const empty = new RegExp(row.text, row.matchCase ? 'u' : 'iu').test('');
+      self.postMessage({ type: 'checked', problem: empty ? { reason: 'empty-match' } : null });
+      return;
+    }
     const { spans } = findReplacements(String(text), rows, {
       skip: new Set<number>(skip),
       onRow: (row) => self.postMessage({ type: 'row', id, row }),

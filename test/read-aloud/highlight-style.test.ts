@@ -243,6 +243,24 @@ const pdfState = (seg: typeof A, n = 1, extra: Record<string, unknown> = {}) => 
 // ---- PDF --------------------------------------------------------------------
 
 describe('PDF colors', () => {
+  it('keeps invisible PDF runs out of both paint slots without affecting selections', async () => {
+    for (const level of ['word', 'sentence']) {
+      const pdf = fakePDF(level);
+      const { styling: s } = styling();
+      s.attach(pdf.reader);
+      const hidden = segment('hidden');
+      Object.assign(hidden.sourcePosition, { rects: [[20, 20, 20, 20]] });
+      await pdf.view.setReadAloudState(pdfState(hidden, 1, { activeWordSourcePosition: null }));
+      expect(pdf.view._readAloudSentenceHighlightedPosition).toBeNull();
+      await pdf.view.setReadAloudState(pdfState(segment('other')));
+      await pdf.view.setReadAloudState(pdfState(hidden, 1, { flash: hidden.sourcePosition, activeWordSourcePosition: null }));
+      pdf.page._pushHighlightedPosition([], hidden.sourcePosition, ZOTERO_SEGMENT);
+      expect(pdf.pushed).toHaveLength(0);
+      pdf.page._pushHighlightedPosition([], A.sourcePosition, 'selection');
+      expect(pdf.pushed).toHaveLength(1);
+      s.dispose();
+    }
+  });
   it("recolours Zotero's primary highlight by the unit it shows, and the secondary slot with the sentence color", () => {
     for (const [granularity, expected] of [
       ['word', WORD],
@@ -1805,4 +1823,42 @@ describe("the last block of a web snapshot, named from the source while the view
     r.read(seg, seg.selector);
     expect(r.primary().color).toBe('#00000000');
   });
+});
+
+describe('EPUB links omitted by native Segmentation (#327)', () => {
+  it.each(['[1]', '1'])('keeps the sentence around linked %s with or without word timings', label => {
+    const p = paragraph(['The claim', { span: [label] }, ' still holds.']);
+    const link = p.root.childNodes[1];
+    Object.assign(link, { localName: 'a', textContent: label, getAttribute: (k: string) =>
+      k === 'href' ? '#note' : k === 'epub:type' ? 'noteref' : null });
+    const text = 'The claim still holds.';
+    const selector = { value: 'epubcfi(/6/2!/4/2,/1:0,/3:13)' };
+    const word = { value: 'epubcfi(/6/2!/4/2/1,:0,:3)' };
+    const resolve = (s: any) => s === selector ? p.range(p.texts[0], 0, p.texts[2], 13)
+      : s === word ? p.range(p.texts[0], 0, p.texts[0], 3) : null;
+    const plain = positionsView(resolve, wholeOf(text));
+    plain.read({ selector, text }, selector);
+    expect(plain.primary().color).toBe(SENTENCE);
+    const timed = positionsView(resolve, { start: 0, end: 1, charStart: 0, charEnd: 3 });
+    timed.read({ selector, text }, word);
+    expect(timed.drawn('ZoteroTTSSentenceTail')).toBe(' claim' + label + ' still holds.');
+    plain.read({ selector, text: 'Another claim still holds.' }, selector);
+    expect(plain.primary().color).toBe('#00000000');
+    Object.assign(link, { localName: 'span', getAttribute: () => null });
+    plain.read({ selector, text }, selector);
+    expect(plain.primary().color).toBe('#00000000');
+  });
+});
+
+it('recognizes a linked marker whose enclosing brackets are outside the link (#327)', () => {
+  const p = paragraph(['The claim[', { span: ['1'] }, '] still holds.']);
+  Object.assign(p.root.childNodes[1], {
+    localName: 'a', textContent: '1', getAttribute: (k: string) => k === 'href' ? '#n' : null,
+    previousSibling: p.texts[0], nextSibling: p.texts[2],
+  });
+  const text = 'The claim still holds.';
+  const selector = { value: 'epubcfi(/6/2!/4/2,/1:0,/3:14)' };
+  const r = positionsView(s => s === selector ? p.range(p.texts[0], 0, p.texts[2], 14) : null, wholeOf(text));
+  r.read({ selector, text }, selector);
+  expect(r.primary().color).toBe(SENTENCE);
 });

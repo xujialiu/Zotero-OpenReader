@@ -25,6 +25,7 @@ interface Owned {
   regime: 'line' | 'sentence' | null; placedLine: Box | null; words: LineWords | null;
   /** Last word placed in an element scroller; its viewport coordinates move during scrolling. */
   placedWordSelector?: any;
+  article?: any;
   navigating: number; undo: Array<() => void>;
 }
 
@@ -111,6 +112,16 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
     finally { r.navigating--; }
   }
 
+  function scrollingArticle(range: any, win: any, root: any) {
+    const start = range.startContainer ?? range.commonAncestorContainer;
+    for (let el = start?.parentElement; el && el !== root; el = el.parentElement) {
+      if (el.scrollHeight <= el.clientHeight || !el.clientHeight) continue;
+      const overflow = win.getComputedStyle(el).overflowY;
+      if (overflow === 'auto' || overflow === 'scroll') return el;
+    }
+    return null;
+  }
+
   function run(r: Owned, state = waive(r.helper.state)) {
     if (deps.enabled?.() === false && !(r.force && r.reason === 'explicit')) return;
     if (disposed || dead(r.view) || !state?.active || !state.popupOpen || state.annotationPopup || !r.view.initialized) return;
@@ -141,6 +152,13 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
     const width = doc.documentElement.clientWidth || win.innerWidth;
     const height = doc.documentElement.clientHeight || win.innerHeight;
     const whole = union(boxes);
+    const fixedRoot = !r.view.flowMode && root.scrollHeight <= height + 1 && root.scrollWidth <= width + 1;
+    const article = fixedRoot ? scrollingArticle(range, win, root) : null;
+    if (r.article !== article) {
+      r.article = article;
+      r.last = null;
+      r.placedLine = null;
+    }
     let part: Box | null = null;
     let wordLine: Box | null = null;
     let wordSelector: any = null;
@@ -170,7 +188,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
         navigate(r, target);
         r.last = { at: Date.now(), reason: 'page' };
       }
-    } else if (!r.view.flowMode && root.scrollHeight <= height + 1 && root.scrollWidth <= width + 1) {
+    } else if (fixedRoot && !article) {
       // A web page that scrolls inside an element of its own: a window scroll
       // cannot reach it, Zotero's navigation can (issue #188)
       let target = null;
@@ -190,19 +208,32 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
         r.last = { at: deps.now?.() ?? Date.now(), reason: 'element' };
       }
     } else {
-      const translate = (b: Box): Box => [b[0] + win.scrollX, b[1] + win.scrollY, b[2] + win.scrollX, b[3] + win.scrollY];
+      // Element ranges are in window coordinates. Measure clipping and place
+      // text in the article's own scroll coordinates, inside its borders.
+      const bounds = article?.getBoundingClientRect();
+      const x = bounds ? bounds.left + (article.clientLeft || 0) : 0;
+      const y = bounds ? bounds.top + (article.clientTop || 0) : 0;
+      const scrollTop = article ? article.scrollTop : win.scrollY;
+      const scrollLeft = article ? article.scrollLeft : win.scrollX;
+      const dx = scrollLeft - x, dy = scrollTop - y;
+      const translate = (b: Box): Box => [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy];
+      const inset = { ...insetOf(r, height) };
+      if (article) {
+        inset.top = Math.max(0, inset.top - y);
+        inset.bottom = Math.max(0, y + article.clientHeight - height + inset.bottom);
+      }
       const target = followTarget({ head: translate(boxes[0]), whole: translate(whole), part: part && translate(part),
-        viewport: { scrollTop: win.scrollY, scrollLeft: win.scrollX, clientWidth: width, clientHeight: height,
-          scrollHeight: root.scrollHeight, scrollWidth: root.scrollWidth }, mode, line, entered: fresh, force: r.force,
-        inset: insetOf(r, height),
+        viewport: { scrollTop, scrollLeft, clientWidth: article?.clientWidth ?? width, clientHeight: article?.clientHeight ?? height,
+          scrollHeight: (article ?? root).scrollHeight, scrollWidth: (article ?? root).scrollWidth },
+        mode, line, entered: fresh, force: r.force, inset,
         ...(lines ? { words: lines.words, wordLine: lines.wordLine && translate(lines.wordLine), placedLine: r.placedLine } : {}) });
       if (target.placedLine) r.placedLine = target.placedLine;
       const now = deps.now?.() ?? Date.now();
       if (target.reason !== 'none' && !(r.last && r.last.top === target.top && r.last.left === target.left && now - r.last.at < RETARGET_MS)) {
-        const options: Record<string, unknown> = { behavior: 'smooth' };
+        const options: Record<string, unknown> = { behavior: article ? 'instant' : 'smooth' };
         if (target.top !== undefined) options.top = target.top;
         if (target.left !== undefined) options.left = target.left;
-        win.scrollTo(deps.cloneInto ? deps.cloneInto(doc.documentElement, options) : options);
+        (article ?? win).scrollTo(deps.cloneInto ? deps.cloneInto(doc.documentElement, options) : options);
         // Keep EPUB's user anchor and cached visible sections in sync.
         r.view.flow?._settleAnchorAfterProgrammaticScroll?.();
         r.view.flow?.invalidate?.();
@@ -365,6 +396,19 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
           if (e.isTrusted === false || e.button !== 0 || !content(e)) return;
           intents.used(r.reader, r.view);
           const root = doc.documentElement;
+          const el = e.target;
+          if (el && el !== root && (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth)) {
+            const box = el.getBoundingClientRect();
+            const x = e.clientX - box.left - el.clientLeft;
+            const y = e.clientY - box.top - el.clientTop;
+            const style = win.getComputedStyle(el);
+            const gutter = (overflow: string) => overflow === 'auto' || overflow === 'scroll';
+            if ((el.scrollHeight > el.clientHeight && gutter(style.overflowY) && (x < 0 || x >= el.clientWidth))
+              || (el.scrollWidth > el.clientWidth && gutter(style.overflowX) && (y < 0 || y >= el.clientHeight))) {
+              disengage(r, 'scrollbar');
+              return;
+            }
+          }
           if ((root.scrollHeight > root.clientHeight && e.clientX >= root.clientWidth) ||
             (root.scrollWidth > root.clientWidth && e.clientY >= root.clientHeight)) disengage(r, 'scrollbar');
         });

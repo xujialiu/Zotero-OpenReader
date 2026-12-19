@@ -54,7 +54,7 @@ function referencedNote(target: Element): Element | null {
 /** The SDT element steps exclude the stylesheet and title elements removed by the EPUB renderer. */
 function omittedFromCFI(el: Element): boolean {
   return el.localName === 'style' || el.localName === 'title'
-    || (el.localName === 'link' && (el.getAttribute('rel') ?? '').split(/\s+/).includes('stylesheet'));
+    || (el.localName === 'link' && /\bstylesheet\b/i.test(el.getAttribute('rel') ?? ''));
 }
 
 /** Read author-supplied labels from the parsed book, including chapters that are off screen. */

@@ -55,8 +55,20 @@ export function createPdfFootnotes(options: Options) {
   let cursor = 0, scheduled = false, disposed = false, failed = 0;
   const alive = () => !disposed && options.alive();
 
+  // A Replacement is matched on the original Segment, even when speech
+  // starts in a piece before the note. A new offset zero starts a new group,
+  // including repeated sentences with identical text.
+  const groups = new Map<number, number[]>();
+  let group: number[] | undefined;
   for (let i = 0; i < collection.segments.length; i++) {
-    for (const p of pagesOf(collection.segments[i])) {
+    const segment = collection.segments[i];
+    if (segment.openReaderOffset === undefined) group = undefined;
+    else {
+      if (!segment.openReaderOffset || !group) group = [];
+      group.push(i);
+      groups.set(i, group);
+    }
+    for (const p of pagesOf(segment)) {
       let entries = segmentsByPage.get(p);
       if (!entries) segmentsByPage.set(p, entries = []);
       entries.push(i);
@@ -125,6 +137,7 @@ export function createPdfFootnotes(options: Options) {
     if (!markers.length && !notes.length && !blocks.size && !typed.size) return;
     const results = new Map<number, FootnoteOmissions>();
     local.set(page, results);
+    const affected = new Set<number[]>();
     for (const index of segmentsByPage.get(page) ?? []) {
       const seg = collection.segments[index], pos = seg.sourcePosition!;
       const rects = Array.from(pos.pageIndex === page ? pos.rects : pos.nextPageRects ?? []);
@@ -157,24 +170,34 @@ export function createPdfFootnotes(options: Options) {
       }
       if (!offsets.markers.length && !offsets.notes.length) continue;
       results.set(index, offsets);
+      affected.add(groups.get(index) ?? [index]);
+    }
+    for (const members of affected) {
       const combined: FootnoteOmissions = { markers: [], notes: [] };
-      for (const p of pagesOf(seg)) {
-        const part = local.get(p)?.get(index);
-        if (part) { combined.markers.push(...part.markers); combined.notes.push(...part.notes); }
+      for (const index of members) {
+        for (const p of pagesOf(collection.segments[index])) {
+          const part = local.get(p)?.get(index);
+          if (part) { combined.markers.push(...part.markers); combined.notes.push(...part.notes); }
+        }
       }
-      const previous = applied.get(index);
+      const previous = applied.get(members[0]);
       // Evidence only grows. Equal lengths mean all the same source offsets survived.
       if (previous && previous.markers.length === combined.markers.length && previous.notes.length === combined.notes.length) continue;
-      applied.set(index, combined);
-      seg.openReaderFootnotes = options.clone(combined);
+      applied.set(members[0], combined);
       const gone = new Set(combined.notes);
-      let entirelyNote = gone.size > 0;
-      for (let i = 0; entirelyNote && i < seg.text.length; i++) {
-        if (/\S/.test(seg.text[i]) && !gone.has(base + i)) entirelyNote = false;
+      const omissions = options.clone(combined);
+      for (const index of members) {
+        const seg = collection.segments[index];
+        seg.openReaderFootnotes = omissions;
+        const base = seg.openReaderOffset ?? 0;
+        let entirelyNote = gone.size > 0;
+        for (let i = 0; entirelyNote && i < seg.text.length; i++) {
+          if (/\S/.test(seg.text[i]) && !gone.has(base + i)) entirelyNote = false;
+        }
+        if (entirelyNote) omit.add(index);
+        revisions.set(index, (revisions.get(index) ?? 0) + 1);
+        changed.add(index);
       }
-      if (entirelyNote) omit.add(index);
-      revisions.set(index, (revisions.get(index) ?? 0) + 1);
-      changed.add(index);
     }
   }
 

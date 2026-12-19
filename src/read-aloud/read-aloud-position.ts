@@ -33,6 +33,10 @@ export interface PositionEntry {
   ts: number;
 }
 
+/** Integer epoch milliseconds must survive JSON and still advance by one (#353). */
+export const validPositionTime = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value < Number.MAX_SAFE_INTEGER;
+
 /** A stored entry's shape — shared with the sync file's validation (position-file.ts). */
 export function isPositionEntry(value: unknown): value is PositionEntry {
   const e = value as PositionEntry | null;
@@ -42,7 +46,7 @@ export function isPositionEntry(value: unknown): value is PositionEntry {
     typeof e.lib === 'number' &&
     typeof e.key === 'string' &&
     !!e.key &&
-    typeof e.ts === 'number' &&
+    validPositionTime(e.ts) &&
     e.pos !== undefined &&
     e.pos !== null
   );

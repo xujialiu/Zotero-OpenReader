@@ -249,3 +249,11 @@ describe('addon/content/preferences.xhtml', () => {
     expect(xhtml).not.toContain('Hide System Local voices');
   });
 });
+
+it('avoids closing a Player for a switch blocked by the default (#400)', async () => {
+  const reading = ['Book'];
+  const t = setup({ reading, askToClose: async () => true, unmarkedDefault: () => 'Alice' });
+  await t.box(FAVORITES.id).click();
+  expect(reading).toEqual(['Book']);
+  expect(t.warn).toHaveBeenCalledWith(unmarkedDefaultMessage('Alice'));
+});

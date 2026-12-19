@@ -44,3 +44,9 @@ Read `diagnostics.readingImpact(changes)` before each action. Expect
 no affected tabs for the first two and the fixture tab for the third.
 Also check enabling the filter with an empty list. Capture and restore
 the exact favorite settings, user-value flags and fixture voice choices.
+
+### Regression check (issues #334, #400, #402)
+
+Unmark the default in a different document while filtering favorites. Expect
+the default cleared. A refused switch must not stop Reading. Changing
+another favorite during confirmation must preserve the newer edit.

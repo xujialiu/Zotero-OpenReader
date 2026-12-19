@@ -1,4 +1,4 @@
-import type { PositionEntry } from './read-aloud-position';
+import { validPositionTime, type PositionEntry } from './read-aloud-position';
 import type { SharedItem } from './xujialiu-positions-file';
 
 /**
@@ -55,7 +55,7 @@ import type { SharedItem } from './xujialiu-positions-file';
  * any write would throw "Database permanently closed".
  */
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** A failed write retries at most once per window — the pref store's cadence. */
 export const RETRY_MS = 10000;
@@ -105,6 +105,8 @@ export interface DocumentRow {
   publicationId: string | null;
   /** When the id was computed, ms since the epoch. */
   identifiedAt: number;
+  /** An older edition occupied this attachment up through this desktop timestamp. */
+  retiredThrough?: number;
 }
 
 export interface PositionStore {
@@ -193,13 +195,21 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
         } else if (op.kind === 'tombstone') {
           await deps.db.queryAsync('REPLACE INTO deletions (libraryID, key, ts) VALUES (?, ?, ?)', [op.lib, op.key, op.ts]);
         } else if (op.kind === 'document') {
-          await deps.db.queryAsync('REPLACE INTO documents (libraryID, key, documentId, publicationId, identifiedAt) VALUES (?, ?, ?, ?, ?)', [
+          await deps.db.queryAsync('REPLACE INTO documents (libraryID, key, documentId, publicationId, identifiedAt, retiredThrough) VALUES (?, ?, ?, ?, ?, ?)', [
             op.row.lib,
             op.row.key,
             op.row.documentId,
             op.row.publicationId,
             op.row.identifiedAt,
+            op.row.retiredThrough ?? null,
           ]);
+          // Commit the replacement and the invalidation together. This is
+          // local to the attachment, never a deletion of either shared item.
+          if (op.row.retiredThrough !== undefined) {
+            await deps.db.queryAsync('DELETE FROM positions WHERE libraryID = ? AND key = ? AND ts <= ?', [
+              op.row.lib, op.row.key, op.row.retiredThrough,
+            ]);
+          }
         } else {
           const { item } = op;
           await deps.db.queryAsync(
@@ -292,6 +302,8 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
             'stampAt INTEGER NOT NULL, ' +
             'stampDevice TEXT NOT NULL)',
         );
+        // Schema 4 adds a local cutoff for a replaced attachment (#347).
+        await deps.db.queryAsync('ALTER TABLE documents ADD COLUMN retiredThrough INTEGER');
         await deps.db.queryAsync('PRAGMA user_version = ' + SCHEMA_VERSION);
       });
     }
@@ -313,6 +325,10 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
     for (const row of rows) {
       const lib = Number(row.libraryID);
       const key = String(row.key);
+      if (!validPositionTime(Number(row.ts))) {
+        report(new Error('zotero-tts: invalid stored Position timestamp'));
+        continue;
+      }
       let keep = true;
       let libraryHere = true;
       if (!checksBroken) {
@@ -384,7 +400,7 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
     },
     loadShared: async () => {
       const documents: DocumentRow[] = [];
-      const rows = ((await deps.db.queryAsync('SELECT libraryID, key, documentId, publicationId, identifiedAt FROM documents')) ?? []) as Record<string, unknown>[];
+      const rows = ((await deps.db.queryAsync('SELECT libraryID, key, documentId, publicationId, identifiedAt, retiredThrough FROM documents')) ?? []) as Record<string, unknown>[];
       for (const row of rows) {
         documents.push({
           lib: Number(row.libraryID),
@@ -392,6 +408,7 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
           documentId: String(row.documentId),
           publicationId: typeof row.publicationId === 'string' ? row.publicationId : null,
           identifiedAt: Number(row.identifiedAt) || 0,
+          ...(validPositionTime(row.retiredThrough) ? { retiredThrough: row.retiredThrough } : {}),
         });
       }
       const positions: SharedItem[] = [];
@@ -399,6 +416,10 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
         'SELECT documentId, format, publicationId, locator, anchorExact, anchorPrefix, anchorSuffix, stampAt, stampDevice FROM document_positions',
       )) ?? []) as Record<string, unknown>[];
       for (const row of items) {
+        if (!validPositionTime(Number(row.stampAt))) {
+          report(new Error('zotero-tts: invalid stored shared Position timestamp'));
+          continue;
+        }
         positions.push({
           id: String(row.documentId),
           format: String(row.format),

@@ -1,0 +1,203 @@
+import { expect, it } from 'vitest';
+import { EngineSession } from '../../../src/core/engine/session';
+import { FakeAudio, VirtualClock, segments, voice, type FakeClip } from './harness';
+import { findReplacements, type Replacement } from '../../../src/core/replacements';
+import { prepareSegmentSpeech } from '../../../src/core/text-cleaning';
+import { createRemoteInterface } from '../../../src/read-aloud/remote-interface';
+import { createReplacementRefresh } from '../../../src/read-aloud/replacement-refresh';
+
+function gate() {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  return { wait, release };
+}
+
+function setup(texts: string[], native = false) {
+  const clock = new VirtualClock(), audio = new FakeAudio(clock), reader = {};
+  let rules: Replacement[] = [];
+  const calls: string[] = [];
+  const responses = new Map<Blob, string>();
+  const delays = new Map<string, Promise<void>>();
+  const preparing = new Map<string, Promise<void>>();
+  const replacements = (text: string) => findReplacements(text, rules);
+  const synthesize = async (text: string, { voice }: { voice: string }) => {
+    const name = voice + ':' + text;
+    calls.push(name);
+    await delays.get(name);
+    const blob = new Blob([name]);
+    responses.set(blob, name);
+    return { audio: blob, timestamps: [...text.matchAll(/\w+/g)].map((m, i) => ({
+      start: i * 0.4, end: i * 0.4 + 0.35, charStart: m.index, charEnd: m.index + m[0].length,
+    })) };
+  };
+  const remote = createRemoteInterface({
+    replacements: async text => { await preparing.get(text); return replacements(text); },
+    cacheVersion: () => '', getProvider: () => ({ synthesize } as any), listCatalog: async () => [],
+    native: () => ({ getAudio: (segment: any, v: any) => synthesize(segment.text, { voice: v.id }) } as any),
+  });
+  audio.decode = async data => ({ name: responses.get(data as Blob) ?? 'silence', duration: responses.has(data as Blob) ? 4 : 0.4 });
+  const current = voice(native ? 'premium' : 'compatible::A');
+  const s = new EngineSession<FakeClip>({ clock, audio, emit() {}, prefetch: () => ({ sentences: 5, requests: 2 }),
+    fetch: (seg, v, signal, onRequest, hooks) => remote.getAudio(seg, v, { signal: signal as AbortSignal, onRequest, ...hooks }) as any,
+    adoptPreparation: signal => remote.adoptPreparation?.(signal as AbortSignal),
+    pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+  });
+  const refresh = createReplacementRefresh({ session: () => s, speechText: (_, seg) => prepareSegmentSpeech(seg, replacements(seg.text).spans, {}) });
+  const rule = (text?: string, readAs = '') => { rules = text ? [{ text, readAs, matchCase: true, mode: 'exact' }] : []; };
+  const edit = (text?: string, readAs?: string) => { rule(text, readAs); return refresh.refresh(reader); };
+  s.bind({ segments: segments(...texts), voice: current, backwardStopIndex: 0, forwardStopIndex: null });
+  const pick = () => s.prepareHandoff({ target: voice('compatible::B'), abort: new AbortController(), commit: () => true, notice() {},
+    report: { pending: 'B', stage: 'preparing', prepared: [], last: null, wordDecision: null, audioReady: [] } });
+  return { s, clock, audio, calls, delays, preparing, edit, rule, pick, play: () => s.setPaused(false) };
+}
+
+it('keeps the original audio when a pending edit is reversed (#317)', async () => {
+  const f = setup(['One IL two.', 'Three IL.']);
+  f.play(); await f.clock.advance(100);
+  await f.edit('IL', 'new');
+  await f.clock.advance(150);
+  await f.edit();
+  await f.clock.advance(4000);
+  expect(f.audio.current?.clip.name).toBe('A:Three IL.');
+});
+it('updates text prepared for a pending Voice (#317)', async () => {
+  const f = setup(['Opening.', 'Three IL.']);
+  f.play(); await f.clock.advance(100); f.pick(); await f.clock.advance(150);
+  await f.edit('IL', 'new');
+  await f.clock.advance(4000);
+  expect(f.audio.current?.clip.name).toBe('B:Three new.');
+});
+it('keeps a matching native request through an unrelated edit (#320)', async () => {
+  const f = setup(['Opening.', 'Pending.'], true), g = gate();
+  f.delays.set('premium:Pending.', g.wait);
+  f.play(); await f.clock.advance(150);
+  await f.edit('Unrelated', 'new'); await f.clock.advance(20);
+  g.release(); await f.clock.advance(1);
+  expect(f.calls).toEqual(['premium:Opening.', 'premium:Pending.']);
+});
+it.each(['stop', 'switch'])('does not submit old speech after %s during preparation (#321)', async action => {
+  const f = setup(['Opening.', 'Delayed.']), g = gate();
+  f.preparing.set('Delayed.', g.wait);
+  f.play(); await f.clock.advance(50);
+  if (action === 'stop') f.s.end(); else f.pick();
+  g.release(); await f.clock.advance(20);
+  expect(f.calls).toEqual(['A:Opening.']);
+});
+it('ignores obsolete speech after an edit and resume (#325)', async () => {
+  const f = setup(['One IL two.']), g = gate();
+  f.delays.set('A:One IL two.', g.wait);
+  f.play(); await f.clock.advance(150);
+  await f.edit('IL', 'new');
+  f.s.setPaused(true); f.play(); await f.clock.advance(200);
+  g.release(); await f.clock.advance(10);
+  expect(f.audio.started.map(x => x.clip.name)).toEqual(['A:One new two.']);
+});
+it('remaps a stored word without synthesizing the same text twice (#326)', async () => {
+  const f = setup(['Opening.', 'Three IL.']);
+  f.rule('IL', 'interleukin');
+  f.play(); await f.clock.advance(150);
+  await f.edit('Three IL', 'Three interleukin');
+  await f.clock.advance(4000);
+  expect(f.calls).toHaveLength(2);
+  expect(f.s.timings).toMatchObject([{ charStart: 0, charEnd: 8 }, { charStart: 0, charEnd: 8 }]);
+});
+it('uses the prepared next word on Play after a paused edit (#359)', async () => {
+  const f = setup(['One IL two.']);
+  f.play(); await f.clock.advance(340); f.s.setPaused(true);
+  await f.edit('IL', 'new');
+  await f.clock.advance(500); f.play(); await f.clock.advance(10);
+  expect(f.audio.current).toMatchObject({ offset: 0.4, clip: { name: 'A:One new two.' } });
+});
+it.each([false, true])('counts and shares pending preparation after takeover (repeated %s, #374, #377)', async repeated => {
+  const f = setup(['One two three.', 'Repeat.', repeated ? 'Repeat.' : 'Three.', 'Four.', 'Five.']);
+  const g = gate();
+  for (const text of ['Repeat.', 'Three.', 'Four.', 'Five.']) f.delays.set('B:' + text, g.wait);
+  f.play(); await f.clock.advance(50); f.pick(); await f.clock.advance(600);
+  const pending = f.calls.filter(name => name.startsWith('B:') && !name.includes('One'));
+  g.release(); await f.clock.advance(1);
+  expect(f.s.voice?.id).toBe('compatible::B');
+  expect(pending.filter(x => x === 'B:Repeat.')).toHaveLength(1);
+  expect(pending.length).toBeLessThanOrEqual(2);
+});
+it('counts 400 ms of silent audio without using it for pace (#385)', async () => {
+  const skip = 'This sentence is eight whole words long now.';
+  const f = setup(['One two three four five six seven eight.', 'Nine ten eleven twelve thirteen fourteen fifteen sixteen.', skip,
+    'Four.', 'Five.', 'Six.', 'Seven.']);
+  f.rule(skip); f.play(); await f.clock.advance(1);
+  expect(f.s.store!.remainingTime.calibration).toMatchObject({ samples: 2, audioSeconds: 8, ready: false });
+  expect(f.s.remainingTime().status).toBe('estimating');
+});
+it('preserves an unchanged native request across a same-Voice edit of another sentence (#320)', async () => {
+  const f = setup(['One IL two.', 'Pending.'], true), g = gate();
+  f.delays.set('premium:Pending.', g.wait);
+  f.play(); await f.clock.advance(50);
+  await f.edit('IL', 'new'); await f.clock.advance(480);
+  g.release(); await f.clock.advance(4500);
+  expect(f.calls.filter(c => c === 'premium:Pending.')).toHaveLength(1);
+  expect(f.audio.current?.clip.name).toBe('premium:Pending.');
+});
+it('remaps a native request still in flight without resubmitting it (#326)', async () => {
+  const f = setup(['Opening.', 'Three IL.'], true), g = gate();
+  f.rule('IL', 'interleukin');
+  f.delays.set('premium:Three interleukin.', g.wait);
+  f.play(); await f.clock.advance(150);
+  await f.edit('Three IL', 'Three interleukin');
+  g.release(); await f.clock.advance(4000);
+  expect(f.calls).toHaveLength(2);
+  expect(f.s.timings).toMatchObject([{ charStart: 0, charEnd: 8 }, { charStart: 0, charEnd: 8 }]);
+});
+it('does not restart obsolete audio on a later Skip after cancelling an edit (#317)', async () => {
+  const f = setup(['One IL two.', 'Three IL.']);
+  f.play(); await f.clock.advance(100);
+  await f.edit('IL', 'new');
+  f.s.setSpeed(1.5);
+  await f.clock.advance(3000);
+  f.s.skipBack('sentence');
+  await f.clock.advance(700);
+  expect(f.audio.current?.clip.name).toBe('A:One new two.');
+});
+it('does not play obsolete speech when an old request fails after an edit (#325)', async () => {
+  const f = setup(['One IL two.']), g = gate();
+  f.delays.set('A:One IL two.', g.wait.then(() => { throw new Error('obsolete'); }));
+  f.play(); await f.clock.advance(150);
+  await f.edit('IL', 'new');
+  await f.clock.advance(200);
+  g.release(); await f.clock.advance(10);
+  expect(f.audio.current?.clip.name).toBe('A:One new two.');
+  expect(f.s.error).toBeNull();
+});
+it('retries the current preparation if an obsolete Handoff answer fails (#317)', async () => {
+  const f = setup(['One IL two.', 'Three IL.']), g = gate();
+  f.delays.set('A:One old two.', g.wait.then(() => { throw new Error('obsolete'); }));
+  f.play(); await f.clock.advance(40);
+  await f.edit('IL', 'old');
+  await f.clock.advance(150);
+  await f.edit('IL', 'new');
+  g.release();
+  await f.clock.advance(500);
+  expect(f.audio.current?.clip.name).toBe('A:One new two.');
+});
+it.each([true, false])('checks all waiting readers at submission after a cache lookup (#321, live %s)', async other => {
+  const g = gate();
+  let live = true, calls = 0;
+  const shared = { pendingAudio: new Map(), listCatalog: async () => [], cacheVersion: () => 'v',
+    cache: () => ({ match: async () => { await g.wait; return null; }, put: async () => {} }),
+    getProvider: () => ({ synthesize: async () => { calls++; return { audio: new Blob(['1']) }; } } as any) };
+  const request = (shouldSubmit: () => boolean) =>
+    createRemoteInterface(shared).getAudio({ text: 'One two.' }, { id: 'compatible::A' }, { shouldSubmit });
+  const a = request(() => live);
+  const b = other ? request(() => true) : null;
+  live = false;
+  g.release();
+  await Promise.all([a, b]);
+  expect(calls).toBe(Number(other));
+});
+it('remaps the active word on an edit that reuses the current audio (#326)', async () => {
+  const f = setup(['Three IL.']);
+  f.rule('IL', 'interleukin');
+  f.play(); await f.clock.advance(100);
+  await f.edit('Three IL', 'Three interleukin');
+  expect(f.calls).toEqual(['A:Three interleukin.']);
+  expect(f.s.getTimestampsForSegment(f.s.currentSegment)).toMatchObject([{ charStart: 0, charEnd: 8 }, { charStart: 0, charEnd: 8 }]);
+  expect(f.audio.started).toHaveLength(1);
+});

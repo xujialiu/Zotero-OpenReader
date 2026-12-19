@@ -79,6 +79,7 @@ export interface ZoteroRefusal {
 /** The plugin's composite interface of one reader (remote-interface.ts), called on the plugin's side. */
 export interface SegmentAudioSource {
   /** With `held`, only audio the interface already has: no provider is asked (issue #163). */
+  adoptPreparation?(signal: AbortSignal): void;
   getAudio(segment: unknown, voice: unknown, options?: AudioRequestOptions): Promise<any>;
   /** Drop a cached answer whose audio would not decode (remote-interface.ts). */
   forget?(segment: unknown, voice: unknown): Promise<void>;
@@ -283,8 +284,10 @@ export function createEngine(deps: EngineDeps): Engine {
     session = new EngineSession<DecodedClip>({
       clock,
       audio,
-      fetch: (segment, voice, signal, onRequest) => {
-        const options = signal || onRequest ? { signal: signal as AbortSignal | undefined, onRequest } : undefined;
+      adoptPreparation: signal => deps.audioSource(reader)?.adoptPreparation?.(signal as AbortSignal),
+      copyTimings: times => deps.cloneInto(times, tab.window),
+      fetch: (segment, voice, signal, onRequest, hooks) => {
+        const options = { signal: signal as AbortSignal | undefined, onRequest, ...hooks };
         return fetchFor(tab, segment, voice as TabVoice, options);
       },
       held: (segment, voice) => fetchFor(tab, segment, voice as TabVoice, { held: true }),
@@ -342,12 +345,16 @@ export function createEngine(deps: EngineDeps): Engine {
     // A window gone without Zotero's close (issue #143) ends no session: the prefetch's queue asks nobody for it (issues #116, #166)
     if (!alive(tab.window)) return { audio: null, error: 'unknown' };
     const held = options?.held;
+    const switching = tab.session.handoff;
     // A held lookup asks nobody; otherwise a Zotero voice with nothing left is not asked for: the answer would be a refusal (issue #140)
     const result = !held && zoteroTierOf(voice.reader) && usedUp(voice.reader)
       ? { audio: null, error: 'quota-exceeded' }
       : await source.getAudio(segment, voice.reader.impl, options);
     // A voice being switched to, not the reading's own: its switch fails, so the refusal counts at once
-    if (!held && result?.error && voice.id !== tab.session?.voice?.id) refused(tab, String(result.error), voice);
+    if (!held && result?.error && switching?.pending && switching.target === voice
+      && voice.id !== tab.session.voice?.id && tab.session.currentSegment === segment) {
+      refused(tab, String(result.error), voice);
+    }
     if (!alive(tab.window)) {
       // The tab closed while this was on its way: nothing is waiting for it (issue #116)
       tab.stats.late++;

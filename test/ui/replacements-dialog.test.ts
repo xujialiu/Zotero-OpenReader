@@ -3,6 +3,7 @@ import { findReplacements } from '../../src/core/replacements';
 import { openReplacementsDialog } from '../../src/ui/replacements-dialog';
 
 class Control extends EventTarget {
+  textContent = '';
   value = '';
   append() {}
   focus() {}
@@ -36,8 +37,63 @@ it('saves the literal space at each edge of a Regular expression through the row
       main.dispatchEvent(new Event('dialogaccept'));
     },
   };
-  const saved = openReplacementsDialog(parent, { base: '', launchURL: vi.fn(), log: e => { throw e; } },
+  const validateRegex = vi.fn(() => null);
+  const saved = openReplacementsDialog(parent, { base: '', validateRegex, launchURL: vi.fn(), log: e => { throw e; } },
     { global: [], document: null, tutorialURL: '' })!.global;
+  expect(validateRegex).toHaveBeenCalledWith(saved[0]);
   expect(saved[0].text).toBe(' Fig\\. ');
   expect(findReplacements('Fig. 1, Fig. 2 and Fig.3', saved).spans).toEqual([{ from: 7, to: 13, text: ' Figure ', row: 0 }]);
+});
+
+it('keeps the draft open when a worker times out or a newer edit supersedes its check', async () => {
+  const main = dialog(), editor = dialog(), close = vi.fn();
+  const modules = { createRoot: () => ({ render: vi.fn() }), createElement: vi.fn() };
+  const field = editor.getElementById('ztts-replacement-text');
+  const parent = {
+    openDialog(_url: string, _name: string, _flags: string, list: { init(win: unknown): void }) {
+      list.init({ document: main, require: () => modules,
+        openDialog(_url: string, _name: string, _flags: string, row: { init(win: unknown): void }) {
+          row.init({ document: editor, close });
+          editor.getElementById('ztts-replacement-mode').value = 'regex';
+          field.value = 'word';
+        },
+      });
+      main.getElementById('ztts-replacements-add').dispatchEvent(new Event('command'));
+    },
+  };
+  const validateRegex = vi.fn().mockResolvedValueOnce({ reason: 'check' }).mockResolvedValue(null);
+  openReplacementsDialog(parent, { base: '', validateRegex, launchURL: vi.fn(), log: vi.fn() },
+    { global: [], document: null, tutorialURL: '' });
+  const submit = () => editor.dispatchEvent(new Event('dialogaccept', { cancelable: true }));
+  expect(submit()).toBe(false);
+  await Promise.resolve();
+  expect(close).not.toHaveBeenCalled();
+  expect(editor.getElementById('ztts-replacement-error').textContent).toBeTruthy();
+  expect(submit()).toBe(false);
+  field.value = 'words';
+  field.dispatchEvent(new Event('input'));
+  await Promise.resolve();
+  expect(close).not.toHaveBeenCalled();
+  expect(submit()).toBe(false);
+  await Promise.resolve();
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it.each([1, 2])('clears the selection when removing all %i rows (#366)', count => {
+  const main = dialog();
+  const selected = new Set(Array.from({ length: count }, (_, i) => i));
+  const tree = { invalidate: vi.fn(), selection: { selected, clearSelection: () => selected.clear() } };
+  const modules = { createRoot: () => ({ render() {} }),
+    createElement: (_component: unknown, props: { ref(value: unknown): void }) => props.ref(tree) };
+  const parent = { openDialog(_url: string, _name: string, _flags: string, list: { init(win: unknown): void }) {
+    list.init({ document: main, require: () => modules });
+    main.getElementById('ztts-replacements-remove').dispatchEvent(new Event('command'));
+    main.dispatchEvent(new Event('dialogaccept'));
+  } };
+  const rows = Array.from(selected, i => ({ text: String(i), readAs: '', mode: 'exact' as const, matchCase: true }));
+  const result = openReplacementsDialog(parent, { base: '', validateRegex: () => null, launchURL() {}, log(e) { throw e; } },
+    { document: null, global: rows, tutorialURL: '' });
+  expect(result?.global).toEqual([]);
+  expect(selected.size).toBe(0);
+  for (const action of ['edit', 'remove']) expect(main.getElementById('ztts-replacements-' + action)).toHaveProperty('disabled', true);
 });

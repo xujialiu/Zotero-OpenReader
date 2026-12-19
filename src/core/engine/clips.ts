@@ -19,10 +19,11 @@
  * reaches a provider, and `null` otherwise.
  */
 
+import { mapTimestampsToDocument, type SpeechPiece } from '../replacements';
 import { RemainingTime } from './remaining-time';
 import { LruMap } from './lru';
 import { FetchTimer } from './prefetch';
-import type { EngineClip, EngineClock, EngineSegment, EngineVoice, FetchResult, WordTiming } from './types';
+import type { EngineClip, EngineClock, EngineSegment, EngineVoice, FetchResult, SpeechRequest, WordTiming } from './types';
 
 /** Read Aloud keeps 32 decoded clips (reader.js 39901). */
 export const CLIP_CACHE_CAPACITY = 32;
@@ -44,7 +45,9 @@ export interface ClipStoreDeps<Clip extends EngineClip> {
   segments: ArrayLike<EngineSegment>;
   voice: EngineVoice;
   clock: EngineClock;
-  fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown): Promise<FetchResult>;
+  fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown, hooks?: SpeechRequest): Promise<FetchResult>;
+  maySubmit?(): boolean;
+  copyTimings?(times: ArrayLike<WordTiming>): ArrayLike<WordTiming>;
   decode(audio: unknown): Promise<Clip>;
   /** Audio that would not decode: whatever keeps the answer must drop it, so asking again reaches the provider. */
   discard?(segment: EngineSegment, voice: EngineVoice): void;
@@ -62,6 +65,9 @@ export class ClipStore<Clip extends EngineClip> {
   readonly speech = new Map<number, string>();
   /** Bumped per segment by `forget`: an answer asked for before it is handed to its caller but not kept. */
   private readonly epochs = new Map<number, number>();
+  private readonly rawTimings = new LruMap<number, ArrayLike<WordTiming>>(CLIP_CACHE_CAPACITY);
+  private readonly remapping = new Map<number, readonly SpeechPiece[]>();
+  private readonly silent = new Set<number>();
   readonly timer = new FetchTimer();
   /** Fetches issued, for the diagnostics and the tests. */
   requests = 0;
@@ -72,7 +78,7 @@ export class ClipStore<Clip extends EngineClip> {
   get remainingTime(): RemainingTime {
     if (!this.timeModel) {
       this.timeModel = new RemainingTime(this.segments, this.deps.omitted);
-      for (const [index, duration] of this.durations) this.timeModel.record(index, duration);
+      for (const [index, duration] of this.durations) this.timeModel.record(index, duration, this.silent.has(index));
     }
     return this.timeModel;
   }
@@ -140,15 +146,34 @@ export class ClipStore<Clip extends EngineClip> {
     this.deps.signal = undefined;
   }
 
-  /**
-   * A replacement edit changed these segments' text (issue #237): their
-   * clips go, and an answer on its way for one of them is not kept, so the
-   * next ask reaches the interface with the new text.
-   */
+  /** A pending request must still match the text revision it started with. */
+  revision(index: number): number {
+    return this.epochs.get(index) ?? 0;
+  }
+
+  /** Reuse the provider timings when the same audio now covers different document text. */
+  remap(index: number, pieces: readonly SpeechPiece[]): boolean {
+    if (this.inflight.has(index)) this.remapping.set(index, pieces);
+    const raw = this.rawTimings.get(index);
+    if (!raw) return false;
+    const times = mapTimestampsToDocument(raw, pieces);
+    const current = this.timings.get(index);
+    if (current && current.length === times.length) {
+      let i = 0;
+      while (i < times.length && current[i].charStart === times[i].charStart && current[i].charEnd === times[i].charEnd) i++;
+      if (i === times.length) return false;
+    }
+    this.timings.set(index, this.deps.copyTimings?.(times) ?? times);
+    return true;
+  }
+
   forget(indices: Iterable<number>): void {
     for (const index of indices) {
       this.clips.delete(index);
       this.timings.delete(index);
+      this.silent.delete(index);
+      this.rawTimings.delete(index);
+      this.remapping.delete(index);
       this.speech.delete(index);
       this.durations.delete(index);
       this.inflight.delete(index);
@@ -164,6 +189,9 @@ export class ClipStore<Clip extends EngineClip> {
       this.clips.set(index, clip);
       const timings = from.timings.get(index);
       if (timings) this.timings.set(index, timings);
+      const raw = from.rawTimings.get(index);
+      if (raw) this.rawTimings.set(index, raw);
+      if (from.silent.has(index)) this.silent.add(index);
       const speech = from.speech.get(index);
       if (speech !== undefined) this.speech.set(index, speech);
       this.durations.set(index, clip.duration);
@@ -178,13 +206,28 @@ export class ClipStore<Clip extends EngineClip> {
     this.timings.clear();
     this.inflight.clear();
     this.speech.clear();
+    this.rawTimings.clear();
+    this.remapping.clear();
+    this.silent.clear();
     this.durations.clear();
     this.timeModel = null;
   }
 
   private fetchAndDecode(index: number, segment: EngineSegment): Promise<Clip> {
     this.requests++;
-    return this.decodeInto(index, segment, () => this.deps.fetch(segment, this.deps.voice, this.deps.signal), true);
+    this.rawTimings.delete(index);
+    this.silent.delete(index);
+    this.speech.delete(index);
+    this.remapping.delete(index);
+    const epoch = this.revision(index);
+    const current = () => !this.closed && this.revision(index) === epoch;
+    const hooks: SpeechRequest = {
+      shouldSubmit: () => current() && (this.deps.maySubmit?.() ?? true),
+      onPrepared: text => { if (current()) this.speech.set(index, text); },
+      onTimings: times => { if (current()) this.rawTimings.set(index, times); },
+      onSilence: () => { if (current()) this.silent.add(index); },
+    };
+    return this.decodeInto(index, segment, () => this.deps.fetch(segment, this.deps.voice, this.deps.signal, hooks), true);
   }
 
   /** Get a segment's audio from `source`, decode it and keep it; `timed` feeds the fetch timer (a lookup is not a fetch). */
@@ -217,8 +260,13 @@ export class ClipStore<Clip extends EngineClip> {
     if ((this.epochs.get(index) ?? 0) !== epoch) return clip;
     this.clips.set(index, clip);
     this.durations.set(index, clip.duration);
-    this.timeModel?.record(index, clip.duration);
+    this.timeModel?.record(index, clip.duration, this.silent.has(index));
     if (result.timestamps) this.timings.set(index, result.timestamps);
+    const pieces = this.remapping.get(index);
+    if (pieces) {
+      this.remap(index, pieces);
+      this.remapping.delete(index);
+    }
     const speech = (result as { speechText?: unknown }).speechText;
     if (typeof speech === 'string') this.speech.set(index, speech);
     else this.speech.delete(index);

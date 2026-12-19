@@ -75,7 +75,7 @@ import { settleVolumePref, VOLUME_OBSERVER } from './core/read-aloud-volume';
 import { HIGHLIGHT_LEVEL_PREF, readHighlightLevels, type HighlightLevels, type WordTiming } from './core/highlight-level';
 import { createHighlightPin, type HighlightPin } from './core/highlight-pin';
 import { createZoteroHighlightMenu, type ZoteroHighlightMenu } from './ui/zotero-highlight-menu';
-import { createPositionSync, ACTIVE_TICK_MS, IDLE_TICK_MS, type PositionSync } from './read-aloud/position-sync';
+import { createPositionSync, watchPositionChanges, ACTIVE_TICK_MS, IDLE_TICK_MS, type PositionSync } from './read-aloud/position-sync';
 import { createPositionStore, type PositionStore } from './read-aloud/position-store';
 import { createPositionTransport, entryHere, SYNC_POSITIONS_OBSERVER, withLibrariesOnce, type LibraryLookup, type PositionTransport } from './read-aloud/position-transport';
 import { POSITIONS_FILENAMES } from './read-aloud/position-file';
@@ -93,6 +93,8 @@ import { readReadAloudVoices, resolveVoiceLang } from './core/read-aloud-speed';
 import { runStartupSteps, type StartupReport } from './core/startup-steps';
 import { CATALOG_CAP_MS, listNamedCatalog, providerNaming, providerTierColumns, providerTierLabels, type CatalogEntry } from './read-aloud/catalog';
 import { parseFavoriteVoices } from './read-aloud/favorites';
+import { emptyCatalogReason } from './read-aloud/voice-availability';
+import { askPaneQuestion } from './ui/reading-guard';
 import { languageNames, voiceLanguages } from './read-aloud/language-dropdown';
 import { decodeVoiceId, pluginVoiceTier, providerTierLabel, zoteroTierLabel, type CatalogSource } from './read-aloud/voice-catalog';
 import { createProviderTiers, type ProviderTiers } from './read-aloud/provider-tiers';
@@ -101,6 +103,7 @@ import { ZOTERO_READ_ALOUD_URL, type ZoteroVoice } from './read-aloud/zotero-voi
 import {
   createRemoteInterface,
   type NativeRemoteInterface,
+  type PendingAudio,
   type RemoteInterface,
 } from './read-aloud/remote-interface';
 import { readingTabTitle, defaultMachineName, onPaneLoad, registerPrefsPane, runConnectionCheck, unregisterPrefsPane, zoteroVoiceService } from './ui/prefs-pane';
@@ -342,6 +345,7 @@ const playerController = createPlayerController({
   catalogLoading: reader => ownsCatalog(reader)
     ? Object.values(liveVoiceList?.catalog(reader)?.sources ?? {}).includes('loading')
     : undefined,
+  retryCatalog: reader => liveVoiceList?.refresh(reader),
   catalogProblem: reader => {
     const problem = catalogProblem(reader);
     return problem ? startProblemText(reader, problem) : null;
@@ -417,7 +421,8 @@ function locateReadingPosition(reader: any, automatic: boolean): void {
   }
 }
 function togglePlayerPaused(reader: any): void {
-  reader?._internalReader?.toggleReadAloudPaused();
+  if (selectionStart) selectionStart.togglePaused(reader);
+  else reader?._internalReader?.toggleReadAloudPaused();
 }
 function playerStrings(): Record<string, string> {
   return {
@@ -480,6 +485,7 @@ function cacheVersion(provider: ProviderId): string {
  * re-reading a paragraph free, small enough to never matter.
  */
 const audioCache = createMemoryCache({ maxBytes: 64 * 1024 * 1024 });
+const pendingAudio: PendingAudio = new Map();
 
 // ---- The operating system's own voices (issues #12, #23) ------------------
 //
@@ -749,6 +755,7 @@ function buildReaderInterface(reader: any, targetWindow: any, native: () => unkn
     // must still play.
     getProvider: (id) => createProvider(id, loadSettings(prefs), providerDeps()),
     cacheVersion,
+    pendingAudio,
     // Read per call, so the pane applies to a reader that is already open
     cache: () => (loadSettings(prefs).cacheAudio ? audioCache : undefined),
     log: (e) => Zotero.logError(e),
@@ -762,12 +769,12 @@ function buildReaderInterface(reader: any, targetWindow: any, native: () => unkn
     // the sandbox object never leaves the plugin. (Kept after the Cache
     // API was removed: it was not the crash cause, but parity with the
     // native path is cheap and removes a difference we cannot test.)
-    adoptAudio: (blob) => new reader._window.Blob([blob], { type: blob.type || 'audio/mpeg' }),
-    // AbortController is not on the sandbox whitelist (spec §2.10); take
-    // it from the reader's chrome window, the same way WebSocket and
-    // caches are obtained. Per call, never cached, so a closed window is
-    // never retained.
-    newAbortController: () => new reader._window.AbortController(),
+    // A different reader can still be waiting after the requester closes.
+    adoptAudio: (blob) => {
+      const win = Zotero.getMainWindow() ?? Services.appShell.hiddenDOMWindow;
+      return new win.Blob([blob], { type: blob.type || 'audio/mpeg' });
+    },
+    newAbortController: newChromeAbortController,
   });
   // The Engine asks this very interface for audio, on the plugin's side (read-aloud/engine/)
   if (reader && typeof reader === 'object') readerSources.set(reader, composite);
@@ -1140,6 +1147,13 @@ async function nameThenSyncOnOpen(reader: any): Promise<void> {
  * restored on stop, so a reloaded plugin leaves no wrap behind.
  */
 const positionCaptureHooks = new Map<any, { original: any; wrapper: any }>();
+const positionListeners = new Map<any, () => void>();
+
+function stopPositionListener(reader: any): void {
+  const detach = positionListeners.get(reader);
+  positionListeners.delete(reader);
+  try { detach?.(); } catch (error) { Zotero.logError(error); }
+}
 
 /**
  * Chrome objects reached through `reader._window` have shown Xray-flavored
@@ -1245,6 +1259,7 @@ function hookTabClose(reader: any): void {
       try { engine?.detach(reader); liveVoiceList?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { readingStart?.detach(reader); followResumeGuard?.detach(reader); } catch (error) { Zotero.logError(error); }
       trace(`tab.onClose fired ${String(tabID)}`);
+      stopPositionListener(reader);
       try {
         positionSync?.captureClose(reader);
       } catch (e) {
@@ -1309,12 +1324,24 @@ function liveHookCounts(): { tabs: number; uninits: number } {
 
 function hookPositionCapture(reader: any): void {
   try {
+    const internal = waived(reader?._internalReader);
+    if (internal && positionSync && !positionListeners.has(reader)) {
+      positionListeners.set(reader, watchPositionChanges(internal, positionSync.sample, {
+        exportFunction: (fn, target) => Components.utils.exportFunction(fn, target),
+        waiveXrays: waived,
+        isDead: isDeadWrapper,
+        error: error => Zotero.logError(error),
+      }));
+    }
+  } catch (error) { Zotero.logError(error); }
+  try {
     if (positionCaptureHooks.has(reader)) return;
     const target = waived(reader);
     if (typeof target?.uninit !== 'function') return;
     const original = target.uninit;
     const wrapper = function zttsUninitCapture(this: unknown, ...args: unknown[]) {
       positionCaptureHooks.delete(reader);
+      stopPositionListener(reader);
       try { voicePick?.detach(reader); voiceNotices?.clear(reader); } catch (error) { Zotero.logError(error); }
       try { engine?.detach(reader); liveVoiceList?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { readingStart?.detach(reader); followResumeGuard?.detach(reader); } catch (error) { Zotero.logError(error); }
@@ -1347,6 +1374,7 @@ function hookPositionCapture(reader: any): void {
 }
 
 function unhookPositionCaptures(): void {
+  for (const reader of positionListeners.keys()) stopPositionListener(reader);
   for (const [reader, { original, wrapper }] of [...positionCaptureHooks]) {
     try {
       const target = waived(reader);
@@ -1388,6 +1416,7 @@ const RETURN_KEY_BRANCH: Record<ReadAloudViewKind, string> = {
 function startReadAloudShortcuts(pluginID: string): void {
   stopReadAloudShortcuts();
   readAloudShortcuts = createReadAloudShortcuts({
+    documentLanguage: reader => readAloudMemory?.documentLanguage(reader) ?? null,
     getBindings: () => loadSettings(prefs).shortcuts,
     prefs,
     getManager: readAloudManager,
@@ -1406,8 +1435,11 @@ function startReadAloudShortcuts(pluginID: string): void {
     // guard's own close. The toast goes where the key was pressed — the
     // reader, or the window the listener sits on when no reader was picked
     // (the library tab selected, a player paused in another tab)
-    anyPlayerOpen: () => playerStop.open().length > 0,
-    stopAllPlayers: () => playerStop.stopAll().length,
+    anyPlayerOpen: () => !!readingStart?.hasPending() || playerStop.open().length > 0,
+    stopAllPlayers: () => {
+      readingStart?.cancelAll();
+      return playerStop.stopAll().length;
+    },
     showStopToast: (reader: any, count: number, fallbackDoc: any) => {
       const doc = reader ? toastDoc(reader) : fallbackDoc;
       if (doc) showToast(doc, t('ztts-stopped-toast', { count }));
@@ -1427,11 +1459,11 @@ function startReadAloudShortcuts(pluginID: string): void {
     // Zotero's own start: selection > near-view saved position > first
     // visible segment; an idle reader opens the popup and auto-plays
     startReadAloud: (reader: any) => reader?._internalReader?.startReadAloudAtPosition?.(),
-    // The popup's play button; native state handling restarts from a selection
-    // on unpause (reader.js _onReadAloudEngineStateChanged, 83880).
+    // Native resume handles primary selections. The secondary pane needs an explicit Jump.
     togglePaused: togglePlayerPaused,
     // No voice chosen in the Player after an entry or language pick (issue #224)
     needsVoice: (reader: any) => voicePick?.needsVoice(reader) ?? false,
+    hasVoiceDraft: reader => !!voicePick?.draft(reader),
     prepareStart: reader => readingStart?.prepare(reader),
     // Zotero's EPUB, snapshot and Reading Mode views act on the push below
     // only when it is their first: forget the state they hold (issue #76).
@@ -1463,7 +1495,8 @@ function startReadAloudShortcuts(pluginID: string): void {
       const entry = attachment ? positionSync.entryOf(attachment.lib, attachment.key) : null;
       const shared = attachment ? (documentPositions?.itemFor(attachment.lib, attachment.key) ?? null) : null;
       // The first desktop or phone Position may have arrived since this tab opened.
-      if (!entry && !shared && !canPullPosition(attachment)) return false;
+      const checking = attachment?.epub && documentPositions?.checking(attachment.lib, attachment.key);
+      if (!entry && !shared && !checking && !canPullPosition(attachment)) return false;
       const start = readingStart;
       const token = start?.token(reader) ?? null;
       const current = () => !start || start.current(reader, token);
@@ -1832,6 +1865,10 @@ async function resumeAfterPull(reader: any, attachment: { lib: number; key: stri
     reader?._internalReader?.startReadAloudAtPosition?.();
     return;
   }
+  startAtNativePosition(reader, entry);
+}
+
+function startAtNativePosition(reader: any, entry: PositionEntry): void {
   // A PDF sentence rect lands one segment early; hand Zotero the same
   // point shape the context menu's "Read Aloud from Here" uses
   const target = resumeTarget(entry.pos);
@@ -1872,6 +1909,8 @@ function pullBeforePlay(reader: any, control: { resume(): void; release(): void 
   if (!webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions')) return false;
   const attachment = readerAttachment(reader);
   if (!attachment?.epub) return false;
+  if (reader?._internalReader?.getSelectionPosition?.()) return false;
+  sync.sample();
   const start = readingStart;
   const token = start?.token(reader) ?? null;
   const current = () => !start || start.current(reader, token);
@@ -1879,7 +1918,7 @@ function pullBeforePlay(reader: any, control: { resume(): void; release(): void 
     let started = false;
     try {
       await pullBeforeResume(attachment);
-      if (!current()) return;
+      if (!current() || reader?._internalReader?.getSelectionPosition?.()) return;
       const entry = sync.entryOf(attachment.lib, attachment.key);
       const shared = positions.itemFor(attachment.lib, attachment.key);
       if (shared && shared.stamp.at > (entry?.ts ?? Number.NEGATIVE_INFINITY)) {
@@ -1896,6 +1935,17 @@ function pullBeforePlay(reader: any, control: { resume(): void; release(): void 
         } else {
           const doc = toastDoc(reader);
           if (doc) showToast(doc, t('ztts-shared-position-unresolved'));
+        }
+      } else {
+        // Two desktops normally publish identical stamps in both files.
+        // The sampler already holds the new row, but this Player is still
+        // paused on the previous sentence (#344).
+        const incoming = sync.incoming(reader);
+        if (incoming) {
+          const jump = () => startAtNativePosition(reader, incoming);
+          if (start) start.continueAt(reader, jump);
+          else jump();
+          started = !readAloudManager(reader)?.paused;
         }
       }
     } catch (e) {
@@ -2002,6 +2052,7 @@ async function startPositionTracking(): Promise<void> {
   // once; a read that fails leaves the maps empty for the session
   const positions = createDocumentPositions({
     identify: identifyAttachment,
+    nativeStamp: (lib, key) => positionSync?.entryOf(lib, key)?.ts,
     saveDocument: (row) => positionStore?.saveDocument(row),
     saveSharedPosition: (item) => positionStore?.saveSharedPosition(item),
     device: () => machineId(prefs, defaultMachineName),
@@ -2032,6 +2083,8 @@ async function startPositionTracking(): Promise<void> {
     // The Positions File's half of every sentence (spec 6.4, 6.5), and the
     // pause that sends both files up at once (spec 6.8)
     sharedCaptureOf: readSharedCapture,
+    sharedItemOf: ({ lib, key }) => positions.itemFor(lib, key),
+    retiredThrough: positions.retiredThrough,
     recordedShared: (attachment, capture, ts) => positions.recorded(attachment.lib, attachment.key, capture, ts),
     onPauseOrStop: syncAfterPause,
     setTimeout: (fn, ms) => setTimeout(fn, ms),
@@ -2046,9 +2099,9 @@ async function startPositionTracking(): Promise<void> {
   // it costs a boolean read. Deps close over this generation's sampler, so
   // a shutdown flush still sees the final captures after the global clears.
   const store = positionStore;
-  const positionClient = () => {
+  const positionClient = (isCurrent: () => boolean) => {
     const webdav = loadSettings(prefs).webdav;
-    return withPositionFilenameMigration(createWebDAVClient(webdav, webdavDeps()), webdav.username, prefs);
+    return withPositionFilenameMigration(createWebDAVClient(webdav, { ...webdavDeps(), isCurrent }), webdav.username, prefs);
   };
   positionTransport = createPositionTransport({
     enabled: () => webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions'),
@@ -2098,6 +2151,8 @@ async function startPositionTracking(): Promise<void> {
   // the next opened or closed tab. Enabling the folder is the same moment
   // (issue #173)
   const positionsSwitchedOn = () => {
+    positionTransport?.invalidate();
+    sharedTransport?.invalidate();
     if (webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions')) {
       positionTransport?.poke('switch-on');
       sharedTransport?.poke('switch-on');
@@ -2139,16 +2194,18 @@ async function stopPositionTracking(): Promise<void> {
   // stop() above just made are what it reads. The two files go up side by
   // side, each bounded: against a folder that stops answering the wait is
   // one bound, not one per file (issue #219)
-  await Promise.all([
-    transport &&
-      withTimeout(transport.flush('shutdown'), SYNC_SHUTDOWN_TIMEOUT_MS, () => new Error('zotero-tts: position sync flush timed out at shutdown')).catch((e) =>
-        Zotero.logError(e),
-      ),
-    sharedFlush &&
-      withTimeout(sharedFlush.flush('shutdown'), SYNC_SHUTDOWN_TIMEOUT_MS, () => new Error('zotero-tts: shared position sync flush timed out at shutdown')).catch((e) =>
-        Zotero.logError(e),
-      ),
-  ]);
+  async function finish(sync: PositionTransport | SharedTransport | null, name: string): Promise<void> {
+    if (!sync) return;
+    try {
+      await withTimeout(sync.flush('shutdown'), SYNC_SHUTDOWN_TIMEOUT_MS,
+        () => new Error(`zotero-tts: ${name} sync flush timed out at shutdown`), sync.stop);
+    } catch (error) {
+      Zotero.logError(error);
+    } finally {
+      sync.stop();
+    }
+  }
+  await Promise.all([finish(transport, 'position'), finish(sharedFlush, 'shared position')]);
   const store = positionStore;
   positionStore = null;
   positionDB = null;
@@ -2263,11 +2320,11 @@ function startSettingsAutoUpload(): void {
     keys: [...Object.keys(flattenSettings(DEFAULTS)).map((key) => 'zotero-tts.' + key), DOCUMENT_VOICE_CHANGED, DOCUMENT_REPLACEMENTS_CHANGED],
     registerObserver: (name, handler) => Zotero.Prefs.registerObserver(name, handler),
     unregisterObserver: (token) => Zotero.Prefs.unregisterObserver(token),
-    upload: async () => {
+    upload: async isCurrent => {
       const id = machineId(prefs, defaultMachineName);
       const name = machineSettingsFilename(id);
       const backup = createBackup(prefs, { pluginVersion, exportedAt: new Date().toISOString(), machine: id });
-      const client = createWebDAVClient(loadSettings(prefs).webdav, webdavDeps());
+      const client = createWebDAVClient(loadSettings(prefs).webdav, { ...webdavDeps(), isCurrent });
       await client.upload(name, serializeBackup(backup));
       return { name, count: Object.keys(backup.settings).length };
     },
@@ -2311,7 +2368,7 @@ function startSettingsSync(): void {
   dropSettingsSync();
   const transport = createSettingsSyncTransport({
     enabled: () => webdavSwitchOn(loadSettings(prefs).webdav, 'syncSettings'),
-    client: () => createWebDAVClient(loadSettings(prefs).webdav, webdavDeps()),
+    client: isCurrent => createWebDAVClient(loadSettings(prefs).webdav, { ...webdavDeps(), isCurrent }),
     values: () => ({ ...flattenSettings(loadSettings(prefs)), ...documentVoiceSettings(prefs), ...documentReplacementSettings(prefs) }),
     machine: () => machineId(prefs, defaultMachineName),
     readState: () => readSyncState(prefs),
@@ -2782,6 +2839,8 @@ function startVoicePick(): void {
   if (!engine) return;
   voicePick = createVoicePick({
     engine,
+    favorites: () => parseFavoriteVoices(loadSettings(prefs).readAloud.favoriteVoices),
+    catalogLoading: reader => Object.values(liveVoiceList?.catalog(reader)?.sources ?? {}).includes('loading'),
     newAbortController: reader => new reader._window.AbortController(),
     exportFunction: (fn, target) => Components.utils.exportFunction(fn, target),
     waiveXrays: value => Components.utils.waiveXrays(value),
@@ -2803,6 +2862,7 @@ function startLiveVoiceList(): void {
   stopLiveVoiceList();
   readingStart = createReadingStart({
     ownsCatalog,
+    needsVoice: reader => voicePick?.needsVoice(reader) ?? false,
     choice: reader => readAloudMemory?.choice(reader) ?? null,
     catalog: reader => liveVoiceList?.catalog(reader) ?? null,
     readers: liveReaders,
@@ -3020,7 +3080,7 @@ function startReplacements(rootURI: string): void {
   });
   replacementRefresh = createReplacementRefresh({
     session: (reader) => engine?.session(reader) ?? null,
-    speechText: replacementSpeechText,
+    speechText: (reader, segment) => preparedSpeechFor(reader, segment),
     log: (e) => Zotero.logError(e),
     debug: (message) => Zotero.debug('[zotero-tts] ' + message),
   });
@@ -3055,7 +3115,7 @@ function readerSelectionText(reader: any): string {
     const state = reader?._internalReader?._state;
     const popup = state?.primaryViewSelectionPopup ?? state?.secondaryViewSelectionPopup;
     const text = popup?.annotation?.text;
-    return typeof text === 'string' ? text.trim().slice(0, 200) : '';
+    return typeof text === 'string' ? text.trim() : '';
   } catch {
     return '';
   }
@@ -3081,6 +3141,7 @@ function openReplacements(parent: any, reader: any | null): void {
   const zh = String(Zotero.locale ?? '').toLowerCase().startsWith('zh');
   const result = openReplacementsDialog(parent, {
     base: replacementWindows,
+    validateRegex: row => replacementRunner?.validate(row) ?? Promise.resolve({ reason: 'check' }),
     launchURL: (url) => Zotero.launchURL(url),
     log: (e) => Zotero.logError(e),
   }, {
@@ -3214,6 +3275,22 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
           Components.interfaces.nsISubstitutingProtocolHandler.ALLOW_CONTENT_ACCESS,
         );
         pluginPlayer = createPluginPlayer({
+          emptyCatalog: reader => emptyCatalogReason(loadSettings(prefs), readerSignedIn(reader), liveVoiceList?.catalog(reader) ?? null),
+          offerSettings: (reader, message, confirm, cancel) => {
+            const player = pluginPlayer;
+            setTimeout(() => {
+              if (!player || pluginPlayer !== player || readerGone(reader, isDeadWrapper)) return;
+              const win = reader._window ?? Zotero.getMainWindow();
+              if (!win || win.closed) return;
+              void askPaneQuestion(win.document, message, { confirm, cancel }, text => {
+                const ps = Services.prompt;
+                const flags = ps.BUTTON_POS_0 * ps.BUTTON_TITLE_IS_STRING + ps.BUTTON_POS_1 * ps.BUTTON_TITLE_CANCEL + ps.BUTTON_POS_1_DEFAULT;
+                return ps.confirmEx(win, 'OpenReader', text, flags, confirm, null, null, null, { value: false }) === 0;
+              }).then(open => {
+                if (open && pluginPlayer === player) Zotero.Utilities.Internal.openPreferences('zotero-tts-pane');
+              }).catch(error => Zotero.logError(error));
+            }, 0);
+          },
           uri: `resource://${playerResourceName}/player.html`,
           iconURI: `resource://${playerResourceName}/icons/favicon@0.5x.png`,
           exportResize: (target, callback) => { Components.utils.exportFunction(callback, Components.utils.waiveXrays(target), { defineAs: 'zttsResizePreview' }); },

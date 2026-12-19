@@ -17,8 +17,8 @@ the first Read Aloud. Diagnostics: `Zotero.ZoteroTTS.diagnostics.positionSync()`
 
 ### 1
 
-1. **Schema 3 at startup.** `position()` → `database.userVersion` 3,
-   `store.schemaVersion` 3, `store.state` `open`, `database.rows` the
+1. **Schema 4 at startup.** `position()` → `database.userVersion` 4,
+   `store.schemaVersion` 4, `store.state` `open`, `database.rows` the
    count from before the update (nothing lost); `positionSync().shared`
    present with `file` `openreader-positions.json`, `documents.documents` a
    number, `transport` a stats object.
@@ -261,3 +261,10 @@ edition B. Reopen the reader, read and pause on a distinct sentence.
 Inspect the shared file for both generated Document Ids. A must retain
 its original quotation and B must carry its own. Repeat across a plugin
 restart. Restore the fixture files and remove the test items.
+
+### Regression check (issues #347, #348)
+
+Replace a fixture EPUB with a second edition and reopen twice without
+reading. Preserve both editions’ distinct Positions. With the folder off,
+Play during identification of an unchanged file must use its locally saved
+shared Position.

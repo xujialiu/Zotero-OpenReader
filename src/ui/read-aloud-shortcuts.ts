@@ -74,6 +74,9 @@ export interface EventTargetLike {
 }
 
 export interface ReadAloudShortcutsDeps {
+  /** Speed follows the document's language even with a multilingual Voice. */
+  documentLanguage?(reader: unknown): string | null;
+  hasVoiceDraft?(reader: unknown): boolean;
   /** Prepare the preceding/following voice while keeping the old audio playing. */
   switchVoice?(reader: unknown, direction: -1 | 1): void;
   /** Raw binding text per action. Read on every key, so a settings change applies at once. */
@@ -284,7 +287,7 @@ export function createReadAloudShortcuts(deps: ReadAloudShortcutsDeps): ReadAlou
 
   function adjust(reader: unknown, action: SpeedAction): number {
     const manager = managerOf(reader);
-    const lang = manager?.lang ?? null;
+    const lang = deps.documentLanguage?.(reader) ?? manager?.lang ?? null;
     // A manager only learns the persisted speed once it knows its language
     // (reader._syncPersistedVoicesToManager); before that its `speed` is the
     // constructor default, not the user's setting, so start from the setting.
@@ -313,7 +316,10 @@ export function createReadAloudShortcuts(deps: ReadAloudShortcutsDeps): ReadAlou
     // With no language known the pref is updated for every language: the
     // user asked for a speed, not for a speed in one language. A speed the
     // pref cannot carry at all goes to the memory instead (issue #59).
-    if (!persistedByZotero && !persistSpeed(deps.prefs, lang, next, preferred)) deps.rememberSpeed?.(next);
+    const stored = persistedByZotero || persistSpeed(deps.prefs, lang, next, preferred);
+    // An unchanged native entry emits no observer notification (#354).
+    const global = readGlobalSpeed(deps.prefs);
+    if (!stored || (global !== null && global !== next)) deps.rememberSpeed?.(next);
 
     deps.showToast?.(reader, next);
     return next;
@@ -580,7 +586,7 @@ export function createReadAloudShortcuts(deps: ReadAloudShortcutsDeps): ReadAlou
     if (action === 'toggleFollowing' && (!deps.isPluginPlayerOpen?.(reader) || !deps.followMode || !deps.manual || !deps.locate)) return false;
     if (action === 'toggleOptions' && !optionsButton(reader)) return false;
     if (action === 'cyclePlayerLayout' && !deps.isPluginPlayerOpen?.(reader)) return false;
-    if ((action === 'previousVoice' || action === 'nextVoice') && !managerOf(reader)?.active) return false;
+    if ((action === 'previousVoice' || action === 'nextVoice') && !managerOf(reader)?.active && !deps.hasVoiceDraft?.(reader)) return false;
     // The annotate keys follow Zotero's own H and U: only with a session open
     if (isAnnotateAction(action) && !managerOf(reader)?.active) return false;
     event.preventDefault();

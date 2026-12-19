@@ -76,3 +76,10 @@ Covered by unit tests only: the migration's fallback to Zotero's own
 per-language speed and its run-once marker, the JSON losing its speed
 field, the refusal of a pane-slider write to spread twice, and older
 builds passing the unknown key through their merge.
+
+### Regression check (issues #354, #355, #394)
+
+Set two tab speeds differently and restore Use one speed everywhere. Both
+must follow Global speed, including a speed key reaching the previous native
+value. With the switch off, use a Multilingual Voice. Check the document
+Language’s speed.

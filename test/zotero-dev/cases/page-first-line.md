@@ -125,3 +125,9 @@ was measured on 1.11.7-beta10, Zotero 10.0.2-beta.9 (2026-09-10).
    undefined` lines stamped at the addon's `updateDate` second are the
    install's own, as are the `browser/menubar.ftl` and `branding/brand.ftl`
   misses.
+
+### Regression check (issue #382)
+
+Load the same structure repeatedly and toggle the first-line correction.
+Reading order must remain stable on repeated loads and the original
+exclusion must return when switched off.

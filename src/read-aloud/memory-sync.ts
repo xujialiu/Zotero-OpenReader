@@ -13,7 +13,7 @@ import {
   type VoicesMap,
 } from '../core/read-aloud-speed';
 import type { PrefsBackend } from '../core/settings';
-import { setDefaultSpeed, settingDefaultSpeed, type SpeedManagerLike } from './default-speed';
+import { GLOBAL_SPEED_OBSERVER, setDefaultSpeed, settingDefaultSpeed, type SpeedManagerLike } from './default-speed';
 import {
   memoryFromVoices,
   memoryLangForLocale,
@@ -373,6 +373,14 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
     if (next.speed !== null) knownSpeed = next.speed;
     writeMemory(deps.prefs, next);
   }
+  const globalSpeedToken = deps.registerObserver(GLOBAL_SPEED_OBSERVER, () => {
+    try {
+      const speed = readGlobalSpeed(deps.prefs);
+      if (speed !== null && deps.globalSpeed()) spread(speed);
+    } catch (error) {
+      deps.error(error);
+    }
+  });
   const speedToken = deps.registerObserver(SPEED_PERCENT_OBSERVER, () => {
     try {
       const speed = readGlobalSpeed(deps.prefs);
@@ -396,7 +404,12 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
    * move the user made by hand.
    */
   const moved = new WeakMap<object, { from: string; to: string }>();
+  // A Player pick can change the manager's language several times, while
+  // Zotero's detected document language still owns the local speed (#394).
+  const catalogLanguages = new WeakMap<object, string>();
   const documentLanguageOf = (internal: object, managerLang: string | null): string | null => {
+    const detected = catalogLanguages.get(internal);
+    if (detected) return detected;
     const record = moved.get(internal);
     return record && record.to === managerLang ? record.from : managerLang;
   };
@@ -469,13 +482,18 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
   function restoreCatalogChoice(reader: unknown, internal: any): void {
     const m = waive(internal?._readAloudManager);
     if (!m || m.active) return;
+    const detected = internal._state?.readAloudState?.lang ?? managerLangOf(m);
+    if (typeof detected === 'string' && detected && !catalogLanguages.has(internal)) catalogLanguages.set(internal, detected);
     const saved = documentChoice(reader);
     let voice: any = null;
     for (let i = 0; saved && i < (m._allVoices?.length ?? 0); i++) {
       const candidate = m._allVoices[i];
       if (candidate.id !== saved.id) continue;
-      if (!voice) voice = candidate;
-      if (memoryLangForLocale(candidate.language) === saved.lang) { voice = candidate; break; }
+      if (candidate.language === saved.lang) { voice = candidate; break; }
+      // Legacy choices store only a base language. Prefer its first lane.
+      if (!voice || (memoryLangForLocale(voice.language) !== saved.lang && memoryLangForLocale(candidate.language) === saved.lang)) {
+        voice = candidate;
+      }
     }
     const before = m._voice;
     m._voice = voice;
@@ -491,7 +509,7 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
       m._segmentGranularity = voice.segmentGranularity;
     }
     const native = readReadAloudVoices(deps.prefs);
-    const lane = resolveVoiceLang(managerLangOf(m), Object.keys(native), deps.preferredLanguages?.() ?? []);
+    const lane = resolveVoiceLang(documentLanguageOf(internal, managerLangOf(m)), Object.keys(native), deps.preferredLanguages?.() ?? []);
     const speed = deps.globalSpeed() ? memory().speed : (lane ? native[lane]?.speed : null);
     if (validSpeed(speed) && speed !== m.speed) Reflect.apply(m.setSpeed, m, [speed, false]);
     else if (before !== voice) m._stateChanged?.();
@@ -813,6 +831,15 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
     const current = memory();
     const choice = { id, lang };
     if (deps.documentKey) {
+      // Zotero can publish the same ID in two regions of the same language.
+      // A base-language key alone would restore the first region (#395).
+      const locale = manager._voice?.language;
+      const voices = manager._allVoices;
+      if (manager._voice?.id === id && typeof locale === 'string' && locale.includes('-')) {
+        for (let i = 0; i < (voices?.length ?? 0); i++) {
+          if (voices[i].id === id && voices[i].language !== locale) { choice.lang = locale; break; }
+        }
+      }
       const reader = readerForManager(manager);
       const key = deps.documentKey(reader);
       if (key) {
@@ -1060,7 +1087,7 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
         if (name === 'setSpeed') {
           if (!managed || !args[1]) return Reflect.apply(current(), this, args);
           const result = Reflect.apply(current(), this, [args[0], false]);
-          if (validSpeed(args[0])) persistSpeed(deps.prefs, managerLangOf(manager), args[0], deps.preferredLanguages?.() ?? []);
+          if (validSpeed(args[0])) persistSpeed(deps.prefs, documentLanguage(reader), args[0], deps.preferredLanguages?.() ?? []);
           return result;
         }
         if (name === 'deactivate') sessions.delete(manager);
@@ -1079,6 +1106,14 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
             target._voiceID = null;
             target._voice = null;
             if (name === '_createController') {
+              // During an update the Engine adopts the old controller before
+              // redelivery. A changed ID cannot carry on. Leave the Position
+              // in the reader, and let the next Play resolve the new list.
+              if (deps.ownsCatalog && !managed && target.active && target._controller) {
+                target._selectedTier = null;
+                target.deactivate();
+                return;
+              }
               target._destroyController?.();
               target.pause?.();
             }
@@ -1140,6 +1175,7 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
   function dispose(): void {
     deps.unregisterObserver(token);
     deps.unregisterObserver(speedToken);
+    deps.unregisterObserver(globalSpeedToken);
     pickPatches.restoreAll();
     for (const reader of deps.readers()) {
       try {

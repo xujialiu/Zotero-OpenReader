@@ -23,6 +23,7 @@ interface Clock {
 interface ReadingStartDeps extends ProtoPatchDeps {
   waiveXrays?<T>(value: T): T;
   cloneForReader?(reader: unknown, value: object): unknown;
+  needsVoice?(reader: unknown): boolean;
   ownsCatalog(reader: unknown): boolean;
   choice(reader: unknown): VoiceChoice | null;
   catalog(reader: unknown): VoiceCatalogSnapshot | null;
@@ -102,6 +103,13 @@ export function createReadingStart(deps: ReadingStartDeps) {
     if (snapshot?.offered.some(voice => voice.id === attempt.choice.id)) return 'ready';
     const source = voiceSource(attempt.choice.id);
     if (!snapshot || snapshot.sources[source] === 'loading') return 'waiting';
+    if (snapshot.unresolvedFavorites?.length && snapshot.published.some(voice => voice.id === attempt.choice.id)) {
+      for (const favorite of snapshot.unresolvedFavorites) {
+        const failure = listingProblem(snapshot, favorite);
+        if (failure) return failure;
+      }
+      return 'waiting';
+    }
     return listingProblem(snapshot, source) ?? { kind: 'unavailable', id: attempt.choice.id };
   }
 
@@ -125,7 +133,12 @@ export function createReadingStart(deps: ReadingStartDeps) {
       || readiness(attempt) !== 'ready') return false;
     const manager = entry.internal._readAloudManager;
     if (manager.selectedVoiceID !== attempt.choice.id || !manager._voice) return false;
-    if (attempt.delayed) entry.captured = { position: manager.targetPosition ?? null };
+    if (attempt.delayed) {
+      entry.captured = { position: manager.targetPosition ?? null };
+      // Native unpause can initiate a second start from an unconsumed selection.
+      const view = entry.internal._lastView;
+      if (view?.getSelectionPosition?.()) view.clearSelection?.();
+    }
     retire();
     return true;
   }
@@ -155,6 +168,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
     shadow(internal, 'startReadAloudAtPosition', (original, self, args) => {
       const manager = internal._readAloudManager;
       if (internal._enableReadAloud === false) return Reflect.apply(original, self, args);
+      if (deps.needsVoice?.(reader)) return;
       if (manager?.active) {
         if (continuing !== reader) takeOver(reader);
         return Reflect.apply(original, self, args);
@@ -216,6 +230,11 @@ export function createReadingStart(deps: ReadingStartDeps) {
 
   return {
     attach, detach, cancel, catalogChanged, mayActivate,
+    hasPending: () => !!pending,
+    cancelAll() {
+      if (latest) cancel(latest.reader);
+      retire();
+    },
     /** Reserve before an asynchronous reading-position lookup so a newer Play can supersede it. */
     prepare(reader: unknown): void { if (attach(reader)) reserve(reader); },
     /** A position pull belonging to an already accepted Play is not a new user action. */

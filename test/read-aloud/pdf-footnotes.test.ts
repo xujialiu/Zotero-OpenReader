@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createPdfFootnotes } from '../../src/read-aloud/pdf-footnotes';
+import { readPdfNotePage } from '../../src/read-aloud/pdf-note-page';
+import { prepareSegmentSpeech } from '../../src/core/text-cleaning';
+import { findReplacements } from '../../src/core/replacements';
 
 function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolean; ligature?: boolean; twoDigitTargetX?: number } = {}) {
   const pagesBehindWrappers = new WeakMap<object, object>();
@@ -115,4 +118,50 @@ it('recovers the viewer page methods when getPage resolves across the reader bou
   await checks.prepare(1);
   expect(checks.omitted(1)).toBe(true);
   expect(checks.inspect()).toMatchObject({ checked: 1, failed: 0 });
+});
+
+it('accepts an isolated letter only under a named PDF footnote link (#376)', async () => {
+  const rect = [10, 10, 14, 18];
+  const links = async (label: string, dest: string) => {
+    const page = {
+      getAnnotations: async () => [{ subtype: 'Link', rect, dest }],
+      getTextContent: async () => ({ items: [{ chars: [{ c: label, rect }] }] }),
+    };
+    const pdf = { getPage: async () => page, getDestination: async () => null };
+    return (await readPdfNotePage(pdf, 0, Promise.resolve(false), {}, v => v)).links;
+  };
+  expect(await links('a', 'Hfootnote.missing')).toMatchObject([{ label: 'a', namedFootnote: true }]);
+  expect(await links('a', 'section')).toEqual([]);
+  expect(await links('See', 'Hfootnote.missing')).toEqual([]);
+});
+
+it('excludes a tagged note from a Replacement starting in the preceding piece (#378)', async () => {
+  const original = 'lastword Note body after.';
+  const rect = (at: number) => [at, 0, at + 1, 1];
+  const segments = ['lastword', 'Note body after.', 'lastword', 'Note body after.'].map((text, index) => ({
+    text, openReaderOriginal: original, openReaderOffset: index % 2 ? 9 : 0,
+    sourcePosition: { pageIndex: index, rects: [[0, 0, 20, 1]] },
+  }));
+  const pdf = {
+    numPages: 4, getMetadata: async () => ({ hasStructTree: true }),
+    getPage: async (number: number) => ({
+      getAnnotations: async () => [],
+      getStructTree: async () => number === 2 ? { role: 'Note', children: [{ type: 'content', id: 'tag' }] } : null,
+      getTextContent: async () => ({ items: [{ type: 'beginMarkedContentProps', id: 'tag' },
+        { chars: Array.from('Note body', (c, at) => ({ c, rect: rect(at) })) }] }),
+    }),
+  };
+  const checks = createPdfFootnotes({ pdf, content: [], choices: { markers: false, notes: true },
+    collection: { segments, getWordTextSpans: (s, at) => [segments.indexOf(s), at] },
+    mapper: { textNodeSpansToSourcePosition: ([pageIndex, at]) => ({ pageIndex, rects: [rect(at)] }) },
+    clone: v => v, waive: v => v, changed() {}, alive: () => true, schedule() {}, error: e => { throw e; } });
+  const rows = [{ mode: 'regex' as const, matchCase: true, text: 'lastword Note body', readAs: '$&' }];
+  const speech = () => segments.map(s => prepareSegmentSpeech(s, findReplacements(original, rows).spans, {}).text);
+  await checks.prepare(0);
+  expect(speech()[0]).toBe('lastword Note body');
+  await checks.prepare(1);
+  expect(speech()).toEqual(['lastword', 'after.', 'lastword Note body', ' after.']);
+  expect(checks.revision(0)).toBeGreaterThan(0);
+  expect(checks.revision(2)).toBe(0);
+  expect(checks.omitted(0)).toBe(false);
 });

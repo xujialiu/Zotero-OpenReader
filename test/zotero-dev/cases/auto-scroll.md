@@ -153,3 +153,9 @@ Human judgment: comfort of per-sentence and per-line movement, smoothness, inter
 while an animation is visibly moving, and whether highlights feel stable.
 Synthetic errors, invalid preference values and exact boundary arithmetic
 are unit checks; do not relabel them as live results.
+
+### Regression check (issues #384, #407)
+
+In a snapshot with a scrolling article, check placement at the chosen
+Reading line. Drag its scrollbar in a split view. The touched pane must stop
+following while its sibling continues.

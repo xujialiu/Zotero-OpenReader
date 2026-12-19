@@ -69,7 +69,9 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
   const statusError = (what: string, status: number): SynthesisError =>
     status === 401 || status === 403
       ? new SynthesisError('auth', `${what}: the server rejected the credentials (${status})`)
-      : new SynthesisError('unknown', `${what} returned ${status}`);
+      : status === 429
+        ? new SynthesisError('rate-limit', `${what}: rate limited (429)`)
+        : new SynthesisError('unknown', `${what} returned ${status}`);
   const call = async (path: string, init: RequestInit): Promise<Response> => {
     const headers = { ...(deps.headers ?? {}), ...((init.headers as Record<string, string> | undefined) ?? {}) };
     try {
@@ -133,7 +135,7 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
       };
 
       const captioned = await call('/dev/captioned_speech', init);
-      if (captioned.status === 401 || captioned.status === 403) {
+      if (captioned.status === 401 || captioned.status === 403 || captioned.status === 429) {
         // The plain endpoint sits behind the same gateway; no point trying it
         throw statusError('Kokoro speech', captioned.status);
       }
@@ -185,15 +187,16 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
      * silently gone. This proves /dev/captioned_speech itself, so Test
      * connection can say so while the user is still in the pane.
      */
-    async checkWordTimestamps(voice: string): Promise<{ ok: boolean; detail?: string }> {
+    async checkWordTimestamps(voice: string, signal?: AbortSignal): Promise<{ ok: boolean; detail?: string }> {
       const init: RequestInit = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal,
         body: JSON.stringify({ model: 'kokoro', input: 'Test.', voice, response_format: 'mp3', return_timestamps: true, stream: false }),
       };
       const notKokoro = 'this looks like a plain OpenAI-compatible server (those belong in OpenAI Compatible), or an old Kokoro-FastAPI';
       const captioned = await call('/dev/captioned_speech', init);
-      if (captioned.status === 401 || captioned.status === 403) {
+      if (captioned.status === 401 || captioned.status === 403 || captioned.status === 429) {
         throw statusError('Kokoro speech', captioned.status);
       }
       if (!captioned.ok) {

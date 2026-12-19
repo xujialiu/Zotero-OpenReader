@@ -490,14 +490,15 @@ describe('initProviderRows', () => {
       expect(t.of('azure').test.disabled).toBe(false);
     });
 
-    it('leaves a section whose own check is already running alone', async () => {
+    it('shares the result of an identical check already in flight', async () => {
       const gate = deferred<CheckOutcome>();
       const t = setup({ prefs: { [enabledPref('azure')]: true }, check: () => gate.promise });
       const testing = t.of('azure').test.fire('command');
-      await t.rows.verifyEnabled();
+      const restore = t.rows.verifyEnabled();
       expect(t.check).toHaveBeenCalledTimes(1);
-      gate.resolve(CONNECTED);
-      await testing;
+      gate.resolve(REFUSED);
+      await Promise.all([testing, restore]);
+      expect(t.of('azure').enabled()).toBe(false);
     });
   });
 
@@ -697,4 +698,32 @@ it('keeps the address locked until the transferred key is cleared (#306)', () =>
   expect(row.locked()).toEqual([false, false]);
   expect(row.result()).toBe('');
   expect(t.prefs.get(PREF_PREFIX + 'compatible.officialKey')).toBe(false);
+});
+
+describe('restored settings own their verification (#332)', () => {
+  it('records a failed restore check even after closing the pane', async () => {
+    const gate = deferred<CheckOutcome>();
+    const t = setup({ prefs: { [enabledPref('local')]: true }, check: () => gate.promise });
+    const checking = t.rows.verifyEnabled();
+    t.rows.dispose();
+    gate.resolve(REFUSED);
+    await checking;
+    expect(t.of('local').enabled()).toBe(false);
+    expect(t.onVoicesChanged).not.toHaveBeenCalled();
+  });
+
+  it('checks a new restored address while ignoring the old test result', async () => {
+    const old = deferred<CheckOutcome>();
+    const t = setup();
+    t.check.mockReturnValueOnce(old.promise).mockResolvedValueOnce(REFUSED);
+    const testing = t.of('local').test.fire('command');
+    t.prefs.set(PREF_PREFIX + 'local.baseURL', 'https://unavailable.example/');
+    t.prefs.set(enabledPref('local'), true);
+    const restoring = t.rows.verifyEnabled();
+    old.resolve(CONNECTED);
+    await Promise.all([testing, restoring]);
+    expect(t.check).toHaveBeenCalledTimes(2);
+    expect(t.of('local').enabled()).toBe(false);
+    expect(t.of('local').result()).toBe(REFUSED.message);
+  });
 });

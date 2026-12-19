@@ -38,21 +38,29 @@ describe('sanitizeMachineId', () => {
 });
 
 describe('machineId', () => {
-  it('persists the sanitized hostname on first use and returns it thereafter', () => {
+  it('persists a distinct, readable name on first use and returns it thereafter (#338)', () => {
     const prefs = fakePrefs();
-    expect(machineId(prefs, () => 'MacBook Pro.local')).toBe('MacBook-Pro.local');
-    expect(prefs.store[MACHINE_ID_PREF]).toBe('MacBook-Pro.local');
+    const first = machineId(prefs, () => 'MacBook Pro.local');
+    expect(first).toMatch(/^MacBook-Pro\.local-[a-f0-9]{12}$/);
+    expect(prefs.store[MACHINE_ID_PREF]).toBe(first);
     // The hostname is not consulted again
-    expect(machineId(prefs, () => 'other-host')).toBe('MacBook-Pro.local');
+    expect(machineId(prefs, () => 'other-host')).toBe(first);
   });
 
-  it('falls back to "computer" when the hostname yields nothing', () => {
-    expect(machineId(fakePrefs(), () => '工作机')).toBe('computer');
+  it.each([['工作机', '家庭机'], ['same', 'same'], ['x'.repeat(41), 'x'.repeat(42)]])(
+    'avoids collisions between %s and %s (#338)', (a, b) => {
+      const first = machineId(fakePrefs(), () => a);
+      expect(first).not.toBe(machineId(fakePrefs(), () => b));
+      expect(first).toBe(sanitizeMachineId(first));
+    });
+
+  it('uses a distinct computer fallback when the hostname yields nothing', () => {
+    expect(machineId(fakePrefs(), () => '工作机')).toMatch(/^computer-/);
     expect(
       machineId(fakePrefs(), () => {
         throw new Error('no dns');
       }),
-    ).toBe('computer');
+    ).toMatch(/^computer-/);
   });
 
   it('repairs a hand-edited stored value in place', () => {

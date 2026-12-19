@@ -501,6 +501,7 @@ export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider
     let waits = 0;
     let retried = '';
     for (;;) {
+      if (init.signal?.aborted) throw abortedError(what);
       if (Date.now() >= deadline) throw new SynthesisError('network', `${what}: no reply within the listing time limit`);
       const response = await request(path, init, what);
       if (response.ok) {
@@ -820,7 +821,7 @@ export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider
     next.push(notice);
   }
 
-  async function sharedPastedRequest(id: string, signal: AbortSignal | undefined, deadline: number): Promise<VoiceInfo> {
+  async function sharedPastedRequest(id: string, signal: AbortSignal | undefined, deadline: number, refresh: boolean): Promise<VoiceInfo> {
     const account = apiKey();
     cache.touchAccount(account);
     let values = cache.pasted.get(account);
@@ -829,7 +830,7 @@ export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider
       cache.pasted.set(account, values);
     }
     const existing = values.get(id);
-    if (existing) {
+    if (existing && (!refresh || deadline <= Date.now())) {
       cache.hit();
       return existing;
     }
@@ -933,7 +934,7 @@ export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider
       const pasted = includeManual ? fishVoiceIds(cfg.voices).filter((id) => !known.has(id)) : [];
       const pastedResults = await Promise.all(
         pasted.map(async (id): Promise<Attempt<VoiceInfo>> => {
-          return attemptShared(sharedPastedRequest(id, undefined, deadline), undefined, signal, `Fish Audio voice ${id}`);
+          return attemptShared(sharedPastedRequest(id, undefined, deadline, refresh), cache.pasted.get(account)?.get(id), signal, `Fish Audio voice ${id}`);
         }),
       );
       const pastedVoices: VoiceInfo[] = [];
@@ -965,15 +966,15 @@ export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider
       return [...notices];
     },
     /** The cheapest authenticated request there is: one entry of the own-voices list. */
-    async checkConnection(): Promise<void> {
+    async checkConnection(signal?: AbortSignal): Promise<void> {
       requireKey();
       const what = 'Fish Audio key check';
-      const response = await request('/model?self=true&page_size=1', { headers: headers() }, what);
+      const response = await request('/model?self=true&page_size=1', { headers: headers(), signal }, what);
       if (!response.ok) throw refusal(response, await response.text().catch(() => ''), what);
     },
     /** Two letters on the voice, discarded: proves the model answers — and, on a paid one, that the credit is there. */
-    async checkSynthesis(voice: string): Promise<void> {
-      await speak('Hi', voice);
+    async checkSynthesis(voice: string, signal?: AbortSignal): Promise<void> {
+      await speak('Hi', voice, signal);
     },
     synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {
       return speak(text, o.voice, o.signal, o.languageHint);

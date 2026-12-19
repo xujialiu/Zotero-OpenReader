@@ -1,3 +1,5 @@
+import { validPositionTime } from './read-aloud-position';
+
 /**
  * The Positions File, `openreader-positions.json` (docs/spec/SYNC-FORMAT.md,
  * section 6): every device's reading positions keyed by Document Id, written
@@ -117,7 +119,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 
 /** The `at` a stamp takes part in the merge with: its own when it validates (spec 6.2), else `-Infinity`, which loses to every stamp that does (spec 6.7). */
 const stampAt = (stamp: unknown): number =>
-  isRecord(stamp) && Number.isInteger(stamp.at) && typeof stamp.device === 'string' && stamp.device !== '' ? (stamp.at as number) : Number.NEGATIVE_INFINITY;
+  isRecord(stamp) && validPositionTime(stamp.at) && typeof stamp.device === 'string' && stamp.device !== '' ? (stamp.at as number) : Number.NEGATIVE_INFINITY;
 
 /** The entry an item of this build's own makes: usable by construction. */
 export function entryOf(item: SharedItem): SharedEntry {
@@ -142,7 +144,7 @@ export function usableItem(id: string, fields: SharedFields): SharedItem | null 
   if (typeof fields.locator !== 'string' || !fields.locator) return null;
   if (!isRecord(fields.anchor) || typeof fields.anchor.exact !== 'string' || !fields.anchor.exact) return null;
   if (typeof fields.anchor.prefix !== 'string' || typeof fields.anchor.suffix !== 'string') return null;
-  if (!isRecord(fields.stamp) || !Number.isInteger(fields.stamp.at) || typeof fields.stamp.device !== 'string' || !fields.stamp.device) return null;
+  if (!isRecord(fields.stamp) || !validPositionTime(fields.stamp.at) || typeof fields.stamp.device !== 'string' || !fields.stamp.device) return null;
   return {
     id,
     format: fields.format,

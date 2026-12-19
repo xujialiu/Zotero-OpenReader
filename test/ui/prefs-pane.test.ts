@@ -36,7 +36,7 @@ describe('testConnection', () => {
     const result = await testConnection(fish);
     expect(result.ok).toBe(true);
     expect(result.message).toContain('1 voices available');
-    expect(listVoices).toHaveBeenCalledWith({ refresh: true });
+    expect(listVoices).toHaveBeenCalledWith({ refresh: true, signal: expect.any(AbortSignal) });
   });
 
   it('reports how many voices were found on success', async () => {
@@ -168,7 +168,7 @@ describe('testConnection synthesis probe', () => {
     const result = await testConnection(provider(check), { synthesisVoice: 'en-US-AvaNeural' });
     expect(result.ok).toBe(true);
     expect(result.message).toContain('Synthesis works');
-    expect(check).toHaveBeenCalledWith('en-US-AvaNeural');
+    expect(check).toHaveBeenCalledWith('en-US-AvaNeural', expect.any(AbortSignal));
   });
 
   // The point of the probe: an exhausted quota must not read as a broken
@@ -225,7 +225,7 @@ describe('testConnection probeSynthesis', () => {
       checkSynthesis: check,
     } as unknown as TTSProvider;
     const result = await testConnection(provider, { probeSynthesis: true });
-    expect(check).toHaveBeenCalledWith('Emily.wav');
+    expect(check).toHaveBeenCalledWith('Emily.wav', expect.any(AbortSignal));
     expect(result.ok).toBe(true);
     expect(result.message).toContain('Synthesis works');
   });
@@ -258,7 +258,7 @@ describe('testConnection word-timestamp probe', () => {
   it('appends that word timestamps are available, probing the first listed voice', async () => {
     const check = vi.fn(async () => ({ ok: true }));
     const result = await testConnection(provider(check));
-    expect(check).toHaveBeenCalledWith('af_bella');
+    expect(check).toHaveBeenCalledWith('af_bella', expect.any(AbortSignal));
     expect(result.ok).toBe(true);
     expect(result.message).toBe('Connected. 2 voices available. Word timestamps available.');
   });

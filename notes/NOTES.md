@@ -946,3 +946,11 @@ then) and is in the git history before that day.
 - A PDF table can include its caption or a note in the same block
 - PDF table membership is available before long Segments are divided (issue #307)
 - EPUB cell paragraphs keep their table paths through Segmentation (issue #308)
+
+### [2026-12-19](NOTES_2026-12-19.md)
+
+- Regression tests missing from the release (issue #313)
+- When a speech request actually starts (issues #318–#321, #368, #374)
+- A Position can change before the next sample (issues #314, #343–#353)
+- What the settings check verified (issues #310, #322, #328–#333, #338, #360, #406)
+- Text processing before speech and after playback (issues #326, #327, #339, #392, #399, #401)

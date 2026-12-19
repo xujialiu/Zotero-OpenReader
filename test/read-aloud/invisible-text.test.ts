@@ -60,6 +60,15 @@ describe('invisibleRectShare', () => {
 });
 
 describe('isInvisibleSegment', () => {
+  it('counts the visible continuation on the next page in the same share', () => {
+    const across = (first: number[][], next: number[][]) => isInvisibleSegment({
+      sourcePosition: { rects: first, nextPageRects: next },
+    });
+    const points = Array.from({ length: 9 }, () => point(10, 30));
+    expect(across([points[0]], [line(1, 3), line(3, 5)])).toBe(false);
+    expect(across([line(1, 3)], points)).toBe(true);
+    expect(across(points, [[NaN, 0, 0, 0]])).toBe(true);
+  });
   const blob = Array.from({ length: 100 }, () => point(496.5, 367));
 
   it('refuses a segment whose text has no extent on the page', () => {

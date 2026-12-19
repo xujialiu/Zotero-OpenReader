@@ -890,3 +890,25 @@ describe('the model (issue #182)', () => {
     expect(await loadFishModelList({ fetch: notJSON, cache: new FishVoiceCache() })).toMatchObject({ ok: false });
   });
 });
+
+it('refreshes a manual Voice whose lookup previously returned 404 (#397)', async () => {
+  let lookups = 0;
+  const p = createFishProvider({ ...cfg, includeOfficial: false, includeOwn: false, includeManual: true, voices: ID_C }, {
+    fetch: async () => ++lookups === 1 ? new Response(null, { status: 404 }) : Response.json(model(ID_C, 'Recovered')),
+  });
+  expect((await p.listVoices())[0].label).toContain('not found');
+  await p.listVoices();
+  expect(lookups).toBe(1);
+  expect((await p.listVoices({ refresh: true }))[0].label).toBe('Recovered');
+});
+
+it('keeps a good manual Voice with a warning on a failed reload (#397)', async () => {
+  let online = true;
+  const p = createFishProvider({ ...cfg, includeOfficial: false, includeOwn: false, includeManual: true, voices: ID_C }, {
+    fetch: async () => online ? Response.json(model(ID_C, 'Saved')) : new Response(null, { status: 503 }),
+  });
+  const initial = await p.listVoices();
+  online = false;
+  expect(await p.listVoices({ refresh: true })).toEqual(initial);
+  expect(p.voiceListNotices?.()).toContainEqual(expect.objectContaining({ kind: 'stale' }));
+});

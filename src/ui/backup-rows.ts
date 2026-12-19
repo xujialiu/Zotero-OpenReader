@@ -32,9 +32,9 @@ export const POSITIONS_IDS = {
 
 export interface BackupFileIO {
   /** Asks where to save; null when the user cancels. */
-  pickSavePath(defaultName: string): Promise<string | null>;
+  pickSavePath(defaultName: string, kind?: 'positions'): Promise<string | null>;
   /** Asks which file to read; null when the user cancels. */
-  pickOpenPath(): Promise<string | null>;
+  pickOpenPath(kind?: 'positions'): Promise<string | null>;
   writeFile(path: string, text: string): Promise<void>;
   readFile(path: string): Promise<string>;
 }
@@ -156,7 +156,7 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
     try {
       if (!deps.positions) return;
       const entries = deps.positions.list();
-      const path = await deps.pickSavePath(POSITIONS_FILENAME);
+      const path = await deps.pickSavePath(POSITIONS_FILENAME, 'positions');
       if (!path) {
         message('');
         return;
@@ -172,7 +172,7 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
   doc.getElementById(POSITIONS_IDS.import)?.addEventListener('command', async () => {
     try {
       if (!deps.positions) return;
-      const path = await deps.pickOpenPath();
+      const path = await deps.pickOpenPath('positions');
       if (!path) {
         message('');
         return;

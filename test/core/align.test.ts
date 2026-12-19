@@ -70,6 +70,20 @@ describe('alignWordsToText', () => {
     ] });
   });
 
+  it.each([
+    ['Khmer', ['ខ្ញុំ', 'ចូលចិត្ត', 'អាន', 'សៀវភៅ']],
+    ['Lao', ['ຂ້ອຍ', 'ມັກ', 'ອ່ານ', 'ປຶ້ມ']],
+    ['Myanmar', ['ကျွန်တော်', 'စာအုပ်', 'ဖတ်', 'သည်']],
+  ] as const)('keeps supplied %s timings without spaces (#392)', (_, parts) => {
+    const words = parts.map((text, start) => ({ text, start, end: start + 0.5 }));
+    const report = alignWords(words, parts.join(''));
+    expect(report.paired).toBe(parts.length);
+    expect(report.timestamps).toEqual(parts.map((text, start) => {
+      const charStart = parts.slice(0, start).join('').length;
+      return { start, end: start + 0.5, charStart, charEnd: charStart + text.length };
+    }));
+  });
+
   it('handles Chinese, where words are adjacent with no separators', () => {
     const out = alignWordsToText(
       [

@@ -91,14 +91,14 @@ export function initGuardedReadingSwitches(
     const refuse = () => {
       if (box) box.checked = value(row);
     };
-    if (await refuseWhileReading(deps, { [row.pref]: wanted })) return refuse();
-    if (wanted && row.pref === FAVORITES_ONLY_PREF) {
-      const name = deps.unmarkedDefault?.();
-      if (name) {
-        deps.warn(unmarkedDefaultMessage(name));
-        return refuse();
-      }
+    function blocked(): boolean {
+      const name = wanted && row.pref === FAVORITES_ONLY_PREF && deps.unmarkedDefault?.();
+      if (name) deps.warn(unmarkedDefaultMessage(name));
+      return !!name;
     }
+    // Don't offer to close Players for a change that cannot be applied.
+    if (deps.askToClose && blocked()) return refuse();
+    if (await refuseWhileReading(deps, { [row.pref]: wanted }) || blocked()) return refuse();
     deps.prefs.set(key(row), wanted);
   }
 

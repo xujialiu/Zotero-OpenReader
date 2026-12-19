@@ -133,3 +133,22 @@ with a settled fixture document and server backup. Change only its voice
 in shared settings, let this computer adopt it, and inspect its machine
 backup. Repeat with only Document replacements. The backup must contain
 each new record with the received timestamp. Restore both files.
+
+### Regression check (issues #332, #333)
+
+Restore a backup while a previous Provider or folder check is pending. A
+stale answer must not change the restored switch. An unreachable restored
+Provider must stay off even if Settings closes. Use host file picker
+doubles.
+
+### Regression check (issue #338)
+
+Generate first-use names for two fresh profiles with the same hostname or
+two Chinese hostnames. Expect distinct stable filenames, no change to an
+explicit name and access to the existing backup.
+
+### Regression check (issue #405)
+
+Capture the two Position picker titles using a host FilePicker double. They
+must identify Position export and import in both locales. Never open a
+native dialog from the bridge.

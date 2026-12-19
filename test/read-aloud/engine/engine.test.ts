@@ -31,6 +31,7 @@ async function setup(options: {
   refused?: (reader: unknown, refusal: unknown) => void;
   texts?: string[];
   prefetch?: { sentences: number; requests: number };
+  pdfPage?(pageNumber: number): Promise<{ getAnnotations(): Promise<unknown[]> }>;
   isDead?: (value: unknown) => boolean;
 } = {}) {
   const clock = new VirtualClock();
@@ -81,11 +82,20 @@ async function setup(options: {
     notice: (_reader, kind) => notices.push(kind),
     refused: options.refused,
     followSkip: options.followSkip,
+    pdfChoices: () => ({ markers: true, notes: false }),
     ...(options.prefetch ? { prefetch: () => options.prefetch! } : {}),
     error: (e) => errors.push(e),
     clock,
   });
   const segments = (options.texts ?? TEXTS).map((text, i) => ({ text, anchor: i === 0 ? 'paragraphStart' : null }));
+  if (options.pdfPage) {
+    segments.forEach((s, pageIndex) => Object.assign(s, { sourcePosition: { pageIndex, rects: [[10, 0, 30, 8]] } }));
+    const pdfDocument = { numPages: segments.length, getMetadata: async () => ({ hasStructTree: false }), getPage: options.pdfPage };
+    Object.assign(reader._internalReader, {
+      _type: 'pdf', _readAloudSegments: { segments }, _sdt: { mapper: {}, structure: { content: [] } },
+      _primaryView: { _iframeWindow: { PDFViewerApplication: { pdfDocument } } },
+    });
+  }
   if (options.attachFirst) engine.attach(reader);
   await manager.loadVoices(true);
   manager.setLanguage('en');
@@ -103,9 +113,9 @@ async function setup(options: {
     requested: () => requested,
     setVolume: (level: number) => (volume = level),
     /** Open the player as Zotero does: activate, then the segments the view computed. */
-    open(index = 0) {
+    open(index = 0, forwardStopIndex: number | null = null) {
       manager.activate();
-      manager.setSegments(segments, index, null);
+      manager.setSegments(segments, index, forwardStopIndex);
     },
     context: () => FakeAudioContext.made.at(-1)!,
     sources: () => FakeAudioContext.made.flatMap((c) => c.sources),
@@ -171,7 +181,7 @@ describe('the Engine behind Zotero 10.0.7’s manager', () => {
     expect(readDefaultVoice(prefs)).toEqual({ id: ALLOY, lang: 'en' });
     t.manager.play();
     await t.clock.advance(0);
-    expect(t.source.getAudio).toHaveBeenCalledWith(t.segments[2], expect.objectContaining({ id: target }), { onRequest: expect.any(Function) });
+    expect(t.source.getAudio).toHaveBeenCalledWith(t.segments[2], expect.objectContaining({ id: target }), expect.objectContaining({ onRequest: expect.any(Function) }));
     expect(t.errors).toEqual([]);
     pick.dispose();
     memory.dispose();
@@ -205,7 +215,7 @@ describe('the Engine behind Zotero 10.0.7’s manager', () => {
     expect(t.engine.owns(t.manager._controller)).toBe(true);
     expect(t.engine.inspect(t.reader).hooks).toEqual({ getController: true, activeTimestamp: true, setSegments: true, repositionTo: true });
     await t.clock.advance(0);
-    expect(t.source.getAudio).toHaveBeenCalledWith(t.segments[0], expect.objectContaining({ id: ALLOY }), { onRequest: expect.any(Function) });
+    expect(t.source.getAudio).toHaveBeenCalledWith(t.segments[0], expect.objectContaining({ id: ALLOY }), expect.objectContaining({ onRequest: expect.any(Function) }));
     expect(t.manager.activeSegment).toBe(t.segments[0]);
     expect(t.sources()).toHaveLength(1);
     expect(t.errors).toEqual([]);
@@ -761,5 +771,110 @@ it('locates a paused Skip after the new Segment is published to the views', asyn
   expect(reads).toEqual([]);
   await t.clock.advance(0);
   expect(reads).toEqual([TEXTS[1]]);
+  t.engine.dispose();
+});
+
+it('plays the paused Skip target once when Play precedes the debounce', async () => {
+  const target = 'Second sentence is plenty long.';
+  const t = await setup({ attachFirst: true, texts: ['First.', target] });
+  t.open();
+  await t.clock.advance(0);
+  t.manager.pause();
+  t.manager.skipAhead('sentence');
+  await t.clock.advance(100);
+  t.manager.play();
+  await t.clock.advance(0);
+  expect(t.manager.activeSegment?.text).toBe(target);
+  expect(t.sources().map(source => source.at)).toEqual([0, 0.1]);
+  await t.clock.advance(600);
+  expect(t.sources().map(source => source.at)).toEqual([0, 0.1]);
+  t.engine.dispose();
+});
+
+it.each(['Complete', 'Error'])('keeps Skip silent after %s until the manager plays the target', async reason => {
+  const t = await setup({
+    attachFirst: true,
+    texts: ['First.', 'Second sentence is plenty long.'],
+    fail: text => reason === 'Error' && text === 'First.' ? 'network' : null,
+  });
+  t.open();
+  await t.clock.advance(2500);
+  expect(t.manager.paused).toBe(true);
+  const starts = t.sources().length;
+  const requests = t.source.getAudio.mock.calls.length;
+  t.manager.skipAhead('sentence');
+  await t.clock.advance(650);
+  expect(t.manager.activeSegment).toBe(t.segments[1]);
+  expect(t.sources()).toHaveLength(starts);
+  expect(t.source.getAudio).toHaveBeenCalledTimes(requests);
+  expect(t.engine.session(t.reader)?.waitsForPlay).toBe(true);
+  t.manager.play();
+  await t.clock.advance(0);
+  expect(t.manager.error).toBeNull();
+  expect(t.manager.activeSegment).toBe(t.segments[1]);
+  expect(t.sources()).toHaveLength(starts + 1);
+  t.engine.dispose();
+});
+
+it.each(['Pause', 'Complete', 'Error'])('plays only the deferred PDF Skip target after %s and Play', async reason => {
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const t = await setup({
+    attachFirst: true,
+    texts: [...TEXTS.slice(0, 3), 'Final sentence is plenty long.'],
+    fail: text => reason === 'Error' && text === TEXTS[1] ? 'network' : null,
+    pdfPage: async n => {
+      if (n === 3) await wait;
+      return { getAnnotations: async () => [] };
+    },
+  });
+  // Completing a selection leaves the manager at index 1, on an inspected page.
+  if (reason === 'Complete') t.open(0, 1);
+  else t.open(1);
+  await t.clock.advance(reason === 'Complete' ? 5000 : 0);
+  if (reason === 'Pause') t.manager.pause();
+  expect(t.manager.paused).toBe(true);
+  const starts = t.sources().length;
+  t.manager.skipAhead('sentence');
+  t.manager.skipAhead('sentence');
+  t.manager.play();
+  await t.clock.advance(650);
+  expect(t.sources()).toHaveLength(starts);
+  release();
+  await t.clock.advance(0);
+  expect(t.manager.activeSegment).toBe(t.segments[3]);
+  expect(t.sources()).toHaveLength(starts + 1);
+  await t.clock.advance(610);
+  expect(t.sources()).toHaveLength(starts + 1);
+  t.engine.dispose();
+});
+
+it('does not disable Premium on a stale Prefetch refusal after takeover (#383)', async () => {
+  const refused = vi.fn();
+  const t = await setup({ attachFirst: true, voices: voicesResponse(['A', 'B'], 'premium'), refused });
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const answer = t.source.getAudio.getMockImplementation()!;
+  t.source.getAudio.mockImplementation(async (segment, voice, options) => {
+    if (voice.id === 'A' && segment.text === TEXTS[1]) {
+      await wait;
+      return { audio: null, error: 'daily-limit-exceeded' };
+    }
+    return answer(segment, voice, options);
+  });
+  const pick = createVoicePick({ engine: t.engine, notice() {}, error(e) { throw e; } });
+  pick.attach(t.reader);
+  t.manager.selectTier('premium');
+  t.manager.selectVoice('A');
+  t.open();
+  await t.clock.advance(40);
+  t.manager.selectVoice('B');
+  await t.clock.advance(485);
+  expect(t.manager.selectedVoiceID).toBe('B');
+  release();
+  await t.clock.advance(0);
+  expect(refused).not.toHaveBeenCalled();
+  pick.dispose();
+  t.manager.deactivate();
   t.engine.dispose();
 });

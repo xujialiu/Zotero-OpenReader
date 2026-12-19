@@ -42,3 +42,16 @@ Items 3.5 and 5.5 of the checklist, under their original numbers.
    mechanism, 2026-09-05), the pane's preview; *Restore default colors*
    puts the six defaults back, the two switches included (no user value
    left).
+
+### Regression check (issues #319, #340, #341)
+
+Use PDF geometry fixtures with only point rectangles, then a visible second
+page. Expect no native request or extra sentence geometry for invisible
+text. Visible continuations remain eligible. Never exercise this against
+paid credits.
+
+### Regression check (issues #327, #392)
+
+Check sentence Highlight around a linked EPUB Footnote marker, with and
+without word timing. Feed four unspaced Khmer, Lao and Myanmar word timings
+and verify four exact source ranges.

@@ -35,6 +35,8 @@ export function createPluginPlayer(deps: {
   strings(): Record<string, string>;
   watchSettings(changed: () => void): () => void;
   notice(reader: any, message: string): void;
+  emptyCatalog?(reader: any): 'disabled' | 'signed-out' | 'empty' | null;
+  offerSettings?(reader: any, message: string, confirm: string, cancel: string): void;
   listenKeys(reader: any, target: Window): () => void;
 }) {
   deps.prefs.setDefault?.(PREF_PREFIX + 'readAloud.playerLayout', 'top');
@@ -102,6 +104,9 @@ export function createPluginPlayer(deps: {
       };
       for (const [name, value] of Object.entries(colors)) root?.style.setProperty('--preview-' + name, value);
     }
+    if (layout === 'B' && entry.moved && entry.open) {
+      constrainPanel(doc);
+    }
     if (layout === 'B' && !entry.moved) {
       const split = doc.querySelector('#split-view')?.getBoundingClientRect();
       const top = (doc.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 41) + 10;
@@ -112,6 +117,19 @@ export function createPluginPlayer(deps: {
       const toolbarBottom = doc.querySelector('.toolbar')?.getBoundingClientRect().bottom ?? 41;
       entry.frame.style.top = toolbarBottom + 'px';
     }
+  }
+  // Clamp the visible panel, excluding the extra frame space for its menu.
+  function constrainPanel(doc: Document, height?: number): void {
+    const entry = entries.get(doc);
+    const win = doc.defaultView;
+    if (!entry?.moved || !win || layout !== 'B' || !entry.open) return;
+    const { frame, menuInset } = entry;
+    const box = frame.getBoundingClientRect();
+    const actual = height ?? frame.contentDocument?.querySelector('.player')?.getBoundingClientRect?.().height ?? box.height;
+    const left = Math.max(0, Math.min(box.left, win.innerWidth - box.width));
+    const top = Math.max(0, Math.min(box.top + menuInset, win.innerHeight - actual)) - menuInset;
+    if (box.top !== top) frame.style.top = top + 'px';
+    if (box.left !== left) frame.style.left = left + 'px';
   }
   function paint(doc: Document): void {
     if (!live(doc)) return;
@@ -214,6 +232,7 @@ export function createPluginPlayer(deps: {
         if (player) player.style.top = '0px';
       }
       if (frame.style.height !== height + 'px') frame.style.height = height + 'px';
+      constrainPanel(doc, height);
     };
     // A click on the reader's own toolbar, sidebar or popups leaves the focus
     // where it was (Zotero's FocusManager cancels the pointerdown there), so
@@ -286,7 +305,11 @@ export function createPluginPlayer(deps: {
       event.stopPropagation();
       const entry = entries.get(doc)!;
       if (entry.failed) { deps.notice(reader, t('ztts-player-failed')); return; }
-      if (!entry.open) entry.expanded = deps.snapshot(reader).expandOnOpen;
+      if (!entry.open) {
+        const state = deps.snapshot(reader);
+        if (!state.active && offerSettings(reader)) return;
+        entry.expanded = state.expandOnOpen;
+      }
       entry.open = !entry.open;
       entry.openedAt = entry.open ? Date.now() : 0;
       paint(doc);
@@ -332,12 +355,32 @@ export function createPluginPlayer(deps: {
     catch (error) { if (!live(doc)) return; entry.actionError = error instanceof Error ? error.message : String(error); deps.notice(entry.reader, entry.actionError); deps.error(error); }
     if (live(doc)) publish(doc);
   }
+  function offerSettings(reader: any): boolean {
+    if (!deps.offerSettings) return false;
+    const reason = deps.emptyCatalog?.(reader);
+    if (!reason) return false;
+    const message = reason === 'disabled' ? t('ztts-player-no-voices')
+      : reason === 'signed-out' ? t('ztts-player-sign-in') : t('ztts-player-empty-catalog');
+    deps.offerSettings(reader, message, t('ztts-player-open-settings'), t('ztts-cancel'));
+    return true;
+  }
   function publish(doc: Document): void {
     const entry = entries.get(doc);
     if (!entry || !live(doc)) return;
     const state = deps.snapshot(entry.reader);
     entry.remaining = !!state.remaining?.length;
     if (entry.failed) { refuse(entry, state.opened); return; }
+    if (!state.opened) entry.refused = false;
+    if (state.opened && !state.active && !state.providers.length && !state.chooseVoice) {
+      if (entry.refused) return;
+      if (offerSettings(entry.reader)) {
+        entry.refused = true;
+        entry.nativeOpened = false;
+        if (entry.open) { entry.open = false; paint(doc); }
+        void deps.command(entry.reader, 'close').catch(deps.error);
+        return;
+      }
+    }
     if (state.opened !== entry.nativeOpened) {
       entry.nativeOpened = state.opened;
       if (entry.open !== state.opened) { if (state.opened) entry.expanded = state.expandOnOpen; entry.open = state.opened; entry.openedAt = state.opened ? Date.now() : 0; paint(doc); }

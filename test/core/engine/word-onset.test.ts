@@ -5,6 +5,15 @@ import { loadZoteroReference, speechLike, TestBuffer } from './zotero-reference'
 const zotero = loadZoteroReference();
 
 describe('findWordOnset, copied from Zotero 10.0.3', () => {
+  it.each([0.1, 0.2])('counts a %s s silence only once for a long-pause resume (#399)', gap => {
+    const buffer = new TestBuffer(1, 48_000, 48_000);
+    const data = buffer.getChannelData(0);
+    data.fill(0.3);
+    data.fill(0, 9600, 14400);
+    data.fill(0, 28800, Math.round(48000 * (0.6 + gap)));
+    expect(findWordOnset(buffer, 0.95, 1)).toBeCloseTo(0.6 + gap);
+    expect(findWordOnset(buffer, 0.95, 2, 'distinct')).toBeCloseTo(0.3);
+  });
   it('answers what the bundle answers at every position, one to three words back', () => {
     for (const [rate, seed] of [[24_000, 11], [44_100, 12], [48_000, 13]] as const) {
       const buffer = speechLike(rate, 4, seed);

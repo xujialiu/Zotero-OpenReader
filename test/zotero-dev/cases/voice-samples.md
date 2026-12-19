@@ -74,3 +74,23 @@ Items 2.6 and 2.11 of the checklist, under their original numbers.
     off again if the item turned them on. A Model changed through Disable,
     choose, Enable on a paid provider is the same key; it is the unit
     test's (`test/ui/voice-browser-rows.test.ts`), not spent here.
+
+### 2.12
+
+12. **Reselecting a pending preview (#290).** Use two voices A and B
+    from a loopback Provider with responses held at the server. Click
+    A, B, A, then release the responses. Expect one POST for each voice
+    and only the last choice A to play. In a fresh pane click A, cancel
+    its loading row, then click A before the first answer. Expect one
+    POST and one playback. Close the pane and restore the local setup.
+
+### 2.13
+
+13. **Retry a broken preview (#304).** In a fresh pane have the loopback
+    server return a truncated MP3 for the first sample and a valid MP3
+    on subsequent requests. Expect a visible error and one request.
+    Wait without clicking and expect the count to stay at one. Click the
+    same voice again. Expect two requests in total and the valid sample
+    to play. Replay once more and expect the count to stay at two. Check
+    output-device errors separately with the simulated player in the
+    host tests. Close the pane and restore the original settings.

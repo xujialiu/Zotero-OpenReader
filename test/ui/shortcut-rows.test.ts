@@ -381,3 +381,15 @@ describe('addon/content/preferences.xhtml', () => {
     expect(doc.el('ztts-key-message').textContent).toMatch(/cannot be used/i);
   });
 });
+
+it('refreshes a downloaded binding even without a completed sync report (#403)', () => {
+  const doc = fakeDoc(), prefs = fakePrefs();
+  const stop = vi.fn();
+  let notify!: () => void;
+  const rows = initShortcutRows(doc, prefs, 'Meta', (changed: () => void) => { notify = changed; return stop; });
+  prefs.set(key('speedUp'), 'Shift+Q');
+  notify();
+  expect(doc.el('ztts-key-speedUp').label).toBe('Shift+Q');
+  rows.dispose();
+  expect(stop).toHaveBeenCalled();
+});

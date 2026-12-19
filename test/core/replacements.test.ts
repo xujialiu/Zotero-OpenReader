@@ -50,8 +50,10 @@ describe('validateReplacement', () => {
     expect(problem?.detail).toBeTruthy();
   });
 
-  it('refuses a pattern that matches empty text', () => {
-    expect(validateReplacement(regex('a*', 'x'))).toEqual({ reason: 'empty-match' });
+  it('leaves empty-match evaluation to the worker when parsing a saved list (#339)', () => {
+    const rules = [regex('a*', 'x')];
+    expect(parseReplacements(serializeReplacements(rules))).toEqual(rules);
+    expect(speak('abc', rules)).toBe('abc');
   });
 });
 
@@ -232,4 +234,15 @@ describe('the speech text and its map back to the document', () => {
     const timestamps = [{ start: 0, end: 1, charStart: 0, charEnd: 5 }];
     expect(mapTimestampsToDocument(timestamps, speech.pieces)).toEqual(timestamps);
   });
+});
+
+it('treats kana voicing marks and ideographic variants as part of their unspaced base (#380)', () => {
+  const row = exact('ID', '識別子');
+  for (const prefix of ['ト\u309a', 'ワ\u309a', '葛\u{e0100}', '漢\ufe00']) {
+    expect(speak(prefix + 'ID', [row])).toBe(prefix + '識別子');
+    expect(speak(prefix + 'ID', [exact(prefix, 'x')])).toBe('xID');
+  }
+  for (const prefix of ['x\u0301', 'x\ufe00', 'x\u0301-']) {
+    expect(speak(prefix + 'ID', [row])).toBe(prefix + 'ID');
+  }
 });

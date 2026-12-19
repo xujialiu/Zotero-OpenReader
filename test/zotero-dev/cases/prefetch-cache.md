@@ -117,3 +117,23 @@ aligned with its label, in both locales.
     response the full window opens at playback. Stop before the startup
     timer fires and verify no later request. Use a same-task stop or the
     virtual clock for the sub-50 ms race and identify which one ran.
+
+### 11
+
+11. **Two readers request the same sentence (#302).** Use two disposable
+    reader tabs, one muted loopback Provider, the same Model and voice,
+    and the audio cache on. Start A and hold its response for a known
+    sentence at the server. In B press Play on the same sentence. Release
+    the response. Expect one speech POST for the target, A paused and B
+    playing. Repeat with A prefetching the target. In the completed-audio
+    control, let A receive the response before starting B. Expect one
+    target POST again. Record the request counts and both Player states.
+    Restore the Provider, cache and fixture state after the run.
+
+### Regression check (issues #320, #321, #374, #377)
+
+Delay text preparation or a pending response. Stop must prevent new
+submissions. Saving a nonmatching Replacement during native Prefetch must
+keep a single POST. Handing over a prepared Voice must reuse pending
+identical speech and respect Requests at once. Use recorded calls and
+synthetic replies only.

@@ -319,3 +319,17 @@ describe('systemUnavailableReason', () => {
     expect(systemUnavailableReason({ stopped: false, platformReason: null })).toBeUndefined();
   });
 });
+
+it.each(['win', 'mac'] as const)('cancels pending path allocation before %s starts a new helper (#369)', async platform => {
+  const { createDaemon } = await import('../../../../src/core/providers/system/daemon');
+  const { createMacBackend } = await import('../../../../src/core/providers/system/mac');
+  const launch = vi.fn(async (): Promise<never> => { throw Error('unexpected launch'); });
+  const backend = platform === 'win' ? createDaemon({ spawn: launch, timeoutMs: 20 }) : createMacBackend({ run: launch, timeoutMs: 20 });
+  const removeFile = vi.fn(async () => {});
+  const provider = createSystemProvider({ backend, tempFile: async () => 'stub', removeFile, readFile: vi.fn() });
+  const result = provider.synthesize('Read aloud.', { voice: platform === 'win' ? VOICES[0].id : MAC_VOICES[0].id, signal: NEVER_ABORTS });
+  backend.stop();
+  await expect(result).rejects.toThrow(/stopped/);
+  expect(launch).not.toHaveBeenCalled();
+  expect(removeFile).toHaveBeenCalledWith('stub');
+});

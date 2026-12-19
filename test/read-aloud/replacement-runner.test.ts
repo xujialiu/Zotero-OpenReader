@@ -25,6 +25,7 @@ class FakeWorker implements WorkerLike {
   }
   postMessage(job: any) {
     this.jobs++;
+    if (job.type === 'validate') return; // Controlled non-answer, no pattern execution.
     queueMicrotask(() => {
       let hung = false;
       const result = findReplacements(job.text, job.rows, {
@@ -72,6 +73,17 @@ const flush = async () => {
 };
 
 describe('the replacement runner (ADR 0024)', () => {
+  it('bounds draft validation, keeping speech available after expiry and shutdown', async () => {
+    const s = setup();
+    const pending = s.runner.validate(regex('word', 'test'));
+    await s.expire();
+    expect(await pending).toEqual({ reason: 'check' });
+    expect(FakeWorker.made[0].terminated).toBe(true);
+    expect((await s.runner.run('word', [regex('word', 'test')])).spans[0].text).toBe('test');
+    const closing = s.runner.validate(regex('word', 'test'));
+    s.runner.dispose();
+    expect(await closing).toEqual({ reason: 'check' });
+  });
   it('runs a list of exact rows on the spot, with no worker', () => {
     const s = setup();
     const result = s.runner.run('IL-6 rose', [exact('IL-6', 'interleukin six')]);

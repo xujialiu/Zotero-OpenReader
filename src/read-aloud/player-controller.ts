@@ -1,3 +1,4 @@
+import { readDefaultVoice, writeDefaultVoice } from '../core/document-voices';
 import type { FollowMode } from './follow-intent';
 import type { RemainingSnapshot } from '../core/engine/session';
 import type { L10nArgs } from '../core/l10n';
@@ -56,6 +57,7 @@ export interface PlayerControllerDeps {
   hasSavedVoice?(reader: any): boolean;
   waitingForVoice?(reader: any): string | null;
   catalogLoading?(reader: any): boolean | undefined;
+  retryCatalog?(reader: any): Promise<void> | void;
   catalogProblem?(reader: any): string | null;
   /** The voice a pending switch is to, shown in place of the one reading (issue #225). */
   pendingVoice?(reader: any): string | null;
@@ -119,6 +121,8 @@ export function createPlayerController(deps: PlayerControllerDeps) {
   function selectedLanguage(m: any): string | null {
     const voices = m?.voices;
     const id = m?.selectedVoiceID;
+    const selected = m?._voice;
+    if (selected && selected.id === id && selected.language && selected.language !== '*') return selected.language;
     for (let i = 0; i < (voices?.length ?? 0); i++) {
       if (voices[i]?.id !== id) continue;
       const language = voices[i].language;
@@ -219,6 +223,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         return;
       }
       case 'locale': {
+        if (!state.provider) return;
         const language = requireChoice(state.locales), base = baseLanguage(language);
         if (language === state.locale) return;
         deps.beforeVoiceChoice?.(reader);
@@ -251,11 +256,15 @@ export function createPlayerController(deps: PlayerControllerDeps) {
           : pref('favoritesOnly') === true && deps.anyReading();
         if (affected) throw new Error(deps.message('ztts-player-favorite-guard'));
         write('favoriteVoices', next);
+        if (pref('favoritesOnly') === true && state.favorites.includes(voice) && readDefaultVoice(deps.prefs)?.id === voice) {
+          writeDefaultVoice(deps.prefs, null);
+        }
         return;
       }
       case 'retry':
         if (!m.active) deps.start(reader);
-        else if (typeof m.retry === 'function') await m.retry();
+        else if (m.error && typeof m.retry === 'function') await m.retry();
+        else if (deps.catalogProblem?.(reader)) await deps.retryCatalog?.(reader);
         return;
       default: throw new Error(deps.message('ztts-player-invalid-value'));
     }

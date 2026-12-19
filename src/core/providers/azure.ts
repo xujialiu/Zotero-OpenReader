@@ -96,7 +96,7 @@ export function createAzureProvider(cfg: AzureConfig, deps: AzureDeps): TTSProvi
      * answers with a status: 403 is Azure's quota-exhausted (and
      * permission-denied) answer, 401 a bad key. Costs two characters.
      */
-    async checkSynthesis(voice: string): Promise<void> {
+    async checkSynthesis(voice: string, signal?: AbortSignal): Promise<void> {
       if (!apiKey) throw new SynthesisError('no-key', 'Azure API key is not set');
       let response: Response;
       try {
@@ -107,7 +107,7 @@ export function createAzureProvider(cfg: AzureConfig, deps: AzureDeps): TTSProvi
             'Content-Type': 'application/ssml+xml',
             'X-Microsoft-OutputFormat': OUTPUT_FORMAT,
           },
-          body: buildSSML('Hi', voice),
+          body: buildSSML('Hi', voice), signal,
         });
       } catch (e) {
         throw new SynthesisError('network', String(e));

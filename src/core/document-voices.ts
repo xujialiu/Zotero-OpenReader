@@ -1,3 +1,4 @@
+import { scopedVoice } from './providers/compatible-voice';
 import { PREF_PREFIX, type PrefsBackend } from './settings';
 
 export interface VoiceChoice { id: string; lang: string }
@@ -9,7 +10,9 @@ export const DOCUMENT_VOICE_CHANGED = 'zotero-tts.documentVoiceChanged';
 export function parseVoice(value: unknown): VoiceChoice | null {
   if (!value || typeof value !== 'object') return null;
   const { id, lang } = value as Record<string, unknown>;
-  return typeof id === 'string' && !!id && id.length <= 2048 && typeof lang === 'string' && /^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(lang)
+  // Preserve the pre-migration size budget for the original Voice ID.
+  if (typeof id !== 'string' || !id || id.replace(scopedVoice, 'compatible::').length > 2048) return null;
+  return typeof lang === 'string' && /^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(lang)
     ? { id, lang } : null;
 }
 

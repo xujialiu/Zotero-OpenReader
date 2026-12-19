@@ -139,3 +139,16 @@ connection, and whether the warning reads well where it wraps.
     both report the incorrect folder URL. The switch stays off.
     A restore listing of the page reports an error. A 207 reply naming
     the collection and reporting no children gives an empty file list.
+
+### Regression check (issues #314, #330, #404, #406)
+
+Delay a GET, a file listing or an initial PUT. Disable before returning an
+item or HTTP 409. No new adoption, download, MKCOL or PUT may start.
+Re-enable another verified folder within five seconds of a failed run and
+expect an immediate sync.
+
+### Regression check (issues #328, #329)
+
+Check a folder with a tenant query. Capture child URLs. The filename
+precedes the query, and a different collection in the depth-zero result
+fails the check. Keep case and encoded path separators distinct.

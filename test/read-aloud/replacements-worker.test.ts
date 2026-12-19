@@ -15,6 +15,10 @@ describe('the replacements worker (ADR 0024)', () => {
       { type: 'row', id: 7, row: 1 },
       { type: 'done', id: 7, spans: [{ from: 0, to: 4, text: 'interleukin 6', row: 1 }, { from: 5, to: 9, text: 'went up', row: 0 }] },
     ]);
+    for (const text of ['a*', 'a+']) {
+      scope.onmessage({ data: { type: 'validate', row: { text, readAs: 'x', mode: 'regex', matchCase: true } } });
+      expect(posted.at(-1)).toEqual({ type: 'checked', problem: text === 'a*' ? { reason: 'empty-match' } : null });
+    }
     scope.onmessage({ data: { id: 8, text: 'x', skip: [], rows: null } });
     expect(posted[posted.length - 1]).toMatchObject({ type: 'error', id: 8 });
     delete (globalThis as any).self;

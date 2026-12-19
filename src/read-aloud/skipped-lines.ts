@@ -297,7 +297,7 @@ export interface SkippedLinesDeps {
   exportTo?(reader: unknown, fn: AnyFn): AnyFn;
   /** Components.utils.isDeadWrapper. Optional for tests. */
   isDead?(value: unknown): boolean;
-  /** The switch: `readAloud.restoreSkippedLines`, read when a structure lands. */
+  /** The switch: `readAloud.restoreSkippedLines`, captured when the reader attaches. */
   enabled(): boolean;
   /** The second switch, `readAloud.joinSplitSentences`: join the paragraphs Zotero cut mid-sentence (paragraph-parts.ts, issue #104). Off when absent. */
   joinEnabled?(): boolean;
@@ -332,7 +332,8 @@ function ownerOf(obj: unknown, name: string): any {
 
 export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
   const patches = createProtoPatches({ exportFunction: deps.exportFunction, isDead: deps.isDead, error: deps.error });
-  const patchedReaders = new WeakSet<object>();
+  const choices = new WeakMap<object, { enabled: boolean | null; joinEnabled: boolean | null }>();
+  const repaired = new WeakSet<object>();
   const repairs = new WeakMap<object, Repair>();
   const waive = (value: unknown): any => (deps.waiveXrays ? deps.waiveXrays(value) : value);
   const exportTo = (reader: unknown, fn: AnyFn): AnyFn => (deps.exportTo ? deps.exportTo(reader, fn) : fn);
@@ -341,10 +342,12 @@ export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
   function repair(reader: any, sdt: unknown): void {
     try {
       const structure = waive(waive(sdt)?.structure);
-      if (!structure) return;
+      if (!structure || repaired.has(structure)) return;
+      const settings = choices.get(reader._internalReader);
+      if (!settings) return;
       const record: Repair = { at: Date.now(), restored: [], joined: [] };
       const makeRef = (ref: number[]) => (deps.cloneInto ? deps.cloneInto(reader, ref) : ref);
-      if (deps.enabled()) {
+      function restore() {
         const content = waive(structure.content);
         const lines = findSkippedLines(content, waive(structure.metadata) ?? null);
         if (lines.length) {
@@ -355,12 +358,16 @@ export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
           }
         }
       }
+      if (settings.enabled) restore();
       // After the restore, so a line put back is in its chain before the paragraphs are judged (issue #104)
-      if (deps.joinEnabled?.()) {
+      if (settings.joinEnabled) {
         const content = waive(structure.content);
         const joins = findSplitParagraphs(content, waive(structure.metadata) ?? null);
         if (joins.length) {
           joinParagraphParts(content, joins, makeRef);
+          // A join across an excluded line can itself supply the missing
+          // chain evidence. Include it before Segmentation sees this object.
+          if (settings.enabled && joins.some(join => join.before > join.after + 1)) restore();
           for (const join of joins) {
             const tail = join.textA.trim().slice(-30);
             const headText = join.textB.trim().slice(0, 30);
@@ -369,8 +376,8 @@ export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
           }
         }
       }
-      // Zotero caches the structure, so a later load resolves the same object and restores nothing: what the first walk did stays on record
-      if (!repairs.has(reader) || record.restored.length || record.joined.length) repairs.set(reader, record);
+      repaired.add(structure);
+      repairs.set(reader, record);
     } catch (e) {
       deps.error(e);
     }
@@ -393,7 +400,7 @@ export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
   function attach(reader: any): boolean {
     const internal = reader?._internalReader;
     if (!internal || typeof internal !== 'object') return false;
-    if (patchedReaders.has(internal)) return true;
+    if (choices.has(internal)) return true;
     try {
       const proto = ownerOf(internal, '_loadSDT');
       if (!proto) return false;
@@ -402,7 +409,7 @@ export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
           return follow(reader, Reflect.apply(original, this, []));
         },
       );
-      patchedReaders.add(internal);
+      choices.set(internal, { enabled: safeEnabled(), joinEnabled: safeJoinEnabled() });
       deps.debug?.('skipped lines attached to a reader');
       return true;
     } catch (e) {
@@ -429,7 +436,8 @@ export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
       deps.error(e);
     }
     const repair = repairs.get(reader);
-    return { patched, enabled: safeEnabled(), joinEnabled: safeJoinEnabled(), loaded, excluded, restored: repair?.restored ?? [], joined: repair?.joined ?? [], at: repair?.at ?? null };
+    const settings = choices.get(internal) ?? { enabled: safeEnabled(), joinEnabled: safeJoinEnabled() };
+    return { patched, ...settings, loaded, excluded, restored: repair?.restored ?? [], joined: repair?.joined ?? [], at: repair?.at ?? null };
   }
 
   function safeEnabled(): boolean | null {

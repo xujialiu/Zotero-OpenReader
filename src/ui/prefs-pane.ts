@@ -16,12 +16,10 @@ import { createWebDAVClient } from '../core/webdav';
 import { CATALOG_CAP_MS, listNamedCatalog, providerNaming, providerTierColumns } from '../read-aloud/catalog';
 import { FAVORITES_OBSERVER, FAVORITES_ONLY_OBSERVER, parseFavoriteVoices } from '../read-aloud/favorites';
 import { languageNames } from '../read-aloud/language-dropdown';
-import { readMemory, writeMemory, READ_ALOUD_MEMORY_OBSERVER, SPEED_PERCENT_OBSERVER } from '../read-aloud/read-aloud-memory';
+import { READ_ALOUD_MEMORY_OBSERVER, SPEED_PERCENT_OBSERVER } from '../read-aloud/read-aloud-memory';
 import type { PositionEntry } from '../read-aloud/read-aloud-position';
-import { readReadAloudVoices, READ_ALOUD_VOICES_PREF } from '../core/read-aloud-speed';
-import { migrateChoices } from '../read-aloud/system-voice-choices';
-import { listSystemVoiceRecords } from '../core/providers/system';
 import { createZoteroVoiceService, type ZoteroVoiceService } from '../read-aloud/zotero-voices';
+import { SHORTCUT_ACTIONS } from '../core/shortcut-actions';
 import { initShortcutRows } from './shortcut-rows';
 import { initBackupRows, type BackupFileIO } from './backup-rows';
 import { initHelpTips } from './help-tips';
@@ -87,20 +85,27 @@ export function rankModelsForSpeech(ids: string[]): string[] {
  */
 export async function testConnection(
   provider: TTSProvider,
-  options: { timeoutMs?: number; model?: string; synthesisVoice?: string; probeSynthesis?: boolean } = {},
+  options: { timeoutMs?: number; model?: string; synthesisVoice?: string; probeSynthesis?: boolean; newAbortController?: () => AbortController | null } = {},
 ): Promise<ConnectionResult> {
   const timeoutMs = options.timeoutMs ?? TEST_CONNECTION_TIMEOUT_MS;
   const timeout = () => new SynthesisError('network', t('ztts-no-reply', { seconds: Math.round(timeoutMs / 1000) }));
+  // Zotero injects a controller from the chrome window. Standalone hosts
+  // can supply their own global constructor.
+  const controller = options.newAbortController?.() ??
+    (typeof globalThis.AbortController === 'function' ? new globalThis.AbortController() : null);
+  const signal = controller?.signal;
+  const abort = () => controller?.abort();
   let models: string[] | undefined;
   try {
     const listed = await withTimeout(
       (async () => {
-        if (provider.listModels) models = await provider.listModels();
-        else await provider.checkConnection?.();
-        return { voices: await (provider.id === 'fish' ? provider.listVoices({ refresh: true }) : provider.listVoices()) };
+        if (provider.listModels) models = await provider.listModels(signal);
+        else await provider.checkConnection?.(signal);
+        if (signal?.aborted) throw timeout();
+        return { voices: await provider.listVoices({ signal, ...(provider.id === 'fish' && { refresh: true }) }) };
       })(),
       timeoutMs,
-      timeout,
+      timeout, abort,
     );
     let synthesisPart = '';
     // Probe with the configured voice, else the first voice the server just
@@ -109,7 +114,7 @@ export async function testConnection(
     const probeVoice = options.synthesisVoice ?? (options.probeSynthesis ? listed.voices[0]?.id : undefined);
     if (probeVoice && provider.checkSynthesis) {
       try {
-        await withTimeout(provider.checkSynthesis(probeVoice), timeoutMs, timeout);
+        await withTimeout(provider.checkSynthesis(probeVoice, signal), timeoutMs, timeout, abort);
         synthesisPart = t('ztts-synthesis-works');
       } catch (e) {
         // The server answered; what failed is spending, not connecting —
@@ -125,7 +130,7 @@ export async function testConnection(
     const timestampsVoice = listed.voices[0]?.id;
     if (timestampsVoice && provider.checkWordTimestamps) {
       try {
-        const probed = await withTimeout(provider.checkWordTimestamps(timestampsVoice), timeoutMs, timeout);
+        const probed = await withTimeout(provider.checkWordTimestamps(timestampsVoice, signal), timeoutMs, timeout, abort);
         timestampsPart = probed.ok ? t('ztts-word-timestamps') : t('ztts-no-word-timestamps', { detail: probed.detail ?? t('ztts-no-word-timestamps-detail') });
       } catch (e) {
         const detail = e instanceof Error ? e.message : String(e);
@@ -231,8 +236,8 @@ function backupFileIO(win: any): BackupFileIO {
     return typeof chosen === 'string' && chosen ? chosen : null;
   };
   return {
-    pickSavePath: (defaultName) => pick(t('ztts-picker-backup'), 'save', defaultName),
-    pickOpenPath: () => pick(t('ztts-picker-restore'), 'open'),
+    pickSavePath: (defaultName, kind) => pick(kind === 'positions' ? t('ztts-picker-export-positions') : t('ztts-picker-backup'), 'save', defaultName),
+    pickOpenPath: kind => pick(kind === 'positions' ? t('ztts-picker-import-positions') : t('ztts-picker-restore'), 'open'),
     // IOUtils is handed to the plugin scope by Zotero's plugin loader
     writeFile: async (path, text) => {
       await IOUtils.writeUTF8(path, text);
@@ -401,6 +406,7 @@ export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps
   try {
     const provider = createProvider(id, settings, deps);
     outcome = await testConnection(provider, {
+      newAbortController: deps.newAbortController,
       model: isOpenAIApiSection(id) ? settings[id].model : undefined,
       synthesisVoice: id === 'azure' ? settings.azure.voice : id === 'fish' ? 'mul/default' : undefined,
       // The System provider defines checkSynthesis only where it has no
@@ -417,9 +423,14 @@ export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps
 }
 
 async function checkProvider(doc: Document, prefs: PrefsBackend, id: SwitchId, deps: ProviderDeps): Promise<ConnectionResult> {
+  const address = () => id === 'compatible' ? prefs.get(PREF_PREFIX + 'compatible.baseURL') : null;
+  const checked = address();
   const outcome = await runConnectionCheck(prefs, id, deps);
+  // A restore can outlive this window or replace the address while a
+  // different probe is pending. Its result must not depend on a repaint.
+  if (!outcome.models || !doc.defaultView || doc.defaultView.closed || address() !== checked) return outcome;
   const suggestions = doc.getElementById(`ztts-${id}-models`);
-  if (suggestions && outcome.models) {
+  if (suggestions) {
     suggestions.replaceChildren(
       ...rankModelsForSpeech(outcome.models).map((model) => {
         const option = doc.createElementNS(XHTML, 'option') as HTMLOptionElement;
@@ -429,44 +440,6 @@ async function checkProvider(doc: Document, prefs: PrefsBackend, id: SwitchId, d
     );
   }
   return outcome;
-}
-
-/**
- * What switching the system provider on does beyond the switch itself
- * (issue #12): a voice already chosen from Zotero's own copies of these
- * voices is re-pointed at the plugin's equivalent, so it keeps playing
- * instead of being quietly replaced by Zotero's fallback
- * (read-aloud/system-voice-choices.ts). Those copies are hidden from the
- * player whatever this provider does (read-aloud/system-voices.ts, issue
- * #17), so enabling it is the moment a mapping to migrate *to* first
- * exists — and the only one.
- *
- * The mapping is exact or it does not happen: both Windows APIs report the
- * description Gecko builds its voice ids from, so a match is proof. Nothing
- * here is undone when the provider goes off again — the checkbox is the
- * user's, and a rewritten choice names a real voice either way.
- */
-async function adoptSystemVoices(prefs: PrefsBackend, deps: ProviderDeps, hooks: PaneHooks): Promise<void> {
-  try {
-    if (!deps.system) return;
-    const records = await withTimeout(listSystemVoiceRecords(deps.system), TEST_CONNECTION_TIMEOUT_MS, () => new Error('no voice list within 15 s'));
-    const { voices, memory, changes } = migrateChoices(readReadAloudVoices(prefs), readMemory(prefs), records);
-    // Silently: rewriting an id is not the user picking a voice, and
-    // memory-sync's observer would otherwise learn it as one, move the
-    // remembered default onto it and spread it to every reading tab
-    const write = hooks.applySilently ?? ((fn: () => void) => fn());
-    write(() => {
-      if (voices) prefs.set(READ_ALOUD_VOICES_PREF, JSON.stringify(voices));
-      if (memory) writeMemory(prefs, memory);
-    });
-    // One entry is two rewrites (`voice` and `tierVoices.local`), so the ids are listed once each
-    const adopted = [...new Set(changes.map((c) => c.to))];
-    if (adopted.length) Zotero.debug(`[zotero-tts] system voices adopted ${adopted.length} remembered voice(s): ${adopted.join(', ')}`);
-  } catch (e) {
-    // A failed remap costs nothing the provider needed: it leaves Zotero's
-    // own fallback doing what it does for every other unresolvable id
-    Zotero.logError(e);
-  }
 }
 
 /** What the pane needs from the plugin's running state (src/index.ts hands it over). */
@@ -521,7 +494,10 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     const token = Zotero.Prefs.registerObserver(name, changed);
     return () => Zotero.Prefs.unregisterObserver(token);
   });
-  const shortcutRows = initShortcutRows(doc, prefs, Zotero.isMac ? 'Cmd' : Zotero.isWin ? 'Win' : 'Super');
+  const shortcutRows = initShortcutRows(doc, prefs, Zotero.isMac ? 'Cmd' : Zotero.isWin ? 'Win' : 'Super', refresh => {
+    const tokens = SHORTCUT_ACTIONS.map(action => Zotero.Prefs.registerObserver('zotero-tts.shortcuts.' + action, refresh));
+    return () => tokens.forEach(token => Zotero.Prefs.unregisterObserver(token));
+  });
   // The ? icons: their text opens at once, not after Zotero's tooltip delay (ui/help-tips.ts)
   initHelpTips(doc);
   // The eye after each key, gateway header line and the WebDAV password
@@ -681,6 +657,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       paneClosed = true;
       providerRows?.dispose();
       followChoice.dispose();
+      shortcutRows.dispose();
       voiceBrowserRows.dispose();
       prefetchRows.dispose();
       guardedReadingSwitches.dispose();
@@ -739,9 +716,6 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     onVoicesChanged: () => {
       void voiceBrowserRows.load();
       hooks.voicesChanged?.();
-    },
-    onSwitched: (id, on) => {
-      if (id === 'system' && on) void adoptSystemVoices(prefs, providerDeps(), hooks);
     },
     // Zotero's own tiers need a Zotero account: without one their Enable is greyed (issue #130)
     blocked: (id) => (isZoteroSwitch(id) && !Zotero.Sync?.Runner?.enabled ? t('ztts-zotero-not-signed-in') : null),
@@ -820,7 +794,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   // abort closes the connection of a reply that stalled (issue #169)
   webdavRows = initWebDAVRows(doc, {
     ...restoreDeps,
-    createClient: (cfg) => createWebDAVClient(cfg, { fetch, newAbortController: newPaneAbortController }),
+    createClient: (cfg, isCurrent) => createWebDAVClient(cfg, { fetch, isCurrent, newAbortController: newPaneAbortController }),
     machineId: {
       get: () => machineId(prefs, defaultMachineName),
       set: (raw) => renameMachineId(prefs, raw, defaultMachineName),

@@ -56,20 +56,22 @@ export const INVISIBLE_RECT_SHARE = 0.9;
  * over there and may not touch anything of ours (see index.ts,
  * upcomingSegmentTexts).
  */
-export function invisibleRectShare(rects: unknown): number | null {
-  const list = rects as ArrayLike<ArrayLike<number>> | null | undefined;
-  const length = list && typeof list.length === 'number' ? list.length : 0;
-  if (!list || !length) return null;
+export function invisibleRectShare(rects: unknown, nextPageRects?: unknown): number | null {
   let counted = 0;
   let zero = 0;
-  for (let i = 0; i < length; i++) {
-    const rect = list[i];
-    if (!rect || typeof rect.length !== 'number' || rect.length < 4) continue;
-    const width = Math.abs(Number(rect[2]) - Number(rect[0]));
-    const height = Math.abs(Number(rect[3]) - Number(rect[1]));
-    if (!Number.isFinite(width) || !Number.isFinite(height)) continue;
-    counted += 1;
-    if (width * height === 0) zero += 1;
+  for (const page of [rects, nextPageRects]) {
+    const list = page as ArrayLike<ArrayLike<number>> | null | undefined;
+    const length = list && typeof list.length === 'number' ? list.length : 0;
+    if (!list || !length) continue;
+    for (let i = 0; i < length; i++) {
+      const rect = list[i];
+      if (!rect || typeof rect.length !== 'number' || rect.length < 4) continue;
+      const width = Math.abs(Number(rect[2]) - Number(rect[0]));
+      const height = Math.abs(Number(rect[3]) - Number(rect[1]));
+      if (!Number.isFinite(width) || !Number.isFinite(height)) continue;
+      counted += 1;
+      if (width * height === 0) zero += 1;
+    }
   }
   return counted ? zero / counted : null;
 }
@@ -82,13 +84,13 @@ export function invisibleRectShare(rects: unknown): number | null {
  */
 export function isInvisibleSegment(segment: unknown, threshold = INVISIBLE_RECT_SHARE): boolean {
   if (!segment || typeof segment !== 'object') return false;
-  let rects: unknown;
+  let share: number | null;
   try {
-    rects = (segment as { sourcePosition?: { rects?: unknown } }).sourcePosition?.rects;
+    const position = (segment as { sourcePosition?: { rects?: unknown; nextPageRects?: unknown } }).sourcePosition;
+    share = invisibleRectShare(position?.rects, position?.nextPageRects);
   } catch {
     // A reader-side object that will not be read is not an invisible one
     return false;
   }
-  const share = invisibleRectShare(rects);
   return share !== null && share >= threshold;
 }

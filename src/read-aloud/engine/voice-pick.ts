@@ -38,6 +38,7 @@
 
 import type { HandoffReport, VoiceNotice } from '../../core/engine/handoff';
 import { adjacentVoice, entryVoices, playerVoices } from '../../core/voice-switch';
+import { compareVoiceLabels } from '../voice-catalog';
 import { baseLanguage } from '../language-dropdown';
 import type { AnyFn } from '../proto-patches';
 import type { Engine } from './index';
@@ -60,6 +61,8 @@ export interface VoiceChoice {
 
 export interface VoicePickDeps {
   engine: Engine;
+  favorites?(): readonly string[];
+  catalogLoading?(reader: unknown): boolean;
   exportFunction?(fn: AnyFn, target: object): AnyFn;
   waiveXrays?<T>(value: T): T;
   isDead?(value: unknown): boolean;
@@ -187,6 +190,31 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
     };
   }
 
+  // Zotero 10's _applyVoice resolves the first occurrence of an ID.
+  // For a shared ID, expose the selected lane first only during the
+  // native call. Keep the catalog array and its reader-realm objects.
+  function selectLane(manager: any, target: any, method = manager.selectVoice): unknown {
+    const list = manager.allVoices;
+    let first = -1;
+    for (let i = 0; i < list.length; i++) {
+      if (list[i].id !== target.id) continue;
+      if (first < 0) first = i;
+      if (list[i].language !== target.language) continue;
+      if (first === i) break;
+      const previous = list[first];
+      const chosen = list[i];
+      list[first] = chosen;
+      list[i] = previous;
+      try {
+        return Reflect.apply(method, manager, [target.id]);
+      } finally {
+        list[i] = chosen;
+        list[first] = previous;
+      }
+    }
+    return Reflect.apply(method, manager, [target.id]);
+  }
+
   function attach(reader: unknown): boolean {
     const manager = managerOf(reader);
     if (!manager) return false;
@@ -212,7 +240,8 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
               return;
             }
             // A pick while paused keeps the paused handoff of issue #108
-            if (!manager.active) return Reflect.apply(original, manager, args);
+            const visible = playerVoices<any>(manager.voicesForLanguage).find(v => v.id === args[0]);
+            if (!manager.active) return visible ? selectLane(manager, visible, original) : Reflect.apply(original, manager, args);
             const restore = snapshot(manager);
             const suppress: (() => void)[] = [];
             let choice: (() => void) | undefined;
@@ -232,7 +261,7 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
               restore();
               previewing.delete(reader);
             }
-            const target = playerVoices<any>(manager.allVoices).find((v) => v.id === id);
+            const target = visible?.id === id ? visible : playerVoices<any>(manager.allVoices).find((v) => v.id === id);
             if (!target) {
               notice(reader, 'unavailable', '');
               return;
@@ -240,7 +269,7 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
             const selection = () => {
               choice!();
               // The manager's own selection: the voice, the tier, the memory, and a rebuild that carries on
-              Reflect.apply(manager.selectVoice, manager, [id]);
+              selectLane(manager, target);
             };
             const session = deps.engine.session(reader);
             if (id === manager.selectedVoiceID && session && !session.ended) {
@@ -430,7 +459,7 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
       const manager = managerOf(reader);
       if (manager && manager === entry.manager && !deps.isDead?.(manager)) {
         if (manager.active) entry.wasActive = true;
-        valid = !(entry.wasActive && !manager.active) && entryVoices(manager.allVoices, entry.choice.tier).length > 0;
+        valid = !(entry.wasActive && !manager.active) && (entryVoices(manager.allVoices, entry.choice.tier).length > 0 || !!deps.catalogLoading?.(reader));
       }
     } catch (e) {
       deps.error(e);
@@ -464,6 +493,7 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
       quietly(deps.engine.session(reader)?.handoff);
       unwindPending(reader);
       if (drafts.get(reader)?.manager !== manager) clearDraft(reader);
+      deps.engine.session(reader)?.suspendPrefetch();
       const playing = !!manager.active && !manager.paused;
       let entry = drafts.get(reader);
       if (entry) entry.choice = { ...choice };
@@ -532,7 +562,7 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
         manager._region = region;
       }
       if (typeof target.tier === 'string') manager._selectedTier = target.tier;
-      Reflect.apply(manager.selectVoice, manager, [target.id]);
+      selectLane(manager, target);
     };
     const active = !!manager.active;
     const session = deps.engine.session(reader);
@@ -543,7 +573,8 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
     }
     try {
       if (active && !manager.paused) Reflect.apply(manager.pause, manager, []);
-      select(selection);
+      if (active && session) session.selectFromDraft(() => select(selection));
+      else select(selection);
     } catch (e) {
       deps.error(e);
       notice(reader, 'failed', label(target));
@@ -556,21 +587,30 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
     notice(reader, 'selected', label(target));
   }
 
+  function menuOrder(voices: ArrayLike<any>): any[] {
+    const favorites = new Set(deps.favorites?.() ?? []);
+    const list: any[] = [];
+    for (let i = 0; i < (voices?.length ?? 0); i++) if (voices[i]?.id) list.push(voices[i]);
+    return list.sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id))
+      || compareVoiceLabels(String(a.label ?? a.name ?? a.id), String(b.label ?? b.name ?? b.id)));
+  }
+
   function step(reader: unknown, direction: -1 | 1): void {
     try {
       attach(reader);
       const manager = managerOf(reader);
-      if (!manager?.active) return;
+      if (!manager) return;
       const choice = draftOf(reader);
       if (choice) {
         // No voice chosen (issue #224): the first or the last of the draft's list
-        const list = playerVoices<any>(entryVoices<any>(manager.allVoices, choice.tier, choice.locale));
+        const list = menuOrder(entryVoices<any>(manager.allVoices, choice.tier, choice.locale));
         const voice = direction === 1 ? list[0] : list[list.length - 1];
         if (voice) commitDraft(reader, manager, voice);
         else notice(reader, 'choose', '');
         return;
       }
-      const list = playerVoices<any>(manager.voicesForLanguage);
+      if (!manager.active) return;
+      const list = menuOrder(manager.voicesForLanguage);
       const requested = deps.engine.session(reader)?.handoff?.target.id;
       const selected = list.some((v) => v.id === requested) ? requested! : manager.selectedVoiceID;
       const voice = adjacentVoice(list, selected, direction);
@@ -583,7 +623,7 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
         notice(reader, 'selected', label(voice));
         return;
       }
-      const selection = () => Reflect.apply(manager.selectVoice, manager, [voice.id]);
+      const selection = () => selectLane(manager, voice);
       if (!begin(reader, voice, selection)) {
         select(selection);
         notice(reader, 'selected', label(voice));

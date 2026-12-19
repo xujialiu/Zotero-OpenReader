@@ -35,6 +35,14 @@ export interface EngineVoice {
   readonly sentenceDelay: number;
 }
 
+/** The request keeps its text identity before any network response (#320, #321). */
+export interface SpeechRequest {
+  shouldSubmit(): boolean;
+  onPrepared(text: string): void;
+  onTimings(timings: ArrayLike<WordTiming>): void;
+  onSilence(): void;
+}
+
 /** What a fetch answers: audio with its word timings, or one of Zotero's three error words (or a Zotero voice's own, passed through). */
 export type FetchResult<Audio = unknown> =
   /** `speechText`: the text the voice was given, replacements applied (issue #237); what an edit is compared with. */

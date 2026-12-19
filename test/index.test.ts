@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { englishBundle } from './setup';
+import { compatibleVoicePrefix } from '../src/core/providers/compatible-voice';
 
 /**
  * The plugin's own startup() — every step of src/index.ts, not a module on
@@ -401,6 +402,46 @@ describe('runtime walks with a listed reader whose window is gone (#218)', () =>
     expect(internal._syncPersistedVoicesToManager).toBe(original);
     expect(deadErrors(errors)).toEqual([]);
   });
+});
+
+it('lets the second reader receive a shared speech request after the first reader closes (#302)', async () => {
+  const reader = (id: number) => readerInstance({
+    _item: { id, libraryID: 1, key: 'READER0' + id },
+    _internalReader: { _readAloudManager: {} },
+    _iframeWindow: { addEventListener() {}, removeEventListener() {} },
+    _type: 'pdf',
+  });
+  const a = reader(1), b = reader(2);
+  await start([a, b], {
+    prefs: {
+      'extensions.zotero.zotero-tts.compatible.baseURL': 'http://localhost:8880',
+      'extensions.zotero.zotero-tts.compatible.model': 'test',
+    },
+    zotero: { getMainWindow: () => stub({ Blob, AbortController }) },
+  });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const request = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    await gate;
+    return new Response('shared audio', { headers: { 'Content-Type': 'audio/mpeg' } });
+  });
+  try {
+    const first = a._getReadAloudRemoteInterface({ Promise });
+    const second = b._getReadAloudRemoteInterface({ Promise });
+    const segment = { text: 'This sentence occurs in both readers.' };
+    const voice = { id: 'compatible::' + compatibleVoicePrefix('http://localhost:8880') + 'alloy' };
+    const firstAudio = first.getAudio(segment, voice);
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    const secondAudio = second.getAudio(segment, voice);
+    a._window = deadWrapper();
+    release();
+    const [, result] = await Promise.all([firstAudio, secondAudio]);
+    expect(await result.audio.text()).toBe('shared audio');
+    expect(request).toHaveBeenCalledOnce();
+  } finally {
+    release();
+    request.mockRestore();
+  }
 });
 
 describe('a voice list that lands after its tab closed (issue #165)', () => {
@@ -860,4 +901,18 @@ describe('the positions sync across a group library numbered per computer, and t
     expect(JSON.parse(running.diagnostics.positionSync()).shared.transport.lastOutcome).toBe('error');
     expect(line.textContent).toMatch(/^Reading positions sync failed .*version 2/);
   });
+});
+
+it('prefills a full selection across a supplementary character at unit 200 (#367)', async () => {
+  const text = '甲'.repeat(199) + '𠮷乙';
+  const reader = { itemID: 1, _internalReader: { _state: { primaryViewSelectionPopup: { annotation: { text } } } } };
+  const { diagnostics } = await start([reader], {
+    zotero: { Items: stub({ get: () => ({ libraryID: 1, key: 'ABCDEFGH' }) }), Libraries: stub({ userLibraryID: 1 }) },
+  });
+  const open = vi.spyOn(await import('../src/ui/replacements-dialog'), 'openReplacementsDialog').mockReturnValue(null);
+  try {
+    diagnostics.openReplacementsWindow(0);
+    await vi.waitFor(() => expect(open).toHaveBeenCalled());
+    expect(open.mock.calls[0][2].prefill).toBe(text);
+  } finally { open.mockRestore(); }
 });

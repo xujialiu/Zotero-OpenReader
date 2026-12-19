@@ -1,7 +1,8 @@
 /**
- * A COPY of OpenReader's `src/core/document/anchor.ts` (its ADR 0013's copy
+ * Based on OpenReader's `src/core/document/anchor.ts` (its ADR 0013's copy
  * rule). Source: xujialiu/OpenReader@18b37fb (issues #282/#283), ported for
- * plugin issue #234. The two matchers must change in step so a shared
+ * plugin issue #234. Local fixes #351 and #352 preserve original offsets
+ * and rank approximate occurrences. Keep both matchers in step so a shared
  * Positions File item resolves to the same quotation in both products
  * (docs/spec/SYNC-FORMAT.md, section 6.5). References below are OpenReader's.
  */
@@ -188,9 +189,7 @@ export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | nul
       // A bare, whole-Block heading needs all its words: dropping its number
       // would turn "Volume One Chapter 1" into "Volume One Chapter 10".
       if (!anchor.prefix && !anchor.suffix && WORD_END.test(anchor.exact)) return null;
-      const span = alignedSpan(anchor.exact, text, tokens, keys.length);
-      if (!span) return null;
-      spans = [span];
+      spans = alignedSpans(anchor.exact, text, tokens, keys);
     }
     spans = spans.filter((span) => quotationEdgesAgree(anchor, text, span));
   }
@@ -263,6 +262,25 @@ function characterSpans(text: string, exact: string): Span[] {
       spans.push({ start, end: start + spelling.length, matched: 1 });
     }
   }
+  // One quotation can mix precomposed letters with an accent split
+  // across two SDT nodes. Search NFC too, mapping grapheme boundaries
+  // back to the original text. Never count a direct hit twice (#351).
+  const normalized = text.normalize('NFC');
+  const quote = exact.normalize('NFC');
+  if (normalized !== text && normalized.includes(quote)) {
+    const offsets = new Map<number, number>([[0, 0]]);
+    let at = 0;
+    for (const { segment, index } of new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)) {
+      at += segment.normalize('NFC').length;
+      offsets.set(at, index + segment.length);
+    }
+    const seen = new Set(spans.map(span => span.start));
+    for (let i = normalized.indexOf(quote); i >= 0; i = normalized.indexOf(quote, i + 1)) {
+      const start = offsets.get(i);
+      const end = offsets.get(i + quote.length);
+      if (start !== undefined && end !== undefined && !seen.has(start)) spans.push({ start, end, matched: 1 });
+    }
+  }
   return spans;
 }
 
@@ -298,15 +316,53 @@ function runSpans(tokens: readonly Token[], keys: readonly string[]): Span[] {
 }
 
 /**
- * The one span `core/align.ts` pairs the anchor's words onto, when they are not
- * all there in order.
- *
- * Each of the anchor's tokens is handed to the aligner as a "spoken word" whose
- * time is its own index, which is exactly the shape the aligner was written
- * for: a list of words that may differ from the text, to be placed on that
- * text. What comes back is the char spans it paired, in the text's own
- * coordinates.
+ * Position matching needs every competing placement, while the speech
+ * aligner chooses one early pairing. Keep a rolling LCS row for each
+ * prefix of the quotation, preferring a later start on equal scores.
+ * Each matching end can complete a placement. For a given start, keep
+ * the shortest span at its best score so a stray later word cannot turn
+ * a single occurrence into a tie (#352).
  */
+function alignedSpans(exact: string, text: string, tokens: readonly Token[], keys: readonly string[]): Span[] {
+  if (tokens.length < keys.length * MIN_MATCHED) return [];
+  // Respect the speech aligner's work bound for paragraph-sized anchors.
+  if (tokens.length * keys.length > 4_000_000) {
+    const match = alignedSpan(exact, text, tokens, keys.length);
+    if (!match) return [];
+    const words = tokens.filter(t => t.start >= match.start && t.end <= match.end).map(t => t.key);
+    return runSpans(tokens, words).map(span => ({ ...span, matched: match.matched }));
+  }
+  const scores = new Uint32Array(keys.length + 1);
+  const starts = new Uint32Array(keys.length + 1);
+  const places = new Map<number, Span>();
+  for (let i = 0; i < tokens.length; i++) {
+    let diagonal = 0;
+    let from = i;
+    for (let j = 1; j <= keys.length; j++) {
+      const above = scores[j];
+      const aboveStart = starts[j];
+      if (scores[j - 1] > above || (scores[j - 1] === above && starts[j - 1] > aboveStart)) {
+        scores[j] = scores[j - 1];
+        starts[j] = starts[j - 1];
+      }
+      if (tokens[i].key === keys[j - 1]) {
+        const score = diagonal + 1;
+        if (score > scores[j] || (score === scores[j] && from > starts[j])) {
+          scores[j] = score;
+          starts[j] = from;
+          const matched = score / keys.length;
+          if (matched >= MIN_MATCHED && score / (i - from + 1) >= MIN_DENSITY && matched > (places.get(from)?.matched ?? 0)) {
+            places.set(from, { start: tokens[from].start, end: tokens[i].end, matched });
+          }
+        }
+      }
+      diagonal = above;
+      from = above ? aboveStart : i;
+    }
+  }
+  return [...places.values()];
+}
+
 function alignedSpan(exact: string, text: string, tokens: readonly Token[], total: number): Span | null {
   const words: TimedWord[] = tokenize(exact).map((token, i) => ({ text: exact.slice(token.start, token.end), start: i, end: i + 1 }));
   const report = alignWords(words, text);

@@ -651,6 +651,28 @@ describe('playing a sample', () => {
     expect(t.status()).not.toContain('Sample failed');
   });
 
+  it('keeps the replacement sample and its stop button after a stale decoder error', async () => {
+    const t = setup();
+    await t.rows.load();
+    await t.play(0).fire('click');
+    const stale = t.player.play.mock.calls[0][2];
+    // Stop and replay the same cached audio. Its second play discovers the damage.
+    await t.play(0).fire('click');
+    await t.play(0).fire('click');
+    const failure = new DOMException('Bad frame', 'EncodingError');
+    t.player.play.mock.calls[1][2](failure);
+    await t.play(0).fire('click');
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(2);
+    const status = t.status();
+    stale(new DOMException('Old failure', 'EncodingError'));
+    expect(t.status()).toBe(status);
+    expect(t.play(0).textContent).toBe(GLYPHS.stop);
+    await t.play(0).fire('click');
+    await t.play(0).fire('click');
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(2);
+    expect(t.player.play.mock.calls[3][0]).toBe(t.player.play.mock.calls[2][0]);
+  });
+
   it('stops when the playing voice is clicked again, without a second synthesis', async () => {
     const t = setup();
     await t.rows.load();
@@ -772,6 +794,69 @@ describe('switching samples (issue #61)', () => {
   };
   /** Lets a settled fetch run through onPlay's awaits. */
   const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+  it('rejoins the pending OpenAI sample after a cancel and a third click (#290)', async () => {
+    const t = setup();
+    await t.rows.load();
+    await t.pickTier('OpenAI Compatible');
+    const first = deferred();
+    t.deps.synthesizeSample.mockImplementation(() => first.promise);
+    await t.play(0).fire('click');
+    await t.play(0).fire('click');
+    await t.play(0).fire('click');
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(1);
+    const audio = new Blob(['first']);
+    first.resolve(audio);
+    await settle();
+    expect(t.player.play).toHaveBeenCalledTimes(1);
+    expect(t.player.play.mock.calls[0][0]).toBe(audio);
+    expect(t.play(0).textContent).toBe(GLYPHS.stop);
+  });
+
+  it('keeps pending samples separate across setups and panes', async () => {
+    let model = 'first';
+    const first = setup({ sampleSetup: () => model });
+    const other = setup({ sampleSetup: () => model });
+    await first.rows.load();
+    await other.rows.load();
+    const old = deferred();
+    const current = deferred();
+    first.deps.synthesizeSample.mockReturnValueOnce(old.promise).mockReturnValueOnce(current.promise);
+    await first.play(0).fire('click');
+    await first.play(0).fire('click');
+    model = 'second';
+    await first.play(0).fire('click');
+    await other.play(0).fire('click');
+    expect(other.deps.synthesizeSample).toHaveBeenCalledTimes(1);
+    expect(first.deps.synthesizeSample).toHaveBeenCalledTimes(2);
+    const audio = new Blob(['second model']);
+    current.resolve(audio);
+    old.resolve(new Blob(['first model']));
+    await settle();
+    expect(first.player.play).toHaveBeenCalledTimes(1);
+    expect(first.player.play.mock.calls[0][0]).toBe(audio);
+    await first.play(0).fire('click');
+    await first.play(0).fire('click');
+    expect(first.player.play.mock.calls[1][0]).toBe(audio);
+    expect(first.deps.synthesizeSample).toHaveBeenCalledTimes(2);
+  });
+
+  it('releases a failed shared request for the next explicit play', async () => {
+    const t = setup();
+    await t.rows.load();
+    const first = deferred();
+    t.deps.synthesizeSample.mockReturnValueOnce(first.promise);
+    await t.play(0).fire('click');
+    await t.play(1).fire('click');
+    await t.play(0).fire('click');
+    first.reject(new Error('Provider unavailable'));
+    await settle();
+    expect(t.status()).toContain('Provider unavailable');
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(2);
+    await t.play(0).fire('click');
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(3);
+    expect(t.play(0).textContent).toBe(GLYPHS.stop);
+  });
 
   it('stops the playing sample at the click on another voice, before that one’s synthesis has resolved', async () => {
     const t = setup();
@@ -1730,6 +1815,84 @@ describe('createSamplePlayer', () => {
     return { created, player };
   }
 
+  it.each([
+    ['early', 3, 'NS_ERROR_DOM_MEDIA_DECODE_ERR', 2],
+    ['late', 3, 'NS_ERROR_DOM_MEDIA_DECODE_ERR', 2],
+    ['early', 4, 'NS_ERROR_DOM_MEDIA_METADATA_ERR', 2],
+    ['late', 4, 'NS_ERROR_DOM_MEDIA_METADATA_ERR', 2],
+    ['early', 3, 'OnMediaSinkAudioError', 1],
+    ['late', 3, 'NS_ERROR_DOM_MEDIA_MEDIASINK_ERR', 1],
+    ['late', 1, 'aborted', 1],
+  ] as const)('after %s media error %i (%s), a second click totals %i requests', async (when, code, message, requests) => {
+    const t = setup();
+    const { created, player } = playerWithElements(el => {
+      el.play = async () => {
+        if (created.length === 1 && when === 'early') {
+          el.error = { code, message };
+          await el.fire('error');
+          throw new DOMException('Could not start playback', 'NotSupportedError');
+        }
+      };
+    });
+    t.player.play.mockImplementation(player.play);
+    t.player.stop.mockImplementation(player.stop);
+    await t.rows.load();
+    await t.play(0).fire('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (when === 'late') {
+      created[0].error = { code, message };
+      await created[0].fire('error');
+    }
+    expect(t.play(0).textContent).toBe(GLYPHS.play);
+    expect(t.status()).toContain('Sample failed');
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(1);
+    await t.play(0).fire('click');
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(requests);
+    expect(t.play(0).textContent).toBe(GLYPHS.stop);
+  });
+
+  it.each([
+    [new Error('Cannot decode sample'), 1],
+    [new DOMException('Access denied', 'NotAllowedError'), 1],
+    [new DOMException('Interrupted', 'AbortError'), 1],
+    [new DOMException('Unsupported resource', 'NotSupportedError'), 2],
+    [new DOMException('Invalid data', 'EncodingError'), 2],
+  ] as const)('when the element rejects with %s and no MediaError, two clicks total %i requests', async (error, requests) => {
+    const t = setup();
+    const { player } = playerWithElements(el => {
+      el.play = async () => { throw error; };
+    });
+    t.player.play.mockImplementation(player.play);
+    t.player.stop.mockImplementation(player.stop);
+    await t.rows.load();
+    await t.play(0).fire('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(t.status()).toContain(error.message);
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(1);
+    await t.play(0).fire('click');
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(requests);
+  });
+
+  it('reuses healthy audio when stopping the element interrupts its start', async () => {
+    const t = setup();
+    let rejectStart!: (error: DOMException) => void;
+    const { player } = playerWithElements(el => {
+      el.play = () => new Promise<void>((_, reject) => { rejectStart = reject; });
+      el.pause = () => rejectStart(new DOMException('Interrupted by pause', 'AbortError'));
+    });
+    t.player.play.mockImplementation(player.play);
+    t.player.stop.mockImplementation(player.stop);
+    await t.rows.load();
+    await t.play(0).fire('click');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await t.play(0).fire('click');
+    expect(t.play(0).textContent).toBe(GLYPHS.play);
+    expect(t.status()).not.toContain('Sample failed');
+    await t.play(0).fire('click');
+    expect(t.player.play.mock.calls[1][0]).toBe(t.player.play.mock.calls[0][0]);
+    expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(1);
+  });
+
   it('plays at the Read Aloud volume, a fraction of the element’s full level, capped at 1 (issue #62)', async () => {
     let level = 60;
     const created: ReturnType<typeof fakeAudio>[] = [];
@@ -2161,4 +2324,96 @@ describe('the columns open on the default in view', () => {
     expect(t.highlighted()).toEqual(['as_10']);
     expect(t.el(VOICE_BROWSER_IDS.voices).scrollTop).toBe(centered(9));
   });
+});
+
+describe('voice browser settings changes', () => {
+  it('shows the actual global speed after sample-only changes (#365)', async () => {
+    const t = setup({ globalSpeed: false, prefs: { [SPEED_PERCENT_PREF]: 125 } });
+    await t.rows.load();
+    await t.releaseSpeed('2.5');
+    t.prefs.set(GLOBAL_SPEED_PREF, true);
+    expect(t.speedSlider()).toBe('1.25');
+    expect(t.status()).toContain('1.25×');
+    expect(t.player.setRate).toHaveBeenLastCalledWith(1.25);
+  });
+
+  it('names a failed listing and keeps the other provider usable (#336)', async () => {
+    const failed: CatalogEntry = { provider: 'azure', failure: { reason: 'key', detail: 'rejected' }, voices: [] };
+    const t = setup({ catalog: [failed], zotero: [] });
+    await t.rows.load();
+    expect(t.status()).toContain('Azure');
+    expect(t.status()).toMatch(/key/i);
+    t.deps.listCatalog.mockResolvedValueOnce([failed, CATALOG[2]]);
+    await t.rows.load();
+    expect(t.status()).toContain('Azure');
+    expect(t.labels()).toEqual(['af_bella']);
+  });
+
+  it('ignores obsolete rows while reloading a changed catalog (#362)', async () => {
+    const t = setup();
+    await t.rows.load();
+    const play = t.play(0), label = t.label(0), heart = t.heart(0);
+    let release!: (rows: CatalogEntry[]) => void;
+    t.deps.listCatalog.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const refresh = t.rows.load();
+    await play.fire('click');
+    await label.fire('click');
+    await heart.fire('click');
+    release([]);
+    await refresh;
+    expect(t.deps.synthesizeSample).not.toHaveBeenCalled();
+    expect(t.memory().voice).toBeNull();
+    expect(t.prefs.get(FAVORITES_PREF)).toBeUndefined();
+  });
+
+  it('preserves another heart edit made during the reading question (#402)', async () => {
+    const first = encodeVoiceId('azure', CATALOG[0].voices[1].id);
+    const t = setup({ favoritesOnly: true, prefs: { [FAVORITES_PREF]: JSON.stringify([first, 'b', 'c']) },
+      readingTabs: ['Book'], askToClose: async () => {
+        t.prefs.set(FAVORITES_PREF, JSON.stringify([first, 'b']));
+        return true;
+      } });
+    await t.rows.load();
+    await t.heart(0).fire('click');
+    expect(t.prefs.get(FAVORITES_PREF)).toBe('["b"]');
+  });
+});
+
+it('keeps the locale of a shared Zotero ID when choosing a Global default voice (#395)', async () => {
+  const t = setup({ catalog: [], zotero: ['en-US', 'en-GB'].map(locale => ({ locale, label: 'Shared', id: 'same', tier: 'standard' })) });
+  await t.rows.load();
+  await t.pickLocale('English (United Kingdom)');
+  await t.label(0).fire('click');
+  expect(t.memory().voice).toEqual({ id: 'same', lang: 'en-GB' });
+  await t.pickLocale('English (United States)');
+  expect(t.highlighted()).toEqual([]);
+  await t.label(0).fire('click');
+  expect(t.memory().voice).toEqual({ id: 'same', lang: 'en-US' });
+});
+
+it('does not re-mark a voice already unmarked while awaiting confirmation (#402)', async () => {
+  const first = encodeVoiceId('azure', CATALOG[0].voices[1].id);
+  const t = setup({ favoritesOnly: true, prefs: { [FAVORITES_PREF]: JSON.stringify([first, 'b']) },
+    readingTabs: ['Book'], askToClose: async () => {
+      t.prefs.set(FAVORITES_PREF, '["b"]');
+      return true;
+    } });
+  await t.rows.load();
+  await t.heart(0).fire('click');
+  expect(t.prefs.get(FAVORITES_PREF)).toBe('["b"]');
+});
+
+it('a pending preview does not start after its Provider is disabled (#362)', async () => {
+  const columns = [...PANE_COLUMNS];
+  const t = setup({ tierColumns: columns });
+  await t.rows.load();
+  let release!: (audio: Blob) => void;
+  t.deps.synthesizeSample.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  await t.play(0).fire('click');
+  columns.splice(columns.findIndex(column => column.tier === 'azure'), 1);
+  t.deps.listCatalog.mockResolvedValueOnce([]);
+  await t.rows.load();
+  release(new Blob(['late']));
+  await new Promise(resolve => setImmediate(resolve));
+  expect(t.player.play).not.toHaveBeenCalled();
 });

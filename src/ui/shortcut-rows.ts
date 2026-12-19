@@ -66,7 +66,9 @@ const ACTION_NAMES: Record<ShortcutAction, () => string> = {
  * pressed anywhere in the pane (Esc cancels, Backspace clears). Bindings
  * are written straight to prefs, which the reader re-reads on every key.
  */
-export function initShortcutRows(doc: RowsDocument, prefs: PrefsBackend, metaLabel: string): { refresh(): void } {
+export function initShortcutRows(
+  doc: RowsDocument, prefs: PrefsBackend, metaLabel: string, watch?: (refresh: () => void) => () => void,
+): { refresh(): void; dispose(): void } {
   const prefKey = (action: ShortcutAction) => `${PREF_PREFIX}shortcuts.${action}`;
   const button = (action: ShortcutAction) => doc.getElementById(`ztts-key-${action}`);
   let recording: { action: ShortcutAction; handler: (event: RecorderEvent) => void; away: (event: any) => void } | null = null;
@@ -88,12 +90,15 @@ export function initShortcutRows(doc: RowsDocument, prefs: PrefsBackend, metaLab
     }
   };
 
-  const stop = () => {
+  const disarm = () => {
     if (recording) {
       doc.removeEventListener('keydown', recording.handler, true);
       doc.removeEventListener('focusin', recording.away, true);
     }
     recording = null;
+  };
+  const stop = () => {
+    disarm();
     refresh();
   };
 
@@ -162,5 +167,6 @@ export function initShortcutRows(doc: RowsDocument, prefs: PrefsBackend, metaLab
   });
   refresh();
 
-  return { refresh };
+  const unwatch = watch?.(refresh);
+  return { refresh, dispose() { unwatch?.(); disarm(); } };
 }

@@ -78,6 +78,23 @@ describe('isLocalAddress', () => {
   });
 });
 
+describe('local server aliases (#310)', () => {
+  it.each(['localhost.', 'box.local.', 'nas.', '[::ffff:127.0.0.1]', '[::ffff:c0a8:109]', '[::ffff:10.0.0.1]'])(
+    'keeps %s on its own machine in both directions', host => {
+      const here = { values: values({ 'compatible.baseURL': 'http://' + host + ':8000', 'compatible.headers': 'X-Test: local' }),
+        machine: 'here', stamps: { 'compatible.baseURL': 20 } };
+      const peer = { values: values({ 'compatible.baseURL': 'https://tts.example.org' }),
+        machine: 'there', stamps: { 'compatible.baseURL': 30 } };
+      expect(mergeSharedSettings(here, []).pushed).toEqual([]);
+      expect(mergeSharedSettings(here, mergeSharedSettings(peer, []).items).adopt).toEqual([]);
+      expect(mergeSharedSettings(peer, [item({ key: 'compatible.accountWithApiKey', value: JSON.stringify(here.values) })]).adopt).toEqual([]);
+    });
+  it('leaves public addresses eligible', () => {
+    expect(isLocalAddress('https://tts.example.com.')).toBe(false);
+    expect(isLocalAddress('http://[::ffff:8.8.8.8]')).toBe(false);
+  });
+});
+
 describe('the sync set', () => {
   it('is every setting but the WebDAV connection, its switches and the System voices switch', () => {
     const expected = Object.keys(defaults).filter((k) => !k.startsWith('webdav.') && k !== 'system.enabled');

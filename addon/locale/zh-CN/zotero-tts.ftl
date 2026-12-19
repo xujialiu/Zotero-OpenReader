@@ -735,6 +735,7 @@ ztts-help-replacement-scope =
     .value = ?
     .help = 本文档只对这个标签页里打开的文档生效。所有文档会把这一行加进设置里的替换。
 ztts-replacement-error-empty = 请输入要替换的原文。
+ztts-replacement-error-check = 无法完成正则表达式检查。请简化后重试，或稍后再试。
 ztts-replacement-error-syntax = 这个正则表达式无效：{ $detail }
 ztts-replacement-error-length = 请将原文和替换后的文本分别缩短至 { $limit } 个字符单位以内。部分字符计为两个单位。
 ztts-replacement-error-empty-match = 这个模式可能什么都不匹配。请让它至少匹配一个字符。
@@ -829,3 +830,9 @@ ztts-action-following = 切换 A/M
 ztts-help-key-following =
     .value = ?
     .help = 在 A 下切换为手动滚动。在 M 或部分自动（P）下，让各栏回到朗读句并跟随。
+
+ztts-player-open-settings = 打开 OpenReader 设置
+ztts-player-sign-in = 请登录 Zotero 使用它的声音，或在 OpenReader 设置中启用其他语音服务。
+ztts-player-empty-catalog = 已启用的语音服务没有返回任何声音。请检查设置或启用其他语音服务。
+ztts-picker-export-positions = 导出朗读位置
+ztts-picker-import-positions = 导入朗读位置

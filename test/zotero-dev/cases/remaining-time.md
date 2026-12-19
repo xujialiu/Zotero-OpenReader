@@ -169,3 +169,10 @@ and is absent where it is `null`. On the EPUB copy all 57 entries carry
 refs: Lesson 1, Lesson 2, Ii and Jj each have their own `readingSection`.
 Erase both copies and their position rows; the original PDF tab's state
 (active, paused, popup) is unchanged.
+
+### Regression check (issues #385, #401)
+
+Feed two spoken clips and a generated pause. Expect no early calibration.
+Use a heading ref without text and an unrelated heading sharing a start.
+Preserve unaffected intervals in the first outline and reject the
+contradictory one.

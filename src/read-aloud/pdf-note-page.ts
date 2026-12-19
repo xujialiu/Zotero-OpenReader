@@ -84,8 +84,9 @@ export async function readPdfNotePage(pdf: any, index: number, taggedDocument: P
     // Some annotations extend into the sentence's final punctuation.
     if (source.length > 1 && /^[.,;:]$/.test(source.at(-1)!.text)) source.pop();
     const label = source.map(g => g.text).join('');
-    if (!/^(?:\[\d{1,6}\]|\(\d{1,6}\)|\d{1,6}|[⁰¹²³⁴⁵⁶⁷⁸⁹]{1,6}|[*†‡§¶]{1,3})$/u.test(label)) continue;
     const namedFootnote = typeof annotation.dest === 'string' && /^Hfootnote\.[\w.-]+$/.test(annotation.dest);
+    const letter = namedFootnote && /^[a-z]$/i.test(label);
+    if (!letter && !/^(?:\[\d{1,6}\]|\(\d{1,6}\)|\d{1,6}|[⁰¹²³⁴⁵⁶⁷⁸⁹]{1,6}|[*†‡§¶]{1,3})$/u.test(label)) continue;
     let target: Destination | undefined;
     try { target = await destination(pdf, annotation.dest, waive); } catch { /* A malformed destination leaves only source evidence. */ }
     evidence.links.push({ label: label.normalize('NFKC'), glyphs: source, namedFootnote, target });

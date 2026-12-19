@@ -42,3 +42,17 @@ what each item says. Point the section's Base URL at it, key empty.
    unit tests (`test/core/providers/azure.test.ts`).
 5. **Cleanup.** Kill the stub, restore both sections, delete fixture
    records; no new plugin error.
+
+### Regression check (issues #311, #312, #372)
+
+Use a loopback speech fixture. Empty 200 or 204 audio must fail the
+Compatible probe. A dropped Voices response must not publish fallback
+voices. A 429 for a short Kokoro or Fish Speech sentence must surface a
+failure.
+
+### Regression check (issues #316, #368, #397)
+
+With provider doubles, time out a Speechify check, release the server and
+retry listing. Expect a working queue. No new Fish or Speechify probe may
+leave after timeout. Explicit Fish discovery must refresh a previously
+missing manual voice.

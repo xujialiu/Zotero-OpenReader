@@ -34,7 +34,9 @@ export function createFishSpeechProvider(cfg: FishSpeechConfig, deps: { fetch: t
   const statusError = (what: string, status: number, detail = ''): SynthesisError =>
     status === 401 || status === 403
       ? new SynthesisError('auth', `${what}: the server rejected the credentials (${status})${detail}`)
-      : new SynthesisError('unknown', `${what} returned ${status}${detail}`);
+      : status === 429
+        ? new SynthesisError('rate-limit', `${what}: rate limited (429)`)
+        : new SynthesisError('unknown', `${what} returned ${status}${detail}`);
 
   async function call(path: string, init: RequestInit): Promise<Response> {
     const headers = { ...(cfg.headers ?? {}), ...((init.headers as Record<string, string> | undefined) ?? {}) };
@@ -64,8 +66,8 @@ export function createFishSpeechProvider(cfg: FishSpeechConfig, deps: { fetch: t
       if (!Array.isArray(body?.reference_ids)) throw new SynthesisError('decode-failed', `${what}: the reply lists no reference_ids — ${notFishSpeech}`);
       return body.reference_ids.filter((id): id is string => typeof id === 'string' && id !== '').map((id) => ({ id, label: id, locale: MULTILINGUAL }));
     },
-    async checkConnection(): Promise<void> {
-      const response = await call('/v1/health', {});
+    async checkConnection(signal?: AbortSignal): Promise<void> {
+      const response = await call('/v1/health', { signal });
       if (!response.ok) throw statusError('Fish Speech health', response.status);
     },
     async synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {

@@ -122,3 +122,18 @@ it('uses original coordinates for an omitted selection, jumps and an all-note do
   expect(manager.active).toBe(false);
   patch.dispose();
 });
+
+it('keeps the ordinary paragraph after a note following a mixed-case stylesheet link (#375)', () => {
+  const doc = new DOMParser().parseFromString(
+    '<html><head/><body><link rel="StyleSheet" href="base.css"/><p role="doc-footnote">Note.</p><p>Prose.</p></body></html>',
+    'application/xhtml+xml',
+  );
+  for (const el of Array.from(doc.getElementsByTagName('*'))) {
+    Object.defineProperties(el, { firstElementChild: { value: el.firstChild }, nextElementSibling: { value: el.nextSibling } });
+  }
+  Object.defineProperty(doc, 'querySelectorAll', { value: () => [doc.getElementsByTagName('p')[0]] });
+  const section = { document: doc, canonical: '/chapter.xhtml', cfiBase: '/6/2' };
+  const paths = epubNotePaths({ spine: { spineItems: [section], get: () => undefined }, path: { relative: p => p } });
+  // Zotero's worker removes the stylesheet before numbering the paragraphs.
+  expect([...paths.notes]).toEqual(['/6/2!/4/2']);
+});

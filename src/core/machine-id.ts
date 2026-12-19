@@ -10,8 +10,8 @@ import { PREF_PREFIX, type PrefsBackend } from './settings';
  * DEFAULTS, and an identity inside it would be hijacked by restoring
  * another machine's backup — machine B would silently start writing
  * machine A's file. So it is an undeclared pref, written on first use,
- * and it never travels. The default is the hostname (the caller supplies
- * it; core code has no reach to it), which the user can rename in the
+ * and it never travels. The default is the hostname plus a per-installation
+ * suffix (#338), which the user can rename in the
  * pane — a Windows `DESKTOP-4F2K9J` reflects nothing.
  */
 
@@ -36,7 +36,7 @@ export function sanitizeMachineId(raw: string): string {
 
 /**
  * This computer's id: the stored one, or the sanitized default persisted
- * on first use ('computer' when even that yields nothing). A stored value
+ * on first use ('computer' as the stem when that yields nothing). A stored value
  * that no longer sanitizes to itself — a hand-edited prefs.js — is
  * repaired in place.
  */
@@ -55,7 +55,11 @@ export function machineId(prefs: PrefsBackend, defaultName: () => string): strin
   } catch {
     name = '';
   }
-  const id = sanitizeMachineId(name) || 'computer';
+  // Reserve room before truncating. Even identical hostnames, and names
+  // with no ASCII characters, need separate server backups.
+  const suffix = Array.from(crypto.getRandomValues(new Uint8Array(6)), byte => byte.toString(16).padStart(2, '0')).join('');
+  const stem = sanitizeMachineId(name).slice(0, MACHINE_ID_MAX_CHARS - suffix.length - 1) || 'computer';
+  const id = stem + '-' + suffix;
   prefs.set(MACHINE_ID_PREF, id);
   return id;
 }

@@ -1,0 +1,89 @@
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULTS } from '../../../src/core/settings';
+import { createProvider } from '../../../src/core/providers/factory';
+import { createSpeechifyProvider, SerialQueue } from '../../../src/core/providers/speechify';
+import { collectCatalog } from '../../../src/read-aloud/catalog';
+import { createRemoteInterface } from '../../../src/read-aloud/remote-interface';
+import { testConnection } from '../../../src/ui/prefs-pane';
+
+const deps = (fetch: typeof globalThis.fetch) => ({ fetch, newRequestId: () => '', getWebSocket: () => WebSocket });
+
+it.each(['fishspeech', 'local'] as const)('reports short and long %s rate limits without another request (#311)', async id => {
+  const fetch = vi.fn(async () => new Response(null, { status: 429 }));
+  const provider = createProvider(id, DEFAULTS, deps(fetch));
+  const iface = createRemoteInterface({ getProvider: () => provider, listCatalog: async () => [], cacheVersion: () => '1' });
+  for (const text of ['Hello!', 'Longer sentence.']) {
+    expect(await iface.getAudio({ text }, { id: id + '::sam' })).toMatchObject({ audio: null, error: 'quota-exceeded' });
+  }
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+const compatible = { ...DEFAULTS, compatible: { ...DEFAULTS.compatible, baseURL: 'https://example.invalid' } };
+it.each([204, 200, 201])('requires a nonempty speech probe with HTTP %s (#312)', async status => {
+  const provider = createProvider('compatible', compatible, deps(async url => String(url).endsWith('speech')
+    ? new Response(status === 201 ? new Blob(['audio']) : null, { status })
+    : new Response(null, { status: 404 })));
+  expect((await testConnection(provider, { probeSynthesis: true })).ok).toBe(status === 201);
+});
+
+it('keeps a lost response body distinct from a complete unsupported list (#372)', async () => {
+  const provider = createProvider('compatible', compatible, deps(async () => new Response(
+    new ReadableStream({ start(c) { c.error(new TypeError('connection lost')); } }),
+  )));
+  const [entry] = await collectCatalog(['compatible'], () => provider);
+  expect(entry.failure?.reason).toBe('unreachable');
+  expect(entry.voices).toEqual([]);
+});
+
+describe('connection check deadlines', () => {
+  const controller = () => new AbortController();
+  it.each(['GET', 'POST'])('releases the Speechify queue after a stalled %s (#316)', async held => {
+    const queue = new SerialQueue();
+    let stalled: AbortSignal | undefined;
+    const provider = () => createSpeechifyProvider({ apiKey: 'fixture' }, {
+      queue, fetch: async (_, init) => {
+        if (!stalled && (init?.method ?? 'GET') === held) {
+          stalled = init?.signal ?? undefined;
+          return new Promise((_, reject) => stalled?.addEventListener('abort', () => reject(new Error('aborted'))));
+        }
+        return Response.json({ voices: [{ id: 'sam', locale: 'en-US' }] });
+      },
+    });
+    const options = { timeoutMs: 25, probeSynthesis: true, newAbortController: controller };
+    expect((await testConnection(provider(), options)).ok).toBe(false);
+    expect(stalled?.aborted).toBe(true);
+    const [result] = await collectCatalog(['speechify'], provider, undefined, { timeoutMs: 100 });
+    expect(result.voices).toHaveLength(1);
+  });
+
+  it.each(['fish', 'speechify'] as const)('stops %s probes during Retry-After (#368)', async id => {
+    vi.useFakeTimers();
+    try {
+      let posts = 0;
+      const provider = createProvider(id, {
+        ...DEFAULTS, fish: { ...DEFAULTS.fish, apiKey: 'fixture', includeOfficial: false }, speechify: { ...DEFAULTS.speechify, apiKey: 'fixture' },
+      }, deps(async (_, init) => {
+        if (init?.method !== 'POST') return Response.json({ voices: [{ id: 'sam', locale: 'en-US' }] });
+        posts++;
+        await new Promise(resolve => setTimeout(resolve, 400));
+        return new Response('', { status: 429, headers: { 'Retry-After': '5' } });
+      }));
+      const options = { synthesisVoice: id === 'fish' ? 'mul/default' : 'en-US/sam', newAbortController: controller };
+      const check = testConnection(provider, options);
+      await vi.advanceTimersByTimeAsync(17_000);
+      expect((await check).ok).toBe(false);
+      expect(posts).toBe(3);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+it('releases an aborted queue slot even for a transport that never settles (#316)', async () => {
+  const queue = new SerialQueue();
+  let calls = 0;
+  const provider = createSpeechifyProvider({ apiKey: 'fixture' }, {
+    queue, fetch: async () => ++calls === 1 ? new Promise<Response>(() => {}) : Response.json({ voices: [{ id: 'sam' }] }),
+  });
+  expect((await testConnection(provider, { timeoutMs: 10 })).ok).toBe(false);
+  const [entry] = await collectCatalog(['speechify'], () => provider, undefined, { timeoutMs: 100 });
+  expect(entry.voices).toHaveLength(1);
+});

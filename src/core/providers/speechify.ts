@@ -72,7 +72,15 @@ export class SerialQueue {
   run<T>(task: () => Promise<T>, signal?: AbortSignal): Promise<T> {
     const turn = this.tail.then(() => {
       if (signal?.aborted) throw new SynthesisError('unknown', 'aborted while waiting for the queue');
-      return task();
+      // An expired check may still be waiting for Retry-After or for fetch
+      // to acknowledge cancellation. Neither can hold the next request.
+      if (!signal?.addEventListener) return task();
+      let cancel: () => void;
+      const aborted = new Promise<never>((_, reject) => {
+        cancel = () => reject(new SynthesisError('network', 'Speechify request cancelled'));
+        signal.addEventListener('abort', cancel, { once: true });
+      });
+      return Promise.race([task(), aborted]).finally(() => signal.removeEventListener?.('abort', cancel));
     });
     this.tail = turn.catch(() => undefined);
     return turn;
@@ -250,6 +258,7 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
       let waits = 0;
       let retried = '';
       for (;;) {
+        if (signal?.aborted) throw new SynthesisError('network', 'Speechify request cancelled');
         const response = await request(path, init, what);
         if (response.ok) {
           const waited = waits ? ` after ${waits} rate-limit wait${waits === 1 ? '' : 's'}` : '';
@@ -370,8 +379,8 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
     },
 
     /** Two letters on the voice's own route, discarded: proves the account can spend and the model answers. */
-    async checkSynthesis(voice: string): Promise<void> {
-      await speak('Hi', voice);
+    async checkSynthesis(voice: string, signal?: AbortSignal): Promise<void> {
+      await speak('Hi', voice, signal);
     },
 
     synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {

@@ -45,3 +45,8 @@ and the fixture reading position. Restore them and remove the fixture.
    switch removes `Detail.` from the published list. Always retain
    `Keep 1a in the main text.`, whose link leads to an ordinary paragraph.
    Restore both switches and remove the fixture.
+
+### Regression check (issue #375)
+
+Use a mixed-case stylesheet link before a marked Footnote and a paragraph of
+ordinary prose. Skipping the note must preserve that paragraph.

@@ -159,6 +159,8 @@ export type ListingState = 'loading' | 'ready' | 'failed';
 
 /** A view of the catalog while independent listings are arriving. Absent sources are disabled. */
 export interface VoiceCatalogSnapshot {
+  /** When the filter has no match yet, these sources still prevent fallback. */
+  unresolvedFavorites?: readonly CatalogSource[];
   offered: readonly CatalogVoice[];
   published: readonly CatalogVoice[];
   sources: Readonly<Partial<Record<CatalogSource, ListingState>>>;

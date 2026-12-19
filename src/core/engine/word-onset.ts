@@ -1,6 +1,6 @@
 /**
  * Where a resume after a long pause starts: Read Aloud's own word-onset
- * search, copied unchanged from Zotero 10.0.3 (ADR 0006, parity checklist
+ * search, based on Zotero 10.0.3 (ADR 0006, parity checklist
  * item 11 of issue #133). A pause of 5 s or more resumes one word back, of
  * 20 s or more two, for voices whose locale starts with `en`.
  *
@@ -8,9 +8,9 @@
  * as bundled in Zotero 10.0.3's `resource/reader/reader.js` (39821-39894).
  * Copyright © Corporation for Digital Scholarship, Vienna, Virginia, USA
  * (https://www.zotero.org), licensed under the GNU Affero General Public
- * License version 3 — the license of this plugin too. Only the type
- * annotations are added; test/core/engine/word-onset.test.ts proves the
- * answers identical to the bundle's own.
+ * License version 3 — the license of this plugin too. The default keeps
+ * the bundle's behavior for comparison. The Engine counts each continuous
+ * silence only once when searching for multiple words (#399).
  */
 
 import type { PcmBuffer } from './time-stretch';
@@ -23,7 +23,7 @@ import type { PcmBuffer } from './time-stretch';
  * the onset of the next word (where energy rises again).
  * Falls back to the original position when no clear boundary is found.
  */
-export function findWordOnset(buffer: PcmBuffer, position: number, wordBoundaries = 1): number {
+export function findWordOnset(buffer: PcmBuffer, position: number, wordBoundaries = 1, mode: 'reference' | 'distinct' = 'reference'): number {
   let sampleRate = buffer.sampleRate;
   let data = buffer.getChannelData(0);
   let posSample = Math.round(position * sampleRate);
@@ -77,6 +77,9 @@ export function findWordOnset(buffer: PcmBuffer, position: number, wordBoundarie
           break;
         }
         // Continue searching backward from before this silence
+        if (mode === 'distinct') {
+          while (w > 0 && energies[w - 1] < threshold) w--;
+        }
         silenceEnd = -1;
         silenceStart = -1;
       }

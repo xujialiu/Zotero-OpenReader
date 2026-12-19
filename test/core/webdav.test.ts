@@ -65,6 +65,34 @@ describe('basicAuthHeader', () => {
 });
 
 describe('check', () => {
+  it.each(['/another/', 'https://another.invalid/zotero-tts/', '/zotero-tts%2f', '/Zotero-TTS/'])(
+    'rejects a collection that describes a different folder: %s (#329)', async href => {
+      const dav = client(async () => new Response(folderXML.replace('/zotero-tts/', href), { status: 207 }));
+      await expect(dav.check({ create: true })).rejects.toThrow(/WebDAV folder/);
+    });
+  it('accepts the equivalent DAV path while preserving escapes in requests (#329)', async () => {
+    const dav = client(async () => new Response(folderXML.replace('/zotero-tts/', '/Caf%c3%a9/%7ereader'), { status: 207 }),
+      { url: 'https://dav.example.com/Café/~reader/' });
+    await expect(dav.check()).resolves.toBeUndefined();
+  });
+  it('keeps the query on every resource and omits fragments (#328)', async () => {
+    const fetchImpl = vi.fn().mockResolvedValueOnce(status(207)).mockResolvedValueOnce(status(404))
+      .mockResolvedValueOnce(status(409)).mockResolvedValueOnce(status(201)).mockResolvedValueOnce(status(204));
+    const dav = client(fetchImpl, { url: cfg.url + '?tenant=study%2b&flag=#group' });
+    await dav.check();
+    await expect(dav.download('old.json')).rejects.toMatchObject({ kind: 'not-found' });
+    await dav.upload('my #file.json', '{}');
+    const folder = cfg.url + '/';
+    expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual(
+      ['', 'old.json', 'my%20%23file.json', '', 'my%20%23file.json'].map(name => folder + name + '?tenant=study%2b&flag='));
+  });
+  it('does not start MKCOL after the operation expired during PUT (#314)', async () => {
+    let current = true;
+    const send = vi.fn(async () => { current = false; return status(409); });
+    const dav = createWebDAVClient(cfg, { fetch: send, isCurrent: () => current });
+    await expect(dav.upload('a.json', '{}')).rejects.toThrow();
+    expect(send).toHaveBeenCalledOnce();
+  });
   it.each([200, 207])('rejects an HTML reply with HTTP %s for both checks and restore listing', async code => {
     const dav = client(async () => new Response('<html>Welcome</html>', { status: code }));
     await expect(dav.check()).rejects.toThrow(/WebDAV/);

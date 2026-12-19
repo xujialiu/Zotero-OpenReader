@@ -20,7 +20,7 @@ import {
   type SettingsSyncApplied,
   type SettingsSyncDeps,
 } from '../../src/core/settings-sync-transport';
-import { WebDAVError } from '../../src/core/webdav';
+import { createWebDAVClient, WebDAVError } from '../../src/core/webdav';
 
 const defaults = flattenSettings(DEFAULTS);
 const item = (over: Partial<SharedItem> & Pick<SharedItem, 'key' | 'value'>): SharedItem => ({ ts: 500, by: 'laptop', ...over });
@@ -168,6 +168,49 @@ function harness(opts: { values?: Record<string, SettingValue>; state?: SyncStat
 }
 
 describe('createSettingsSyncTransport', () => {
+  it('expires the sync client before MKCOL on a late 409 (#406)', async () => {
+    let release!: (reply: Response) => void;
+    const methods: string[] = [];
+    const h = harness({ values: { 'readAloud.volume': 25 }, over: {
+      client: isCurrent => createWebDAVClient({ url: 'https://dav.example/', username: '', password: '' }, {
+        isCurrent,
+        fetch: async (_, init) => {
+          methods.push(init!.method!);
+          if (methods.length === 1) return new Response(null, { status: 404 });
+          if (methods.length === 2) return new Promise<Response>(resolve => { release = resolve; });
+          return new Response(null, { status: 201 });
+        },
+      }),
+    } });
+    const running = h.transport.flush('startup');
+    await settle();
+    h.transport.disabled();
+    release(new Response(null, { status: 409 }));
+    await running;
+    expect(methods).toEqual(['GET', 'PUT']);
+  });
+
+  it.each(['new region', 'same region'])('protects a later manual Enable from an old failed check: %s (#322)', async variant => {
+    let finish!: (reply: { ok: boolean; message: string }) => void;
+    const pending = new Promise<{ ok: boolean; message: string }>(resolve => { finish = resolve; });
+    const h = harness({
+      remote: file(item({ key: 'azure.enabled', value: true }), item({ key: 'azure.region', value: 'westus' })),
+      over: { checkProvider: () => pending },
+    });
+    const sync = h.transport.flush('startup');
+    await settle();
+    expect(h.store['azure.enabled']).toBe(true);
+    h.userSets('azure.enabled', false);
+    if (variant === 'new region') h.userSets('azure.region', 'eastus');
+    h.userSets('azure.enabled', true);
+    const enabledAt = h.state().stamps['azure.enabled'];
+    finish({ ok: false, message: 'earlier failure' });
+    await sync;
+    expect(h.store['azure.enabled']).toBe(true);
+    expect(h.state().stamps['azure.enabled']).toBe(enabledAt);
+    expect(h.state().held.azure).toBeUndefined();
+  });
+
   it('syncs an edit automatically after the server becomes available inside the retry window', async () => {
     const h = harness({ remote: new Error('offline') });
     await h.transport.flush('startup');

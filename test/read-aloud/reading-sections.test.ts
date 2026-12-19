@@ -2,6 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { readingSections, sectionAt } from '../../src/read-aloud/reading-sections';
 const segments = [1, 3, 4, 7, 9].map(n => ({ text: 'Sentence', position: { start: [n, 0, 0], end: [n, 0, 8] } }));
 describe('reading sections', () => {
+  it('ignores a reversed ref without text when checking the remaining section order (#401)', () => {
+    const outline = [1, 3, 2, 7, 9].map(n => ({ title: String(n), ref: [n] }));
+    expect(readingSections(outline, segments)).toEqual([
+      { title: '1', start: 0, end: 1 }, { title: '7', start: 3, end: 4 }, { title: '9', start: 4, end: 5 },
+    ]);
+  });
+  it('refuses a shared start on a different branch even if it is deeper (#401)', () => {
+    expect(readingSections([
+      { title: 'A', ref: [1] },
+      { title: 'Missing', children: [{ title: 'B', ref: [1] }] },
+      { title: 'C', ref: [4] },
+    ], segments)).toEqual([]);
+  });
   it('ends introductions at their first child and excludes material before the first heading', () => {
     const outline = [{ title: 'Part I', ref: [3], children: [{ title: 'Chapter 1', ref: [4] }] }, { title: 'Part II', ref: [7] }];
     const sections = readingSections(outline, segments);

@@ -52,3 +52,9 @@ Items 1.9, 2.1, 2.2 and 2.7 of the checklist, under their original numbers.
    commits: memory `speed`, every `reader.readAloudVoices.<lang>.speed`,
    the status line's `N×` — and back, byte-identical after the round
    trip.
+
+### Regression check (issues #336, #362, #365)
+
+Keep a list open through a reload. Old rows must not send samples to a
+changed server. A listing error names the Provider. Re-enabling Global speed
+must show the effective speed.

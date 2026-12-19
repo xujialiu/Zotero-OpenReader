@@ -89,3 +89,27 @@ describe('selection start at a shared sentence boundary (#105)', () => {
     expect(proto._findReadAloudStartIndex).toBe(native);
   });
 });
+
+it('resumes at a paused secondary selection once, keeping native pause and primary handling (#342)', () => {
+  const selection = { start: at(134), end: at(138) };
+  const secondary = { getSelectionPosition: () => selection, clearSelection: vi.fn() };
+  const primary = { hasReadAloudTarget: false };
+  const ir = {
+    _readAloudManager: { active: true, paused: true, segments },
+    _activePrimaryView: primary, _activeSecondaryView: secondary, _lastView: secondary as unknown,
+    startReadAloudAtPosition: vi.fn(), toggleReadAloudPaused: vi.fn(),
+  };
+  const patch = createSelectionStart({ error: e => { throw e; } });
+  const reader = { _internalReader: ir };
+  patch.togglePaused(reader);
+  expect(ir.startReadAloudAtPosition).toHaveBeenCalledWith(selection);
+  expect(secondary.clearSelection).toHaveBeenCalledOnce();
+  expect(ir.toggleReadAloudPaused).not.toHaveBeenCalled();
+  ir._readAloudManager.paused = false;
+  patch.togglePaused(reader);
+  ir._lastView = primary;
+  ir._readAloudManager.paused = true;
+  patch.togglePaused(reader);
+  expect(ir.toggleReadAloudPaused).toHaveBeenCalledTimes(2);
+  expect(ir.startReadAloudAtPosition).toHaveBeenCalledOnce();
+});

@@ -19,6 +19,8 @@ import type { SystemRequestBody, SystemResponse } from './protocol';
 
 export interface SpeechBackend {
   /** Whose engines answer: names the platform in messages and the diagnostics. */
+  /** Changes on stop, including while a caller is still allocating its WAV path. */
+  readonly generation?: number;
   readonly platform: 'win' | 'mac';
   /**
    * Whether `speak` answers with word marks. Without them the provider

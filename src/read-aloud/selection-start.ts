@@ -52,6 +52,24 @@ export function createSelectionStart(deps: ProtoPatchDeps & { waiveXrays?<T>(val
   }
   return {
     attach,
+    togglePaused(reader: any): void {
+      const ir = waive(reader?._internalReader);
+      const manager = ir?._readAloudManager;
+      // Native resume checks only the primary pane (reader.js 83955).
+      // Use the normal active Jump for a selection in the last used secondary pane.
+      if (manager?.active && manager.paused && manager.segments && typeof ir.startReadAloudAtPosition === 'function') {
+        const view = ir._activeSecondaryView;
+        if (view && view === ir._lastView) {
+          const position = view.getSelectionPosition?.();
+          if (position) {
+            view.clearSelection?.();
+            ir.startReadAloudAtPosition(position);
+            return;
+          }
+        }
+      }
+      ir?.toggleReadAloudPaused?.();
+    },
     inspect(reader: any) {
       const ir = waive(reader?._internalReader);
       if (!ir) return null;

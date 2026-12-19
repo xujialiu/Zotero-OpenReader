@@ -43,6 +43,7 @@ import type { SharedItem } from './xujialiu-positions-file';
 export interface DocumentPositionsDeps {
   /** The Document Id of an attachment, from its file; null when it is not an EPUB or cannot be named. Reads the file, so it is async. */
   identify(lib: number, key: string): Promise<string | null>;
+  nativeStamp?(lib: number, key: string): number | undefined;
   saveDocument(row: DocumentRow): void;
   saveSharedPosition(item: SharedItem): void;
   /** This machine's Device Name for the stamp: the machine id. */
@@ -68,6 +69,8 @@ export interface DocumentPositions {
   load(loaded: { documents: DocumentRow[]; positions: SharedItem[] }): void;
   /** Name an attachment now — its reader opened, or a resume is about to pull: recheck the file on open, sharing an in-flight identification with captures and resume. */
   name(lib: number, key: string, recheck?: boolean): Promise<string | null>;
+  checking(lib: number, key: string): boolean;
+  retiredThrough(lib: number, key: string): number | undefined;
   /** The sampler recorded a new sentence: the shared half, stamped and written, once the attachment's id is known. */
   recorded(lib: number, key: string, capture: SharedCapture, at: number): void;
   /** A native row's place, derived when its reader opened: written at the row's own time, only for a named attachment and only when newer than the item held now; true when written. */
@@ -90,6 +93,8 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
   const byId = new Map<string, SharedItem>();
   /** Which attachments hold each document: one book can be two attachments (spec's default; two rows adopt one item). */
   const holders = new Map<string, Set<string>>();
+  // Keep the previous binding only for comparison after a failed recheck.
+  const priorBindings = new Map<string, DocumentRow>();
   const verified = new Set<string>();
   const identifying = new Map<string, Promise<string | null>>();
   const unnamed = new Set<string>();
@@ -125,7 +130,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
   /** Reuse only an identity checked in this session. A reader open requests a fresh check. */
   function ensureId(lib: number, key: string, recheck = false): Promise<string | null> {
     const k = keyOf(lib, key);
-    const known = byAttachment.get(k);
+    const known = byAttachment.get(k) ?? priorBindings.get(k);
     const running = identifying.get(k);
     if (running) return running;
     if (!recheck && verified.has(k) && known) return Promise.resolve(known.documentId);
@@ -134,7 +139,9 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     // the previous binding. Its shared item remains in byId for that edition.
     verified.delete(k);
     unnamed.delete(k);
+    const previousStamp = deps.nativeStamp?.(lib, key);
     if (known) {
+      priorBindings.set(k, known);
       byAttachment.delete(k);
       holders.get(known.documentId)?.delete(k);
     }
@@ -147,7 +154,14 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       }
       if (id) {
         verified.add(k);
+        priorBindings.delete(k);
         const row: DocumentRow = known?.documentId === id ? known : { lib, key, documentId: id, publicationId: null, identifiedAt: deps.now() };
+        if (known && known.documentId !== id) {
+          // A capture made during the check belongs to the new book.
+          // Remember only the old row, even after a restart or a new GET.
+          const cutoff = Math.max(known.retiredThrough ?? -Infinity, previousStamp ?? -Infinity);
+          if (Number.isFinite(cutoff)) row.retiredThrough = cutoff;
+        }
         remember(row);
         try {
           if (row !== known) deps.saveDocument(row);
@@ -194,6 +208,11 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       for (const item of loaded.positions) byId.set(item.id, item);
     },
     name: ensureId,
+    checking: (lib, key) => identifying.has(keyOf(lib, key)),
+    retiredThrough: (lib, key) => {
+      const k = keyOf(lib, key);
+      return (byAttachment.get(k) ?? priorBindings.get(k))?.retiredThrough;
+    },
     recorded: (lib, key, capture, at) => {
       const k = keyOf(lib, key);
       const known = byAttachment.get(k);
@@ -207,7 +226,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     },
     derived: (lib, key, capture, at) => {
       const known = byAttachment.get(keyOf(lib, key));
-      if (!known) return false;
+      if (!known || at <= (known.retiredThrough ?? -Infinity)) return false;
       const held = byId.get(known.documentId);
       if (held && held.stamp.at >= at) return false;
       write(known.documentId, capture, at);

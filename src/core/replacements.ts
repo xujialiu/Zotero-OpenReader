@@ -26,7 +26,7 @@ export interface DocumentReplacements {
   ts: number;
 }
 
-export type ReplacementProblem = { reason: 'empty' | 'syntax' | 'empty-match' | 'too-long'; detail?: string };
+export type ReplacementProblem = { reason: 'empty' | 'syntax' | 'empty-match' | 'too-long' | 'check'; detail?: string };
 
 /** One replaced piece of a Segment: document code units [from, to) read as `text`, made by row `row`. */
 export interface ReplacedSpan {
@@ -60,8 +60,10 @@ export const MAX_REPLACEMENT_FIELD = 4000;
 const NO_SPACE = 'ーｰﾞﾟ\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}';
 const NO_SPACE_CHAR = new RegExp(`^[${NO_SPACE}]$`, 'u');
 const LETTER_CHAR = /^[\p{L}\p{N}\p{M}]$/u;
-/** A letter, digit or mark of a script that separates its words with spaces. */
-const WORD = `(?:(?![${NO_SPACE}])[\\p{L}\\p{N}\\p{M}])`;
+// Inherited marks belong to their base. Keep Latin combining sequences intact.
+const ATTACHED_MARK = '[\\u3099\\u309a\\p{Variation_Selector}]';
+const NO_SPACE_END = new RegExp(`[${NO_SPACE}]${ATTACHED_MARK}$`, 'u');
+const WORD = `(?:(?![${NO_SPACE}]|(?<=[${NO_SPACE}])${ATTACHED_MARK})[\\p{L}\\p{N}\\p{M}])`;
 const JOINER = '[\\-/_]';
 const LEFT_EDGE = `(?<!${WORD})(?<!${WORD}${JOINER})`;
 const RIGHT_EDGE = `(?!${WORD})(?!${JOINER}${WORD})`;
@@ -80,7 +82,7 @@ function source(row: Replacement, edges = true): string {
   if (!edges) return body;
   const chars = Array.from(row.text);
   const first = chars[0] ?? '', last = chars[chars.length - 1] ?? '';
-  return (isWordChar(first) ? LEFT_EDGE : '') + body + (isWordChar(last) ? RIGHT_EDGE : '');
+  return (isWordChar(first) ? LEFT_EDGE : '') + body + (isWordChar(last) && !NO_SPACE_END.test(row.text) ? RIGHT_EDGE : '');
 }
 
 function compile(row: Replacement, global = true): RegExp | null {
@@ -95,17 +97,15 @@ function oversized(row: Replacement): boolean {
   return row.text.length > MAX_REPLACEMENT_FIELD || row.readAs.length > MAX_REPLACEMENT_FIELD;
 }
 
-/** Why a row cannot be saved, or null. Duplicates are the list's check (sameReplacement). */
+/** Field and syntax checks only. Even matching the empty string belongs in the worker. */
 export function validateReplacement(row: Replacement): ReplacementProblem | null {
   if (oversized(row)) return { reason: 'too-long' };
   if (!row.text.trim()) return { reason: 'empty' };
-  let pattern: RegExp;
   try {
-    pattern = new RegExp(source(row, false), flags(row, false));
+    new RegExp(source(row, false), flags(row, false));
   } catch (e) {
     return { reason: 'syntax', detail: e instanceof Error ? e.message : String(e) };
   }
-  if (row.mode === 'regex' && pattern.exec('') !== null) return { reason: 'empty-match' };
   return null;
 }
 
@@ -239,7 +239,8 @@ export function findReplacements(
     if (oversized(row)) continue;
     if (row.mode === 'regex') options.onRow?.(k);
     const pattern = compile(row);
-    if (!pattern) continue;
+    // A restored list can bypass the dialog. Check it under the same worker deadline.
+    if (!pattern || (row.mode === 'regex' && pattern.test(''))) continue;
     let match: RegExpExecArray | null;
     while (pattern.lastIndex <= text.length && (match = pattern.exec(text)) !== null) {
       const from = match.index, to = from + match[0].length;

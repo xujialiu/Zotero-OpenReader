@@ -84,9 +84,9 @@ spaces, `-` and `_` only.
   stops with *Unable to connect to the Read Aloud service* and a *Retry*
   link, and a document opened while it is busy may show none of its
   voices for that opening. Compile (above), or give it a faster GPU.
-- *The sample button* in the voice browser waits 15 seconds for the
-  server; a sample that arrives later is kept, and the next click on the
-  same voice plays it at once.
+- *The sample button* in the voice browser waits up to 15 seconds for
+  audio. If it times out, clicking the same voice again sends a new
+  request to your server.
 - *"Cannot reach Fish Speech at …"*: the server is down or at another
   address; the line names the one the plugin tried.
 - *A name the server does not have* is spoken in a default voice rather

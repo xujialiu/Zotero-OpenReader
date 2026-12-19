@@ -57,3 +57,9 @@ Only unit tests cover the rest: a run in flight at `stop()` that then
 succeeds starting nothing (`test/core/settings-autoupload.test.ts`), and
 a run the settings sync had queued behind the shutdown's push never
 starting (`test/core/settings-sync-transport.test.ts`).
+
+### Regression check (issue #343)
+
+Hold both Position GETs beyond the shutdown deadline. Release after store
+closure. No additional PUT or trailing GET may start. Use a virtual clock
+and a request recorder.

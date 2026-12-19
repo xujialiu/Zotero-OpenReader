@@ -88,3 +88,9 @@ Items 1.8, 1.17 and 1.18 of the checklist, under their original numbers.
     finish without launching say after the stop, and the next generation
     can discover voices. In disposable Zotero, confirm a local System
     voice can be listed and used after an in-place plugin restart.
+
+### Regression check (issues #324, #369)
+
+Record native voice choices privately. Enable System, then disable it.
+Native IDs must remain unchanged. Delay the temporary path in a host test
+and stop the backend. Expect no late helper launch.

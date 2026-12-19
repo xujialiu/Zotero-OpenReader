@@ -36,6 +36,7 @@ export interface ReplacementsDialogResult {
 export interface ReplacementsDialogDeps {
   /** chrome:// address of the two windows' folder, ending in `/`. */
   base: string;
+  validateRegex(row: Replacement): Promise<ReplacementProblem | null> | null;
   launchURL(url: string): void;
   log(e: unknown): void;
 }
@@ -55,6 +56,7 @@ export function matchLabel(row: Replacement): string {
 
 const PROBLEMS: Record<Exclude<ReplacementProblem['reason'], 'syntax'>, () => string> = {
   empty: () => t('ztts-replacement-error-empty'),
+  check: () => t('ztts-replacement-error-check'),
   'too-long': () => t('ztts-replacement-error-length', { limit: MAX_REPLACEMENT_FIELD }),
   'empty-match': () => t('ztts-replacement-error-empty-match'),
 };
@@ -151,9 +153,11 @@ function initMain(win: any, model: ReplacementsModel, deps: ReplacementsDialogDe
 
   const selected = (): number[] => {
     const set = tree?.selection?.selected;
-    return set ? [...set].sort((a: number, b: number) => a - b) : [];
+    const count = model.rows().length;
+    return set ? [...set].filter(index => index >= 0 && index < count).sort((a: number, b: number) => a - b) : [];
   };
   const refresh = (select?: number) => {
+    if (select === -1) tree?.selection.clearSelection();
     tree?.invalidate();
     if (select !== undefined && select >= 0) tree?.selection.select(select);
     updateButtons();
@@ -166,6 +170,7 @@ function initMain(win: any, model: ReplacementsModel, deps: ReplacementsDialogDe
 
   const editRow = (index: number | null) => {
     const current = index === null ? null : model.rows()[index];
+    if (index !== null && !current) return;
     const draft = openRowDialog(win, deps, model, {
       row: current?.row ?? { text: input.prefill?.trim() ?? '', readAs: '', mode: 'exact', matchCase: true },
       scope: current?.scope ?? model.mode,
@@ -272,7 +277,7 @@ function openRowDialog(parent: any, deps: ReplacementsDialogDeps, model: Replace
   const io = {
     init: (win: any) => {
       try {
-        initRow(win, model, draft, (accepted) => { result = accepted; });
+        initRow(win, model, draft, deps, (accepted) => { result = accepted; });
       } catch (e) {
         deps.log(e);
       }
@@ -282,7 +287,8 @@ function openRowDialog(parent: any, deps: ReplacementsDialogDeps, model: Replace
   return result;
 }
 
-function initRow(win: any, model: ReplacementsModel, draft: RowDraft, accept: (result: { row: Replacement; scope: ReplacementScope }) => void): void {
+function initRow(win: any, model: ReplacementsModel, draft: RowDraft, deps: ReplacementsDialogDeps,
+  accept: (result: { row: Replacement; scope: ReplacementScope }) => void): void {
   const doc = win.document;
   const $ = (id: string) => doc.getElementById(id);
   const text = $('ztts-replacement-text'), readAs = $('ztts-replacement-read-as');
@@ -321,8 +327,9 @@ function initRow(win: any, model: ReplacementsModel, draft: RowDraft, accept: (r
     error.hidden = !message;
     error.textContent = message ?? '';
   };
+  let checking = false;
   for (const field of [text, readAs]) field.addEventListener('input', () => show(null));
-  mode.addEventListener('command', () => show(null));
+  for (const field of [mode, matchCase, scope]) field.addEventListener('command', () => show(null));
   doc.addEventListener('dialogaccept', (event: Event) => {
     const message = problem();
     if (message) {
@@ -330,7 +337,31 @@ function initRow(win: any, model: ReplacementsModel, draft: RowDraft, accept: (r
       event.preventDefault();
       return;
     }
-    accept(current());
+    const candidate = current();
+    if (candidate.row.mode === 'regex') {
+      if (checking) { event.preventDefault(); return; }
+      const pending = deps.validateRegex(candidate.row);
+      if (pending) {
+        event.preventDefault();
+        checking = true;
+        void pending.then(invalid => {
+          checking = false;
+          if (win.closed || JSON.stringify(current()) !== JSON.stringify(candidate)) return;
+          if (invalid) {
+            show(invalid.reason === 'empty-match' ? PROBLEMS['empty-match']() : PROBLEMS.check());
+            return;
+          }
+          accept(candidate);
+          win.close();
+        }).catch(e => {
+          checking = false;
+          deps.log(e);
+          if (!win.closed) show(PROBLEMS.check());
+        });
+        return;
+      }
+    }
+    accept(candidate);
   });
   text.focus();
   text.select?.();

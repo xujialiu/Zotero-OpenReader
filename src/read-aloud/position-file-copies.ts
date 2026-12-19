@@ -56,10 +56,10 @@ export async function openPositionFile(client: PositionsClient, [name, legacyNam
   ]);
   return {
     copies: legacy ? [current, legacy] : [current],
-    async commit(text: string, hasItems: boolean): Promise<boolean> {
+    async commit(text: string, hasItems: boolean, currentRun: () => boolean): Promise<boolean> {
       const changed = current.text === null ? hasItems : current.text !== text;
       if (changed) await client.upload(name, text);
-      if (migrating) client.markMigrated(legacyName);
+      if (migrating && currentRun()) client.markMigrated(legacyName);
       return changed;
     },
   };

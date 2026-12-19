@@ -70,7 +70,7 @@ export interface SettingsSyncDeps {
   /** The webdav.syncSettings switch, read per sync so the checkbox applies at once. */
   enabled(): boolean;
   /** A client for the settings as they are now; throws WebDAVError('config') for an unusable URL. */
-  client(): SettingsSyncClient;
+  client(isCurrent: () => boolean): SettingsSyncClient;
   /** This machine's settings, every key, as they are now (flattenSettings(loadSettings(prefs))). */
   values(): FlatSettings;
   /** This machine's id (core/machine-id.ts), written as an item's `by`. */
@@ -162,6 +162,9 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
   let pendingChange = false;
   /** The transport's own pref writes: the observer neither stamps nor schedules them. */
   let applying = false;
+  // A manual Disable and successful Enable can restore the exact same
+  // settings while an earlier, failing background check is pending (#322).
+  const edits = new Map<string, number>();
   let pushOnlyRequested = false;
   let syncs = 0;
   let lastTrigger: string | null = null;
@@ -243,6 +246,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     if (applying) return;
     const now = deps.now();
     const section = sectionOf(key);
+    if (isSwitchId(section, providerIds)) edits.set(section, (edits.get(section) ?? 0) + 1);
     try {
       updateState((state) => {
         // Later than the stamp it replaces, whatever this clock says (#205):
@@ -291,13 +295,14 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       return;
     }
     const started = generation;
+    const current = () => started === generation && !stopped && deps.enabled();
     const expired = () => {
-      if (started === generation && deps.enabled() && !stopped) return false;
+      if (current()) return false;
       lastOutcome = 'skipped';
       return true;
     };
     try {
-      const client = deps.client();
+      const client = deps.client(current);
       let remoteText: string | null = null;
       try {
         remoteText = await client.download(SHARED_SETTINGS_FILENAME);
@@ -422,13 +427,16 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
           pendingChecks.delete(section);
           if (on) toCheck.push(section);
         }
-        const outcomes = await Promise.all(toCheck.map(async (id) => ({ id, outcome: await safeCheck(id) })));
+        const outcomes = await Promise.all(toCheck.map(async (id) => ({
+          id, revision: edits.get(id), outcome: await safeCheck(id),
+        })));
         if (expired()) {
           // The settings already adopted still need their local capability check.
-          for (const id of toCheck) pendingChecks.add(id);
+          for (const { id, revision } of outcomes) if (revision === edits.get(id)) pendingChecks.add(id);
           return;
         }
-        for (const { id, outcome } of outcomes) {
+        for (const { id, revision, outcome } of outcomes) {
+          if (revision !== edits.get(id)) continue;
           const enabledKey = `${id}.enabled`;
           if (outcome.ok) {
             state = updateState((s) => {

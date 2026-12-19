@@ -137,3 +137,17 @@ Never click the tutorial link: it opens the system browser.
     global row available. Turn both back on and confirm the initial
     reading returns. Repeat item 8 by toggling the relevant switch.
     Restore the switches, their user-value flags and both lists.
+
+### Regression check (issues #317, #325, #326, #359)
+
+Reverse a rule while a Handoff is preparing, change a span without changing
+speech and edit during a held request across Pause. Only the latest text and
+spans may play. A paused edit must affect the next Play.
+
+### Regression check (issues #339, #366, #367, #373, #380)
+
+Check syntax and empty matches in the editor. Simulate worker expiry with a
+host double and expect a bounded failure. Delete the last row and verify
+Edit and Remove are disabled. Prepopulate a selection over 200 characters.
+Check short refusal behavior against the spoken text and Exact matches
+beside Japanese marks and Han variation selectors.

@@ -27,6 +27,57 @@ function deps(provider = fakeProvider()) {
 
 const voice = { id: encodeVoiceId('compatible', 'alloy') };
 
+describe('speech requested from two readers (#302)', () => {
+  it('joins a pending sentence and maps the shared timing to each document', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const synthesize = vi.fn(async () => {
+      await gate;
+      return { audio: new Blob(['audio']), timestamps: [{ start: 0, end: 1, charStart: 0, charEnd: 6 }] };
+    });
+    const cache = createMemoryCache({ maxBytes: 1024 });
+    const shared = { ...deps(fakeProvider({ synthesize })), pendingAudio: new Map(), cache: () => cache };
+    const first = createRemoteInterface({ ...shared, replacements: () => ({
+      spans: [{ from: 0, to: 3, text: 'Doctor', row: 0 }],
+    }) });
+    const second = createRemoteInterface(shared);
+    const submitted = vi.fn();
+    const source = first.getAudio({ text: 'Dr. Smith' }, voice, { onRequest: submitted });
+    await vi.waitFor(() => expect(synthesize).toHaveBeenCalledOnce());
+    const target = second.getAudio({ text: 'Doctor Smith' }, voice, { onRequest: submitted });
+    const held = second.getAudio({ text: 'Doctor Smith' }, voice, { held: true });
+    release();
+    const [a, b, c] = await Promise.all([source, target, held]);
+    expect(synthesize).toHaveBeenCalledOnce();
+    expect(submitted).toHaveBeenCalledTimes(2);
+    expect(a.timestamps).toEqual([{ start: 0, end: 1, charStart: 0, charEnd: 3 }]);
+    expect(b.timestamps).toEqual([{ start: 0, end: 1, charStart: 0, charEnd: 6 }]);
+    expect(c.audio).toBe(b.audio);
+    await second.getAudio({ text: 'Doctor Smith' }, voice);
+    expect(synthesize).toHaveBeenCalledOnce();
+  });
+
+  it('releases failed requests for retry and separates distinct Models', async () => {
+    let fail!: (reason: Error) => void;
+    const failure = new Promise<never>((_, reject) => { fail = reject; });
+    const synthesize = vi.fn(async () => ({ audio: new Blob(['audio']) }))
+      .mockImplementationOnce(() => failure);
+    const shared = { ...deps(fakeProvider({ synthesize })), pendingAudio: new Map() };
+    const first = createRemoteInterface(shared);
+    const second = createRemoteInterface(shared);
+    const changed = createRemoteInterface({ ...shared, cacheVersion: () => 'another-model' });
+    const segment = { text: 'An ordinary sentence.' };
+    const a = first.getAudio(segment, voice);
+    const b = second.getAudio(segment, voice);
+    expect((await changed.getAudio(segment, voice)).audio).not.toBeNull();
+    fail(new SynthesisError('network', 'offline'));
+    expect((await a).error).toBe('network');
+    expect((await b).error).toBe('network');
+    expect((await second.getAudio(segment, voice)).audio).not.toBeNull();
+    expect(synthesize).toHaveBeenCalledTimes(3);
+  });
+});
+
 it('notifies startup listeners only when a shared cache miss reaches synthesis', async () => {
   let release!: () => void;
   const lookup = new Promise<void>(resolve => { release = resolve; });
@@ -1356,4 +1407,22 @@ describe('speech across a long Segment boundary', () => {
     expect(first.timestamps).toMatchObject([{ charStart: 0, charEnd: 10 }]);
     expect(second.timestamps).toMatchObject([{ charStart: 7, charEnd: 20 }]);
   });
+});
+
+it('skips invisible PDF text before asking a Zotero voice for audio (#319)', async () => {
+  const getAudio = vi.fn(async () => ({ audio: new Blob(['native']) }));
+  const iface = createRemoteInterface({ ...deps(), native: () => ({
+    getAudio, getVoices: vi.fn(), getCreditsRemaining: vi.fn(), resetCredits: vi.fn(),
+  }) });
+  const native = { id: 'zotero-premium' };
+  const text = 'a'.repeat(2000);
+  const invisible = { text, sourcePosition: { rects: Array(400).fill([1, 2, 1, 2]) } };
+  const pause = await iface.getAudio(invisible, native);
+  expect(getAudio).not.toHaveBeenCalled();
+  expect(pause.audio?.type).toBe('audio/wav');
+  expect(pause.timestamps).toBeUndefined();
+  const visible = { text, sourcePosition: { rects: [[1, 2, 3, 4]] } };
+  await iface.getAudio(visible, native);
+  await iface.getAudio('sample', native);
+  expect(getAudio).toHaveBeenCalledTimes(2);
 });

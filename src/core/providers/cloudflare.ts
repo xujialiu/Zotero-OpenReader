@@ -262,6 +262,7 @@ export function createCloudflareProvider(cfg: CloudflareConfig, deps: Cloudflare
     if (response.status >= 500) {
       retried = ` after a retry of HTTP ${response.status}`;
       await (deps.wait ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(RETRY_DELAY_MS);
+      if (signal?.aborted) throw new SynthesisError('network', 'Cloudflare request cancelled');
       response = await post();
     }
     if (!response.ok) throw await refusal(response, what);
@@ -313,8 +314,8 @@ export function createCloudflareProvider(cfg: CloudflareConfig, deps: Cloudflare
     },
 
     /** Two letters on the voice's own route, discarded: proves the account can spend and the model answers audio. */
-    async checkSynthesis(voice: string): Promise<void> {
-      await speak('Hi', voice);
+    async checkSynthesis(voice: string, signal?: AbortSignal): Promise<void> {
+      await speak('Hi', voice, signal);
     },
 
     synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {

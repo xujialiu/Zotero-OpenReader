@@ -224,6 +224,7 @@ export function createDaemon(deps: DaemonDeps): Daemon {
 
   return {
     platform: 'win',
+    get generation() { return generation; },
     wordTimestamps: true,
     send,
     stop: () => {

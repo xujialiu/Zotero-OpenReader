@@ -1,4 +1,4 @@
-import { createSingleFlight } from '../core/single-flight';
+import { positionRuns } from './position-runs';
 import { openPositionFile, type PositionsClient } from './position-file-copies';
 import { mergePositions, parsePositions, POSITIONS_FILENAMES, PositionsFileError, serializePositions } from './position-file';
 import type { PositionEntry } from './read-aloud-position';
@@ -101,7 +101,7 @@ export interface PositionTransportDeps extends LibraryLookup {
   /** The webdav.syncPositions switch, read per sync so the checkbox applies at once. */
   enabled(): boolean;
   /** A client for the settings as they are now; throws WebDAVError('config') for an unusable URL. */
-  client(): PositionsClient;
+  client(isCurrent: () => boolean): PositionsClient;
   /** Every bookmark this machine holds — the sampler's map, store-backed. */
   local(): PositionEntry[];
   /** Offer one remote entry, under this machine's library number, to the sampler and store; true when strictly newer and taken. */
@@ -144,6 +144,8 @@ export interface PositionTransport {
   poke(trigger: string): void;
   /** One awaited sync — shutdown's final push; runs even inside the failure window. */
   flush(trigger: string): Promise<void>;
+  invalidate(): void;
+  stop(): void;
   stats(): PositionTransportStats;
 }
 
@@ -188,7 +190,7 @@ export function createPositionTransport(deps: PositionTransportDeps): PositionTr
   }
 
   /** Never throws: outcome and error land in the stats and the gated report. */
-  async function sync(trigger: string, force: boolean): Promise<void> {
+  async function sync(trigger: string, force: boolean, current: () => boolean): Promise<void> {
     syncs++;
     lastTrigger = trigger;
     lastAt = deps.now();
@@ -200,8 +202,11 @@ export function createPositionTransport(deps: PositionTransportDeps): PositionTr
       lastOutcome = 'skipped';
       return;
     }
+    let adopted = 0;
+    let remapped = 0;
     try {
-      const file = await openPositionFile(deps.client(), POSITIONS_FILENAMES);
+      const file = await openPositionFile(deps.client(current), POSITIONS_FILENAMES);
+      if (!current()) return;
       const entries: PositionEntry[] = [];
       for (const copy of file.copies) {
         if (copy.text === null) continue;
@@ -229,8 +234,6 @@ export function createPositionTransport(deps: PositionTransportDeps): PositionTr
         if (gone) dropped++;
         return !gone;
       });
-      let adopted = 0;
-      let remapped = 0;
       // The libraries are read once per sync, and only when an entry's own
       // number finds nothing here
       const lookup = withLibrariesOnce(deps);
@@ -249,32 +252,44 @@ export function createPositionTransport(deps: PositionTransportDeps): PositionTr
           if (here.lib !== entry.lib) remapped++;
         }
       }
+      if (!current()) return;
+      if (adopted > 0) lastAdoption = { at: deps.now(), count: adopted };
       const text = serializePositions(merged);
-      const uploaded = await file.commit(text, merged.length > 0);
+      const uploaded = await file.commit(text, merged.length > 0, current);
+      if (!current()) return;
       remoteEntries = remote.length;
       adoptedCount = adopted;
       remappedCount = remapped;
       droppedCount = dropped;
       uploadedFlag = uploaded;
-      if (adopted > 0) lastAdoption = { at: deps.now(), count: adopted };
       lastOutcome = 'ok';
       lastError = null;
       lastFailureAt = Number.NEGATIVE_INFINITY;
       deps.debug(`position sync (${trigger}): ${remote.length} remote, ${merged.length} merged, ${adopted} adopted${remapped ? ` (${remapped} under this computer's library number)` : ''}, ${dropped} dropped${uploaded ? ', uploaded' : ''}`);
       notify();
     } catch (e) {
+      if (!current()) return;
       lastOutcome = 'error';
+      adoptedCount = adopted;
       lastError = String(e);
       lastFailureAt = deps.now();
+      uploadedFlag = false;
+      remoteEntries = droppedCount = null;
+      remappedCount = remapped;
       reportGated(e);
       notify();
     }
   }
 
   // One sync in flight and at most one waiting behind it (core/single-flight.ts, shared with the settings sync since #68)
-  const flight = createSingleFlight(sync);
+  const flight = positionRuns(() => deps.enabled(), sync, () => {
+    lastFailureAt = lastReportAt = Number.NEGATIVE_INFINITY;
+    lastOutcome = lastError = lastAt = lastAdoption = null;
+  });
 
   return {
+    invalidate: flight.invalidate,
+    stop: flight.stop,
     poke: flight.poke,
     flush: flight.flush,
     stats: () => ({

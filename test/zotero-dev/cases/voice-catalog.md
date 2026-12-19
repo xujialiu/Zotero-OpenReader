@@ -107,3 +107,16 @@ reader back and proves Zotero still chooses B, not the first native voice.
 
 Finish with [playback item 3.26](playback.md) and the restoration report.
 No perceptual timing or paid-provider validation is claimed by this case.
+
+### Regression check (issues #315, #371, #398)
+
+Delay a favorite listing. A pending Play must survive until availability is
+decided. Retry on a listing error while paused must refresh the list without
+unpausing. With every Provider disabled, expect a route to Settings and
+Cancel. Do not invoke native prompts through the bridge.
+
+### Regression check (issues #370, #389)
+
+In an upgrade fixture retain the configured Document voice across a server
+ID change and a long legacy ID. A live manager must not report playing
+without a controller.

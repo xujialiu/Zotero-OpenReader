@@ -234,3 +234,11 @@ selection, press Shift+Space. Record the resume GET and its target page.
 The target must match the seeded page. With an empty remote file, the
 same key must still start reading. Remove the fixture and restore the
 previous file.
+
+### Regression check (issues #331, #344, #349, #350)
+
+Check adoption before a failed PUT, a paused desktop receiving the same
+newer stamp in both files, an explicit return to an earlier sentence, and a
+short pause after adopting from a faster clock. Expect retained adoption
+history, the peer sentence, the explicit new Position and no self-induced
+Jump respectively.

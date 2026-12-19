@@ -111,6 +111,7 @@ export interface HandoffReport {
 
 export interface HandoffOptions {
   target: EngineVoice;
+  textEdit?: boolean;
   /**
    * The manager's own selection of the new voice, made once the new voice
    * has the reading; false when the manager did not take it (its rebuild
@@ -168,7 +169,9 @@ export class Handoff<Clip extends EngineClip> {
       omitted: session.notePages?.omitted,
       voice: options.target,
       clock: deps.clock,
-      fetch: deps.fetch,
+      fetch: (segment, voice, signal, hooks) => deps.fetch(segment, voice, signal, undefined, hooks),
+      copyTimings: deps.copyTimings,
+      maySubmit: () => this.valid(),
       held: deps.held,
       decode: (audio) => deps.audio.decode(audio),
       discard: deps.discard,
@@ -179,6 +182,8 @@ export class Handoff<Clip extends EngineClip> {
   get target(): EngineVoice {
     return this.options.target;
   }
+
+  get textEdit(): boolean { return this.options.textEdit === true; }
 
   get pending(): boolean {
     return !this.done;
@@ -284,6 +289,13 @@ export class Handoff<Clip extends EngineClip> {
     }
   }
 
+  refreshSpeech(indices: ReadonlySet<number>): void {
+    this.disarm();
+    this.loadedFirst = false;
+    for (const index of indices) this.ready.delete(index);
+    this.store.forget(indices);
+  }
+
   forget(indices: ReadonlySet<number>): void {
     if (indices.has(this.session.position)) {
       this.disarm();
@@ -304,19 +316,21 @@ export class Handoff<Clip extends EngineClip> {
     const report = this.options.report;
     report.atOnce = Math.max(report.atOnce ?? 0, this.loads.size);
     const asked = this.deps.clock.now();
+    let speechRevision: number | undefined;
     try {
       const pages = this.session.notePages;
       const checking = pages?.prepare(index, false);
       if (checking) await checking;
       if (!this.valid() || pages?.omitted(index)) return;
       const revision = pages?.revision(index);
+      speechRevision = this.store.revision(index);
       await this.within(this.store.get(index), HANDOFF_REQUEST_MS, 'OpenReader: preparing the next voice timed out');
       if (!this.valid()) return;
       this.slowest = Math.max(this.slowest, this.deps.clock.now() - asked);
       report.slowestMs = this.slowest;
       if (!this.session.waitsForPlay) await this.openOutput();
       if (!this.valid()) return;
-      if (pages?.revision(index) !== revision) return;
+      if (pages?.revision(index) !== revision || this.store.revision(index) !== speechRevision) return;
       this.ready.add(index);
       report.prepared = [...this.ready];
       const observed: AudioReady = {
@@ -343,10 +357,14 @@ export class Handoff<Clip extends EngineClip> {
       this.armWord();
       this.updatePausedNotice();
     } catch (e) {
+      if (speechRevision !== undefined && this.store.revision(index) !== speechRevision) return;
       if (beside) this.deps.debug?.(`voice audio not prepared: segment ${index}: ${String(e)}`);
       else this.fail(e);
     } finally {
       this.loads.delete(index);
+      if (speechRevision !== undefined && this.store.revision(index) !== speechRevision && index === this.session.position) {
+        this.loadedFirst = false;
+      }
     }
   }
 
@@ -558,7 +576,7 @@ export class Handoff<Clip extends EngineClip> {
     proceed();
   }
 
-  private resumePrepared(): void {
+  resumePrepared(): void {
     const s = this.session;
     const index = s.position;
     if (!this.valid() || !s.waitsForPlay || !this.ready.has(index) || !this.deps.audio.running()) return;

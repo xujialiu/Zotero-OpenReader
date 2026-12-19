@@ -80,7 +80,7 @@ export function createCompatibleCatalogProvider(cfg: CompatibleConfig & { offici
     async listVoices(options) {
       return (await server.listVoices(options)).map(v => ({ ...v, id: prefix + v.id }));
     },
-    async checkSynthesis(voice) { return server.checkSynthesis!(raw(voice)); },
+    async checkSynthesis(voice, signal) { return server.checkSynthesis!(raw(voice), signal); },
     async synthesize(text, options) { return server.synthesize(text, { ...options, voice: raw(options.voice) }); },
   };
 }

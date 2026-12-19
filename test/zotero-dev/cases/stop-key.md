@@ -69,3 +69,9 @@ Item 4.9 of the checklist, under its original number.
      closes the user's own players too**, and a script-reopened player
      is mute — run it only with none of theirs open, or with their
      consent.
+
+### Regression check (issue #323)
+
+Press Shift+Space in tab B with a Position pull delayed. Press Shift+S in A
+before B opens. Release the pull. Neither tab may start and pending starts
+must be empty. Repeat with B alone.

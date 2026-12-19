@@ -539,3 +539,60 @@ it('attaches the new split pane when its document is ready while reading is paus
   expect(a.deps.intents.mode(a.reader)).toBe('P');
   a.module.dispose();
 });
+
+function scrollingArticle(height: number) {
+  const f = snapshotFixture();
+  const article = {
+    scrollLeft: 0, scrollTop: 0, scrollHeight: 4000, scrollWidth: 700, clientWidth: 700, clientHeight: height,
+    clientLeft: 0, clientTop: 0, scrollTo: vi.fn(),
+    getBoundingClientRect: () => ({ left: 0, top: 0, right: 715, bottom: height }),
+  };
+  Object.assign(f.view.iframeDocument.documentElement, { scrollHeight: 1000 });
+  f.win.getComputedStyle = () => ({ overflowY: 'auto' });
+  const resolve = f.view.toDisplayedRange.bind(f.view);
+  f.view.toDisplayedRange = selector => Object.assign(resolve(selector), { startContainer: { parentElement: article } });
+  return { ...f, article };
+}
+
+it.each(['outside', 'sentence'] as const)('keeps timed words of a tall article sentence visible in %s (#384)', mode => {
+  const f = scrollingArticle(500);
+  f.mode(mode);
+  f.module.attach(f.reader);
+  const sentence = f.range('s', 100, 1300);
+  f.push(sentence, f.range('first', 100, 120));
+  f.article.scrollTo.mockClear();
+  f.push(sentence, f.range('last', 1260, 1280));
+  expect(f.article.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 1020 }));
+  f.module.dispose();
+});
+
+it('applies the reading line and actual clipping edges of the scrolling element (#384)', () => {
+  const f = scrollingArticle(500);
+  f.line(30);
+  f.mode('outside');
+  f.module.attach(f.reader);
+  f.push(f.range('clipped', 620, 640));
+  expect(f.article.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 476 }));
+  f.mode('line');
+  f.line(100);
+  f.push(f.range('sentence', 1200, 1300), f.range('word', 1260, 1280));
+  expect(f.article.scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 780, behavior: 'instant' }));
+  expect(f.win.scrollTo).not.toHaveBeenCalled();
+  f.module.dispose();
+});
+
+it('releases only the pane whose internal scrollbar was pressed (#407)', () => {
+  const a = scrollingArticle(500), b = scrollingArticle(500);
+  Object.assign(a.reader._internalReader, { _secondaryView: b.view });
+  const handlers: Record<string, (event: any) => void> = {};
+  b.view.iframeDocument.addEventListener = (type: string, listener: (event: any) => void) => { handlers[type] = listener; };
+  a.module.attach(a.reader);
+  b.push(b.range('text', 20, 50));
+  const click = (clientX: number) => handlers.pointerdown({ button: 0, target: b.article, clientX, clientY: 200 });
+  click(600);
+  expect(a.deps.intents.mode(a.reader)).toBe('A');
+  click(706);
+  expect(a.deps.intents.mode(a.reader)).toBe('P');
+  expect(a.deps.intents.get(a.reader, b.view).automatic).toBe(false);
+  a.module.dispose();
+});

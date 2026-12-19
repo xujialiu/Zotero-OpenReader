@@ -297,7 +297,7 @@ describe('Export reading positions', () => {
   it('writes the store as the sync file format and says how many', async () => {
     const t = setup({ positions: entries });
     await t.el(POSITIONS_IDS.export).fire('command');
-    expect(t.deps.pickSavePath).toHaveBeenCalledWith(POSITIONS_FILENAME);
+    expect(t.deps.pickSavePath).toHaveBeenCalledWith(POSITIONS_FILENAME, 'positions');
     expect(t.written).toEqual([{ path: 'C:\\backups\\tts.json', text: serializePositions(entries) }]);
     expect(t.message()).toBe('Saved 2 reading positions to C:\\backups\\tts.json.');
   });
@@ -316,6 +316,7 @@ describe('Import reading positions', () => {
   it('merges the chosen file and says how many were newer', async () => {
     const t = setup({ file: serializePositions(entries) });
     await t.el(POSITIONS_IDS.import).fire('command');
+    expect(t.deps.pickOpenPath).toHaveBeenCalledWith('positions');
     expect(t.deps.positions.importEntries).toHaveBeenCalledWith(entries);
     expect(t.message()).toBe('Merged 1 reading positions from C:\\backups\\tts.json; 1 were newer and were taken.');
   });

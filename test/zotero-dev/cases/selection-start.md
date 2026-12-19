@@ -72,3 +72,9 @@ dead-object or plugin error may result from fixture teardown. Record the
 installed build and the probe counters. Hearing the correct spoken words
 and judging highlight motion remain human checks when audio output is
 unavailable; do not report those as verified by a resolver-only call.
+
+### Regression check (issues #342, #386)
+
+Select the third sentence in the secondary pane while paused and press
+Shift+Space. Expect a Jump there. Change the selection while listing the
+chosen voice and confirm the original requested target remains in effect.

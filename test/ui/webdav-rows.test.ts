@@ -131,7 +131,7 @@ describe('Upload settings now', () => {
       syncPositions: true,
       autoUploadSettings: false,
       syncSettings: false,
-    });
+    }, expect.any(Function));
     expect(t.client.upload).toHaveBeenCalledOnce();
     const [name, text] = t.client.upload.mock.calls[0];
     expect(name).toBe(MACHINE_FILE);
@@ -156,7 +156,7 @@ describe('Upload settings now', () => {
       syncPositions: true,
       autoUploadSettings: false,
       syncSettings: false,
-    });
+    }, expect.any(Function));
   });
 
   it('asks for a URL before doing anything', async () => {
@@ -649,14 +649,15 @@ describe('verifyEnabled, after a restore', () => {
     expect(t.prefs.store[ENABLED]).toBe(true);
   });
 
-  it('leaves the folder to an Enable already checking it, as a provider mid-check is left (issue #21)', async () => {
+  it('shares a matching Enable check without repeating folder creation', async () => {
     const t = setup(restored);
     let pass!: () => void;
     t.client.check.mockImplementationOnce(() => new Promise<void>((resolve) => (pass = resolve)));
     const enable = t.el(WEBDAV_IDS.toggle).fire('command');
-    expect(await t.rows.verifyEnabled(true)).toBe('');
+    const result = t.rows.verifyEnabled(true);
     expect(t.client.check).toHaveBeenCalledOnce();
     pass();
+    expect(await result).toBe('');
     await enable;
     expect(t.prefs.store[ENABLED]).toBe(true);
   });
@@ -734,7 +735,7 @@ describe('Enable on a folder that does not exist yet (issue #186)', () => {
       const method = init.method ?? 'GET';
       requests.push(`${method} ${url}`);
       if ((init.headers as Record<string, string>).Authorization !== 'Basic ' + btoa('ann:pw')) return new Response(null, { status: 401 });
-      if (method === 'PROPFIND') return new Response('<multistatus xmlns="DAV:"><response><href>/folder/</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response></multistatus>', { status: collections.has(url) ? 207 : 404 });
+      if (method === 'PROPFIND') return new Response(`<multistatus xmlns="DAV:"><response><href>${new URL(url).pathname}</href><propstat><prop><resourcetype><collection/></resourcetype></prop></propstat></response></multistatus>`, { status: collections.has(url) ? 207 : 404 });
       if (method === 'MKCOL') {
         if (collections.has(url)) return new Response(null, { status: 405 });
         if (!collections.has(parentOf(url))) return new Response(null, { status: 409 });
@@ -816,4 +817,87 @@ describe('Enable on a folder that does not exist yet (issue #186)', () => {
     expect(t.prefs.store[ENABLED]).toBe(true);
     expect(server.requests).toEqual([`PROPFIND ${NEW_FOLDER}`]);
   });
+});
+
+describe('a newer folder decision wins', () => {
+  const enabled = PREF_PREFIX + 'webdav.enabled';
+  it('an earlier Enable cannot undo a restore to Off (#333)', async () => {
+    const t = setup({ prefs: { [enabled]: false } });
+    let finish!: () => void;
+    t.client.check.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = t.el(WEBDAV_IDS.toggle).fire('command');
+    await t.rows.verifyEnabled(false);
+    finish();
+    await pending;
+    expect(t.prefs.get(enabled)).toBe(false);
+    expect(t.message()).not.toContain('Connected');
+  });
+  it.each([true, false])('restores On despite a pending Test connection, same address %s (#333)', async same => {
+    const t = setup({ prefs: { [enabled]: false } });
+    let finish!: () => void;
+    t.client.check.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = t.el(WEBDAV_IDS.test).fire('command');
+    if (!same) t.prefs.set(PREF_PREFIX + 'webdav.url', 'https://new.example/');
+    const restore = t.rows.verifyEnabled(true);
+    finish();
+    await Promise.all([pending, restore]);
+    expect(t.client.check).toHaveBeenLastCalledWith({ create: true });
+    expect(t.prefs.get(enabled)).toBe(true);
+  });
+  it('accepts Disable during manual backup discovery and abandons the download (#404)', async () => {
+    const t = setup();
+    let finish!: () => void;
+    t.client.list.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return [{ name: BACKUP_FILENAME, lastModified: null }];
+    });
+    const run = t.el(WEBDAV_IDS.download).fire('command');
+    await t.el(WEBDAV_IDS.toggle).fire('command');
+    finish();
+    await run;
+    expect(t.prefs.get(enabled)).toBe(false);
+    expect(t.client.download).not.toHaveBeenCalled();
+  });
+});
+
+it.each(['PUT', 'MKCOL'])('stops a manual upload after Disable while waiting for %s (#404)', async heldMethod => {
+  const t = setup();
+  const methods: string[] = [];
+  let release!: () => void;
+  const delay = new Promise<void>(resolve => { release = resolve; });
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    const method = String(init?.method);
+    methods.push(method);
+    if (method === heldMethod) await delay;
+    return new Response(null, { status: method === 'PUT' ? 409 : 201 });
+  };
+  t.deps.createClient.mockImplementation((cfg, isCurrent?: () => boolean) => createWebDAVClient(cfg, { fetch, isCurrent }));
+  const uploading = t.el(WEBDAV_IDS.upload).fire('command');
+  await vi.waitFor(() => expect(methods.at(-1)).toBe(heldMethod));
+  await t.el(WEBDAV_IDS.toggle).fire('command');
+  release();
+  await uploading;
+  expect(t.prefs.get(PREF_PREFIX + 'webdav.enabled')).toBe(false);
+  expect(methods).toEqual(heldMethod === 'PUT' ? ['PUT'] : ['PUT', 'MKCOL']);
+  expect(t.message()).toBe('');
+});
+
+it('does not create a folder on a superseded Enable after restoring Off (#333)', async () => {
+  const t = setup({ prefs: { [PREF_PREFIX + 'webdav.enabled']: false } });
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const methods: string[] = [];
+  t.deps.createClient.mockImplementation((cfg, isCurrent?: () => boolean) => createWebDAVClient(cfg, {
+    isCurrent,
+    fetch: async (_url, init) => {
+      methods.push(String(init?.method));
+      await held;
+      return new Response(null, { status: init?.method === 'PROPFIND' ? 404 : 201 });
+    },
+  }));
+  const enable = t.el(WEBDAV_IDS.toggle).fire('command');
+  await t.rows.verifyEnabled(false);
+  release();
+  await enable;
+  expect(methods).toEqual(['PROPFIND']);
 });

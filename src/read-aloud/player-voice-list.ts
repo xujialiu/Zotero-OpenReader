@@ -27,7 +27,8 @@ export function createPlayerVoiceList(deps: PlayerVoiceListDeps) {
     for (let i = entries.length - 1; i >= 0; i--) if (deps.isDead?.(entries[i].manager)) entries.splice(i, 1);
   };
 
-  function ofSelectedLanguage(list: any, selectedID: unknown): any {
+  function ofSelectedLanguage(list: any, manager: any): any {
+    const selectedID = manager.selectedVoiceID;
     let language = '';
     // Reader arrays cannot call sandbox callbacks. Keep their voice instances
     // and array realm: cloning voices would lose their native methods.
@@ -35,6 +36,13 @@ export function createPlayerVoiceList(deps: PlayerVoiceListDeps) {
       if (list[i]?.id === selectedID && typeof list[i].language === 'string') {
         language = list[i].language; break;
       }
+    }
+    // A catalog refresh can put another region of the same ID first.
+    // In that case the native list has already lost the chosen language.
+    const picked = manager._voice;
+    if (picked && picked.id === selectedID && picked.language && picked.language !== '*' && picked.language !== language) {
+      language = picked.language;
+      list = manager.voices;
     }
     // The selected voice decides, never the requested `_region`, which can be
     // stale: _applyVoice reads this getter right after setting the voice ID,
@@ -64,7 +72,7 @@ export function createPlayerVoiceList(deps: PlayerVoiceListDeps) {
       const getter = function (this: any) {
         const m = waive(this);
         const list = Reflect.apply(original, m, []);
-        try { return ofSelectedLanguage(list, m.selectedVoiceID); }
+        try { return ofSelectedLanguage(list, m); }
         catch (e) { deps.error(e); return list; }
       };
       Object.defineProperty(manager, 'voicesForLanguage', {

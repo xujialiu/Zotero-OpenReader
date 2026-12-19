@@ -178,3 +178,10 @@ UTF-16 offset 6 in the paragraph. Offset 0 repeats the first sentence.
 With the prefix cleared, the resolver must report ambiguity (host test).
 Keep the WebDAV folder off for this local check and remove the fixture
 and its rows afterward.
+
+### Regression check (issues #351, #352)
+
+Resume the second copy of Café déjà. with one combined accent and one accent
+split over nodes. Expect the second occurrence. When two approximate matches
+have equal context, refuse the tie. A distinct prefix must select the
+matching occurrence.

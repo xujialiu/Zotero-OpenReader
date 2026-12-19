@@ -33,7 +33,7 @@ export interface SettingsAutoUploadDeps {
   registerObserver(name: string, handler: () => void): unknown;
   unregisterObserver(token: unknown): void;
   /** One real upload; resolves with what was written, for the stats. */
-  upload(): Promise<{ name: string; count: number }>;
+  upload(isCurrent: () => boolean): Promise<{ name: string; count: number }>;
   setTimeout(fn: () => void, ms: number): unknown;
   clearTimeout(handle: unknown): void;
   now(): number;
@@ -76,6 +76,7 @@ export function createSettingsAutoUpload(deps: SettingsAutoUploadDeps): Settings
   let running: Promise<void> | null = null;
   // Set by stop(): a run still in flight then arms nothing when it ends (issue #220)
   let stopped = false;
+  let generation = 0;
   let uploads = 0;
   let lastOutcome: SettingsAutoUploadStats['lastOutcome'] = null;
   let lastAt: number | null = null;
@@ -135,8 +136,11 @@ export function createSettingsAutoUpload(deps: SettingsAutoUploadDeps): Settings
         return;
       }
       pending = false;
+      const started = generation;
+      const current = () => !stopped && started === generation && deps.enabled();
       try {
-        const { name, count } = await deps.upload();
+        const { name, count } = await deps.upload(current);
+        if (!current()) return;
         uploads++;
         lastOutcome = 'ok';
         lastAt = deps.now();
@@ -145,6 +149,7 @@ export function createSettingsAutoUpload(deps: SettingsAutoUploadDeps): Settings
         lastCount = count;
         deps.debug(`settings auto-upload: ${count} settings to ${name}`);
       } catch (e) {
+        if (!current()) return;
         lastOutcome = 'error';
         lastAt = deps.now();
         lastError = String(e);
@@ -168,7 +173,13 @@ export function createSettingsAutoUpload(deps: SettingsAutoUploadDeps): Settings
   }
 
   function changed(): void {
-    if (stopped || !deps.enabled()) return;
+    if (stopped) return;
+    if (!deps.enabled()) {
+      generation++;
+      pending = false;
+      disarm();
+      return;
+    }
     pending = true;
     arm(AUTO_UPLOAD_DEBOUNCE_MS);
   }

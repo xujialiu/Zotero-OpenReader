@@ -362,3 +362,28 @@ describe('the Player and the replacements (issue #237)', () => {
     expect(fixture().controller.snapshot(fixture().reader).warning).toBeNull();
   });
 });
+
+it('clears only the unmarked filtered default after the guard passes (#334)', async () => {
+  const f = fixture();
+  f.manager.active = true;
+  f.manager.allVoices.push({ id: 'fish::two', tier: 'fish' });
+  const key = PREF_PREFIX + 'readAloud.defaultVoice';
+  const choice = JSON.stringify({ id: 'fish::one', lang: 'en' });
+  f.values.set(PREF_PREFIX + 'readAloud.favoritesOnly', true);
+  f.values.set(PREF_PREFIX + 'readAloud.favoriteVoices', '["fish::one","fish::two"]');
+  f.values.set(key, choice);
+  await expect(f.controller.command(f.reader, 'favorite', 'fish::one')).rejects.toThrow();
+  expect(f.values.get(key)).toBe(choice);
+  f.manager.selectedVoiceID = 'fish::two';
+  await f.controller.command(f.reader, 'favorite', 'fish::one');
+  expect(f.values.get(key)).toBe('');
+});
+
+it('ignores a stale language command while no Provider is selected (#363)', async () => {
+  const cancel = vi.fn(), choose = vi.fn(() => true);
+  const f = fixture({ beforeVoiceChoice: cancel, choose });
+  Object.assign(f.manager, { selectedTier: '', selectedVoiceID: '', lang: 'de', allVoices: [{ id: 'a', tier: '', language: 'en-US' }] });
+  await f.controller.command(f.reader, 'locale', 'en-US');
+  expect(cancel).not.toHaveBeenCalled();
+  expect(choose).not.toHaveBeenCalled();
+});

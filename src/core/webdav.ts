@@ -55,7 +55,21 @@ export function normalizeWebDAVURL(url: string): string {
   const trimmed = url.trim();
   if (!trimmed) throw new WebDAVError('config', 'Set the WebDAV URL first.');
   if (!/^https?:\/\//i.test(trimmed)) throw new WebDAVError('config', 'The WebDAV URL must start with http:// or https://.');
-  return trimmed.replace(/\/+$/, '') + '/';
+  try {
+    new URL(trimmed);
+  } catch {
+    throw new WebDAVError('config', 'The WebDAV URL could not be read.');
+  }
+  return webDAVResourceURL(trimmed, '');
+}
+
+/** Append one filename without modifying the folder's query or double-encoding its path. */
+export function webDAVResourceURL(folder: string, name: string): string {
+  const resource = folder.split('#', 1)[0];
+  const queryAt = resource.indexOf('?');
+  const path = queryAt < 0 ? resource : resource.slice(0, queryAt);
+  const query = queryAt < 0 ? '' : resource.slice(queryAt);
+  return path.replace(/\/+$/, '') + '/' + encodeURIComponent(name) + query;
 }
 
 /**
@@ -107,9 +121,31 @@ function davText(response: Element, local: string): string {
 function isCollection(response: Element): boolean {
   for (const stat of Array.from(response.getElementsByTagNameNS(DAV, 'propstat'))) {
     const status = davText(stat, 'status');
-    if ((!status || /^HTTP\/\S+\s+2\d\d\b/i.test(status)) && stat.getElementsByTagNameNS(DAV, 'collection').length) return true;
+    if (status && !/^HTTP\/\S+\s+2\d\d\b/i.test(status)) continue;
+    for (const type of Array.from(stat.getElementsByTagNameNS(DAV, 'resourcetype'))) {
+      if (type.getElementsByTagNameNS(DAV, 'collection').length) return true;
+    }
   }
   return false;
+}
+
+/** Compare DAV path spellings without turning an encoded slash into a path boundary. */
+function collectionPath(url: URL): string {
+  return url.pathname.replace(/\/+$/, '').replace(/%[\da-f]{2}/gi, escaped => {
+    const char = String.fromCharCode(parseInt(escaped.slice(1), 16));
+    return /^[A-Za-z0-9._~-]$/.test(char) ? char : escaped.toUpperCase();
+  });
+}
+
+function describesFolder(response: Element, folder: URL): boolean {
+  const href = davText(response, 'href');
+  if (!href || !isCollection(response)) return false;
+  try {
+    const resource = new URL(href, folder);
+    return resource.origin === folder.origin && collectionPath(resource) === collectionPath(folder);
+  } catch {
+    return false;
+  }
 }
 
 export function parseMultistatus(xml: string): WebDAVFile[] {
@@ -150,6 +186,8 @@ export interface WebDAVClient {
 
 export interface WebDAVDeps {
   fetch: typeof fetch;
+  /** A retired sync must not create a folder or retry an upload. */
+  isCurrent?: () => boolean;
   timeoutMs?: number;
   /**
    * An AbortController from a chrome window, one per request (#169).
@@ -192,6 +230,7 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
   }
 
   async function request(method: string, target: string, init: { headers?: Record<string, string>; body?: string } = {}): Promise<Reply> {
+    if (deps.isCurrent && !deps.isCurrent()) throw new WebDAVError('config', 'Sync stopped.');
     const controller = newController();
     const abort = () => {
       try {
@@ -293,11 +332,12 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
         reply = await probe();
       }
       if (!reply.response.ok) throw failed('PROPFIND', reply.response);
-      if (!davResponses(await readText(reply)).some(isCollection)) throw invalidFolder();
+      const folder = new URL(reply.response.url || url);
+      if (!davResponses(await readText(reply)).some(entry => describesFolder(entry, folder))) throw invalidFolder();
     },
 
     async upload(name, text) {
-      const target = url + name;
+      const target = webDAVResourceURL(url, name);
       const put = async () => (await request('PUT', target, { headers: { 'Content-Type': 'application/json' }, body: text })).response;
       let response = await put();
       // RFC 4918 answers 409 to a PUT whose parent collection is missing;
@@ -312,7 +352,7 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
     },
 
     async download(name) {
-      const target = url + name;
+      const target = webDAVResourceURL(url, name);
       const reply = await request('GET', target);
       const { response } = reply;
       if (response.status === 404) throw new WebDAVError('not-found', `No backup on the server yet (${target} not found).`, 404);

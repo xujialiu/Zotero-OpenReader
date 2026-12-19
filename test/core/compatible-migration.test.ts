@@ -165,3 +165,15 @@ it('keeps the key bound across a restore that changes only the /v1 spelling with
   applyBackup(pane, parseBackup(serializeBackup(file)));
   expect(loadSettings(prefs).compatible.officialKey).toBe(true);
 });
+
+it('preserves the previous maximum Voice ID plus the server qualifier (#370)', () => {
+  const name = 'v'.repeat(2048 - 'compatible::'.length);
+  const voice = choice('compatible::' + name);
+  const { prefs } = profile({ 'compatible.enabled': true, 'compatible.baseURL': other, [globalKey]: JSON.stringify(voice),
+    [doc]: JSON.stringify({ voice, manual: true, ts: 22 }) });
+  migrateCompatible(prefs);
+  const stored = createBackup(prefs).settings;
+  expect(stored[doc]).toBeDefined();
+  expect(JSON.parse(String(stored[doc]))).toMatchObject({ manual: true, ts: 22, voice: JSON.parse(String(stored[globalKey])) });
+  expect(parseBackup(serializeBackup(createBackup(prefs))).settings[doc]).toBe(stored[doc]);
+});

@@ -163,10 +163,17 @@ export class PrefetchRunner {
    * what was left to ask for goes. A takeover closed the store they were
    * for (session.ts `swapVoice`, issue #226).
    */
-  release(): void {
+  release(adopt: Iterable<Promise<unknown>> = []): void {
     this.cancel();
     this.epoch++;
     this.open = 0;
+    const epoch = this.epoch;
+    for (const job of adopt) {
+      this.open++;
+      const answered = () => this.answered(epoch);
+      void job.then(answered, answered);
+    }
+    this.peak = Math.max(this.peak, this.open);
   }
 
   private fill(): void {

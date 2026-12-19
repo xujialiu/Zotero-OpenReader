@@ -63,3 +63,18 @@ run. Remove files and items imported for the case.
    With skipping off the note remains readable. The host regression
    also checks a destination beyond the label. Restore both switches
    and remove the fixture.
+
+9. **Two relative Skips during page inspection (#300).** Use a muted
+   three-page PDF with one ordinary sentence per page. Enable Skip PDF
+   footnote markers and pause at the first sentence. Delay page 2's
+   annotation lookup as in item 4. Press Next sentence twice, 100 ms
+   apart, and then release page 2. Expect the third sentence selected
+   with the Player paused. Repeat with immediate page inspection and
+   expect the same position. Restore the page method, switches, fixture
+   Position and voice before removing the fixture.
+
+### Regression check (issues #376, #378)
+
+Check a uniquely linked superscript letter and a Replacement across a long
+Segment split. Omit only the confirmed marker and note text. The Replacement
+must not reintroduce the note.

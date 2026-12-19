@@ -150,8 +150,10 @@ describe('checked settings in the real pane (#214)', () => {
     const checking = p.row('compatible')[action].fire();
     await p.started;
     p.prefs.set(URL_PREF, 'https://typo.example');
+    const get = vi.spyOn(p.elements, 'get');
     p.finish();
     await checking;
+    expect(get).not.toHaveBeenCalledWith('ztts-compatible-models');
     expect(p.store.get(ENABLED_PREF)).toBe(false);
     expect(p.row('compatible').result.textContent).toMatch(/settings changed.*check again/i);
     expect(p.baseURL.disabled).toBe(false);
@@ -266,4 +268,42 @@ describe('Fish source restrictions across pane refreshes (#216)', () => {
     expect(ids.disabled).toBe(true);
     expect(p.prefs.get(PREF_PREFIX + 'fish.voices')).toBe('saved-reference');
   });
+});
+
+it('preserves the native System voice and speed through Enable and Disable (#324)', async () => {
+  const p = pane({}, {
+    providerDeps: () => ({
+      fetch: async () => { throw Error('unexpected request'); }, getWebSocket: () => WebSocket, newRequestId: () => '',
+      system: {
+        backend: {
+          platform: 'mac', wordTimestamps: false, reset() {}, stop() {}, state: () => ({}),
+          send: async () => ({ id: 1, ok: true, voices: [{ id: 'osx/test', name: 'Test', desc: 'Test', lang: 'en-US' }] }),
+        },
+        tempFile: async () => 'stub', readFile: async () => new Uint8Array([1, 2, 3]), removeFile: async () => {},
+      },
+    }),
+  });
+  const key = 'extensions.zotero.reader.readAloudVoices';
+  const voice = 'local-urn:moz-tts:osx:test';
+  const saved = JSON.stringify({ en: { voice, tierVoices: { local: voice }, speed: 1.3 } });
+  p.prefs.set(key, saved);
+  for (const on of [true, false]) {
+    await p.row('system').toggle.fire();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(p.prefs.get(PREF_PREFIX + 'system.enabled')).toBe(on);
+    expect(p.prefs.get(key)).toBe(saved);
+  }
+});
+
+it('finishes a connection check without reaching into a closed pane for Model suggestions (#332)', async () => {
+  const p = pane(compatible);
+  p.hold();
+  const pending = p.row('compatible').test.fire();
+  await p.started;
+  await p.win.fire('unload');
+  Object.assign(p.win, { closed: true });
+  const get = vi.spyOn(p.elements, 'get');
+  p.finish();
+  await pending;
+  expect(get).not.toHaveBeenCalledWith('ztts-compatible-models');
 });

@@ -302,10 +302,9 @@ export function languageNameOf(tiers: readonly TierGroup[], voice: BrowserVoice)
 }
 
 /**
- * The rows the remembered voice names: those with its id under the language
- * key it was chosen under (memoryLangForLocale — Zotero's own key, so a
- * Zotero voice listed under several locales is the default only where it
- * was picked). A voice that is global by its id (isMultilingualVoiceId —
+ * A voice listed in more than one locale keeps the exact language of its
+ * row. Older records have just the base language and use the first matching
+ * row, as the reader does. A voice that is global by its id (isMultilingualVoiceId —
  * a choice from before the catalog filed such voices under "Multiple
  * languages") is applied to every document whatever key it was remembered
  * under, so any row of it is the default then.
@@ -313,8 +312,10 @@ export function languageNameOf(tiers: readonly TierGroup[], voice: BrowserVoice)
 export function defaultVoiceRows(voices: readonly BrowserVoice[], choice: VoiceChoice | null): BrowserVoice[] {
   if (!choice) return [];
   const byId = voices.filter((voice) => voice.encoded === choice.id);
-  const exact = byId.filter((voice) => memoryLangForLocale(voice.locale) === choice.lang);
-  if (exact.length) return exact;
+  const exact = byId.find(voice => voice.locale === choice.lang);
+  if (exact) return [exact];
+  const legacy = byId.find(voice => memoryLangForLocale(voice.locale) === choice.lang);
+  if (legacy) return [legacy];
   return isMultilingualVoiceId(choice.id) ? byId : [];
 }
 
@@ -418,6 +419,10 @@ export async function listBrowserVoices(
     deps.listZoteroVoices?.().catch(failed(false)) ?? Promise.resolve([]),
   ]);
   for (const entry of catalog) {
+    if (entry.failure) {
+      const provider = providerTierLabel(entry.provider, { localEngine: engineOf(entry) });
+      problems.push(t(entry.failure.reason === 'key' ? 'ztts-player-voice-list-key' : 'ztts-player-voice-list-unreachable', { provider }));
+    }
     const notices = (entry as CatalogEntry & { notices?: VoiceListNotice[] }).notices ?? [];
     for (const notice of notices) problems.push(describeListNotice(notice));
   }
@@ -511,6 +516,7 @@ export function initVoiceBrowserRows(
   /** The language column's entry: a locale, each its own language since issue #223 (read-aloud/language-dropdown.ts). */
   let selectedLanguage: string | null = null;
   let loading = false;
+  let disposed = false;
   /** The encoded id being fetched / being played; at most one of each, ever. */
   let busy: string | null = null;
   let playing: string | null = null;
@@ -527,7 +533,8 @@ export function initVoiceBrowserRows(
   /** The language column's selected entry and the default voice's row, as last rendered: what revealSelection scrolls to (issue #33). */
   let selectedLanguageEntry: any = null;
   let defaultRow: any = null;
-  const samples = new Map<string, Blob>();
+  // A pending request and its eventual audio share one entry for this pane.
+  const samples = new Map<string, Promise<Blob>>();
   const playButtons = new Map<string, any>();
 
   const readFavorites = () => parseFavoriteVoices(deps.prefs.get(FAVORITES_PREF));
@@ -575,6 +582,7 @@ export function initVoiceBrowserRows(
   }
 
   async function onPlay(voice: BrowserVoice): Promise<void> {
+    if (!listed?.includes(voice)) return;
     if (playing === voice.encoded) {
       stopPlayback();
       return;
@@ -593,24 +601,37 @@ export function initVoiceBrowserRows(
     setPlayGlyph(voice.encoded, GLYPHS.loading);
     try {
       const source = sampleSource(voice);
-      let audio = samples.get(source.key);
-      if (!audio) {
-        audio = await source.fetch();
-        // Paid for: kept even when a later click has overtaken this one
-        samples.set(source.key, audio);
+      let sample = samples.get(source.key);
+      const discard = () => {
+        if (samples.get(source.key) === sample) samples.delete(source.key);
+      };
+      if (!sample) {
+        sample = source.fetch();
+        samples.set(source.key, sample);
+        void sample.catch(discard);
       }
+      const audio = await sample;
       if (request !== mine) return;
       busy = null;
+      // An old server may answer while its rows are being replaced (#362).
+      if (deps.tierColumns && !deps.tierColumns().some(column => column.tier === voice.tier)) {
+        setPlayGlyph(voice.encoded, GLYPHS.play);
+        return;
+      }
       playing = voice.encoded;
       setPlayGlyph(voice.encoded, GLYPHS.stop);
-      await deps.player.play(audio, speed, (error) => {
-        if (playing !== voice.encoded) return;
-        playing = null;
-        setPlayGlyph(voice.encoded, GLYPHS.play);
-        // The sample was synthesized and cached before playback began: what
-        // failed is on the way out, not the voice (issue #48)
-        if (error) status(t('ztts-sample-stopped', { detail: error.message }));
-      });
+      try {
+        await deps.player.play(audio, speed, (error) => {
+          if (isUnusableSampleError(error)) discard();
+          if (request !== mine || playing !== voice.encoded) return;
+          playing = null;
+          setPlayGlyph(voice.encoded, GLYPHS.play);
+          if (error) status(t('ztts-sample-stopped', { detail: error.message }));
+        });
+      } catch (error) {
+        if (isUnusableSampleError(error)) discard();
+        throw error;
+      }
     } catch (e) {
       // Overtaken or stopped meanwhile: the row is already ▶, and the
       // failure is the click's own doing (a pause aborts the element's
@@ -630,15 +651,24 @@ export function initVoiceBrowserRows(
    * labels are repainted, since which of them can be picked just changed.
    */
   async function onHeart(voice: BrowserVoice, button: any): Promise<void> {
+    if (!listed?.includes(voice)) return;
     // Evaluate the proposed list before writing it; unrelated favorites
     // may change while every current and prepared voice stays available.
-    const favorites = readFavorites();
-    const next = toggleFavoriteVoice(favorites, voice.encoded);
-    if (favoritesOnly() && (await refuseWhileReading(deps, { 'readAloud.favoriteVoices': serializeFavoriteVoices(next) }))) return;
+    const removing = readFavorites().includes(voice.encoded);
+    let next: string[];
+    for (;;) {
+      const current = readFavorites();
+      if (current.includes(voice.encoded) !== removing) return;
+      next = toggleFavoriteVoice(current, voice.encoded);
+      if (!favoritesOnly()) break;
+      if (await refuseWhileReading(deps, { 'readAloud.favoriteVoices': serializeFavoriteVoices(next) })) return;
+      if (disposed) return;
+      if (serializeFavoriteVoices(current) === serializeFavoriteVoices(readFavorites())) break;
+    }
     deps.prefs.set(FAVORITES_PREF, serializeFavoriteVoices(next));
     paintHeart(button, next.includes(voice.encoded));
     if (!favoritesOnly()) return;
-    const unmarkedDefault = defaults.includes(voice) && !next.includes(voice.encoded);
+    const unmarkedDefault = removing && readDefaultVoice(deps.prefs)?.id === voice.encoded;
     if (unmarkedDefault) setDefault(null);
     renderVoices();
     if (unmarkedDefault) status(t('ztts-default-cleared', { label: voice.label }));
@@ -647,12 +677,15 @@ export function initVoiceBrowserRows(
 
   /** A row sets the global default only; clicking it again clears that default. */
   function onPick(voice: BrowserVoice): void {
+    if (!listed?.includes(voice)) return;
     if (defaults.includes(voice)) {
       setDefault(null);
       return;
     }
     if (favoritesOnly() && !readFavorites().includes(voice.encoded)) return;
-    setDefault({ id: voice.encoded, lang: memoryLangForLocale(voice.locale), region: regionOfLocale(voice.locale), tier: voice.tier });
+    const shared = listed.some(other => other.encoded === voice.encoded && other.locale !== voice.locale);
+    setDefault({ id: voice.encoded, lang: shared ? voice.locale : memoryLangForLocale(voice.locale),
+      region: regionOfLocale(voice.locale), tier: voice.tier });
   }
 
   /** The memory observer, where there is one, has followed the write already; followChoice is idempotent for the rest. */
@@ -947,10 +980,19 @@ export function initVoiceBrowserRows(
       again = true;
       return;
     }
+    if (disposed) return;
     loading = true;
+    // A disabled or reconfigured Provider must stop accepting clicks now.
+    if (listed) {
+      listed = null;
+      tiers = [];
+      defaults = [];
+      render();
+    }
     status(t('ztts-listing-voices'));
     try {
       const listing = await listBrowserVoices(deps);
+      if (again || disposed) return;
       listed = listing.voices;
       problems = listing.problems;
       tiers = groupVoicesByTier(listed, namesOf, listing.columns);
@@ -974,16 +1016,25 @@ export function initVoiceBrowserRows(
   const unwatchFavoritesOnly = deps.watchFavoritesOnly?.(onFavoritesOnlyChange) ?? null;
   const unwatchFavorites = deps.watchFavorites?.(onFavoritesOnlyChange) ?? null;
   // An "everywhere" switch flipped: the line names the voice, the speed, both or neither
-  const unwatchSwitches = deps.watchSwitches?.(paintStatus) ?? null;
+  let global = deps.globalSpeed?.() ?? true;
+  const unwatchSwitches = deps.watchSwitches?.(() => {
+    const wasGlobal = global;
+    global = deps.globalSpeed?.() ?? true;
+    if (global && !wasGlobal) onMemoryChange();
+    else paintStatus();
+  }) ?? null;
 
   /** The pane is closing: stop following the prefs, stop the sample, and let one still loading arrive to nobody. */
   function dispose(): void {
+    disposed = true;
+    listed = null;
     unwatch?.();
     unwatchFavoritesOnly?.();
     unwatchFavorites?.();
     unwatchSwitches?.();
     stopPlayback();
     cancelLoading();
+    samples.clear();
   }
 
   /** The label a listed voice is shown under, by the id Read Aloud knows it by; null until listed, or for a voice not listed now. */
@@ -1034,6 +1085,25 @@ export function describeMediaError(error: { code: number; message?: string } | n
   // warning on the error console, signed with the plugin's line
   const message = error.message;
   return message ? `${words} (${message})` : words;
+}
+
+class SampleMediaError extends Error {
+  readonly unusableAudio: boolean;
+
+  constructor(media: MediaError | null, startFailure?: string) {
+    // Read the native message once, both for the status line and to recognize
+    // Gecko's output-device failures, which also carry MEDIA_ERR_DECODE.
+    const detail = media && { code: media.code, message: media.message };
+    super(startFailure ?? describeMediaError(detail));
+    this.unusableAudio = detail?.code === 4 || (detail?.code === 3 && !/MediaSink/i.test(detail.message));
+  }
+}
+
+function isUnusableSampleError(error: unknown): boolean {
+  if (error instanceof SampleMediaError) return error.unusableAudio;
+  // play() may reject with a DOMException from the pane's realm.
+  if (!error || typeof error !== 'object' || Object.prototype.toString.call(error) !== '[object DOMException]') return false;
+  return 'name' in error && (error.name === 'EncodingError' || error.name === 'NotSupportedError');
 }
 
 /**
@@ -1102,7 +1172,7 @@ export function createSamplePlayer(createAudio: () => HTMLAudioElement, volume?:
       // the sample like a success). Before play() has settled, the failure
       // rejects play() itself, and the caller's catch has it.
       el.addEventListener('error', () => {
-        if (el === current && started) finish(new Error(describeMediaError(el.error)));
+        if (el === current && started) finish(new SampleMediaError(el.error));
       });
       const url = await blobToDataURL(audio);
       // Stopped, or replaced, while the blob was read — a click on another
@@ -1116,8 +1186,9 @@ export function createSamplePlayer(createAudio: () => HTMLAudioElement, volume?:
         await el.play();
       } catch (e) {
         // Reported through the rejection; nothing is owed to the callback
-        if (el === current) done = null;
-        throw e;
+        if (el !== current) return;
+        done = null;
+        throw el.error ? new SampleMediaError(el.error, describeError(e)) : e;
       }
       started = true;
     },

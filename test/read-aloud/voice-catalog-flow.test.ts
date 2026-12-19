@@ -1,3 +1,4 @@
+import { createPlayerVoiceList } from '../../src/read-aloud/player-voice-list';
 import { describe, expect, it } from 'vitest';
 import { createVoicePick } from '../../src/read-aloud/engine/voice-pick';
 import { createEngine } from '../../src/read-aloud/engine';
@@ -168,10 +169,10 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
   });
   const opening = manager.loadVoices(true);
   return {
-    player: () => player.snapshot(reader), clock, requests, errors, positions, problems,
+    reader, manager, memory, lists, player: () => player.snapshot(reader), clock, requests, errors, positions, problems,
     pendingVoice: () => start.pendingVoice(reader),
     selectPosition(p: number) { selection = p; },
-    command: (action: 'open' | 'provider', value?: string) => player.command(reader, action, value),
+    command: (action: 'open' | 'provider' | 'locale' | 'voice', value?: string) => player.command(reader, action, value),
     async stop() { await player.command(reader, 'close'); },
     async play(voice?: string) {
       if (voice) await player.command(reader, 'voice', voice);
@@ -355,4 +356,57 @@ describe('using voices while other Providers are still loading (#261)', () => {
       expect(f.requests).toEqual([]);
     } finally { await f.close(); }
   });
+});
+
+it.each([false, true])('waits for the favorites decision before giving up on a published saved Voice, failure=%s (#371)', async failed => {
+  const f = fixture({ keepNativeVoice: true, slowAzure: true, saved: 'system::sam', favorites: ['azure::missing'] });
+  try {
+    await f.command('open');
+    await f.clock.advance(1);
+    expect(f.pendingVoice()).toBe('system::sam');
+    expect(f.requests).toEqual([]);
+    f.pendingAzure.resolve({ provider: 'azure', voices: [], ...(failed ? { failure: { reason: 'unreachable', detail: 'offline' } } : {}) });
+    await f.clock.advance(1);
+    expect(f.pendingVoice()).toBeNull();
+    expect(f.requests[0]).toBe(failed ? undefined : 'system::sam');
+    expect(f.problems).toEqual(failed ? [{ kind: 'unreachable', source: 'azure' }] : []);
+  } finally { await f.close(); }
+});
+
+it('keeps the selected Language for a shared Zotero voice ID through refresh and reopen (#395)', async () => {
+  const f = fixture({ keepNativeVoice: true });
+  const list = createPlayerVoiceList({ error: e => { throw e; } });
+  list.attach(f.reader);
+  try {
+    f.pendingZotero.resolve({ voices: { standard: [{
+      voices: { a: { label: 'A' }, b: { label: 'B' }, c: { label: 'C' } },
+      locales: { 'en-US': ['a', 'b'], 'en-GB': ['b', 'c'] }, segmentGranularity: 'sentence',
+    }] } });
+    await f.clock.advance(1);
+    await f.play();
+    await f.command('provider', 'standard');
+    await f.command('locale', 'en-GB');
+    await f.command('voice', 'b');
+    const check = () => {
+      expect(f.manager._voice.language).toBe('en-GB');
+      expect(f.player().locale).toBe('en-GB');
+      expect(f.player().voices.map(v => v.value)).toEqual(['b', 'c']);
+      expect(f.memory?.choice(f.reader)).toEqual({ id: 'b', lang: 'en-GB' });
+    };
+    check();
+    await f.lists.refresh();
+    check();
+    await f.stop();
+    await f.play();
+    check();
+    await f.command('locale', 'en-US');
+    await f.command('voice', 'b');
+    expect(f.player().locale).toBe('en-US');
+    expect(f.player().voices.map(v => v.value)).toEqual(['a', 'b']);
+    expect(f.memory?.choice(f.reader)).toEqual({ id: 'b', lang: 'en-US' });
+    expect(f.errors).toEqual([]);
+  } finally {
+    list.dispose();
+    await f.close();
+  }
 });

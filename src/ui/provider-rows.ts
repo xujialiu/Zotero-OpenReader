@@ -93,8 +93,8 @@ export function initProviderRows(
 ): ProviderRows {
   const pref = (id: SwitchId) => `${PREF_PREFIX}${id}.enabled`;
   const enabled = (id: SwitchId) => deps.prefs.get(pref(id)) === true;
-  /** Checks hold the section, including its independently painted nested controls. */
-  const busy = new Set<SwitchId>();
+  // A restore can take ownership of a matching probe without repeating a billed request.
+  const busy = new Map<SwitchId, { current(): boolean; result: Promise<CheckOutcome> }>();
   const writing = new Set<SwitchId>();
   const stops: Array<() => void> = [];
   let disposed = false;
@@ -169,29 +169,31 @@ export function initProviderRows(
     }
   }
 
-  function hold(id: SwitchId): void {
-    busy.add(id);
-    paint(id);
+  async function probe(id: SwitchId): Promise<CheckOutcome> {
+    try {
+      return await deps.check(id);
+    } catch (e) {
+      return { ok: false, message: t('ztts-connection-failed', { detail: e instanceof Error ? e.message : String(e) }) };
+    }
   }
 
-  /**
-   * Compare in the caller's continuation, immediately before accepting the
-   * result: another pref write can run between this promise and its await.
-   * The snapshot includes credentials but never leaves this closure (#214).
-   */
-  async function run(id: SwitchId): Promise<() => CheckedOutcome> {
+  // Only the latest caller owns the lock and can commit the result. Check
+  // settings in its continuation, immediately before writing (#214, #332).
+  function run(id: SwitchId, progress: string) {
+    const previous = busy.get(id);
     const snapshot = () => JSON.stringify(loadSettings(deps.prefs)[id]);
     const checked = snapshot();
     const reason = blocked(id);
-    let outcome: CheckOutcome;
-    try {
-      outcome = await deps.check(id);
-    } catch (e) {
-      outcome = { ok: false, message: t('ztts-connection-failed', { detail: e instanceof Error ? e.message : String(e) }) };
-    }
-    return () => snapshot() === checked && blocked(id) === reason
-      ? outcome
-      : { ok: false, stale: true, message: t('ztts-provider-settings-changed') };
+    const current = () => snapshot() === checked && blocked(id) === reason;
+    const job = { current, result: previous?.current() ? previous.result : probe(id) };
+    busy.set(id, job);
+    paint(id);
+    say(id, progress);
+    return job.result.then(outcome => (): CheckedOutcome | null => {
+      if (busy.get(id) !== job) return null;
+      busy.delete(id);
+      return current() ? outcome : { ok: false, stale: true, message: t('ztts-provider-settings-changed') };
+    });
   }
 
   async function onToggle(id: SwitchId): Promise<void> {
@@ -214,18 +216,14 @@ export function initProviderRows(
     }
     // Never asked: turning a provider on only adds voices to the open
     // players' lists, which refresh without touching the reading (issue #160)
-    hold(id);
-    elements(id).toggle?.setAttribute('label', t('ztts-switch-checking'));
-    say(id, t('ztts-switch-checking'));
-    const completed = await run(id);
-    if (disposed) return;
+    const completed = await run(id, t('ztts-switch-checking'));
     const outcome = completed();
+    if (disposed || !outcome) return;
     say(id, outcome.message);
     if (outcome.ok) {
       setEnabled(id, true);
       deps.onSwitched?.(id, true);
     }
-    busy.delete(id);
     paint(id);
     deps.onChecked?.(id);
     if (outcome.ok) deps.onVoicesChanged();
@@ -233,13 +231,10 @@ export function initProviderRows(
 
   async function onTest(id: SwitchId): Promise<void> {
     if (disposed || busy.has(id)) return;
-    hold(id);
-    say(id, t('ztts-switch-testing'));
-    const completed = await run(id);
-    if (disposed) return;
+    const completed = await run(id, t('ztts-switch-testing'));
     const outcome = completed();
+    if (disposed || !outcome) return;
     say(id, outcome.message);
-    busy.delete(id);
     paint(id);
     deps.onChecked?.(id);
     if (outcome.ok && enabled(id)) deps.onVoicesChanged();
@@ -314,28 +309,25 @@ export function initProviderRows(
   async function verifyEnabled(): Promise<string> {
     if (disposed) return '';
     const inUse = (id: SwitchId) => !!deps.affectedTabs?.({ [`${id}.enabled`]: false }).length;
-    const wanted = SWITCH_IDS.filter((id) => enabled(id) && !busy.has(id) && !inUse(id));
+    // Restore wrote enabled prefs up front. Commit each current result even if
+    // the pane closes, leaving only the redraw and callbacks tied to its lifetime.
+    const wanted = SWITCH_IDS.filter((id) => enabled(id) && !inUse(id));
     if (!wanted.length) return '';
-    for (const id of wanted) {
-      hold(id);
-      elements(id).toggle?.setAttribute('label', t('ztts-switch-checking'));
-      say(id, t('ztts-switch-checking'));
-    }
     const turnedOff: SwitchId[] = [];
     let stale = false;
     await Promise.all(
       wanted.map(async (id) => {
-        const completed = await run(id);
-        if (disposed) return;
+        const completed = await run(id, t('ztts-switch-checking'));
         const outcome = completed();
+        if (!outcome) { stale = true; return; }
         stale ||= !!outcome.stale;
         if (!outcome.ok && !outcome.stale && !inUse(id)) {
           setEnabled(id, false);
-          deps.onSwitched?.(id, false);
+          if (!disposed) deps.onSwitched?.(id, false);
           turnedOff.push(id);
         }
+        if (disposed) return;
         say(id, outcome.message);
-        busy.delete(id);
         paint(id);
       }),
     );
@@ -356,7 +348,6 @@ export function initProviderRows(
     for (const stop of stops.splice(0)) stop();
     fishVoiceSources.dispose();
     fishModelRows.dispose();
-    busy.clear();
   }
 
   return { refresh, verifyEnabled, dispose };

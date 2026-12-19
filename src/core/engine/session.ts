@@ -61,6 +61,7 @@ import type {
   EngineVoice,
   FetchResult,
   PlayingSource,
+  SpeechRequest,
   WordTiming,
 } from './types';
 import { untilNextWord, wordAt, wordAtPosition } from './words';
@@ -97,7 +98,9 @@ export interface SegmentPageChecks {
 export interface SessionDeps<Clip extends EngineClip> {
   clock: EngineClock;
   audio: EngineAudio<Clip>;
-  fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown, onRequest?: () => void): Promise<FetchResult>;
+  fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown, onRequest?: () => void, hooks?: SpeechRequest): Promise<FetchResult>;
+  adoptPreparation?(signal: unknown): void;
+  copyTimings?(times: ArrayLike<WordTiming>): ArrayLike<WordTiming>;
   /** The audio the interface already holds for a segment, never asking a provider (clips.ts `held`). */
   held?(segment: EngineSegment, voice: EngineVoice): Promise<FetchResult>;
   /** A fetched answer whose audio would not decode: drop it wherever it is kept (clips.ts). */
@@ -132,6 +135,12 @@ interface ResumePoint {
   index: number;
   offset: number;
   at: number;
+}
+
+interface RelativeSkip {
+  direction: number;
+  granularity: string;
+  accelerate: boolean;
 }
 
 export class EngineSession<Clip extends EngineClip = EngineClip> {
@@ -200,6 +209,23 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   ended = true;
   /** Set by a carry-on bind: the manager's first `paused` write only restates what plays. */
   private carriedOn = false;
+  private selectingDraft = false;
+  private revertingEdit = false;
+  private speechAttempt = 0;
+
+  private draftPending = false;
+
+  suspendPrefetch(): void {
+    this.draftPending = true;
+    this.prefetcher.cancel();
+  }
+
+  /** A draft commits at the session position, even when the manager is between sentences. */
+  selectFromDraft(select: () => void): void {
+    this.selectingDraft = true;
+    try { select(); }
+    finally { this.selectingDraft = false; }
+  }
   /** The sentence the reading waits at for a pending switch's new voice, which the old one has no audio for (issue #163). */
   private awaitingHandoff: number | null = null;
   /** A skip or a jump landed, and the sentence there has not started since. */
@@ -221,6 +247,8 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   notePages?: SegmentPageChecks;
   private navigation = 0;
+  private advancing = false;
+  private pageSkips: { commands: RelativeSkip[]; playOnLanding: boolean } | null = null;
   private playingRevision = 0;
   private playingVoice: string | undefined;
 
@@ -229,9 +257,13 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     // A later visit (and any not-yet-started clip) needs the new decision.
     this.store?.forget(indices);
     this.handoff?.forget(indices);
+    if (this.awaitingHandoff !== null && indices.has(this.position) && this.notePages?.omitted(this.position)) {
+      this.handoff?.moved();
+      this.speakInternal();
+    }
   }
 
-  private readableAt(index: number, direction: number, found: (index: number | null) => void, minimum = 0): void {
+  private readableAt(index: number, direction: number, found: (index: number | null, lower: number) => void, minimum = 0): void {
     const token = ++this.navigation;
     const checks = this.notePages;
     const inSelection = this.forwardStopIndex !== null && this.position < this.forwardStopIndex;
@@ -244,13 +276,20 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
         const wait = checks?.prepare(index);
         if (wait) {
           if (!this.paused) this.waitForAudio();
-          void wait.then(search).catch(e => this.deps.log?.(e));
+          void wait.then(search).catch(e => {
+            if (token === this.navigation && (this.pageSkips || this.advancing)) {
+              this.cancelNavigation();
+              this.setBuffering(false);
+              this.settleNotice();
+            }
+            this.deps.log?.(e);
+          });
           return;
         }
-        if (!checks?.omitted(index)) { found(index); return; }
+        if (!checks?.omitted(index)) { found(index, lower); return; }
         index += direction;
       }
-      found(null);
+      found(null, lower);
     };
     search();
   }
@@ -266,6 +305,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
    */
   bind(request: BindRequest): 'carried-on' | 'started' {
     const sameVoice = this.voice !== null && this.voice.id === request.voice.id;
+    if (this.selectingDraft && !this.ended && this.segments === request.segments) {
+      const fresh = { ...request, backwardStopIndex: this.position };
+      if (sameVoice) this.reset(fresh);
+      else this.start(fresh);
+      return 'started';
+    }
     if (!this.ended && sameVoice && this.segments === request.segments && !request.jump) {
       // A carry-on keeps the run's own start for the end-of-document rewind
       this.voice = request.voice;
@@ -312,7 +357,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       omitted: this.notePages?.omitted,
       voice: request.voice,
       clock: this.deps.clock,
-      fetch: (segment, voice, signal) => this.deps.fetch(segment, voice, signal, this.startupRequest(segment)),
+      fetch: (segment, voice, signal, hooks) => this.deps.fetch(segment, voice, signal, this.startupRequest(segment), hooks),
+      maySubmit: () => !this.ended && !this.handoff && !this.draftPending,
+      copyTimings: this.deps.copyTimings,
       held: this.deps.held,
       decode: (audio) => this.deps.audio.decode(audio),
       discard: this.deps.discard,
@@ -322,10 +369,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   /** A new run where the manager says, over the store in place. */
   private reset(request: BindRequest): void {
+    this.clearTail();
+    this.draftPending = false;
     this.awaitingHandoff = null;
     this.landed = false;
     this.generation++;
-    this.navigation++;
+    this.cancelNavigation();
     this.prefetcher.cancel();
     this.clearGap();
     this.cancelSkip();
@@ -368,6 +417,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
    */
   end(options: { park?: boolean } = {}): void {
     this.awaitingHandoff = null;
+    this.clearTail();
     this.dropParked();
     if (options.park && this.handoff?.pending && this.store) {
       this.parked = { handoff: this.handoff, store: this.store };
@@ -376,7 +426,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     }
     this.handoff?.cancel();
     this.generation++;
-    this.navigation++;
+    this.cancelNavigation();
     this.prefetcher.cancel();
     this.ended = true;
     this.halted = false;
@@ -404,7 +454,11 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       if (paused === this.paused) return;
     }
     if (this.ended) return;
+    // Replacement edits have no manager pick hook. Apply the same word boundary
+    // before the resume consumes the old pause point (#359).
+    if (!paused && this.paused && this.handoff?.textEdit) this.handoff.resumePrepared();
     if (paused) {
+      this.clearTail();
       const now = this.deps.clock.now();
       if (this.isPlaying && this.clip && this.currentIndex !== null) {
         this.resumePoint = { index: this.currentIndex, offset: this.currentPlaybackTime(), at: now };
@@ -413,10 +467,26 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
         this.resumePoint.at = now;
       }
     }
-    this.navigation++;
     this.paused = paused;
-    if (!paused && this.completed) this.resetRemainingTime();
-    if (!paused) this.completed = false;
+    this.cancelSkip();
+    if (paused && (this.pageSkips || this.advancing)) {
+      // Pause stops sound, but the next readable index still belongs to this navigation.
+      this.settleNotice();
+      return;
+    }
+    if (!paused) {
+      this.draftPending = false;
+      if (this.completed) this.resetRemainingTime();
+      this.completed = false;
+      this.halted = false;
+      if (this.advancing) { this.waitForAudio(); return; }
+      if (this.pageSkips) {
+        this.pageSkips.playOnLanding = true;
+        this.waitForAudio();
+        return;
+      }
+    }
+    this.cancelNavigation();
     this.clearGap();
     this.speak();
   }
@@ -446,38 +516,82 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   private skip(direction: number, granularity: string, accelerate: boolean): void {
     const segments = this.segments;
     if (this.ended || !segments) return;
+    this.clearTail();
     this.lastSkipGranularity = granularity;
-    const target = direction < 0 ? skipBackTarget : skipAheadTarget;
     if (!this.notePages) {
+      const target = direction < 0 ? skipBackTarget : skipAheadTarget;
       this.skipTo(target(segments, this.position, granularity, accelerate));
       return;
     }
-    // A pending page check belongs to the latest navigation. In particular
-    // the old clip ending must not supersede a Skip to an unchecked page.
+    const command = { direction, granularity, accelerate };
+    if (this.pageSkips) {
+      this.pageSkips.commands.push(command);
+      this.pageSkips.playOnLanding = false;
+      return;
+    }
+    // Resolve each relative Skip from its predecessor's readable target.
+    // Only publish the last landing or let it start audio.
+    const pending = { commands: [command], playOnLanding: false };
+    this.advancing = false;
+    this.pageSkips = pending;
+    this.navigation++;
     this.generation++;
+    // The old voice may already be waiting for the Handoff at the position we are leaving.
+    if (this.awaitingHandoff !== null) {
+      this.awaitingHandoff = null;
+      this.handoff?.moved();
+    }
     this.clearGap();
     this.cancelSkip();
     this.stop();
+    const advance = (from: number, i: number): void => {
+      if (this.pageSkips !== pending) return;
+      this.pdfSkipTarget(segments, from, pending.commands[i], index => {
+        if (i + 1 < pending.commands.length) {
+          // A long burst queued behind one page check need not share a call stack.
+          void Promise.resolve().then(() => advance(index, i + 1));
+        } else {
+          this.pageSkips = null;
+          this.skipTo(index, pending.playOnLanding);
+        }
+      });
+    };
+    advance(this.position, 0);
+  }
+
+  private cancelNavigation(): void {
+    this.navigation++;
+    this.advancing = false;
+    this.pageSkips = null;
+  }
+
+  private pdfSkipTarget(
+    segments: ArrayLike<EngineSegment>,
+    start: number,
+    { direction, granularity, accelerate }: RelativeSkip,
+    found: (index: number) => void,
+  ): void {
+    const target = direction < 0 ? skipBackTarget : skipAheadTarget;
     const step = (from: number, remaining: number): void => {
       const next = target(segments, from, granularity);
-      if (next === from) { this.skipTo(from); return; }
-      this.readableAt(next, direction, index => {
+      if (next === from) { found(from); return; }
+      this.readableAt(next, direction, (index, lower) => {
         if (index === null) {
           // The target paragraph and everything after it may be omitted. Clamp
           // to the last readable sentence between here and that target.
           if (direction > 0 && next > from + 1) {
-            this.readableAt(next - 1, -1, last => this.skipTo(last ?? from), from + 1);
-          } else this.skipTo(from);
+            this.readableAt(next - 1, -1, last => found(last ?? from), from + 1);
+          } else found(from);
           return;
         }
         if (direction < 0 && granularity === 'paragraph' && index < next) {
-          while (index > 0 && segments[index].anchor !== 'paragraphStart' && !this.notePages?.omitted(index - 1)) index--;
+          while (index > lower && segments[index].anchor !== 'paragraphStart' && !this.notePages?.omitted(index - 1)) index--;
         }
         if (remaining > 1) step(index, remaining - 1);
-        else this.skipTo(index);
+        else found(index);
       });
     };
-    step(this.position, accelerate ? 5 : 1);
+    step(start, accelerate ? 5 : 1);
   }
 
   /** `retry()` (reader.js 40247-40257): only a segment that failed is asked for again. */
@@ -485,6 +599,8 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     if (this.ended) return;
     const index = this.position;
     if (!this.failed.has(index)) return;
+    this.cancelNavigation();
+    this.cancelSkip();
     this.failed.delete(index);
     this.error = null;
     this.deps.emit('ErrorCleared', this.currentSegment);
@@ -511,6 +627,17 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     if (index < 0 || !this.store) return null;
     if (this.currentIndex === index && this.isPlaying) return this.timings;
     return this.store.timings.get(index) ?? null;
+  }
+
+  /** Mapping edits reuse the playing source. The manager needs a new segment
+   * event to clear the old word index before hearing the same index again. */
+  refreshWordMapping(index: number): void {
+    if (this.position !== index || this.currentIndex !== index || !this.isPlaying) return;
+    this.timings = this.store?.timings.get(index) ?? null;
+    if (this.lastWord !== null) {
+      this.deps.emit('ActiveSegmentChange', this.currentSegment);
+      this.restateWord();
+    }
   }
 
   /** The segment an annotation made now belongs to: the previous one while under half and under 3 s into this one (reader.js 39386-39395). */
@@ -573,15 +700,30 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
    * already pending keeps its course; the old voice's changed clips ahead
    * go. Answers what it did.
    */
-  refreshText(changed: ReadonlySet<number>, report: HandoffReport): 'none' | 'dropped' | 'handoff' {
+  refreshText(changed: ReadonlySet<number>, report: HandoffReport, changedTarget = new Set<number>()): 'none' | 'dropped' | 'handoff' {
     const store = this.store;
     const voice = this.voice;
-    if (this.ended || !store || !voice || !this.segments || !changed.size) return 'none';
+    if (this.ended || !store || !voice || !this.segments) return 'none';
+    if (this.handoff && changedTarget.size) {
+      if (this.handoff.textEdit && !changed.size) {
+        // A reversal can reuse the untouched original store.
+        this.revertingEdit = true;
+        try { this.handoff.cancel(); }
+        finally { this.revertingEdit = false; }
+        if (this.isPlaying) this.prefetchFrom(this.position + 1);
+        return 'dropped';
+      }
+      this.handoff.refreshSpeech(changedTarget);
+    }
+    if (!changed.size) return changedTarget.size ? 'dropped' : 'none';
     const position = this.position;
     const ahead = [...changed].filter((index) => index !== position);
-    const started = this.currentIndex === position && this.clip !== null;
+    const started = !this.landed && this.currentIndex === position && this.clip !== null;
     if (this.handoff?.pending || !changed.has(position) || !started) {
-      store.forget(this.handoff?.pending || started ? ahead : changed);
+      store.forget(started ? ahead : changed);
+      if (!started && changed.has(position) && this.buffering && !this.waitsForPlay && !this.skipPending && !this.pageSkips) {
+        this.speakInternal();
+      }
       if (!this.handoff && !this.paused && this.isPlaying) this.prefetchFrom(position + 1);
       return 'dropped';
     }
@@ -589,12 +731,13 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     report.stage = 'preparing';
     const handoff = this.prepareHandoff({
       target: voice,
+      textEdit: true,
       // The same voice: nothing for the manager to select
       commit: () => true,
       notice: (kind) => {
         // Called off or failed: the old clips ahead still go, so the new text is read from the next sentence
-        if ((kind === 'cancelled' || kind === 'failed') && this.store === store && !this.ended) {
-          store.forget(ahead);
+        if (!this.revertingEdit && (kind === 'cancelled' || kind === 'failed') && this.store === store && !this.ended) {
+          store.forget(changed);
           if (!this.handoff && !this.paused && this.isPlaying) this.prefetchFrom(this.position + 1);
         }
       },
@@ -654,10 +797,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.voice = voice;
     this.store = store;
     // Its requests are the reading's own from now on, not a preparation's (issue #162)
+    if (store.deps.signal) this.deps.adoptPreparation?.(store.deps.signal);
     store.dropSignal();
+    store.deps.maySubmit = () => !this.ended && !this.handoff && !this.draftPending;
     if (old && old !== store) old.close();
     // The old voice's requests on their way are for a closed store: they hold none of the new voice's slots (issue #226)
-    this.prefetcher.release();
+    this.prefetcher.release(store.inflight.values());
     // A new controller of Read Aloud's knows no failures of the old voice
     this.failed.clear();
   }
@@ -755,6 +900,11 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     const generation = this.generation;
     const store = this.store;
     const handoff = this.handoff;
+    const speechRevision = store.revision(index);
+    const pageRevision = this.notePages?.revision(index);
+    const attempt = ++this.speechAttempt;
+    const obsolete = () => this.draftPending || generation !== this.generation || this.position !== index || this.store !== store
+      || (speechRevision !== store.revision(index) && pageRevision === this.notePages?.revision(index)) || attempt !== this.speechAttempt;
     const handleError = (): void => {
       if (generation !== this.generation || this.position !== index) return;
       this.setBuffering(false);
@@ -771,15 +921,14 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     if (!this.deps.audio.running()) this.deps.audio.resume();
     this.setBuffering(true);
     this.waitForAudio();
-    const revision = this.notePages?.revision(index);
-    const changed = () => revision !== this.notePages?.revision(index);
+    const changed = () => pageRevision !== this.notePages?.revision(index);
     const start = (clip: Clip): void => {
       if (changed()) { this.speakInternal(); return; }
       this.setBuffering(false);
       if (this.ended || this.paused) return;
       this.currentIndex = index;
       this.playingVoice = this.voice?.id;
-      this.playingRevision = revision ?? 0;
+      this.playingRevision = pageRevision ?? 0;
       this.landed = false;
       this.segmentStart(segment, index);
       const offset = this.resumeOffset(index, clip);
@@ -796,7 +945,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     if (handoff) {
       // A switch is pending: the old voice reads only the audio it already has (issue #163)
       void store.held(index).then((clip) => {
-        if (generation !== this.generation || this.position !== index || this.store !== store) return;
+        if (obsolete()) return;
         if (clip) {
           start(clip);
           return;
@@ -819,12 +968,17 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     // A takeover replaces the store within the run: the old voice's late answer is not the reading's (issue #196)
     store.get(index).then(
       (clip) => {
-        if (generation !== this.generation || this.position !== index || this.store !== store) return;
+        if (obsolete()) return;
         start(clip);
       },
       (e: unknown) => {
-        if (generation !== this.generation || this.position !== index || this.store !== store) return;
+        if (obsolete()) return;
         if (changed()) { this.speakInternal(); return; }
+        if (this.handoff?.pending && !this.waitsForPlay) {
+          this.awaitingHandoff = index;
+          this.handoff.waitAt(index);
+          return;
+        }
         if (!(e instanceof ClipError && e.stage === 'closed')) this.deps.log?.(e);
         this.failPlayback(index, e instanceof ClipError ? e.code : 'unknown');
         handleError();
@@ -855,20 +1009,28 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   /** `_handleSegmentStart` (reader.js 39480-39483). */
   private segmentStart(segment: EngineSegment, index: number): void {
     this.position = index;
-    this.deps.emit('ActiveSegmentChange', segment);
+    this.afterTail(() => this.deps.emit('ActiveSegmentChange', segment));
   }
 
   /** `_handleSegmentEnd` (reader.js 39484-39511). */
   private segmentEnd(segment: EngineSegment, index: number): void {
     if (this.paused || !this.segments) return;
     this.lastSkipGranularity = null;
-    this.deps.emit('ActiveSegmentChanging', null);
-    this.deps.emit('ActiveSegmentChange', null);
+    this.afterTail(() => {
+      this.deps.emit('ActiveSegmentChanging', null);
+      this.deps.emit('ActiveSegmentChange', null);
+    });
     if (this.position !== index) return;
     const next = this.position + 1;
+    this.advancing = true;
     this.readableAt(next, 1, target => {
-      if (target === null) { this.finishRun(); return; }
+      this.advancing = false;
+      if (target === null) { this.afterTail(() => this.finishRun()); return; }
       this.position = target;
+      if (this.paused) {
+        this.segmentStart(this.segments![target], target);
+        return;
+      }
       let gap: number;
       try {
         gap = gapBefore(this.currentSegment, this.speed, this.deps.pauses());
@@ -898,6 +1060,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       this.completedScope = 'document';
     }
     this.completed = true;
+    // A replay is a fresh start even when the last and first indices are identical.
+    this.currentIndex = null;
+    this.resumePoint = null;
     this.halted = true;
     this.deps.emit('Complete', null);
   }
@@ -912,7 +1077,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   }
 
   /** `_skipTo` (reader.js 39460-39469). */
-  private skipTo(position: number): void {
+  private skipTo(position: number, playNow = false): void {
     this.generation++;
     this.resetRemainingTime();
     this.clearGap();
@@ -926,9 +1091,13 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.completed = false;
     this.stop();
     this.deps.emit('ActiveSegmentChanging', this.currentSegment);
-    if (!this.paused) this.waitForAudio();
-    this.speak('skip');
-    if (this.paused) this.deps.emit('ActiveSegmentChange', this.currentSegment);
+    if (this.waitsForPlay) {
+      this.setBuffering(false);
+      this.deps.emit('ActiveSegmentChange', this.currentSegment);
+    } else {
+      this.waitForAudio();
+      this.speak(playNow ? undefined : 'skip');
+    }
     this.deps.skipped?.();
   }
 
@@ -958,12 +1127,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     const store = this.store;
     const segments = this.segments;
     // While a switch is pending the old voice asks for nothing ahead (issue #163)
-    if (!store || !segments || this.handoff) return;
+    if (!store || !segments || this.handoff || this.draftPending) return;
     const generation = this.generation;
     const { sentences, requests } = this.prefetchSettings();
     if (startup && requests <= 1) return;
     const navigation = this.navigation;
-    const stopped = () => generation !== this.generation || store.closed || this.handoff !== null
+    const stopped = () => generation !== this.generation || store.closed || this.handoff !== null || this.draftPending
       || (startup && (navigation !== this.navigation || this.waitsForPlay || this.currentIndex !== null));
     const order = prefetchOrder({
       segments,
@@ -985,6 +1154,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
           if (wait) await wait;
           if (stopped()) return;
           if (!this.notePages?.omitted(index)) return store.get(index);
+          // Recompute the readable window after inspection. Other slots may
+          // already have filled some of it, so keep their in-flight work.
+          if (!startup && this.lastPrefetch?.order === order) {
+            this.prefetchFrom(startIndex);
+            return;
+          }
           // A page check can newly omit the candidate. At startup the runner
           // has only one slot to fill, with the next readable sentence.
           index++;
@@ -1027,6 +1202,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       if (this.source !== source) return;
       this.listened += this.sourceListening();
       this.isPlaying = false;
+      if (timings?.length && this.wordTimer !== null) this.scheduleTail(timings, clip.duration, offset, rate);
       this.clearWordClock();
       const segment = this.currentSegment;
       if (segment) this.segmentEnd(segment, this.position);
@@ -1085,6 +1261,60 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   }
 
   // ---- The word, off the audio clock ---------------------------------------
+
+  // A source can finish rendering while its last word is still on the way
+  // to the output device. Only the remaining highlight events wait, never the
+  // next source or its configured gap (#396).
+  private readonly tailTimers = new Set<unknown>();
+  private tailEnd = 0;
+
+  private clearTail(): void {
+    for (const timer of this.tailTimers) this.deps.clock.clearTimeout(timer);
+    this.tailTimers.clear();
+    this.tailEnd = 0;
+  }
+
+  private onOutputClock(at: number, fn: () => void): void {
+    const ms = (at - this.deps.audio.now()) * 1000;
+    if (ms <= 0.001) { fn(); return; }
+    const timer = this.deps.clock.setTimeout(() => {
+      this.tailTimers.delete(timer);
+      this.onOutputClock(at, fn);
+    }, Math.max(1, ms));
+    this.tailTimers.add(timer);
+  }
+
+  private afterTail(fn: () => void): void {
+    if (!this.tailEnd) fn();
+    else this.onOutputClock(this.tailEnd, fn);
+  }
+
+  private scheduleTail(times: ArrayLike<WordTiming>, duration: number, offset: number, rate: number): void {
+    const segment = this.currentSegment;
+    const latency = this.deps.audio.latency();
+    if (!segment || latency <= 0) return;
+    const audibleStart = this.startedAt + latency;
+    const end = audibleStart + (duration - offset) / rate;
+    const now = this.deps.audio.now();
+    if (end <= now) return;
+    let previous = this.lastWord;
+    const tick = () => {
+      const elapsed = (this.deps.audio.now() - audibleStart) * rate;
+      if (elapsed + offset >= duration) return;
+      const index = wordAt(times, offset, elapsed);
+      if (index !== null && index !== previous) {
+        this.tailEnd = Math.max(this.tailEnd, end);
+        previous = this.activeTimestampIndex = index;
+        this.deps.emit('ActiveWordChange', segment);
+      }
+      const delay = untilNextWord(times, offset, elapsed);
+      if (delay !== null && elapsed + delay + offset < duration) {
+        this.tailEnd = Math.max(this.tailEnd, end);
+        this.onOutputClock(this.deps.audio.now() + Math.max(0.001, delay / rate), tick);
+      }
+    };
+    tick();
+  }
 
   private startWordClock(): void {
     this.lastWord = null;
@@ -1150,6 +1380,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       const rate = this.playbackRate;
       const timings = this.timings;
       this.stopSource();
+      this.clearTail();
       this.deps.audio.rebuild();
       this.playClip(clip, offset, rate, timings);
     }, STALL_PROBE_MS);
@@ -1174,7 +1405,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   /** Playback wants audio it does not have yet: "Preparing…" if that lasts 300 ms. */
   private waitForAudio(): void {
-    if (this.paused || this.waiting) return;
+    if (this.waitsForPlay || this.waiting) return;
     if (this.failedShown) {
       this.failedShown = false;
       this.deps.notice?.('idle');

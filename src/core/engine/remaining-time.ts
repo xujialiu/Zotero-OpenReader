@@ -73,7 +73,7 @@ export class RemainingTime {
     }
   }
 
-  record(index: number, seconds: number): void {
+  record(index: number, seconds: number, silent = false): void {
     const before = this.retainedBefore;
     if (before) {
       if (before[index] === before[index + 1]) return;
@@ -88,7 +88,7 @@ export class RemainingTime {
     this.knownSeconds.add(index, seconds);
     this.knownCount.add(index, 1);
     // Silent skips are known durations, but must not teach a voice to speak infinitely fast.
-    if (!this.representative[index] || seconds <= 0.05) return;
+    if (silent || !this.representative[index] || seconds <= 0.05) return;
     this.sampleCount++;
     this.sampleSeconds += seconds;
     this.samples.push({ base, seconds });

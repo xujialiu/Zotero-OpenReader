@@ -352,3 +352,66 @@ describe('the Player, the only player (#134)', () => {
     player.dispose({ handBack: true });
   });
 });
+
+describe('Player geometry and recovery', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+  it('keeps a dragged Floating panel reachable after expansion and resize (#337)', async () => {
+    const { deps } = setup({ prefs: { 'extensions.zotero.zotero-tts.readAloud.playerLayout': 'B' } });
+    const { reader, doc, win } = fakeReader();
+    let move!: (dx: number, dy: number) => void, resize!: (height: number) => void;
+    const player = createPluginPlayer({ ...deps,
+      exportFloating: (_, fn) => { move = fn; }, exportResize: (_, fn) => { resize = fn; },
+    });
+    player.attach(reader);
+    toggleOf(doc).click();
+    await vi.advanceTimersByTimeAsync(60);
+    const frame = frameOf(doc);
+    frame.getBoundingClientRect = () => ({ left: parseFloat(frame.style.left), top: parseFloat(frame.style.top), width: 300, height: parseFloat(frame.style.height) });
+    resize(108);
+    move(1400, 900);
+    expect(frame.style.top).toBe('692px');
+    resize(202);
+    expect(frame.style.top).toBe('598px');
+    win.innerWidth = 800;
+    win.innerHeight = 600;
+    win.listeners.find((l: { type: string }) => l.type === 'resize')!.fn({});
+    expect(frame.style.left).toBe('500px');
+    expect(frame.style.top).toBe('398px');
+    player.dispose();
+  });
+
+  it('offers Settings instead of an empty Player on a disabled or signed-out opening (#398)', async () => {
+    for (const reason of ['disabled','signed-out'] as const) {
+      const { deps } = setup();
+      const { reader, doc } = fakeReader();
+      const offerSettings = vi.fn();
+      const player = createPluginPlayer({ ...deps, emptyCatalog: () => reason, offerSettings });
+      player.attach(reader);
+      toggleOf(doc).click();
+      expect(offerSettings).toHaveBeenCalledWith(reader, expect.any(String), 'Open OpenReader settings', 'Cancel');
+      expect(player.isOpen(reader)).toBe(false);
+      expect(deps.command).not.toHaveBeenCalled();
+      player.dispose();
+    }
+  });
+
+  it('waits for completed empty discovery and offers recovery once (#398)', async () => {
+    const { deps, state } = setup();
+    const { reader } = fakeReader();
+    let ready = false;
+    const offerSettings = vi.fn();
+    const player = createPluginPlayer({ ...deps, snapshot: () => ({ ...snapshot(state.opened), active: false }),
+      emptyCatalog: () => ready ? 'empty' : null, offerSettings });
+    player.attach(reader);
+    state.opened = true;
+    await vi.advanceTimersByTimeAsync(300);
+    expect(offerSettings).not.toHaveBeenCalled();
+    ready = true;
+    await vi.advanceTimersByTimeAsync(750);
+    expect(deps.command).toHaveBeenCalledWith(reader, 'close');
+    expect(offerSettings).toHaveBeenCalledTimes(1);
+    expect(player.isOpen(reader)).toBe(false);
+    player.dispose();
+  });
+});

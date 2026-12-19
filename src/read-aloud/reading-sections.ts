@@ -36,10 +36,10 @@ export function readingSections(outline: ArrayLike<OutlineEntry> | undefined, se
     previous = start;
   }
   const result: ReadingSection[] = [];
-  const stack = [{ entries: outline, index: 0 }];
+  const stack: { entries: ArrayLike<OutlineEntry>; index: number; parent?: OutlineEntry }[] = [{ entries: outline, index: 0 }];
   const visited = new Set<OutlineEntry>();
   // The last located entry, and whether its section is still open (no unlocated entry since).
-  let previousDepth = 0;
+  let previousEntry: OutlineEntry | undefined;
   let previousRef: ArrayLike<number> | undefined;
   let previousStart = -1;
   let open: ReadingSection | undefined;
@@ -51,14 +51,12 @@ export function readingSections(outline: ArrayLike<OutlineEntry> | undefined, se
     const frame = stack[stack.length - 1];
     if (frame.index >= frame.entries.length) { stack.pop(); continue; }
     const entry = frame.entries[frame.index++];
-    const depth = stack.length;
     if (!entry || typeof entry.title !== 'string' || !entry.title.trim()) return [];
     if (visited.has(entry)) return [];
     visited.add(entry);
-    if (entry.children?.length) stack.push({ entries: entry.children, index: 0 });
+    if (entry.children?.length) stack.push({ entries: entry.children, index: 0, parent: entry });
     if (!validRef(entry.ref)) { unlocated(); continue; }
     const ref = entry.ref;
-    if (previousRef && compare(previousRef, ref) > 0) return [];
     let low = 0, high = segments.length;
     while (low < high) {
       const mid = (low + high) >>> 1;
@@ -68,9 +66,10 @@ export function readingSections(outline: ArrayLike<OutlineEntry> | undefined, se
     if (low === segments.length || !contains(ref, segments[low].position!.start!)
       || (priorEnd && compare(priorEnd, ref) >= 0)) { unlocated(); continue; }
 
+    if (previousRef && compare(previousRef, ref) > 0) return [];
     if (low === previousStart) {
       // A parent without introductory text can share its first child's start.
-      if (depth <= previousDepth || !previousRef || !contains(previousRef, ref)) return [];
+      if (!previousRef || !contains(previousRef, ref) || !stack.some(frame => frame.parent === previousEntry)) return [];
       if (open) open.title = entry.title.trim();
       else result.push(open = { title: entry.title.trim(), start: low, end: segments.length });
     } else {
@@ -78,7 +77,7 @@ export function readingSections(outline: ArrayLike<OutlineEntry> | undefined, se
       if (open) open.end = low;
       result.push(open = { title: entry.title.trim(), start: low, end: segments.length });
     }
-    previousDepth = depth;
+    previousEntry = entry;
     previousRef = ref;
     previousStart = low;
   }

@@ -1,4 +1,4 @@
-import { findReplacements, needsWorker, type ReplacedSpan, type Replacement } from '../core/replacements';
+import { findReplacements, needsWorker, type ReplacedSpan, type Replacement, type ReplacementProblem } from '../core/replacements';
 
 /**
  * Runs a Segment's replacement rows (issue #237) where a pattern cannot
@@ -212,7 +212,40 @@ export function createReplacementRunner(deps: ReplacementRunnerDeps) {
     post(queue.shift()!);
   }
 
+  // A modal draft must not queue behind Prefetch or interrupt a playing sentence.
+  const validations = new Set<() => void>();
+  function validate(row: Replacement): Promise<ReplacementProblem | null> {
+    if (disposed) return Promise.resolve({ reason: 'check' });
+    return new Promise(resolve => {
+      let checker: WorkerLike | undefined;
+      let timer: unknown;
+      function finish(problem: ReplacementProblem | null) {
+        if (!validations.delete(cancel)) return;
+        deps.clearTimeout(timer);
+        try { checker?.terminate(); } catch (e) { deps.log?.(e); }
+        resolve(problem);
+      }
+      const cancel = () => finish({ reason: 'check' });
+      validations.add(cancel);
+      timer = deps.setTimeout(cancel, limit);
+      try {
+        checker = deps.createWorker();
+        checker.onerror = cancel;
+        checker.onmessage = ({ data }) => {
+          if (data?.type === 'ready') return;
+          if (data?.type === 'checked') finish(data.problem);
+          else cancel();
+        };
+        checker.postMessage({ type: 'validate', row });
+      } catch (error) {
+        cancel();
+        deps.log?.(error);
+      }
+    });
+  }
+
   return {
+    validate,
     /** The spans of `text` under `rows`: at once for exact rows, else the worker's answer. */
     run(text: string, rows: readonly Replacement[]): RunResult | Promise<RunResult> {
       const list = [...rows];
@@ -232,6 +265,7 @@ export function createReplacementRunner(deps: ReplacementRunnerDeps) {
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      for (const cancel of validations) cancel();
       const waiting = [...(current ? [current] : []), ...queue.splice(0)];
       current = null;
       dropWorker();

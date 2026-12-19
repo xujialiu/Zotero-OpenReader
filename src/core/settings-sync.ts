@@ -4,6 +4,7 @@ import { compareDocumentVoices, isDocumentVoiceKey, parseDocumentVoice } from '.
 import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
 import { DEFAULTS, fishModelOfFreeOnly, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from './settings';
 import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings, type SettingValue } from './settings-values';
+import { parseShortcut, sameShortcut, type Shortcut } from './shortcuts';
 
 /**
  * Two-way settings sync over the user's WebDAV folder (#68): the pure half.
@@ -134,6 +135,12 @@ function isLocalV6(host: string): boolean {
     const parts = v4(mapped[1]);
     return parts ? isLocalV4(parts) : true;
   }
+  // URL.hostname normally serializes mapped IPv4 as two hexadecimal words.
+  const words = /^::ffff:([\da-f]{1,4}):([\da-f]{1,4})$/.exec(h);
+  if (words) {
+    const high = parseInt(words[1], 16), low = parseInt(words[2], 16);
+    return isLocalV4([high >> 8, high & 255, low >> 8, low & 255]);
+  }
   const first = h.split(':')[0];
   if (first.length === 4 && /^f[cd]/.test(first)) return true; // fc00::/7, unique local
   return /^fe[89ab]/.test(first) && first.length === 4; // fe80::/10, link-local
@@ -150,7 +157,7 @@ function isLocalV6(host: string): boolean {
 export function isLocalAddress(raw: string): boolean {
   let host: string;
   try {
-    host = new URL(raw.trim()).hostname.toLowerCase();
+    host = new URL(raw.trim()).hostname.toLowerCase().replace(/\.$/, '');
   } catch {
     return true;
   }
@@ -385,6 +392,40 @@ function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Om
   }
 }
 
+/** Two offline edits can both pass the recorder but claim the same physical
+ * key (#360). The newest claim wins. An equal time uses a stable action
+ * order, independent of which device is merging. Publish the cleared
+ * binding too, so the other computer won't keep dispatching the old one. */
+function reconcileShortcuts(local: MergeInput, next: Map<string, SharedItem>, plan: Pick<MergePlan, 'adopt' | 'restamp' | 'pushed'>): void {
+  const assignments: SharedItem[] = [];
+  for (const action of Object.keys(DEFAULTS.shortcuts)) {
+    const key = 'shortcuts.' + action;
+    const item = next.get(key);
+    if (item && typeof item.value === 'string') assignments.push(item);
+    else assignments.push({ key, value: local.values[key], ts: local.stamps[key] ?? 0, by: local.machine });
+  }
+  assignments.sort((a, b) => b.ts - a.ts || byKey(a, b));
+  const claimed: Shortcut[] = [];
+  for (const { key, value, ts } of assignments) {
+    const binding = typeof value === 'string' && parseShortcut(value);
+    if (!binding) continue;
+    if (!claimed.some(other => sameShortcut(binding, other))) {
+      claimed.push(binding);
+      continue;
+    }
+    const cleared = { key, value: '', ts: ts + 1, by: local.machine };
+    next.set(key, cleared);
+    if (!plan.pushed.includes(key)) plan.pushed.push(key);
+    const incoming = plan.adopt.findIndex(item => item.key === key);
+    if (incoming >= 0) plan.adopt.splice(incoming, 1);
+    if (local.values[key] === '') plan.restamp[key] = cleared.ts;
+    else {
+      delete plan.restamp[key];
+      plan.adopt.push(cleared);
+    }
+  }
+}
+
 export function mergeSharedSettings(local: MergeInput, remote: readonly SharedItem[]): MergePlan {
   const remoteByKey = new Map<string, SharedItem>();
   const remoteValues: Partial<FlatSettings> = {};
@@ -437,6 +478,8 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
       pushed.push(key);
     }
   }
+
+  reconcileShortcuts(local, next, { adopt, restamp, pushed });
 
   // Document records carry their own intent and timestamp; sync bookkeeping
   // must never turn a downloaded or inherited choice into a manual edit.

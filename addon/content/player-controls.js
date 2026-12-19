@@ -106,7 +106,7 @@ function updateControls() {
       if (option) button.title += ` · ${option.time}`;
     }
     button.setAttribute('aria-label', button.title);
-    button.disabled = choices(key).length === 0;
+    button.disabled = choices(key).length === 0 || (key === 'locale' && !state.provider);
   }
   for (const key of ['speed', 'volume']) {
     const button = $(`[data-adjust="${key}"]`);
@@ -127,7 +127,8 @@ function updateControls() {
   const status = $('.status-button');
   // A replacement skipped for taking too long (issue #237) shows here too, after any error
   const problem = state.error || state.warning;
-  status.hidden = !problem && !!state.voices.length;
+  // A missing Language leaves an empty voice list by design (#224).
+  status.hidden = !problem && (!!state.voices.length || !!state.locales.length);
   status.textContent = problem ? '!' : '…';
   status.title = problem || text(state.loading ? 'loading' : 'no-voices');
   status.setAttribute('aria-label', status.title);
@@ -253,8 +254,19 @@ function openLayoutMenu(button) {
 function openStatus(button) {
   if (!createPopover(button, 'OpenReader')) return;
   const message = document.createElement('div'); message.className = 'error-message';
-  message.textContent = state.error || state.warning || text(state.loading ? 'loading' : 'no-voices'); popover.append(message);
-  if (state.error || (!state.loading && !state.voices.length)) { const retry = document.createElement('button'); retry.className = 'retry'; retry.textContent = text('retry'); retry.onclick = () => { closePopover(); send('retry'); }; popover.append(retry); }
+  popover.append(message);
+  const retry = document.createElement('button');
+  retry.className = 'retry';
+  retry.onclick = () => { closePopover(); send('retry'); };
+  refreshPopover = () => {
+    if (button.hidden) { closePopover(); return; }
+    message.textContent = state.error || state.warning || text(state.loading ? 'loading' : 'no-voices');
+    retry.textContent = text('retry');
+    if (state.error || (!state.loading && !state.voices.length && !state.locales.length)) {
+      if (!popover.contains(retry)) popover.append(retry);
+    } else retry.remove();
+  };
+  refreshPopover();
   place();
 }
 function makeDraggable(handle) {

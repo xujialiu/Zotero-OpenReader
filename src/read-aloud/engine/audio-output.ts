@@ -243,7 +243,7 @@ export function createAudioOutput(deps: AudioOutputDeps): AudioOutput {
     },
 
     wordOnset(clip: DecodedClip, position: number, wordBoundaries: number): number {
-      return findWordOnset(local(clip), position, wordBoundaries);
+      return findWordOnset(local(clip), position, wordBoundaries, 'distinct');
     },
 
     setVolume(level: number): void {

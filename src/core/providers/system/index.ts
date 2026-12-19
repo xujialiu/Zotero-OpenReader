@@ -111,9 +111,12 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
   /** The synthesis, without the timestamp arithmetic; the temp file is gone by the time it returns either way. */
   async function speak(text: string, voice: string): Promise<{ audio: Blob; ms: number; words: WordMark[]; timingNote?: string }> {
     if (!isSystemVoiceId(voice)) throw new SynthesisError('unknown', `Not a system voice id: ${voice}`);
+    const helper = backend();
+    const generation = helper.generation;
     const file = await deps.tempFile();
     try {
-      const response = await backend().send({ op: 'speak', voice, text, file });
+      if (helper.generation !== generation) throw new SynthesisError('unknown', 'System speech stopped during file allocation');
+      const response = await helper.send({ op: 'speak', voice, text, file });
       const bytes = await deps.readFile(file);
       if (!bytes.length) throw new SynthesisError('decode-failed', `The ${platformName(backend())} speech helper wrote an empty audio file`);
       const words = Array.isArray(response.words) ? response.words : [];

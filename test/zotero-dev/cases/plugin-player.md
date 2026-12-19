@@ -137,3 +137,9 @@ top-bar default, also run [the player-controls case](player-controls.md).
    in the player* (zh-CN *播放器中只提供收藏的语音*).
 
 The executed scripts belong in `../scripts/plugin-player/`.
+
+### Regression check (issues #337, #364)
+
+Move the Floating panel to a lower corner. Expand and narrow the window. The
+panel stays reachable. Leave status open during a failed listing and check
+that the loading message is replaced.

@@ -205,3 +205,21 @@ service and change Global speed five seconds later. Without another edit
 or tab change, observe the next GET and PUT after the retry window.
 The remote file must hold the new speed. Restore the prior settings
 and fixture files.
+
+### Regression check (issue #310)
+
+Merge two Compatible setups with the server localhost., a local DNS name
+ending in a dot, and IPv4 loopback or LAN mapped to IPv6. Expect zero
+settings transferred in either direction. A public server still transfers.
+
+### Regression check (issue #322)
+
+Hold an adopted account check, correct the Provider and enable it again.
+Fail the old check. Expect the new switch, stamp and successful status to
+survive.
+
+### Regression check (issues #360, #403)
+
+Assign Shift+Q to Faster on one computer and later to Stop on another.
+Expect one Stop binding and a cleared Faster binding after both merges. A
+failed PUT after adoption must not leave stale shortcut labels.

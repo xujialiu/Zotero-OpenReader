@@ -179,8 +179,9 @@ export function createLiveVoiceList(deps: LiveVoiceListDeps) {
     return true;
   }
 
-  async function refresh(): Promise<void> {
-    await Promise.all(deps.readers().map(async reader => {
+  async function refresh(target?: unknown): Promise<void> {
+    const readers = target === undefined ? deps.readers() : [target];
+    await Promise.all(readers.map(async reader => {
       if (!isPlayerOpen(reader) || !attach(reader)) return;
       const entry = entries.get(reader)!;
       await load(entry, !!reader._internalReader?._state?.loggedIn, true);

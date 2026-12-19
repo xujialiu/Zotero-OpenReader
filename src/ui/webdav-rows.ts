@@ -1,7 +1,7 @@
 import { sentences, t } from '../core/l10n';
 import { loadSettings, WEBDAV_ENABLED_PREF, type PrefsBackend, type Settings } from '../core/settings';
 import { applyBackup, createBackup, machineSettingsFilename, parseBackup, serializeBackup, SETTINGS_FILE_PATTERN, type FlatSettings } from '../core/settings-backup';
-import { isPlainHttpURL, type WebDAVClient, type WebDAVConfig, type WebDAVFile } from '../core/webdav';
+import { isPlainHttpURL, webDAVResourceURL, type WebDAVClient, type WebDAVConfig, type WebDAVFile } from '../core/webdav';
 import { checkingProviders, verifyRestoredProviders } from './backup-rows';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
 import { isSecretField, setSecretLocked } from './secret-rows';
@@ -61,7 +61,7 @@ export const WEBDAV_IDS = {
 export interface WebDAVRowsDeps extends Partial<ReadingGuardDeps> {
   prefs: PrefsBackend;
   /** A client for the settings as they are now; throws a WebDAVError('config') for an unusable URL. */
-  createClient(cfg: WebDAVConfig): WebDAVClient;
+  createClient(cfg: WebDAVConfig, isCurrent?: () => boolean): WebDAVClient;
   /** This computer's file signature: read for the upload name, written from the pane's field (core/machine-id.ts). */
   machineId: { get(): string; set(raw: string): string };
   pluginVersion?: string;
@@ -129,8 +129,7 @@ export interface WebDAVRows {
    * since its address may have changed under it. A folder wanted on goes
    * on once Enable's check passes; one that fails stays off, its failure
    * on the WebDAV line, and the returned sentence, for the restore's line,
-   * says so. Empty when nothing failed, and while an Enable or Test
-   * connection is already checking the folder, which is left to it.
+   * says so. A prior Enable for this same folder can supply the check.
    */
   verifyEnabled(wanted: boolean | undefined): Promise<string>;
 }
@@ -147,7 +146,9 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
   // to the server would only produce a second dialog or a second upload
   let busy = false;
   // A check of the folder running: Enable's, Test connection's or a restore's
-  let checking = false;
+  let checking: { cfg: Settings['webdav']; create: boolean; result: Promise<boolean> } | null = null;
+  let checkRevision = 0;
+  let disabledRevision = 0;
   const enabled = () => deps.prefs.get(WEBDAV_ENABLED_PREF) === true;
 
   /**
@@ -192,24 +193,37 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
    * folder the server does not have yet (issue #186): nothing else can,
    * since every upload waits for the folder to be on.
    */
-  async function check(progress: string, relabel: boolean, create: boolean): Promise<{ ok: boolean }> {
-    checking = true;
-    hold();
-    if (relabel) doc.getElementById(WEBDAV_IDS.toggle)?.setAttribute('label', t('ztts-switch-checking'));
-    connectionLine(progress);
+  function check(progress: string, create: boolean): Promise<boolean> {
     const cfg = loadSettings(deps.prefs).webdav;
+    if (checking && checking.create === create && sameFolder(cfg, checking.cfg)) return checking.result;
+    hold();
+    if (create) doc.getElementById(WEBDAV_IDS.toggle)?.setAttribute('label', t('ztts-switch-checking'));
+    connectionLine(progress);
     const warning = isPlainHttpURL(cfg.url) ? t('ztts-webdav-plain-http') : '';
-    let outcome: { ok: boolean; message: string };
-    try {
-      const client = deps.createClient(cfg);
-      await client.check({ create });
-      outcome = { ok: true, message: sentences(t('ztts-webdav-connected', { url: client.url }), warning) };
-    } catch (e) {
-      outcome = { ok: false, message: sentences(t('ztts-connection-failed', { detail: describe(e) }), warning) };
+    const revision = ++checkRevision;
+    const current = () => revision === checkRevision && sameFolder(cfg, loadSettings(deps.prefs).webdav);
+    const result = probe().then(outcome => {
+      if (revision !== checkRevision) return false;
+      checking = null;
+      const unchanged = current();
+      const ok = unchanged && outcome.ok;
+      if (create && ok) deps.prefs.set(WEBDAV_ENABLED_PREF, true);
+      connectionLine(sentences(unchanged ? outcome.message : t('ztts-provider-settings-changed'), warning));
+      paint();
+      return ok;
+    });
+    checking = { cfg, create, result };
+    return result;
+
+    async function probe() {
+      try {
+        const client = deps.createClient(cfg, current);
+        await client.check({ create });
+        return { ok: true, message: t('ztts-webdav-connected', { url: client.url }) };
+      } catch (e) {
+        return { ok: false, message: t('ztts-connection-failed', { detail: describe(e) }) };
+      }
     }
-    connectionLine(outcome.message);
-    checking = false;
-    return { ok: outcome.ok && sameFolder(cfg, loadSettings(deps.prefs).webdav) };
   }
 
   const button = (
@@ -217,19 +231,23 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     message: (text: string) => void,
     failure: (detail: string) => string,
     progress: () => string,
-    action: (client: WebDAVClient) => Promise<string>,
+    action: (client: WebDAVClient, current: () => boolean) => Promise<string>,
   ) => {
     doc.getElementById(id)?.addEventListener('command', async () => {
       if (busy || checking) return;
       // The server copy's buttons are greyed while the folder is off, so only a command sent past one lands here
       if (!enabled()) return;
       busy = true;
+      const revision = disabledRevision;
+      const current = () => revision === disabledRevision;
       try {
         message(progress());
-        const client = deps.createClient(loadSettings(deps.prefs).webdav);
-        message(await action(client));
+        const folder = loadSettings(deps.prefs).webdav;
+        const client = deps.createClient(folder, () => current() && enabled() && sameFolder(folder, loadSettings(deps.prefs).webdav));
+        const result = await action(client, current);
+        if (current()) message(result);
       } catch (e) {
-        message(failure(describe(e)));
+        if (current()) message(failure(describe(e)));
       } finally {
         busy = false;
         // A restore from the server may have moved the folder's switch: refresh() waited for this
@@ -241,21 +259,21 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
   // Test connection probes without committing, the folder off or on
   doc.getElementById(WEBDAV_IDS.test)?.addEventListener('command', async () => {
     if (busy || checking) return;
-    await check(t('ztts-webdav-testing'), false, false);
-    paint();
+    await check(t('ztts-webdav-testing'), false);
   });
 
   doc.getElementById(WEBDAV_IDS.toggle)?.addEventListener('command', async () => {
-    if (busy || checking) return;
+    if (checking) return;
     if (enabled()) {
+      disabledRevision++;
+      if (busy) backupLine('');
       deps.prefs.set(WEBDAV_ENABLED_PREF, false);
       // The last check's "Connected…" beside an Enable button would read as if it still held
       connectionLine('');
       paint();
       return;
     }
-    if ((await check(t('ztts-switch-checking'), true, true)).ok) deps.prefs.set(WEBDAV_ENABLED_PREF, true);
-    paint();
+    await check(t('ztts-switch-checking'), true);
   });
 
   button(WEBDAV_IDS.upload, backupLine, (detail) => t('ztts-upload-failed', { detail }), () => t('ztts-webdav-uploading'), async (client) => {
@@ -264,11 +282,12 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     const backup = createBackup(deps.prefs, { pluginVersion: deps.pluginVersion, exportedAt: deps.now?.(), machine: id });
     await client.upload(name, serializeBackup(backup));
     const count = Object.keys(backup.settings).length;
-    return t('ztts-webdav-uploaded', { count, file: `${client.url}${name}` });
+    return t('ztts-webdav-uploaded', { count, file: webDAVResourceURL(client.url, name) });
   });
 
-  button(WEBDAV_IDS.download, backupLine, (detail) => t('ztts-restore-failed', { detail }), () => t('ztts-webdav-looking'), async (client) => {
+  button(WEBDAV_IDS.download, backupLine, (detail) => t('ztts-restore-failed', { detail }), () => t('ztts-webdav-looking'), async (client, current) => {
     const files = (await client.list()).filter((f) => SETTINGS_FILE_PATTERN.test(f.name)).sort(newestFirst);
+    if (!current()) return '';
     if (files.length === 0) return t('ztts-webdav-none', { url: client.url });
     let file = files[0];
     if (files.length > 1) {
@@ -276,7 +295,10 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
       if (at === null || files[at] === undefined) return '';
       file = files[at];
     }
-    const parsed = parseBackup(await client.download(file.name));
+    if (!current()) return '';
+    const content = await client.download(file.name);
+    if (!current()) return '';
+    const parsed = parseBackup(content);
     const count = Object.keys(parsed.settings).length;
     const url = client.url;
     const machine = parsed.machine;
@@ -291,11 +313,11 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
             ? t('ztts-webdav-restore-confirm-saved', { count, url, time })
             : t('ztts-webdav-restore-confirm', { count, url });
     if (deps.confirm && !deps.confirm(question)) return '';
-    if (await refuseWhileReading(deps, parsed.settings)) return '';
+    if (!current() || await refuseWhileReading(deps, parsed.settings) || !current()) return '';
     const applied = applyBackup(deps.prefs, parsed);
     deps.onRestored?.();
     const skipped = parsed.ignored.length ? t('ztts-skipped', { count: parsed.ignored.length, keys: parsed.ignored.join(', ') }) : '';
-    const restored = sentences(t('ztts-restored', { count: applied, path: `${client.url}${file.name}` }), skipped, parsed.conflict ? t(parsed.conflict.official ? 'ztts-compatible-kept-official' : 'ztts-compatible-kept-server') : '');
+    const restored = sentences(t('ztts-restored', { count: applied, path: webDAVResourceURL(client.url, file.name) }), skipped, parsed.conflict ? t(parsed.conflict.official ? 'ztts-compatible-kept-official' : 'ztts-compatible-kept-server') : '');
     if (!deps.verifyProviders) return restored;
     backupLine(sentences(restored, checkingProviders()));
     const verdict = await verifyRestoredProviders(deps, parsed.settings);
@@ -323,12 +345,16 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     },
     // Not held back by `busy`: a restore from the server runs this from inside its own button
     verifyEnabled: async (wanted) => {
-      if (checking || !(wanted ?? enabled())) return '';
+      if (!(wanted ?? enabled())) {
+        checkRevision++;
+        checking = null;
+        connectionLine('');
+        paint();
+        return '';
+      }
       // Off while it is checked: the file held no switch, so it was left as it was
       deps.prefs.set(WEBDAV_ENABLED_PREF, false);
-      const { ok } = await check(t('ztts-switch-checking'), true, true);
-      if (ok) deps.prefs.set(WEBDAV_ENABLED_PREF, true);
-      paint();
+      const ok = await check(t('ztts-switch-checking'), true);
       return ok ? '' : t('ztts-webdav-turned-off');
     },
   };

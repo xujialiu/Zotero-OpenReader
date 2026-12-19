@@ -411,3 +411,36 @@ describe('createSkippedLines with the paragraph join (issue #104)', () => {
     }
   });
 });
+
+it('restores a line exposed by a new part link before the first reading (#382)', async () => {
+  const content = manuscript();
+  delete content[15].nextPart;
+  delete content[17].previousPart;
+  const { reader, internal } = fakeReader({ content });
+  const repair = createSkippedLines(deps({ joinEnabled: () => true }));
+  repair.attach(reader);
+  await internal._loadSDT();
+  expect(content[15].nextPart).toEqual([16]);
+  expect(content[16].flowClass).toBe('body');
+  expect(content[17].previousPart).toEqual([16]);
+  const original = structuredClone(content);
+  await internal._loadSDT();
+  expect(content).toEqual(original);
+});
+
+it('keeps both repair settings for the lifetime of the open reader (#382)', async () => {
+  let enabled = false;
+  const repair = createSkippedLines(deps({ enabled: () => enabled, joinEnabled: () => enabled }));
+  const content = manuscript();
+  const a = fakeReader({ content });
+  repair.attach(a.reader);
+  await a.internal._loadSDT();
+  enabled = true;
+  await a.internal._loadSDT();
+  expect(content[16].flowClass).toBe('excluded');
+  const fresh = manuscript();
+  const b = fakeReader({ content: fresh });
+  repair.attach(b.reader);
+  await b.internal._loadSDT();
+  expect(fresh[16].flowClass).toBe('body');
+});

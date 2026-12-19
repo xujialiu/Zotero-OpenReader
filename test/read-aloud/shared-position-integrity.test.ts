@@ -87,3 +87,34 @@ describe('a late shared occurrence becomes the correct SDT point (#234)', () => 
     expect(sdtPositionAt(result.block, result.start, result.end)).toEqual({ start: [0, 0, start], end: [0, 1, 2] });
   });
 });
+
+describe('mixed canonical spellings within one quotation (#351)', () => {
+  it('uses context to resume at the mixed occurrence in original SDT coordinates', () => {
+    const blocks = snapshotBlocks({ content: [{
+      anchor: { selectorMap: paths[0] },
+      content: [{ text: 'Café déjà. Café de' }, { text: '\u0301jà.' }],
+    }] });
+    const block = blocks[0];
+    const result = resolveSharedItem(createTextAnchor(block.text, 11, block.text.length), locator(block.path), blocks);
+    expect(result).toMatchObject({ outcome: 'resolved', agreement: 'exact', start: 11, end: block.text.length });
+    if (result.outcome === 'resolved') {
+      expect(sdtPositionAt(block, result.start, result.end)).toEqual({ start: [0, 0, 11], end: [0, 1, 4] });
+    }
+    expect(resolveSharedItem(quotation('Café déjà.'), locator(block.path), blocks)).toMatchObject({ search: 'ambiguous' });
+  });
+});
+
+describe('competing approximate quotations (#352)', () => {
+  const quote = quotation('She has [1] cats.');
+  it('refuses an approximate tie in the locator block', () => {
+    const blocks = blocksOf('She has cats. She has cats.');
+    expect(resolveSharedItem(quote, locator(paths[0]), blocks)).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });
+  });
+  it('lets a later approximate match win by context', () => {
+    const prefix = 'She has cats. ';
+    const blocks = blocksOf(prefix + 'She has cats.');
+    expect(resolveSharedItem({ ...quote, prefix }, locator(paths[0]), blocks)).toMatchObject({
+      outcome: 'resolved', start: prefix.length, agreement: 'aligned',
+    });
+  });
+});

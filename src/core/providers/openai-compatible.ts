@@ -288,7 +288,8 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
         let body: unknown = null;
         try {
           body = await response.json();
-        } catch {
+        } catch (error) {
+          if ((error as Error)?.name !== 'SyntaxError') throw new SynthesisError('network', 'The voice list download failed');
           // Not JSON: the route exists but is something else; fall through
         }
         const published = parseVoiceList(body);
@@ -301,10 +302,10 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
     },
 
     /** The model ids the server offers; the cheapest authenticated request the API has, so also the connection probe. */
-    async listModels(): Promise<string[]> {
+    async listModels(signal?: AbortSignal): Promise<string[]> {
       if (missingKey()) throw noKey();
       const url = `${base()}/v1/models`;
-      const response = await get('/v1/models');
+      const response = await get('/v1/models', signal);
       // Not every OpenAI-compatible server has a model list (Chatterbox-TTS-
       // Server answers 404); that is "no models published", not a failure —
       // the voice list and the synthesis probe still prove the connection.
@@ -317,8 +318,8 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
       }
     },
 
-    async checkConnection(): Promise<void> {
-      await provider.listModels!();
+    async checkConnection(signal?: AbortSignal): Promise<void> {
+      await provider.listModels!(signal);
     },
 
     /**
@@ -327,9 +328,10 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
      * proves the account can spend, the voice is accepted and — on the
      * chat route — the model answers audio at all.
      */
-    async checkSynthesis(voice: string): Promise<void> {
+    async checkSynthesis(voice: string, signal?: AbortSignal): Promise<void> {
       if (missingKey()) throw noKey();
-      await speak('Hi', voice);
+      const { audio } = await speak('Hi', voice, signal);
+      if (!audio.size) throw new SynthesisError('decode-failed', `${cfg.label}: the speech probe returned no audio`);
     },
 
     async synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {

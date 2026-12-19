@@ -245,6 +245,7 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
 
   return {
     platform: 'mac',
+    get generation() { return generation; },
     wordTimestamps: false,
     send,
     stop: () => {

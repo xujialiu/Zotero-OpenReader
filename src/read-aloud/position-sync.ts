@@ -1,22 +1,14 @@
-import { normalizePosition, samePosition, type PositionEntry } from './read-aloud-position';
+import { normalizePosition, samePosition, validPositionTime, type PositionEntry } from './read-aloud-position';
+import type { ProtoPatchDeps } from './proto-patches';
+import type { SharedItem } from './xujialiu-positions-file';
 import type { SharedCapture } from './sdt-anchor';
 
 /**
  * Fills the reading-position store in from the open readers.
  *
- * The position is *read*, never patched in:
- * `reader._internalReader._state.readAloudState.savedPosition` is the value
- * Zotero maintains for itself, updated on every active-segment change
- * (reader bundle ~83604). Objects reached from our side are safe to *read*
- * across the compartment boundary (NOTES.md), so this needs neither
- * `exportFunction` nor Xray waiving — unlike wrapping
- * `_onReadAloudEngineStateChanged`, which is the class of instance-method
- * patch that has silently broken the Read Aloud button before. A bookmark
- * up to one tick stale is not worth that risk.
- *
- * Safe to read is not safe to *keep*: what comes back belongs to the
- * reader's window and dies with its tab, so every value is copied into our
- * own compartment on the way in (plainCopy).
+ * Read savedPosition after Zotero has published an active Segment. The
+ * reader callback catches a whole session between ticks. The timer remains
+ * the fallback and the retry heartbeat. Positions are copied before use.
  *
  * The sampler stays synchronous; everything asynchronous lives in
  * position-store.ts. A changed sentence becomes one `save(entry)` into the
@@ -81,7 +73,7 @@ export interface PositionSyncDeps {
   /** The reader's attachment (`Zotero.Items.get(reader.itemID)`), or null when it has none. */
   attachmentOf(reader: unknown): Attachment | null;
   /** `reader._internalReader._readAloudManager`. `active` means the session is open; paused leaves it true. */
-  managerOf(reader: unknown): { active?: boolean; paused?: boolean } | null;
+  managerOf(reader: unknown): { active?: boolean; paused?: boolean; activeSegment?: unknown } | null;
   /** `reader._internalReader._state.readAloudState.savedPosition`. */
   savedPositionOf(reader: unknown): unknown;
   /**
@@ -92,6 +84,9 @@ export interface PositionSyncDeps {
    * nothing is captured for the Positions File.
    */
   sharedCaptureOf?(reader: unknown): SharedCapture | null;
+  /** An obsolete desktop row can still arrive from a peer after a replacement. */
+  retiredThrough?(lib: number, key: string): number | undefined;
+  sharedItemOf?(attachment: Attachment): SharedItem | null;
   /** The capture above, for the attachment, at the entry's `ts`; document-positions.ts names the document and writes it. */
   recordedShared?(attachment: Attachment, capture: SharedCapture, ts: number): void;
   /**
@@ -124,6 +119,8 @@ export interface PositionSync {
   lookup(reader: unknown): unknown | null;
   /** The whole entry held for an attachment — position and its `ts` — or null; what the resume path compares a shared item's stamp against. */
   entryOf(lib: number, key: string): PositionEntry | null;
+  /** A different Position received while this reader was paused. */
+  incoming(reader: unknown): PositionEntry | null;
   /** Every entry held, for the WebDAV transport's merge (position-transport.ts). */
   list(): PositionEntry[];
   /**
@@ -147,6 +144,12 @@ export interface PositionSync {
 export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   /** The in-memory store, by `lib/key` — every lookup is one hash hit. */
   const entries = new Map<string, PositionEntry>();
+  const incoming = new WeakSet<PositionEntry>();
+  const cutoff = (lib: number, key: string) => deps.retiredThrough?.(lib, key) ?? -Infinity;
+  function entryOf(lib: number, key: string): PositionEntry | null {
+    const entry = entries.get(lib + '/' + key);
+    return entry && entry.ts > cutoff(lib, key) ? entry : null;
+  }
   // Normalized on the way in: rows from the database already are, but the
   // legacy-pref fallback can carry pre-#14 rect lists
   for (const e of deps.initial) {
@@ -161,6 +164,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   interface ReaderState {
     id: string;
     hadSession: boolean;
+    open: boolean;
     speaking: boolean;
     lastSeen?: string;
   }
@@ -219,18 +223,32 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     if (!attachment) return null;
     const id = attachment.lib + '/' + attachment.key;
     const previous = readers.get(reader);
-    const state: ReaderState = previous?.id === id ? previous : { id, hadSession: false, speaking: false };
+    const state: ReaderState = previous?.id === id ? previous : { id, hadSession: false, open: false, speaking: false };
     readers.set(reader, state);
     const manager = guard(() => deps.managerOf(reader), null);
     const active = !!manager?.active;
     const speaking = active && !manager?.paused;
     const beganSpeaking = speaking && !state.speaking;
-    if (state.speaking && !speaking) stopped = true;
+    const openedPaused = previous === state && !state.open && active && !!manager?.paused && manager.activeSegment !== null;
+    const justClosed = state.open && !active && state.hadSession;
+    if ((state.speaking && !speaking) || justClosed || openedPaused) stopped = true;
+    if (active && !state.open) {
+      state.hadSession = false;
+      delete state.lastSeen;
+    }
+    state.open = active;
     state.speaking = speaking;
     const seen: Seen = { reader, attachment, id, active, speaking, text: null };
     if (erased.has(id)) return seen;
+    // Preparation and gaps retain Zotero's last savedPosition. It can
+    // predate a freshly adopted target (#345). A real Segment will publish
+    // another state change even when the voice is still buffering.
+    if (active && manager?.activeSegment === null) return seen;
     if (active) state.hadSession = true;
-    // Only this reader's own session permits a final read after deactivate.
+    // A normal Player close leaves the manager paused with a frozen
+    // savedPosition. Consume it once, before the close sync. Further changes
+    // on the inactive manager belong to teardown, not to this session.
+    else if (justClosed && manager?.paused) state.hadSession = false;
     else if (!force || !state.hadSession) return seen;
     const raw = guard(() => deps.savedPositionOf(reader), null);
     if (raw === null || raw === undefined) return seen;
@@ -244,7 +262,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     if (!changed && !beganSpeaking) return seen;
     // Merely discovering a paused duplicate is not new reading. Its first
     // observation can seed an empty store, never replace an existing entry.
-    if (first && !speaking && entries.has(id)) return seen;
+    if (first && !speaking && !openedPaused && entryOf(attachment.lib, attachment.key)) return seen;
     seen.text = text;
     return seen;
   }
@@ -258,20 +276,18 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     // reader's raw rect list for the same sentence read as equal — compared
     // raw, every restart would re-write every open document once
     const norm = normalizePosition(pos);
-    const previous = entries.get(id);
-    if (samePosition(previous?.pos, norm)) return;
-    // Above whatever is held, clock or no clock: an entry adopted from a
-    // machine with a fast clock must not pin this attachment against real
-    // listening here — the write has to win the transport's merge too
-    const entry: PositionEntry = { lib: attachment.lib, key: attachment.key, pos: norm, ts: previous ? Math.max(clock(), previous.ts + 1) : clock() };
+    const previous = entryOf(attachment.lib, attachment.key);
+    const shared = guard(() => deps.sharedItemOf?.(attachment), null);
+    const same = samePosition(previous?.pos, norm);
+    if (same && (!shared || shared.stamp.at <= (previous?.ts ?? -Infinity))) return;
+    const capture = guard(() => deps.sharedCaptureOf?.(seen.reader), null);
+    if (same && (!capture || !seen.speaking)) return;
+    // Both copies must advance together, even after adopting a faster clock (#350).
+    const last = Math.max(previous?.ts ?? -Infinity, shared?.stamp.at ?? -Infinity, cutoff(attachment.lib, attachment.key));
+    const entry: PositionEntry = { lib: attachment.lib, key: attachment.key, pos: norm, ts: Math.max(clock(), last + 1) };
     entries.set(id, entry);
     guard(() => deps.save(entry), undefined);
-    // The same sentence for the Positions File: a copy read off the reader
-    // here, named and written asynchronously by document-positions.ts
-    if (deps.sharedCaptureOf && deps.recordedShared) {
-      const capture = guard(() => deps.sharedCaptureOf!(seen.reader), null);
-      if (capture) guard(() => deps.recordedShared!(attachment, capture, entry.ts), undefined);
-    }
+    if (capture) guard(() => deps.recordedShared?.(attachment, capture, entry.ts), undefined);
   }
 
   /** Observe all readers before recording once per attachment, at most. */
@@ -380,20 +396,21 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   function lookup(reader: unknown): unknown | null {
     const attachment = guard(() => deps.attachmentOf(reader), null);
     if (!attachment) return null;
-    return entries.get(attachment.lib + '/' + attachment.key)?.pos ?? null;
+    return entryOf(attachment.lib, attachment.key)?.pos ?? null;
   }
 
   function list(): PositionEntry[] {
-    return [...entries.values()];
+    return [...entries.values()].filter(e => e.ts > cutoff(e.lib, e.key));
   }
 
   function adopt(entry: PositionEntry): boolean {
     const id = entry.lib + '/' + entry.key;
-    if (erased.has(id)) return false;
+    if (erased.has(id) || !validPositionTime(entry.ts) || entry.ts <= cutoff(entry.lib, entry.key)) return false;
     const existing = entries.get(id);
     if (existing && existing.ts >= entry.ts) return false;
     const taken: PositionEntry = { lib: entry.lib, key: entry.key, pos: normalizePosition(entry.pos), ts: entry.ts };
     entries.set(id, taken);
+    incoming.add(taken);
     guard(() => deps.save(taken), undefined);
     return true;
   }
@@ -406,5 +423,49 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     return held;
   }
 
-  return { start, stop, sample, captureClose, lookup, entryOf: (lib, key) => entries.get(lib + '/' + key) ?? null, list, adopt, remove };
+  return {
+    start, stop, sample, captureClose, lookup, entryOf, list, adopt, remove,
+    incoming(reader) {
+      const a = deps.attachmentOf(reader);
+      const entry = a && entryOf(a.lib, a.key);
+      if (!entry || !incoming.has(entry)) return null;
+      const paused = guard(() => JSON.parse(JSON.stringify(deps.savedPositionOf(reader))), null);
+      return samePosition(normalizePosition(paused), entry.pos) ? null : entry;
+    },
+  };
+}
+
+/** Sample after Zotero updates savedPosition (reader.js 83961–83966).
+ * Ignore word changes, which can arrive at frame rate. */
+export function watchPositionChanges(
+  internal: any, sample: () => void, deps: ProtoPatchDeps & { waiveXrays?(value: any): any },
+): () => void {
+  const key = '_onReadAloudEngineStateChanged';
+  const original = internal?.[key];
+  if (typeof original !== 'function') return () => {};
+  const own = Object.getOwnPropertyDescriptor(internal, key);
+  let active = false;
+  let paused = true;
+  let segment: unknown = null;
+  const changed = () => {
+    const result = Reflect.apply(original, internal, []);
+    try {
+      const manager = internal._readAloudManager;
+      if (active !== manager.active || paused !== manager.paused || segment !== manager.activeSegment) {
+        active = manager.active;
+        paused = manager.paused;
+        segment = manager.activeSegment;
+        sample();
+      }
+    } catch (error) { deps.error(error); }
+    return result;
+  };
+  const hook = deps.exportFunction?.(changed, internal) ?? changed;
+  internal[key] = hook;
+  return () => {
+    const waive = deps.waiveXrays ?? ((value: any) => value);
+    if (deps.isDead?.(internal) || waive(internal[key]) !== waive(hook)) return;
+    if (own) Object.defineProperty(internal, key, own);
+    else delete internal[key];
+  };
 }

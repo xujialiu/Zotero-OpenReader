@@ -460,7 +460,7 @@ describe('schema 3: the Document Ids and the shared Positions File items (docs/s
     stamp: { at: 1758470000000, device: 'iPhone-3f9a2c1b' },
   };
 
-  it('brings a schema-2 file up to 3 without touching its rows, and is idempotent', async () => {
+  it('brings a schema-2 file up to date without touching its rows, and is idempotent', async () => {
     const h = harness();
     // A schema-2 file: the two old tables, a row, and user_version 2
     h.fake.raw.exec('CREATE TABLE positions (libraryID INTEGER NOT NULL, key TEXT NOT NULL, pos TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (libraryID, key))');
@@ -469,7 +469,7 @@ describe('schema 3: the Document Ids and the shared Positions File items (docs/s
     h.fake.raw.exec('PRAGMA user_version = 2');
     const rows = await h.store.open();
     expect(rows).toEqual([entry({ key: 'OLDROW01', ts: 7 })]);
-    expect(h.fake.userVersion()).toBe(3);
+    expect(h.fake.userVersion()).toBe(SCHEMA_VERSION);
     expect(h.store.stats().schemaVersion).toBe(SCHEMA_VERSION);
     const tables = h.fake.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all().map((r) => (r as { name: string }).name);
     expect(tables).toEqual(['deletions', 'document_positions', 'documents', 'positions']);
@@ -477,7 +477,7 @@ describe('schema 3: the Document Ids and the shared Positions File items (docs/s
     // Opened again on the same file: nothing to migrate, nothing lost
     const again = harness({ db: fakeDB(h.fake.raw).db }).store;
     expect(await again.open()).toEqual([entry({ key: 'OLDROW01', ts: 7 })]);
-    expect(h.fake.userVersion()).toBe(3);
+    expect(h.fake.userVersion()).toBe(SCHEMA_VERSION);
   });
 
   it('starts empty, writes a document row and a shared item through the queue, and reads them back', async () => {
@@ -520,4 +520,35 @@ describe('schema 3: the Document Ids and the shared Positions File items (docs/s
     h.store.saveDocument({ lib: 1, key: 'ABCD1234', documentId: ID, publicationId: null, identifiedAt: 5 });
     expect(h.store.stats().queued).toBe(0);
   });
+});
+
+it('keeps the previous edition cutoff across a database restart (#347)', async () => {
+  const h = harness();
+  await h.store.open();
+  h.store.save(entry());
+  h.store.saveDocument({ lib: 1, key: 'ABCD1234', documentId: 'new', identifiedAt: 300, publicationId: null, retiredThrough: 100 });
+  await h.store.drain();
+  await h.store.close();
+  const next = harness({ db: fakeDB(h.fake.raw).db }).store;
+  expect(await next.open()).toEqual([]);
+  expect((await next.loadShared()).documents[0].retiredThrough).toBe(100);
+});
+
+it('upgrades existing schema 3 document bindings without retiring their Positions (#347)', async () => {
+  const h = harness();
+  h.fake.raw.exec(`
+    CREATE TABLE documents (libraryID INTEGER NOT NULL, key TEXT NOT NULL, documentId TEXT NOT NULL,
+      publicationId TEXT, identifiedAt INTEGER NOT NULL, PRIMARY KEY (libraryID, key));
+    INSERT INTO documents VALUES (1, 'ABCD1234', 'edition', NULL, 10);
+    CREATE TABLE positions (libraryID INTEGER NOT NULL, key TEXT NOT NULL, pos TEXT NOT NULL,
+      ts INTEGER NOT NULL, PRIMARY KEY (libraryID, key));
+    INSERT INTO positions VALUES (1, 'ABCD1234', '{"value":"original"}', 12);
+    PRAGMA user_version = 3;
+  `);
+  expect(await h.store.open()).toEqual([entry({ pos: { value: 'original' }, ts: 12 })]);
+  expect(h.fake.userVersion()).toBe(4);
+  expect((await h.store.loadShared()).documents).toEqual([
+    { lib: 1, key: 'ABCD1234', documentId: 'edition', publicationId: null, identifiedAt: 10 },
+  ]);
+  await h.store.close();
 });

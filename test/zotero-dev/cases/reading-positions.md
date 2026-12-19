@@ -78,3 +78,11 @@ Items 5.1–5.4 and 5.8 of the checklist, under their original numbers.
    sentence actually read (item 5.1), so a popup closed after a completed
    document and a Shift+Space later resume at the end, not at the run's
    start. Zotero's own behavior, not a fault.
+
+### Regression check (issues #345, #346, #353)
+
+Wait before delivering the first Segment. Keep the newer target through that
+wait. Start and pause before an idle sample, then Skip while paused and
+close the Player. The final sentence must be saved and the close must
+request sync. Use host import doubles for unsafe numeric timestamps and
+expect rejection.
