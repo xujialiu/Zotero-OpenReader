@@ -55,6 +55,18 @@ describe('the replacements table (issue #237)', () => {
     expect(model.rows().map((_, i) => model.overridden(i))).toEqual([false, true, false, false]);
   });
 
+  it('keeps disabled rows editable without letting them override active rules', () => {
+    const model = createReplacementsModel({
+      document: [row('Dr', 'Drive')], global: [row('Dr', 'Doctor')], enabled: { document: false, global: true },
+    });
+    expect(model.disabled(0)).toBe(true);
+    expect(model.disabled(1)).toBe(false);
+    expect(model.overridden(1)).toBe(false);
+    model.update(0, row('Dr', 'Director'), 'document');
+    expect(model.result().document).toEqual([row('Dr', 'Director')]);
+    expect(model.changed()).toEqual({ document: true, global: false });
+  });
+
   it('finds the same row already in a list, for the row dialog to refuse', () => {
     const model = createReplacementsModel({ document: [row('IL')], global: [row('IL')] });
     expect(model.duplicate(row('IL', 'other'), 'document')).toBe(0);

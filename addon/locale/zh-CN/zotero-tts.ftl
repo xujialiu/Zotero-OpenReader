@@ -663,13 +663,18 @@ ztts-bracket-error-entry = 括号对“{ $entry }”无效。每组必须恰好�
 ztts-bracket-error-duplicate = 括号对“{ $entry }”重复。每组只能输入一次。是否改用默认列表 <> []？
 
 # 替换（issue #237）：设置里的一行、播放器的按钮和提示、替换窗口及其单行对话框
-ztts-replacements-label =
-    .value = 替换：
+ztts-global-replacements =
+    .label = 全局替换
+ztts-document-replacements =
+    .label = 文档替换
 ztts-replacements-open =
     .label = 编辑…
 ztts-help-replacements =
     .value = ?
-    .help = 让语音在所有文档里把某些文字读成别的文字，例如把缩写读成全称、把名字按读音拼写；高亮仍停在文档原文上。单个文档自己的替换在播放器里编辑。
+    .help = 在所有文档中使用同一套规则，例如把缩写读成全称。关闭后仍可编辑这些规则。
+ztts-help-document-replacements =
+    .value = ?
+    .help = 朗读时先应用各篇文档自己的规则，再应用全局替换。点击播放器里的 A→B 可编辑当前文档的规则。
 ztts-player-replacements = 替换
 ztts-player-replacement-slow = 替换“{ $text }”在一个句子上用时过长，已在该句跳过。请在替换里简化它。
 ztts-replacements-window =
@@ -694,6 +699,7 @@ ztts-replacements-add =
 # $mode 是下面两种匹配方式之一
 ztts-replacements-ignore-case = { $mode }，不区分大小写
 ztts-replacements-overridden = 本文档有一行原文相同的替换，在这里由它生效。
+ztts-replacements-disabled = 这张列表已在 OpenReader 设置中关闭，仍可编辑其中的规则。
 ztts-replacements-slow = 在一个句子上用时过长，已在该句跳过。请简化它。
 ztts-replacement-add-title = 添加替换
 ztts-replacement-edit-title = 编辑替换

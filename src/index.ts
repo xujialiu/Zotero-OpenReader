@@ -35,7 +35,7 @@ import { installOwnSource, OWN_SOURCE_NAME, unregisterOwnSource } from './core/l
 import { createMemoryCache } from './core/memory-cache';
 import type { ProviderId } from './core/providers/types';
 import { migrateCompatible, type MigrationReport } from './core/compatible-migration';
-import { COMPATIBLE_MIGRATION, audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
+import { COMPATIBLE_MIGRATION, audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, replacementSwitches, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
 import { createBackup, flattenSettings, machineSettingsFilename, serializeBackup, SETTINGS_FILE_PATTERN } from './core/settings-backup';
 import { createSettingsAutoUpload, type SettingsAutoUpload } from './core/settings-autoupload';
 import { machineId } from './core/machine-id';
@@ -2320,7 +2320,7 @@ function startSettingsSync(): void {
       prefs.set(PREF_PREFIX + key, value);
       // A document's replacements from another computer: a reading of it hears them (issue #237)
       if (isDocumentReplacementsKey(key) || isDocumentVoiceKey(key)) settingsAutoUpload?.changed();
-      if (isDocumentReplacementsKey(key)) scheduleReplacementRefresh();
+      if (isDocumentReplacementsKey(key)) scheduleReplacementRefresh('document');
     },
     // Any open player, paused included: the list-editing settings wait for it
     readingTabs: () => playerStop.open().map((reader: any) => String(safe(() => reader?.itemID) ?? 'reader')),
@@ -2912,16 +2912,20 @@ let replacementSlow = new WeakMap<object, { scope: ReplacementScope; row: Replac
 
 const TUTORIAL_URL = 'https://xujialiu.github.io/Zotero-OpenReader/tutorials/replacements';
 
+function replacementDocumentKey(reader: any): string | null {
+  try {
+    return documentVoiceKey(reader);
+  } catch {
+    return null;
+  }
+}
+
 /** The reader's rows in the order they apply, and how many of them are the document's. */
 function readerReplacements(reader: any): { rows: Replacement[]; documentCount: number } {
-  let key: string | null = null;
-  try {
-    key = documentVoiceKey(reader);
-  } catch {
-    key = null;
-  }
-  const mine = documentReplacements.rows(key);
-  return { rows: [...mine, ...readGlobalReplacements(prefs)], documentCount: mine.length };
+  const enabled = replacementSwitches(prefs);
+  const mine = enabled.document ? documentReplacements.rows(replacementDocumentKey(reader)) : [];
+  const global = enabled.global ? readGlobalReplacements(prefs) : [];
+  return { rows: [...mine, ...global], documentCount: mine.length };
 }
 
 /** The replaced spans of a Segment's text for this reader; a row that ran out of time is remembered for the Player. */
@@ -2929,8 +2933,9 @@ function replacementsFor(reader: any, text: string): RunResult | Promise<RunResu
   const runner = replacementRunner;
   const { rows, documentCount } = readerReplacements(reader);
   if (!runner || !rows.length) return { spans: [], skipped: [] };
+  const warnings = replacementSlow;
   const note = (result: RunResult): RunResult => {
-    if (result.timedOut?.length && reader && typeof reader === 'object') {
+    if (warnings === replacementSlow && result.timedOut?.length && reader && typeof reader === 'object') {
       const slow = replacementSlow.get(reader) ?? [];
       for (const index of result.timedOut) {
         const entry = { scope: (index < documentCount ? 'document' : 'global') as ReplacementScope, row: rows[index] };
@@ -2986,8 +2991,9 @@ async function replacementSpeechText(reader: any, text: string | SpeechSegment):
   return (await preparedSpeechFor(reader, text)).text;
 }
 
-/** An edit, a restore or the sync changed the rows: every reading compares what it holds, a moment later. */
-function scheduleReplacementRefresh(): void {
+/** Switch changes always refresh. An edit to an inactive list cannot change the speech. */
+function scheduleReplacementRefresh(edited?: ReplacementScope): void {
+  if (edited && !replacementSwitches(prefs)[edited]) return;
   replacementSlow = new WeakMap();
   if (replacementRefreshTimer !== undefined) clearTimeout(replacementRefreshTimer);
   replacementRefreshTimer = setTimeout(() => {
@@ -3018,8 +3024,12 @@ function startReplacements(rootURI: string): void {
     log: (e) => Zotero.logError(e),
     debug: (message) => Zotero.debug('[zotero-tts] ' + message),
   });
-  replacementObservers = ['zotero-tts.' + GLOBAL_REPLACEMENTS_KEY, DOCUMENT_REPLACEMENTS_CHANGED].map((name) =>
-    Zotero.Prefs.registerObserver(name, scheduleReplacementRefresh));
+  replacementObservers = [
+    Zotero.Prefs.registerObserver('zotero-tts.' + GLOBAL_REPLACEMENTS_KEY, () => scheduleReplacementRefresh('global')),
+    Zotero.Prefs.registerObserver(DOCUMENT_REPLACEMENTS_CHANGED, () => scheduleReplacementRefresh('document')),
+    Zotero.Prefs.registerObserver('zotero-tts.readAloud.globalReplacementsEnabled', () => scheduleReplacementRefresh()),
+    Zotero.Prefs.registerObserver('zotero-tts.readAloud.documentReplacementsEnabled', () => scheduleReplacementRefresh()),
+  ];
 }
 
 function stopReplacements(): void {
@@ -3065,16 +3075,9 @@ function readerDocumentTitle(reader: any): string {
 /** The replacements window over `parent`: a reader's document and the global rows, or (no reader) the global rows alone. */
 function openReplacements(parent: any, reader: any | null): void {
   if (!replacementWindows) return;
-  let key: string | null = null;
-  if (reader) {
-    try {
-      key = documentVoiceKey(reader);
-    } catch {
-      key = null;
-    }
-    // A document the plugin cannot name keeps no rows of its own: the global ones only
-    if (!key) reader = null;
-  }
+  const key = replacementDocumentKey(reader);
+  // A document the plugin cannot name keeps no rows of its own: the global ones only
+  if (!key) reader = null;
   const zh = String(Zotero.locale ?? '').toLowerCase().startsWith('zh');
   const result = openReplacementsDialog(parent, {
     base: replacementWindows,
@@ -3083,6 +3086,7 @@ function openReplacements(parent: any, reader: any | null): void {
   }, {
     document: reader && key ? { title: readerDocumentTitle(reader), rows: documentReplacements.rows(key) } : null,
     global: readGlobalReplacements(prefs),
+    enabled: replacementSwitches(prefs),
     prefill: reader ? readerSelectionText(reader) : '',
     slow: reader ? replacementSlow.get(reader) ?? [] : [],
     tutorialURL: TUTORIAL_URL + (zh ? '.zh.html' : '.html'),
@@ -3750,6 +3754,7 @@ const diagnostics = {
    */
   replacements: () => JSON.stringify({
     windows: replacementWindows || null,
+    enabled: replacementSwitches(prefs),
     global: readGlobalReplacements(prefs).length,
     runner: replacementRunner?.report() ?? null,
     readers: readerRows((r) => {

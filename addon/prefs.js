@@ -101,6 +101,8 @@ pref('extensions.zotero.zotero-tts.shortcuts.underlineSentence', 'Shift+U');
 
 pref('extensions.zotero.zotero-tts.readAloud.stripAngleBrackets', true);
 pref('extensions.zotero.zotero-tts.readAloud.bracketPairs', '<> []');
+pref('extensions.zotero.zotero-tts.readAloud.globalReplacementsEnabled', true);
+pref('extensions.zotero.zotero-tts.readAloud.documentReplacementsEnabled', true);
 pref('extensions.zotero.zotero-tts.readAloud.replacements', '[]');
 
 pref('extensions.zotero.zotero-tts.readAloud.prefetchCustom', true);

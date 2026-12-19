@@ -15,7 +15,11 @@ export interface TableRow {
   scope: ReplacementScope;
 }
 
-export function createReplacementsModel(input: { document: readonly Replacement[] | null; global: readonly Replacement[] }) {
+export function createReplacementsModel(input: {
+  document: readonly Replacement[] | null;
+  global: readonly Replacement[];
+  enabled?: Record<ReplacementScope, boolean>;
+}) {
   const mode: ReplacementScope = input.document ? 'document' : 'global';
   const lists: Record<ReplacementScope, Replacement[]> = { document: [...(input.document ?? [])], global: [...input.global] };
   const original = { document: serializeReplacements(lists.document), global: serializeReplacements(lists.global) };
@@ -70,8 +74,12 @@ export function createReplacementsModel(input: { document: readonly Replacement[
       list.splice(target, 0, row);
       return offset(place.scope) + target;
     },
+    disabled(index: number): boolean {
+      return input.enabled?.[locate(index).scope] === false;
+    },
     /** A global row that a document row with the same text, mode and case keeps from applying (ADR 0023). */
     overridden(index: number): boolean {
+      if (input.enabled && (!input.enabled.document || !input.enabled.global)) return false;
       const place = locate(index);
       if (place.scope !== 'global') return false;
       const row = lists.global[place.at];

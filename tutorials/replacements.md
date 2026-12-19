@@ -10,16 +10,20 @@ text. Replacements work with every voice, Zotero's own included.
 
 ## Two lists
 
-- **Global replacements** apply to every document. Edit them under
-  **Edit → Settings → OpenReader → Reading → Replacements: Edit…**
+Under **Edit → Settings → OpenReader → Reading**, both switches are on
+by default. You can turn either off and still edit the saved rules.
+
+- **Global replacements** apply to every document. Click **Edit…** next
+  to the switch to change them.
 - **Document replacements** apply to one document. Click the **A→B**
   button in the player: left of the layout button in the top and bottom
   bars, at the bottom-left corner of the floating panel. Its window lists
   this document's rows above the global ones, with an *Applies to* column;
   a global row edited there changes for every document.
 
-Each attachment has its own list: the PDF and the EPUB of one item do not
-share one.
+Each attachment has its own list. The PDF and the EPUB of one item keep
+separate rules. The **Document replacements** switch turns these lists
+on or off together across all documents.
 
 ## Add a row
 
@@ -88,12 +92,14 @@ end of its list.
 which row 1 replaced. With the two rows swapped, it is read
 *anti-interleukin 6*.
 
-In the player's window a global row turns gray when this document has a
-row with the same text, match and case: the global one never applies here.
+Rows in a list you turn off appear gray. When both lists are on, a global
+row also appears gray if the document has a row with the same text, match
+and case. Turn off **Document replacements** to hear the global rule.
 
 ## While reading
 
-Click **OK** while a document is read, and the reading goes on:
+Reading continues when you change either switch or click **OK** after
+editing an active list.
 
 - **The sentence being read**, if its text changed, switches to the new
   text the way a voice switch does: at a word both versions mark, else at
@@ -115,10 +121,10 @@ To hear the change at once, skip back a sentence.
 
 ## Backup and sync
 
-Both lists travel with **Backup settings** and **Sync settings** between
-computers. A list goes whole: edit the same list on two computers before
-they sync, and only the later edit is kept. The OpenReader app on your
-phone does not use them.
+**Backup settings…** and **Sync settings between computers** include
+both switches and both lists. Each list travels as a whole. If you edit
+the same list on two computers before they sync, only the later edit is
+kept. The OpenReader app on your phone does not use replacements.
 
 ## Limits
 

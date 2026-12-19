@@ -546,10 +546,12 @@ provider (or Zotero's Standard / Premium), language, voice.
   then check it to validate and enable. Invalid input offers a choice to
   use the defaults or keep editing. The document is unchanged. Stop and
   reopen Read Aloud after a change.
-- *Replacements* — **Edit…** opens the global replacements: text the voice
-  says differently in every document. A document's own are edited from the
-  player. An edit reaches a reading in progress at once; both lists travel
-  with backups and sync. [Tutorial](tutorials/replacements.md).
+- *Global replacements* and *Document replacements* are both on by
+  default. **Edit…** opens the global rules. Use **A→B** in the player to
+  edit a document's own rules, which take priority. You can turn either
+  set off without losing your rules. Changes apply while reading. Both
+  switches and lists travel with settings backup and sync.
+  [Tutorial](tutorials/replacements.md).
 - **Text cleaning** — whitespace between Chinese characters, or between a
   Chinese character and Chinese punctuation, is removed automatically in
   every document and voice. The document and highlight positions stay

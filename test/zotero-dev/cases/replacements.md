@@ -8,7 +8,9 @@ in a worker under a time limit (ADR 0024). Run the [baseline](../baseline.md),
 then import `test/fixtures/replacements/replacements.epub` as a temporary
 standalone attachment (regenerate it with its `build.py`). Use only this
 fixture for playback; leave the user's tabs alone. Snapshot
-`extensions.zotero.zotero-tts.readAloud.replacements`, every
+`extensions.zotero.zotero-tts.readAloud.replacements`,
+`…readAloud.globalReplacementsEnabled`,
+`…readAloud.documentReplacementsEnabled`, every
 `extensions.zotero.zotero-tts.documentReplacements.*`,
 `…documentReplacementsChanged`, `…readAloud.defaultVoice` and Zotero's
 `extensions.zotero.reader.readAloudVoices` before changes — a voice picked
@@ -23,10 +25,11 @@ The window is modal: open it with `diagnostics.openReplacementsWindow(index)`
 cancel a dialog with its `<dialog>`'s `acceptDialog()` / `cancelDialog()`.
 Never click the tutorial link: it opens the system browser.
 
-1. **The settings row.** Reading has `Replacements:` with an `Edit…`
-   button (`ztts-replacements-open`) and a `?` whose help mentions the
-   player. Its window has no *Applies to* column and the intro says
-   *For every document*. Expected: the global rows alone.
+1. **The settings rows.** Reading has two checkboxes, both on by default.
+   *Global replacements* has an *Edit…* button (`ztts-replacements-open`)
+   and a `?`. *Document replacements* is on the next row with a `?` that
+   mentions the Player. *Edit…* opens only the global rows, with no
+   *Applies to* column. Start the remaining checks with both switches on.
 2. **The Player's button.** With the Player as Top bar, then Bottom bar:
    `.replacements` is the element just before `.layout-menu` in
    `.controls`, with the bar's own 8 px gap between them (measured on
@@ -124,3 +127,13 @@ Never click the tutorial link: it opens the system browser.
     followed by a space, and Read as `Figure` followed by a space.
     Reopen the row and verify both terminal spaces. Preview
     `Fig. 2 and Fig.3` and expect `Figure 2 and Fig.3`. Restore the list.
+18. **Independent switches (#309).** Save Global replacements `Dr` →
+    `Doctor` and `St` → `Street`, and a Document replacement `Dr` →
+    `Drive`. Preview `Dr St` on the fixture with each switch combination.
+    Expect `Drive Street` with both on, `Doctor Street` with only Global
+    replacements on, `Drive St` with only Document replacements on and
+    `Dr St` with both off. Reopen the editor each time. Inactive rows
+    remain editable and gray. A disabled document row leaves the enabled
+    global row available. Turn both back on and confirm the initial
+    reading returns. Repeat item 8 by toggling the relevant switch.
+    Restore the switches, their user-value flags and both lists.

@@ -19,6 +19,7 @@ export interface ReplacementsDialogInput {
   /** The document the Player belongs to; null opened from the settings. */
   document: { title: string; rows: Replacement[] } | null;
   global: Replacement[];
+  enabled?: Record<ReplacementScope, boolean>;
   /** The document's selected text, offered as a new row's text. */
   prefill?: string;
   /** Rows that recently ran out of time on a sentence (ADR 0024): marked in the table. */
@@ -60,7 +61,7 @@ const PROBLEMS: Record<Exclude<ReplacementProblem['reason'], 'syntax'>, () => st
 
 /** Open the window over `parent`, modal; the lists as OK left them, or null on Cancel. */
 export function openReplacementsDialog(parent: any, deps: ReplacementsDialogDeps, input: ReplacementsDialogInput): ReplacementsDialogResult | null {
-  const model = createReplacementsModel({ document: input.document?.rows ?? null, global: input.global });
+  const model = createReplacementsModel({ document: input.document?.rows ?? null, global: input.global, enabled: input.enabled });
   let result: ReplacementsDialogResult | null = null;
   const io = {
     init: (win: any) => {
@@ -135,11 +136,15 @@ function initMain(win: any, model: ReplacementsModel, deps: ReplacementsDialogDe
     }
     div.dataset.index = String(index);
     div.classList.toggle('selected', selection.isSelected(index));
+    const disabled = model.disabled(index);
     const overridden = model.overridden(index);
-    const late = isSlow(index);
+    const late = !disabled && isSlow(index);
+    div.classList.toggle('ztts-disabled', disabled);
     div.classList.toggle('ztts-overridden', overridden);
     div.classList.toggle('ztts-slow', late);
-    div.setAttribute('title', overridden ? t('ztts-replacements-overridden') : late ? t('ztts-replacements-slow') : '');
+    const title = disabled ? t('ztts-replacements-disabled')
+      : overridden ? t('ztts-replacements-overridden') : late ? t('ztts-replacements-slow') : '';
+    div.setAttribute('title', title);
     for (const column of cols) div.appendChild(renderCell(index, cellValue(index, column.dataKey), column));
     return div;
   };

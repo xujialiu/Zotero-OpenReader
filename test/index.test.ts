@@ -179,6 +179,30 @@ afterEach(async () => {
   running = null;
 });
 
+it('applies only enabled Replacements and restores document priority when both are on (#309)', async () => {
+  const prefix = 'extensions.zotero.zotero-tts.';
+  const row = (text: string, readAs: string) => ({ text, readAs, mode: 'exact', matchCase: true });
+  const saved = {
+    [prefix + 'readAloud.replacements']: JSON.stringify([row('Dr', 'Doctor'), row('St', 'Street')]),
+    [prefix + 'documentReplacements.user/ABCDEFGH']: JSON.stringify({ rows: [row('Dr', 'Drive')], ts: 10 }),
+  };
+  const { diagnostics, prefs } = await start([{ itemID: 1, _internalReader: {} }], {
+    prefs: saved,
+    zotero: { Items: stub({ get: () => ({ libraryID: 1, key: 'ABCDEFGH' }) }), Libraries: stub({ userLibraryID: 1 }) },
+  });
+  const spoken = async () => JSON.parse(await diagnostics.replacementsPreview('Dr St')).speech;
+  expect(await spoken()).toBe('Drive Street');
+  prefs.set(prefix + 'readAloud.documentReplacementsEnabled', false);
+  expect(await spoken()).toBe('Doctor Street');
+  prefs.set(prefix + 'readAloud.globalReplacementsEnabled', false);
+  expect(await spoken()).toBe('Dr St');
+  prefs.set(prefix + 'readAloud.documentReplacementsEnabled', true);
+  expect(await spoken()).toBe('Drive St');
+  prefs.set(prefix + 'readAloud.globalReplacementsEnabled', true);
+  expect(await spoken()).toBe('Drive Street');
+  for (const [key, value] of Object.entries(saved)) expect(prefs.get(key)).toBe(value);
+});
+
 it('moves an official account before catalog startup and does not publish credentials in diagnostics (#306)', async () => {
   const prefix = 'extensions.zotero.zotero-tts.';
   const { diagnostics, prefs, report } = await start([], { prefs: {

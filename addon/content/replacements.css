@@ -27,7 +27,8 @@
   min-width: 28px;
 }
 
-/* A global row a document row with the same text takes the place of (ADR 0023) */
+/* Inactive lists and overridden global rows (ADR 0023) remain editable. */
+.ztts-replacements .row.ztts-disabled,
 .ztts-replacements .row.ztts-overridden {
   opacity: 0.5;
 }

@@ -188,6 +188,10 @@ label.ztts-help[value]:hover {
   margin-inline-start: 8px;
 }
 
+.ztts-pane.ztts-mac #ztts-replacements-open {
+  margin-inline-start: 5px;
+}
+
 .ztts-pane.ztts-mac hbox > button:not(.ztts-reveal) + label.ztts-help[value] {
   margin-inline-start: 5px;
 }

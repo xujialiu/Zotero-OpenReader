@@ -18,6 +18,22 @@ function prefs(): PrefsBackend & { values: Map<string, unknown> } {
 
 const row = (text: string, readAs: string): Replacement => ({ text, readAs, mode: 'exact', matchCase: true });
 
+it('backs up and syncs the two default-on switches independently of the lists', () => {
+  const source = prefs(), target = prefs();
+  const global = 'readAloud.globalReplacementsEnabled', document = 'readAloud.documentReplacementsEnabled';
+  expect(createBackup(source).settings).toMatchObject({ [global]: true, [document]: true });
+  expect(SYNCABLE_KEYS).toEqual(expect.arrayContaining([global, document]));
+  source.set(PREF_PREFIX + global, false);
+  writeGlobalReplacements(source, [row('Dr', 'Doctor')]);
+  applyBackup(target, parseBackup(serializeBackup(createBackup(source))));
+  expect(createBackup(target).settings).toMatchObject({ [global]: false, [document]: true });
+  expect(readGlobalReplacements(target)).toEqual([row('Dr', 'Doctor')]);
+  const plan = mergeSharedSettings({ values: createBackup(target).settings, stamps: {}, machine: 'a' }, [
+    { key: document, value: false, ts: 100, by: 'b' },
+  ]);
+  expect(plan.adopt.map(item => [item.key, item.value])).toEqual([[document, false]]);
+});
+
 describe('global replacements', () => {
   it('are one setting, empty by default, that the backup and the sync carry whole', () => {
     expect(DEFAULTS.readAloud.replacements).toBe('[]');

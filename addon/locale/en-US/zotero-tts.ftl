@@ -734,13 +734,18 @@ ztts-bracket-error-duplicate = Duplicate pair “{ $entry }”. Enter each pair 
 
 # Replacements (issue #237): the settings row, the Player's button and status,
 # the replacements window and its row dialog
-ztts-replacements-label =
-    .value = Replacements:
+ztts-global-replacements =
+    .label = Global replacements
+ztts-document-replacements =
+    .label = Document replacements
 ztts-replacements-open =
     .label = Edit…
 ztts-help-replacements =
     .value = ?
-    .help = Has the voice say other text in every document, such as an abbreviation written out or a name spelled as it sounds; the highlight stays on the document's text. A document's own replacements are edited from the player.
+    .help = Use the same rules in every document, for example to read abbreviations in full. You can still edit the rules when this is off.
+ztts-help-document-replacements =
+    .value = ?
+    .help = Use each document’s own rules before global replacements. Edit them with A→B in the player.
 ztts-player-replacements = Replacements
 ztts-player-replacement-slow = The replacement “{ $text }” took too long on a sentence and was skipped there. Simplify it in Replacements.
 ztts-replacements-window =
@@ -765,6 +770,7 @@ ztts-replacements-add =
 # $mode is one of the two match names below
 ztts-replacements-ignore-case = { $mode }, any case
 ztts-replacements-overridden = This document has a row with the same text, which applies here instead.
+ztts-replacements-disabled = This list is turned off in OpenReader settings. You can still edit its rules.
 ztts-replacements-slow = Took too long on a sentence and was skipped there. Simplify it.
 ztts-replacement-add-title = Add Replacement
 ztts-replacement-edit-title = Edit Replacement

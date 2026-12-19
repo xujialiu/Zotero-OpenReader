@@ -126,6 +126,8 @@ export interface Settings {
     /** Remove configured enclosing brackets from speech text at the next reading session. */
     stripAngleBrackets: boolean;
     bracketPairs: string;
+    globalReplacementsEnabled: boolean;
+    documentReplacementsEnabled: boolean;
     /** The global replacements (issue #237), a JSON list read through core/replacements.ts; travels whole. */
     replacements: string;
     /** JSON voice choice copied once to newly opened documents. */
@@ -334,6 +336,8 @@ export const DEFAULTS: Settings = {
     skipPdfTables: false,
     stripAngleBrackets: true,
     bracketPairs: '<> []',
+    globalReplacementsEnabled: true,
+    documentReplacementsEnabled: true,
     replacements: '[]',
     prefetchCustom: true,
     prefetchSentences: 5,
@@ -361,8 +365,17 @@ function bool(prefs: PrefsBackend, key: string, fallback: boolean): boolean {
   return typeof v === 'boolean' ? v : fallback;
 }
 
+/** Read just these two preferences when preparing each Segment. */
+export function replacementSwitches(prefs: PrefsBackend) {
+  return {
+    global: bool(prefs, 'readAloud.globalReplacementsEnabled', DEFAULTS.readAloud.globalReplacementsEnabled),
+    document: bool(prefs, 'readAloud.documentReplacementsEnabled', DEFAULTS.readAloud.documentReplacementsEnabled),
+  };
+}
+
 export function loadSettings(prefs: PrefsBackend): Settings {
   const migration = prefs.get(COMPATIBLE_MIGRATION);
+  const replacements = replacementSwitches(prefs);
   return {
     mimo: {
       enabled: bool(prefs, 'mimo.enabled', DEFAULTS.mimo.enabled),
@@ -482,6 +495,8 @@ export function loadSettings(prefs: PrefsBackend): Settings {
       remainingTime: bool(prefs, 'readAloud.remainingTime', DEFAULTS.readAloud.remainingTime),
       stripAngleBrackets: bool(prefs, 'readAloud.stripAngleBrackets', DEFAULTS.readAloud.stripAngleBrackets),
       bracketPairs: str(prefs, 'readAloud.bracketPairs', DEFAULTS.readAloud.bracketPairs),
+      globalReplacementsEnabled: replacements.global,
+      documentReplacementsEnabled: replacements.document,
       replacements: str(prefs, 'readAloud.replacements', DEFAULTS.readAloud.replacements),
       prefetchCustom: bool(prefs, 'readAloud.prefetchCustom', DEFAULTS.readAloud.prefetchCustom),
       prefetchSentences: num(prefs, 'readAloud.prefetchSentences', DEFAULTS.readAloud.prefetchSentences, PREFETCH_SENTENCES_MIN, PREFETCH_SENTENCES_MAX),
