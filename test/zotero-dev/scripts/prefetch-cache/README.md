@@ -83,3 +83,34 @@ Every reading needs a **trusted Shift+Space** after the popup opens (workflow
 | 2026-11-30 | 1.17.5-beta (XPI SHA-256 `a67f99e6…`), Zotero 10.0.9 | focused acceptance run | Item 9 (#274) PASS | Local stub only: reader cache 1 → 1 after repeat and disabled Fish address change, then 2 after model change; fresh voice-browser pane 1 → 1 → 2. Silent audio; provider settings, fixture item and position rows restored. |
 
 [1.17.5-beta verification record](https://github.com/xujialiu/Zotero-OpenReader/issues/274#issuecomment-7271018248).
+
+### Two-reader check in a disposable profile
+
+| Script | Check and expected result | Parameters |
+| --- | --- | --- |
+| `pending.mjs` | Start the local fixture. The first plain response is empty and the first captioned response waits 2.5 s. | ZTTS_FAKE_PORT, ZTTS_FAKE_LOG |
+| `readers.js` | After the Provider probe and local setup, duplicate fixture A. Keep both IDs in state.pair. | item, key |
+| `pending.js` | One synthesis POST for the target. A pauses while B receives the clip. | None |
+| `control.js` | After engine/skip.js, replay in each reader. Both clocks advance. | None |
+
+Run the baseline before each case. Use a disposable profile with a
+standalone copy of fixture-a.pdf and no readers. Keep WebDAV, both paid
+tiers and external Providers off. Keep volume at zero. Use the replacements
+kit’s `00-baseline-six-fix.js` and `01-preinstall-isolate.js`. Save the
+original sync bookkeeping in memory, including its user-value flag.
+
+Start the server with Node on a free loopback port and a temporary log. Use
+only synthetic text. Run provider-replies/probe.js before
+replacements/02-configure-local-voice.js. Check that local::af_bella is the
+default and caching is on. Run readers.js and pending.js. Activate the
+reader in engine/skip.js before control.js. Then run engine/catalog.js,
+engine/finish.js and reading-positions/position.js. Close both Players
+before replacements/switches.js.
+
+Register the two fixture IDs in state.sixFix.items. Run
+replacements/99-cleanup-sixfix.js, remove any remaining fixture records,
+restore sync bookkeeping and restore voice memory last. Check preference
+flags, zero rows, windows and tabs. Stop the server and remove the temporary
+profile after the handoff.
+
+[2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).

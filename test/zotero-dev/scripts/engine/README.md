@@ -89,3 +89,15 @@ Issue #144's first pass and corrected rerun are recorded in the
 - **2026-09-25, focused issue #144 rerun, 1.14.4-beta10** (`2026-09-25-1.14.4-beta10-engine-144-rerun-item9-r2`; installed profile XPI and build XPI both SHA-256 `97bc24aad1227d41578a11d732729c1d6e0c406f6099487b57c988f927377e62`): baseline PASS; six item-9 traces PASS for bounded mechanism coverage. Counter deltas were PDF `(0,0),(2,0),(9,1)` and EPUB `(2,0),(5,1),(3,1)` for `(shortWaits,backoffs)` at 2x/2.5x/3x. The exact private position tables, owner state, prefs, WebDAV state, and selected tab were restored; teardown left Zotero minimized. Prior pause/speed/close result remains valid.
 - **2026-10-01/02, issue #166 item 4, 1.16.4-beta3** (`2026-10-02-1.16.4-beta3-engine-166-item4`; profile bundle SHA-256 prefix `6277443df1e53ab8`): `166-01-item4-concurrency.js` PASS — 5 starts at 7/3, peak ≤ 3 over 75 samples, order exact, `store.requests` growth 4 ≤ 12, no warm-chain line, `fallbacks` 0. Run inside the prefetch-cache kit's #166 isolation (its `00` session); fixtures erased and prefs restored by that run's revival cleanup (a Zotero restart mid-run had killed the session state; see the prefetch-cache README's runs). No other engine item re-run.
 - **2026-11-02, issue #238, 1.16.16-beta7** (`2026-11-02-1.16.16-beta7-engine-238-*` and `-r2-*`; xpi SHA-256 `194c8b1e2a…0457`, installed bundle `222654156d…8fee`): item 25 PASS (4 trials, both routes, window restored and minimized); item 13 Play-after-error and Retry PASS on 10.0.7 (the first press after a fast refusal asks twice, explained above; exact +1 with a 300 ms failure); mechanism `clearFailures` `function` on the owner's and the fixture's controllers (`undefined` on beta6). The first pass was stopped by hand after item 25 and three item 13 runs; the resumed pass re-proved the build, re-ran item 13 with watched samples, probed the double Play and cleaned up (`238-98` clean, `238-99` no `clearFailures` hit). Table: the issue comment the main session files.
+
+### Two-reader check in a disposable profile
+
+| Script | Check and expected result | Parameters |
+| --- | --- | --- |
+| `skip.js` | After prefetch-cache/pending.js, activate the reader and Skip. Index 1 advances across 600 ms. | None |
+| `catalog.js` | After prefetch-cache/control.js both Players show the favorite and 1.25×. | None |
+| `finish.js` | Complete at 16. Skip to 15 stays silent until Play. | None |
+
+Follow the [shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile).
+
+[2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).

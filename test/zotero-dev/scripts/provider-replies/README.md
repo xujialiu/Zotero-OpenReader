@@ -43,3 +43,13 @@ Run notes (2026-10-18, 1.16.12-beta6):
 - Pick races: `selectTier` during the popup's first listing is dropped; the memory-sync
   re-applies the memory voice at every activation — the memory seed (a compatible voice) is the
   reliable route, and the section must be ENABLED or its tier is not in the player's list.
+
+### Two-reader check in a disposable profile
+
+| Script | Check and expected result | Parameters |
+| --- | --- | --- |
+| `probe.js` | With a fresh pending.mjs server, Test connection refuses empty audio and accepts WAV. Compatible stays off. | url (loopback origin) |
+
+Follow the [shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile).
+
+[2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).

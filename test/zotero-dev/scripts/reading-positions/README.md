@@ -29,3 +29,13 @@
 | Date | Build | Report | Items | Notes |
 | --- | --- | --- | --- | --- |
 | 2026-11-22 | 1.18.0-beta; Zotero 10.0.9 | main-session report | 5.1 UPGRADE PASS | Previous 1.17.3-beta3 XPI `2094089c…`; candidate `99c53992…`; 1 SQLite row and the conflicting legacy pref survived exactly. Cleanup restored all four tables and removed the fixture/tombstone. 14 plugin lifecycle lines, zero dead-object lines; Zotero's error list had 4 expected install exceptions, 14 locale-resource notices and 2 React DOM attribute-sanitization warnings during erase. |
+
+### Two-reader check in a disposable profile
+
+| Script | Check and expected result | Parameters |
+| --- | --- | --- |
+| `position.js` | After engine/finish.js, Skip while paused to 14. Closing saves page 1 at (324.5, 708.9). | None |
+
+Follow the [shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile).
+
+[2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).
