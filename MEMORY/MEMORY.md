@@ -56,6 +56,12 @@ Domain references have their own branches:
   in the issue's plan and durable findings in notes (issue #62).
 - **Research means research.** When asked to research, report findings;
   leave code unchanged.
+- **Dependency security alerts.** Tell the user as soon as a warning
+  appears, even for a development dependency or during release preparation.
+  Explain the severity, who is exposed and under what conditions. Propose
+  the smallest compatible fix and ask for approval. Once approved, apply
+  it in the same session, rerun the audit and project checks, and report
+  any remaining alerts.
 - **Authorization.** Commit only when told; push only when told. The sole
   standing commit exception is a finished branch going to `zotero-tester`:
   tests, typecheck, build, docs and notes must be complete, then commit
