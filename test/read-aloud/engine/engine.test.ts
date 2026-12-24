@@ -878,3 +878,42 @@ it('does not disable Premium on a stale Prefetch refusal after takeover (#383)',
   t.manager.deactivate();
   t.engine.dispose();
 });
+
+it('projects a waiting sentence into view snapshots across Pause, Skip and Close (#408)', async () => {
+  let saved: unknown = 'previous Position';
+  const t = await setup({ published(segment) { if (segment) saved = segment; } });
+  const shown: any[] = [];
+  class ReaderViews {
+    _composeReadAloudStateSnapshot() {
+      return { active: t.manager.active, paused: t.manager.paused, popupOpen: t.manager.active,
+        segments: t.manager.segments, activeSegment: t.manager.activeSegment, activeWordSourcePosition: null,
+        highlightGranularity: 'word', segmentGranularity: 'sentence' };
+    }
+    _pushReadAloudToViews() { shown.push(this._composeReadAloudStateSnapshot()); }
+  }
+  Object.setPrototypeOf(t.reader._internalReader, ReaderViews.prototype);
+  t.engine.attach(t.reader);
+  let respond!: () => void;
+  const hold = new Promise<void>(resolve => { respond = resolve; });
+  t.source.getAudio.mockImplementationOnce(async () => {
+    await hold;
+    return { audio: fakeAudio(1), timestamps: WORDS, voice: ALLOY };
+  });
+  t.open(1);
+  await t.clock.advance(0);
+  expect(shown.at(-1)).toMatchObject({ openReaderWaiting: true, activeSegment: t.segments[1], highlightGranularity: 'sentence' });
+  expect(saved).toBe('previous Position');
+  expect(t.manager.activeSegment).toBeNull();
+  t.manager.pause();
+  const views = t.reader._internalReader as unknown as ReaderViews;
+  expect(views._composeReadAloudStateSnapshot()).toMatchObject({ paused: true, openReaderWaiting: true });
+  t.manager.skipAhead('sentence');
+  await t.clock.advance(0);
+  expect(saved).toBe(t.segments[2]);
+  expect(shown.at(-1).activeSegment).toBe(t.segments[2]);
+  t.manager.deactivate();
+  respond();
+  await t.clock.advance(1000);
+  expect(views._composeReadAloudStateSnapshot()).toMatchObject({ activeSegment: null, popupOpen: false, highlightGranularity: 'word' });
+  expect(t.sources()).toHaveLength(0);
+});

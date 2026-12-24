@@ -133,12 +133,13 @@ old voice asks for no new audio, and a skip or a jump keeps it.
 _Avoid_: swap, transition
 
 **Highlight**:
-The marking of the sentence and the word being read, drawn on the page.
+The mark on the page that shows which sentence is about to be read or is
+being read. A word highlight marks the word as it is spoken.
 _Avoid_: spotlight
 
 **Follow**:
-Scrolling the document so the sentence being read stays on screen, and
-the choice between automatic and manual following.
+Scrolling the document to keep the sentence about to be read or being
+read on screen, and the choice between automatic and manual following.
 _Avoid_: tracking
 
 **Follow choice**:

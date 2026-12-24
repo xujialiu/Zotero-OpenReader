@@ -498,3 +498,26 @@ it('locates both PDF panes when a split is created in a paused manual session', 
     expect(secondary._readAloudState).toBe(snapshot);
   } finally { watcher.dispose(); f.controller.dispose(); }
 });
+
+it('locates a newly resolved waiting sentence in only the automatic split pane after Pause (#408)', () => {
+  const f = fixture();
+  try {
+    f.start();
+    const second = new f.View();
+    Object.assign(f.reader._internalReader, { _secondaryView: second });
+    second.setReadAloudState(f.state());
+    f.view.navigateToNextPage();
+    const paused = { ...f.state(), paused: true };
+    f.view.setReadAloudState(paused);
+    second.setReadAloudState(paused);
+    f.follow.mockClear();
+    const waiting = { ...f.state(5), openReaderWaiting: true, paused: true };
+    for (const view of [f.view, second]) {
+      view.setReadAloudState(waiting);
+      view.setReadAloudState(waiting);
+    }
+    expect(f.follow).toHaveBeenCalledOnce();
+    expect(f.follow.mock.calls[0][1]).toBe(second);
+    expect(f.follow.mock.calls[0][4]).toBe(false);
+  } finally { f.controller.dispose(); }
+});

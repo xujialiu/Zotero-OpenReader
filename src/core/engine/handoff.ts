@@ -167,6 +167,7 @@ export class Handoff<Clip extends EngineClip> {
     this.store = new ClipStore<Clip>({
       segments: this.segments,
       omitted: session.notePages?.omitted,
+      readabilityChanged: (store, index) => session.clipReadabilityChanged(store, index),
       voice: options.target,
       clock: deps.clock,
       fetch: (segment, voice, signal, hooks) => deps.fetch(segment, voice, signal, undefined, hooks),

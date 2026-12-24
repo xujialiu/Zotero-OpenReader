@@ -47,6 +47,7 @@ export interface ClipStoreDeps<Clip extends EngineClip> {
   clock: EngineClock;
   fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown, hooks?: SpeechRequest): Promise<FetchResult>;
   maySubmit?(): boolean;
+  readabilityChanged?(store: ClipStore<Clip>, index: number): void;
   copyTimings?(times: ArrayLike<WordTiming>): ArrayLike<WordTiming>;
   decode(audio: unknown): Promise<Clip>;
   /** Audio that would not decode: whatever keeps the answer must drop it, so asking again reaches the provider. */
@@ -68,6 +69,11 @@ export class ClipStore<Clip extends EngineClip> {
   private readonly rawTimings = new LruMap<number, ArrayLike<WordTiming>>(CLIP_CACHE_CAPACITY);
   private readonly remapping = new Map<number, readonly SpeechPiece[]>();
   private readonly silent = new Set<number>();
+  private readonly preparingText = new Set<number>();
+
+  canPreview(index: number): boolean {
+    return !this.preparingText.has(index) && !this.silent.has(index);
+  }
   readonly timer = new FetchTimer();
   /** Fetches issued, for the diagnostics and the tests. */
   requests = 0;
@@ -171,6 +177,7 @@ export class ClipStore<Clip extends EngineClip> {
     for (const index of indices) {
       this.clips.delete(index);
       this.timings.delete(index);
+      this.preparingText.delete(index);
       this.silent.delete(index);
       this.rawTimings.delete(index);
       this.remapping.delete(index);
@@ -208,6 +215,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.speech.clear();
     this.rawTimings.clear();
     this.remapping.clear();
+    this.preparingText.clear();
     this.silent.clear();
     this.durations.clear();
     this.timeModel = null;
@@ -215,6 +223,7 @@ export class ClipStore<Clip extends EngineClip> {
 
   private fetchAndDecode(index: number, segment: EngineSegment): Promise<Clip> {
     this.requests++;
+    this.preparingText.delete(index);
     this.rawTimings.delete(index);
     this.silent.delete(index);
     this.speech.delete(index);
@@ -223,9 +232,22 @@ export class ClipStore<Clip extends EngineClip> {
     const current = () => !this.closed && this.revision(index) === epoch;
     const hooks: SpeechRequest = {
       shouldSubmit: () => current() && (this.deps.maySubmit?.() ?? true),
-      onPrepared: text => { if (current()) this.speech.set(index, text); },
+      onPreparingText: () => {
+        if (!current()) return;
+        this.preparingText.add(index);
+        this.deps.readabilityChanged?.(this, index);
+      },
+      onPrepared: text => {
+        if (!current()) return;
+        this.speech.set(index, text);
+        if (this.preparingText.delete(index)) this.deps.readabilityChanged?.(this, index);
+      },
       onTimings: times => { if (current()) this.rawTimings.set(index, times); },
-      onSilence: () => { if (current()) this.silent.add(index); },
+      onSilence: () => {
+        if (!current()) return;
+        this.silent.add(index);
+        this.deps.readabilityChanged?.(this, index);
+      },
     };
     return this.decodeInto(index, segment, () => this.deps.fetch(segment, this.deps.voice, this.deps.signal, hooks), true);
   }

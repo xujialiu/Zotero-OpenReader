@@ -1099,7 +1099,7 @@ describe('attach / dispose', () => {
         granularity: 'word',
         activeWordTimestamp: 'real',
         primaryShown: true,
-        state: { popupOpen: true, highlightGranularity: null, segmentGranularity: null, segment: true, segmentPage: 0, wordPosition: true },
+        state: { popupOpen: true, waiting: false, highlightGranularity: null, segmentGranularity: null, segment: true, segmentPage: 0, wordPosition: true },
         sentenceSlot: 'ours',
         secondaryTrim: null,
       },
@@ -1861,4 +1861,15 @@ it('recognizes a linked marker whose enclosing brackets are outside the link (#3
   const r = positionsView(s => s === selector ? p.range(p.texts[0], 0, p.texts[2], 14) : null, wholeOf(text));
   r.read({ selector, text }, selector);
   expect(r.primary().color).toBe(SENTENCE);
+});
+
+it('uses sentence color and opacity for the waiting PDF primary with Sentence off and withdraws an omitted mark (#408)', async () => {
+  const pdf = fakePDF('sentence');
+  const { styling: s } = styling({}, { ...STYLE, sentence: false });
+  s.attach(pdf.reader);
+  await pdf.view.setReadAloudState({ ...pdfState(A), openReaderWaiting: true, activeWordSourcePosition: null });
+  pdf.page._pushHighlightedPosition([], pdf.view._readAloudHighlightedPosition, ZOTERO_SEGMENT);
+  expect(pdf.pushed).toEqual([{ position: A.sourcePosition, color: SENTENCE }]);
+  await pdf.view.setReadAloudState({ popupOpen: true, activeSegment: null });
+  expect(pdf.view._readAloudHighlightedPosition).toBeNull();
 });

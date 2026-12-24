@@ -658,6 +658,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       // request it no longer wants.
       const found = segment !== 'sample' ? deps.replacements?.(input.openReaderOriginal ?? originalText) ?? null : null;
       const waits = !!found && typeof (found as Promise<unknown>).then === 'function';
+      if (waits) options?.onPreparingText?.();
       const nativeSegment = waits && !decoded && typeof segment === 'object' ? { ...segment } : segment;
       const cacheVersion = !decoded ? voice?.cacheVersion : undefined;
       const spans = (waits ? await found : (found as { spans: ReplacedSpan[] } | null))?.spans ?? [];

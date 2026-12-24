@@ -92,11 +92,11 @@ export function createPdfFollow(deps: Deps) {
     r.frame = null;
   }
 
-  function run(r: OwnedView): void {
+  function run(r: OwnedView, newWaitingTarget = false): void {
     if (deps.enabled?.() === false && !(r.force && r.reason === 'explicit')) return;
     if (disposed || dead(r.view) || !records.has(r.id)) return;
     if (!intents.displayed(r.reader, r.view)) return;
-    if (r.paused && !r.force) return;
+    if (r.paused && !r.force && !newWaitingTarget) return;
     if (!r.intent.automatic && !r.force) return;
     bindFind(r);
     const state = waive(r.view._readAloudState);
@@ -303,6 +303,7 @@ export function createPdfFollow(deps: Deps) {
       });
       patches.shadow(proto, 'setReadAloudState', original => function(this: any, ...args: any[]) {
         const r = get(this);
+        const previous = r && waive(r.view._readAloudState);
         const result = Reflect.apply(original, this, args);
         if (r) {
           const state = waive(args[0]);
@@ -318,7 +319,7 @@ export function createPdfFollow(deps: Deps) {
           r.active = !!state?.active;
           r.paused = !!state?.paused;
           if (!state?.active || !state.popupOpen) { r.force = false; r.pending = false; cancelFrame(r); }
-          run(r);
+          run(r, state?.openReaderWaiting && previous?.activeSegment !== state.activeSegment);
         }
         return result;
       });

@@ -957,6 +957,7 @@ then) and is in the git history before that day.
 
 ### [2026-12-24](NOTES_2026-12-24.md)
 
+- The waiting sentence and the saved Position have different publication paths (issue #408)
 - A PDF continuation can link to its first caption while its heading has no link (issue #409)
 - Chinese table captions have no source link and the rows can switch fonts (issue #409)
 - Chart labels and two sides of an EPUB sentence (issue #410)

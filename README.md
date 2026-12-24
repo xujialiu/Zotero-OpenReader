@@ -319,6 +319,11 @@ Everything is under **Edit → Settings → OpenReader**.
 - A color and an opacity for each — for Zotero's own voices too. The
   default is a blue word on a yellow sentence, both at 70 %; *Restore
   default colors* brings it all back, the switches included.
+- While audio is being prepared, the next readable sentence appears in the
+  sentence color, even with only *Word* on. During a sentence or paragraph
+  pause, the mark stays where reading stopped until the pause ends.
+  Pausing or a failed request keeps the waiting sentence marked while the
+  Player is open. Each pane keeps its Follow choice.
 - The preview is painted in your reader's theme.
 - Zotero's own **Highlight current** setting (Settings → General → Read
   Aloud) follows this choice and is greyed out while Zotero-OpenReader is

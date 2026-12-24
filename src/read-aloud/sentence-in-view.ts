@@ -545,7 +545,7 @@ export function createSentenceInView(deps: SentenceInViewDeps): SentenceInView {
     const entry: Entry = previous && !entered && !changedMode ? previous : { key, mode: `${mode}@${line}`, regime: null, placedLine: null };
     entries.set(view, entry);
     const lines = mode === 'line'
-      ? lineInputs(entry, lineWords({ wordShown: deps.wordShown?.() ?? true, active: deps.wordTiming?.(reader) ?? 'none',
+      ? lineInputs(entry, lineWords({ wordShown: !waive(view._readAloudState)?.openReaderWaiting && (deps.wordShown?.() ?? true), active: deps.wordTiming?.(reader) ?? 'none',
         segment: deps.segmentTiming?.(reader) ?? 'none' }), m.wordLine)
       : null;
     // First rect is the reading-order head, even when a column-crossing

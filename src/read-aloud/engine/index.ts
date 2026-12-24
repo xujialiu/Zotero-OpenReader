@@ -281,6 +281,7 @@ export function createEngine(deps: EngineDeps): Engine {
       jump: false,
       stats: { controllers: 0, carriedOn: 0, started: 0, ended: 0, adopted: 0, late: 0, fallbacks: 0 },
     };
+    let refreshQueued = false;
     session = new EngineSession<DecodedClip>({
       clock,
       audio,
@@ -298,6 +299,17 @@ export function createEngine(deps: EngineDeps): Engine {
       pauses: deps.pauses,
       prefetch: deps.prefetch,
       emit: (type, segment) => tab.controller?.dispatch(type, segment),
+      waitingChanged: () => {
+        // The reader builds a fresh snapshot; leave manager events and savedPosition alone.
+        if (refreshQueued) return;
+        refreshQueued = true;
+        microtask(() => {
+          refreshQueued = false;
+          if (disposed || !tab.controller?.live || !alive(tab.window)) return;
+          try { tab.reader._internalReader?._pushReadAloudToViews?.(); }
+          catch (e) { deps.error(e); }
+        });
+      },
       skipped: () => {
         const controller = tab.controller;
         const segment = tab.session.currentSegment;
@@ -554,6 +566,27 @@ export function createEngine(deps: EngineDeps): Engine {
 
   function patchManager(tab: Tab): void {
     const manager = tab.manager;
+    const internal = waive(tab.reader._internalReader);
+    const snapshotProto = ownerOf(internal, '_composeReadAloudStateSnapshot');
+    if (snapshotProto) {
+      patches.shadow(snapshotProto, '_composeReadAloudStateSnapshot', original => function(this: unknown) {
+        const snapshot = Reflect.apply(original, this, []);
+        const state = waive(snapshot);
+        const manager = waive(waive(this as any)._readAloudManager);
+        const current = tabs.get(manager);
+        const waiting = current?.session.waitingSegment;
+        if (waiting && current?.controller?.live && current.controller.object === waive(manager._controller)
+          && state.active && state.popupOpen && waive(state.segments) === current.session.segments) {
+          state.activeSegment = waiting;
+          state.activeWordSourcePosition = null;
+          state.highlightGranularity = 'sentence';
+          state.segmentGranularity = 'sentence';
+          state.lastSkipGranularity = null;
+          state.openReaderWaiting = true;
+        }
+        return snapshot;
+      });
+    }
     const getterProto = accessorOwnerOf(manager, 'activeTimestamp');
     if (getterProto) {
       patches.shadowGetter(getterProto, 'activeTimestamp', (original) =>
@@ -766,6 +799,7 @@ export function createEngine(deps: EngineDeps): Engine {
               voice: session.voice?.id ?? null,
               position: session.position,
               currentIndex: session.currentIndex,
+              waitingIndex: session.waitingSegment ? session.indexOf(session.waitingSegment) : null,
               paused: session.paused,
               speed: session.speed,
               buffering: session.buffering,

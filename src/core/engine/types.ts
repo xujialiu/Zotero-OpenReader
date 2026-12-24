@@ -40,6 +40,7 @@ export interface EngineVoice {
 /** The request keeps its text identity before any network response (#320, #321). */
 export interface SpeechRequest {
   shouldSubmit(): boolean;
+  onPreparingText?(): void;
   onPrepared(text: string): void;
   onTimings(timings: ArrayLike<WordTiming>): void;
   onSilence(): void;

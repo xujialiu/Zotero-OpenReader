@@ -201,3 +201,22 @@ it('remaps the active word on an edit that reuses the current audio (#326)', asy
   expect(f.s.getTimestampsForSegment(f.s.currentSegment)).toMatchObject([{ charStart: 0, charEnd: 8 }, { charStart: 0, charEnd: 8 }]);
   expect(f.audio.started).toHaveLength(1);
 });
+
+it('waits for the actual Replacement decision, passing over silence without another speech request (#408)', async () => {
+  const f = setup(['Omit.', 'Body.']);
+  const text = gate(), body = gate();
+  f.rule('Omit.');
+  f.preparing.set('Omit.', text.wait);
+  f.delays.set('A:Body.', body.wait);
+  f.play();
+  expect(f.s.waitingSegment).toBeNull();
+  text.release();
+  await f.clock.advance(1);
+  expect(f.s.waitingSegment).toBeNull();
+  await f.clock.advance(401);
+  expect(f.s.waitingSegment?.text).toBe('Body.');
+  expect(f.calls).toEqual(['A:Body.']);
+  body.release();
+  await f.clock.advance(1);
+  expect(f.s.waitingSegment).toBeNull();
+});

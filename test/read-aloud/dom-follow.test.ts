@@ -596,3 +596,25 @@ it('releases only the pane whose internal scrollbar was pressed (#407)', () => {
   expect(a.deps.intents.get(a.reader, b.view).automatic).toBe(false);
   a.module.dispose();
 });
+
+it('places the whole waiting sentence in line mode before any timed word (#408)', () => {
+  const f = fixture();
+  try {
+    f.mode('line');
+    f.module.attach(f.reader);
+    f.push(f.range('before', 900, 980));
+    f.helper.setState({ ...f.helper.state, paused: true });
+    f.win.scrollTo.mockClear();
+    const key = f.range('target', 1400, 1500);
+    const waiting = { active: true, popupOpen: true, paused: true, openReaderWaiting: true,
+      activeSegment: { position: key, sourcePosition: key }, activeWordSourcePosition: null };
+    f.helper.setState(waiting);
+    f.helper.setState(waiting);
+    expect(f.win.scrollTo).toHaveBeenCalledOnce();
+    expect(f.module.inspect(f.reader).words).toBe('sentence');
+    f.module.manual(f.reader);
+    f.win.scrollTo.mockClear();
+    f.helper.setState({ ...waiting, activeSegment: { sourcePosition: f.range('manual', 1800, 1900) } });
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+  } finally { f.module.dispose(); }
+});

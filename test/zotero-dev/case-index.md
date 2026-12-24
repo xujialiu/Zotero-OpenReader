@@ -99,6 +99,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Player follow in single and split views, including Reading Mode (issues #117, #188, #285)](cases/player-following.md)
 - [The docked bars lie over the document (issues #135, #137, #164)](cases/player-cover.md)
 - [The Player's three dropdowns share the bar's width (issue #227)](cases/player-dropdown-widths.md)
+- [Highlight while waiting for audio (issue #408)](cases/waiting-highlight.md)
 - [The highlight and its colors](cases/highlight.md) — 3.5, 5.5
 - [The Sentence and Word switches (issue #114, 1.12.11)](cases/highlight-levels.md)
 - [A sentence holding a line break or an inline image keeps its highlight (issue #209)](cases/breaks-and-images.md)

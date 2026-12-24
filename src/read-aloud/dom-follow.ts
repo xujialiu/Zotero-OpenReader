@@ -126,7 +126,9 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
     if (deps.enabled?.() === false && !(r.force && r.reason === 'explicit')) return;
     if (disposed || dead(r.view) || !state?.active || !state.popupOpen || state.annotationPopup || !r.view.initialized) return;
     if (!intents.displayed(r.reader, r.view)) return;
-    if (state.paused && !r.force) return;
+    // A page check can finish after Pause. Locate the new target once in an automatic pane.
+    const newWaitingTarget = state.openReaderWaiting && waive(r.helper.state)?.activeSegment !== state.activeSegment;
+    if (state.paused && !r.force && !newWaitingTarget) return;
     if (!r.intent.automatic && !r.force) return;
     if (!visible(r)) { r.pending = true; return; }
     const selector = r.helper._resolveSegmentSelector(state);
@@ -169,7 +171,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
       if (words.length) { part = union(words); wordLine = words[0]; }
     }
     const lines = mode === 'line'
-      ? lineInputs(r, lineWords({ wordShown: deps.wordShown?.() ?? true, active: deps.wordTiming?.(r.reader) ?? 'none',
+      ? lineInputs(r, lineWords({ wordShown: !state.openReaderWaiting && (deps.wordShown?.() ?? true), active: deps.wordTiming?.(r.reader) ?? 'none',
         segment: deps.segmentTiming?.(r.reader) ?? 'none' }), wordLine)
       : null;
     r.words = lines?.words ?? null;

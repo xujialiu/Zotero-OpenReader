@@ -107,3 +107,125 @@ it('does not delay the next source or publish stale words after Stop (#396)', as
   expect(f.events.of('ActiveWordChange')).toHaveLength(2);
   expect(f.events.of('ActiveSegmentChange')).toEqual(['One two.']);
 });
+
+it('shows the filtered Play target before audio without publishing a Position (#408)', async () => {
+  const f = fixture(['Saved.', 'Footnote.', 'Read here.']);
+  f.fetch.hold = true;
+  f.hold(1);
+  f.open(1);
+  expect(f.s.waitingSegment).toBeNull();
+  f.omit(1);
+  f.release();
+  await f.clock.advance(1);
+  expect(f.s.waitingSegment?.text).toBe('Read here.');
+  expect(f.events.of('ActiveSegmentChange')).toEqual([]);
+  f.s.setPaused(true);
+  f.fetch.respond('Read here.');
+  await f.clock.advance(1);
+  expect(f.s.waitingSegment?.text).toBe('Read here.');
+  f.s.setPaused(false);
+  await f.clock.advance(1);
+  expect(f.s.waitingSegment).toBeNull();
+  expect(f.audio.current?.clip.name).toBe('A:Read here.');
+});
+
+it('shows the Skip landing during debounce and ignores late audio after close (#408)', async () => {
+  const f = fixture(['First.', 'Second.', 'Last.']);
+  f.fetch.hold = true;
+  f.open();
+  f.s.skipAhead('sentence');
+  expect(f.s.waitingSegment?.text).toBe('Second.');
+  expect(f.events.of('ActiveSegmentChanging')).toEqual(['Second.']);
+  f.fetch.respond('First.');
+  await f.clock.advance(599);
+  expect(f.s.waitingSegment?.text).toBe('Second.');
+  expect(f.fetch.texts()).toEqual(['First.']);
+  await f.clock.advance(2);
+  f.s.end();
+  f.fetch.respond('Second.');
+  await f.clock.advance(1);
+  expect(f.s.waitingSegment).toBeNull();
+  expect(f.audio.current).toBeUndefined();
+});
+
+it('retargets the display on late PDF evidence without starting another request (#408)', async () => {
+  const f = fixture(['Late note.', 'Body.']);
+  f.fetch.hold = true;
+  f.open();
+  expect(f.s.waitingSegment?.text).toBe('Late note.');
+  f.hold(1);
+  f.omit(0);
+  expect(f.s.waitingSegment).toBeNull();
+  f.s.setPaused(true);
+  f.release();
+  await f.clock.advance(1);
+  expect(f.s.waitingSegment?.text).toBe('Body.');
+  expect(f.fetch.texts()).toEqual(['Late note.']);
+  expect(f.events.of('ActiveSegmentChange')).toEqual([]);
+});
+
+it('keeps a failed waiting sentence through Retry and restores normal highlighting on start (#408)', async () => {
+  const f = fixture(['Try here.']);
+  f.fetch.hold = true;
+  f.open();
+  f.fetch.respond('Try here.', { error: 'network' });
+  await f.clock.advance(1);
+  expect(f.s.waitingSegment?.text).toBe('Try here.');
+  f.s.retry();
+  expect(f.s.waitingSegment?.text).toBe('Try here.');
+  f.fetch.respond('Try here.');
+  await f.clock.advance(1);
+  expect(f.audio.current?.clip.name).toBe('A:Try here.');
+  expect(f.s.waitingSegment).toBeNull();
+});
+
+it.each(['Second.', '¶Second.'])('leaves Prefetch and the gap on the spoken sentence before %s (#408)', async next => {
+  const clock = new VirtualClock(), audio = new FakeAudio(clock), fetch = new FakeFetch(), events = new EventLog();
+  const s = new EngineSession<FakeClip>({ clock, audio, fetch: fetch.fetch, emit: events.emit,
+    pauses: () => ({ sentence: { enabled: true, ms: 400 }, paragraph: { enabled: true, ms: 700 } }) });
+  s.bind({ segments: segments('First.', next), voice: voice('A'), backwardStopIndex: 0, forwardStopIndex: null });
+  fetch.hold = true;
+  s.setPaused(false);
+  fetch.respond('First.');
+  await clock.advance(1);
+  expect(fetch.texts()).toEqual(['First.', 'Second.']);
+  expect(s.waitingSegment).toBeNull();
+  const gap = next.startsWith('¶') ? 700 : 400;
+  await clock.advance(300 + gap - 2);
+  expect(s.inGap).toBe(true);
+  expect(s.waitingSegment).toBeNull();
+  await clock.advance(2);
+  expect(s.waitingSegment?.text).toBe('Second.');
+  expect(events.of('ActiveSegmentChange')).toEqual(['First.', 'null']);
+  expect(s.noticeCounts.shown).toBe(0);
+});
+
+it('shows a Handoff landing only after foreground playback reaches it (#408)', async () => {
+  const f = fixture(['First.', 'Second.', 'Third.']);
+  f.fetch.hold = true;
+  f.open();
+  f.fetch.respond('First.');
+  await f.clock.advance(10);
+  f.pick();
+  await f.clock.advance(200);
+  expect(f.s.waitingSegment).toBeNull();
+  await f.clock.advance(200);
+  expect(f.s.waitingSegment?.text).toBe('Second.');
+  f.s.skipAhead('sentence');
+  expect(f.s.waitingSegment?.text).toBe('Third.');
+  f.fetch.respond('Second.');
+  await f.clock.advance(100);
+  expect(f.s.waitingSegment?.text).toBe('Third.');
+});
+
+it('keeps the waiting sentence while a decoded source is suspended (#408)', async () => {
+  const f = fixture(['First.']);
+  f.audio.isRunning = false;
+  f.open();
+  await f.clock.advance(10);
+  expect(f.s.isPlaying).toBe(true);
+  expect(f.s.waitingSegment?.text).toBe('First.');
+  f.audio.isRunning = true;
+  f.s.outputChanged();
+  expect(f.s.waitingSegment).toBeNull();
+});

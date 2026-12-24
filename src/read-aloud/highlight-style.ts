@@ -358,7 +358,7 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
   };
   const demote = (g: Granularity | null, reader: unknown): Granularity | null => (g === 'word' && activeWordTimestamp(reader) !== 'real' ? 'sentence' : g);
   const pdfRawGranularity = (view: any) => granularityOf(view?._effectiveReadAloudPrimaryGranularity, view, view?._readAloudState);
-  const domRawGranularity = (helper: any) => granularityOf(helper?._effectivePrimaryGranularity, helper, helper?.state);
+  const domRawGranularity = (helper: any, state = helper?.state) => granularityOf(helper?._effectivePrimaryGranularity, helper, state);
   const pdfGranularity = (reader: unknown, view: any) => demote(pdfRawGranularity(view), reader);
   const domGranularity = (reader: unknown, helper: any) => demote(domRawGranularity(helper), reader);
 
@@ -545,9 +545,17 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       function (this: any, ...args: unknown[]) {
         // Zotero's method is async but sets the highlight positions before
         // its first await, so they are in place when the original returns
+        const view = waive(this);
+        const state = waive(args[0]);
+        const removed = view._readAloudState?.openReaderWaiting && state?.popupOpen && !state.activeSegment;
         const result = Reflect.apply(original, this, args);
         try {
-          keepSentencePDF(reader, waive(this), waive(args[0]));
+          if (removed) {
+            // Without an active Segment the native view retains its last paint for a gap.
+            view._readAloudHighlightedPosition = null;
+            view._render();
+          }
+          keepSentencePDF(reader, view, state);
         } catch (e) {
           deps.error(e);
         }
@@ -755,7 +763,7 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     }
     const segment = state.activeSegment;
     const selector = state.activeWordSourcePosition;
-    if (domRawGranularity(helper) !== 'word') {
+    if (domRawGranularity(helper, state) !== 'word') {
       // At sentence the primary IS the sentence: a transparent flag left over
       // from word would hide it until the popup closed (issue #74)
       hiddenPrimary.set(helper, false);
@@ -808,7 +816,7 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     const spotlights: Map<unknown, unknown> | undefined = view?._spotlights;
     if (!spotlights || !view[PIECES_READY]) return;
     const style = deps.style();
-    const on = !!(style.sentence && state?.popupOpen && domRawGranularity(helper) === 'word');
+    const on = !!(style.sentence && state?.popupOpen && domRawGranularity(helper, state) === 'word');
     // The gap between segments: Zotero keeps the last word's spotlight on
     // screen, so the sentence stays around it (see keepSentencePDF)
     if (on && !state.activeSegment) return;
@@ -908,7 +916,7 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       if (flash && (flash === cached?.selector || state?.lastSkipGranularity === 'sentence')) view.setSpotlight(SENTENCE_KEY, null);
       return;
     }
-    const on = !!(style.sentence && state?.popupOpen && domRawGranularity(helper) === 'word');
+    const on = !!(style.sentence && state?.popupOpen && domRawGranularity(helper, state) === 'word');
     // The gap between segments: leave what is drawn (see keepSentencePDF)
     if (on && !state.activeSegment) return;
     const want = on && !!state.activeSegment;
@@ -933,6 +941,14 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     const viewProto = ownerOf(view, '_getSpotlightColor');
     const helperProto = helper ? ownerOf(helper, 'setState') : null;
     if (!viewProto || !helperProto || typeof helper._resolveSegmentSelector !== 'function') return false;
+    // Both Follow and native DOM drawing resolve the waiting sentence here.
+    const selectorProto = ownerOf(helper, '_resolveSegmentSelector');
+    if (selectorProto) patches.shadow(selectorProto, '_resolveSegmentSelector', original => function(this: any, raw: any) {
+      const selector = Reflect.apply(original, this, [raw]);
+      const state = waive(raw);
+      if (!selector || !state?.openReaderWaiting) return selector;
+      return resolvableSelector(reader, waive(this)._view, waive(selector), state.activeSegment) ?? selector;
+    });
     patches.shadow(viewProto, '_getSpotlightColor', (original) =>
       function (this: any, key: unknown) {
         try {
@@ -979,8 +995,13 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     patches.shadow(helperProto, 'setState', (original) =>
       function (this: any, ...args: unknown[]) {
         try {
-          repairWordPosition(reader, waive(this), waive(args[0]));
-          preparePiecesDOM(reader, waive(this), waive(args[0]));
+          const helper = waive(this);
+          const state = waive(args[0]);
+          if (helper.state?.openReaderWaiting && state?.popupOpen && !state.activeSegment) {
+            helper._view.setSpotlight(SEGMENT_KEY, null);
+          }
+          repairWordPosition(reader, helper, state);
+          preparePiecesDOM(reader, helper, state);
         } catch (e) {
           deps.error(e);
         }
@@ -1084,6 +1105,7 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
           state: state
             ? {
                 popupOpen: !!state.popupOpen,
+                waiting: !!state.openReaderWaiting,
                 highlightGranularity: state.highlightGranularity ?? null,
                 segmentGranularity: state.segmentGranularity ?? null,
                 segment: !!state.activeSegment,
