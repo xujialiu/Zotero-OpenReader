@@ -71,7 +71,7 @@ function setup(initial: Record<string, unknown> = {}) {
 describe('initPrefetchRows (issue #166)', () => {
   it('shows the defaults, editable, on an untouched profile, and writes nothing', () => {
     const pane = setup();
-    expect([pane.sentences.value, pane.requests.value]).toEqual(['5', '2']);
+    expect([pane.sentences.value, pane.requests.value]).toEqual(['10', '3']);
     expect([pane.sentences.disabled, pane.requests.disabled]).toEqual([false, false]);
     expect(pane.prefs.writes).toEqual([]);
   });
@@ -84,7 +84,7 @@ describe('initPrefetchRows (issue #166)', () => {
 
   it('shows the defaults, grayed, while it is off, and the user\'s numbers again when it is back on', () => {
     const pane = setup({ [CUSTOM]: false, [SENTENCES]: 12, [REQUESTS]: 1 });
-    expect([pane.sentences.value, pane.requests.value]).toEqual(['5', '2']);
+    expect([pane.sentences.value, pane.requests.value]).toEqual(['10', '3']);
     expect([pane.sentences.disabled, pane.requests.disabled]).toEqual([true, true]);
     pane.write(CUSTOM, true);
     expect([pane.sentences.value, pane.requests.value]).toEqual(['12', '1']);
@@ -118,7 +118,7 @@ describe('initPrefetchRows (issue #166)', () => {
     const pane = setup({ [CUSTOM]: false });
     pane.sentences.enter('9');
     expect(pane.prefs.writes).toEqual([]);
-    expect(pane.sentences.value).toBe('5');
+    expect(pane.sentences.value).toBe('10');
   });
 
   it('repaints on refresh, for a restored backup, and on a pref written elsewhere', () => {

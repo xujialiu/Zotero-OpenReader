@@ -42,6 +42,9 @@ issue: 166
 
 ## Decision
 
+The 2026-12-24 revision raises the defaults below from 5/2 to 10/3.
+Stored values still take precedence for each preference independently.
+
 - **One prefetch, the Engine's.** Its window and its concurrency come from
   the settings, for every voice, Zotero's included: sentences ahead 3..20,
   default 5; requests at once 1..5, default 2. This reverses ADR 0005's

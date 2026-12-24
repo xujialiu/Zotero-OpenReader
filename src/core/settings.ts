@@ -340,8 +340,8 @@ export const DEFAULTS: Settings = {
     documentReplacementsEnabled: true,
     replacements: '[]',
     prefetchCustom: true,
-    prefetchSentences: 5,
-    prefetchRequests: 2,
+    prefetchSentences: 10,
+    prefetchRequests: 3,
   },
   // A blue word (near Zotero's own #4072e5) on a yellow sentence, both at 70%, both levels
   // on; the reader still draws them at its own 0.4 (light) / 0.3 (dark).

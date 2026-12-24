@@ -273,9 +273,9 @@ controls through items 9-12 above.
     (`test/core/engine/handoff-late-answer.test.ts`).
 17. **The sentence after the takeover (#226).** `voiceSwitch().mechanism`
     is `engine-handoff-v4`. On a PDF fixture of at least eight body
-    sentences of two seconds or more, with the prefetch at its defaults
-    (Custom prefetch on, 5 sentences ahead, 2 requests at once; record and
-    restore each with its user-value status), read a word-timed voice A of
+    sentences of two seconds or more, set Custom prefetch to 5 ahead and
+    2 at once (record and restore each pref and its user-value status).
+    Read a word-timed voice A of
     a free provider (Kokoro; a System voice when no Kokoro server answers)
     and pick another voice B of the same provider half a second into a
     sentence. Poll `voiceSwitch()` and `engine()` every 25 ms from the pick

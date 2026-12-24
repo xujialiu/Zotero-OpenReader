@@ -13,6 +13,10 @@ tab's session began — and `session.store.signal`. The plugin's warm chain
 is gone, and with it every `prefetch: <provider>: …` debug line: a build
 that still logs one is not this build.
 
+The #166 script kit was verified with the original defaults of 5 and 2.
+For the current defaults, use the expected values below. Item 2 changes
+the window from 10 to 8 so the pane edit still changes playback.
+
 **State**: `readAloud.prefetchCustom`, `readAloud.prefetchSentences`,
 `readAloud.prefetchRequests`, `cacheAudio`, and for item 8 the old
 `prefetch` and `prefetchEnabled` (snapshot with user-value status,
@@ -22,11 +26,11 @@ only if the account has time to spare, else NOT TESTABLE.
 
 ### 3.8
 
-8. **Prefetch and cache.** At the defaults (Custom prefetch on, 5 ahead,
-   2 at once) on a fixture not cached yet: after a sentence starts,
-   `session.prefetch` reads `sentences: 5, requests: 2`, `order` holds
-   exactly the 5 indices `from` … `from + 4` (fewer only at the
-   document's end), and `peak` ≤ 2. After the first pass, a replayed
+8. **Prefetch and cache.** At the defaults (Custom prefetch on, 10 ahead,
+   3 at once) on a fixture not cached yet: after a sentence starts,
+   `session.prefetch` reads `sentences: 10, requests: 3`, `order` holds
+   exactly the 10 indices `from` … `from + 9` (fewer only at the
+   document's end), and `peak` ≤ 3. After the first pass, a replayed
    segment logs `(cached)`. A skip back is answered by the Engine's
    decoded clips (`store.clips`) before the plugin's cache — not a check.
 
@@ -39,16 +43,16 @@ only if the account has time to spare, else NOT TESTABLE.
 
 ### 2
 
-2. **A change applies from the next sentence.** While reading at 5 and 2,
-   set *Prefetch … sentences ahead* to 10 in the pane. At the next
-   sentence's start `session.prefetch.sentences` is 10 and `order` has 10
+2. **A change applies from the next sentence.** While reading at 10 and 3,
+   set *Prefetch … sentences ahead* to 8 in the pane. At the next
+   sentence's start `session.prefetch.sentences` is 8 and `order` has 8
    indices, with no stop and no restart (`stats.started` unchanged).
 
 ### 3
 
 3. **Custom prefetch off uses the defaults.** With 12 and 4 set, turn the
-   switch off: the two fields show 5 and 2, disabled, and the next start
-   reads `sentences: 5, requests: 2`; the prefs still hold 12 and 4. On
+   switch off: the two fields show 10 and 3, disabled, and the next start
+   reads `sentences: 10, requests: 3`; the prefs still hold 12 and 4. On
    again: the fields show 12 and 4, enabled, and the next start uses them.
    An entry of 50 in the sentences field is kept as 20, and 0 in the
    requests field as 1, the field showing what was kept.
@@ -85,8 +89,8 @@ only if the account has time to spare, else NOT TESTABLE.
 
 8. **The old pair is never read.** Set by hand `zotero-tts.prefetch` to 9
    and `zotero-tts.prefetchEnabled` to false, and clear the three new
-   prefs: the pane shows Custom prefetch on with 5 and 2, and the next
-   start reads `sentences: 5, requests: 2`. Clear the two old prefs after.
+   prefs: the pane shows Custom prefetch on with 10 and 3, and the next
+   start reads `sentences: 10, requests: 3`. Clear the two old prefs after.
 
 **Only a human can judge** whether the two rows sit under the switch,
 aligned with its label, in both locales.

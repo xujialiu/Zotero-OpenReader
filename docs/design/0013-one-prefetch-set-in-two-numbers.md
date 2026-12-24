@@ -21,6 +21,11 @@ half stopped, and nothing said so.
 
 ## The settings
 
+Since December 24, 2026, the defaults are 10 sentences ahead and 3
+requests at once. This gives the next sentence more time to arrive
+during continuous reading. The original settings below were used when
+prefetch was introduced.
+
 - *Custom prefetch*, on by default. On, the reading uses the two numbers
   beside it; off, it uses the defaults.
 - *Sentences ahead*, 3 to 20, default 5. Three is the least, which is what

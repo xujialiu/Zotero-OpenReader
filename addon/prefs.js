@@ -106,7 +106,7 @@ pref('extensions.zotero.zotero-tts.readAloud.documentReplacementsEnabled', true)
 pref('extensions.zotero.zotero-tts.readAloud.replacements', '[]');
 
 pref('extensions.zotero.zotero-tts.readAloud.prefetchCustom', true);
-pref('extensions.zotero.zotero-tts.readAloud.prefetchSentences', 5);
-pref('extensions.zotero.zotero-tts.readAloud.prefetchRequests', 2);
+pref('extensions.zotero.zotero-tts.readAloud.prefetchSentences', 10);
+pref('extensions.zotero.zotero-tts.readAloud.prefetchRequests', 3);
 
 pref('extensions.zotero.zotero-tts.readAloud.playerLayout', 'top');

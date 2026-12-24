@@ -88,7 +88,7 @@ describe('loadSettings', () => {
   });
 
   it('falls back to the default when a stored value has the wrong type', () => {
-    expect(loadSettings(fakePrefs({ 'extensions.zotero.zotero-tts.readAloud.prefetchSentences': 'many' })).readAloud.prefetchSentences).toBe(5);
+    expect(loadSettings(fakePrefs({ 'extensions.zotero.zotero-tts.readAloud.prefetchSentences': 'many' })).readAloud.prefetchSentences).toBe(10);
     expect(loadSettings(fakePrefs({ 'extensions.zotero.zotero-tts.azure.enabled': 'yes' })).azure.enabled).toBe(false);
   });
 
@@ -100,9 +100,9 @@ describe('loadSettings', () => {
     expect(read('prefetchRequests', 0).prefetchRequests).toBe(1);
   });
 
-  it('prefetches 5 sentences ahead, 2 requests at once, custom on, by default (issue #166)', () => {
+  it('prefetches 10 sentences ahead, 3 requests at once, custom on, by default (issue #166)', () => {
     const { prefetchCustom, prefetchSentences, prefetchRequests } = loadSettings(fakePrefs()).readAloud;
-    expect({ prefetchCustom, prefetchSentences, prefetchRequests }).toEqual({ prefetchCustom: true, prefetchSentences: 5, prefetchRequests: 2 });
+    expect({ prefetchCustom, prefetchSentences, prefetchRequests }).toEqual({ prefetchCustom: true, prefetchSentences: 10, prefetchRequests: 3 });
   });
 
   // ADR 0013: the reset is the new names, not a step, so a later update keeps what was set after it
@@ -110,7 +110,7 @@ describe('loadSettings', () => {
     const s = loadSettings(fakePrefs({ 'extensions.zotero.zotero-tts.prefetch': 9, 'extensions.zotero.zotero-tts.prefetchEnabled': false }));
     expect(s).not.toHaveProperty('prefetch');
     expect(s).not.toHaveProperty('prefetchEnabled');
-    expect(prefetchOf(s.readAloud)).toEqual({ sentences: 5, requests: 2 });
+    expect(prefetchOf(s.readAloud)).toEqual({ sentences: 10, requests: 3 });
   });
 
   // Versions before 1.1.3 had a synthesis speed; Read Aloud's own slider is the only speed now
@@ -526,7 +526,7 @@ describe('prefetchOf', () => {
   });
 
   it('is the defaults while it is off, whatever numbers are kept', () => {
-    expect(prefetchOf(readAloud(false))).toEqual({ sentences: 5, requests: 2 });
+    expect(prefetchOf(readAloud(false))).toEqual({ sentences: 10, requests: 3 });
   });
 });
 

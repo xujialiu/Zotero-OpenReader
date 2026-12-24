@@ -195,7 +195,7 @@ describe('parseBackup / applyBackup', () => {
     expect(parsed.settings).toEqual({ cacheAudio: false });
     expect(parsed.ignored).toEqual(['prefetch', 'prefetchEnabled']);
     applyBackup(prefs, parsed);
-    expect(loadSettings(prefs).readAloud).toMatchObject({ prefetchCustom: true, prefetchSentences: 12, prefetchRequests: 2 });
+    expect(loadSettings(prefs).readAloud).toMatchObject({ prefetchCustom: true, prefetchSentences: 12, prefetchRequests: 3 });
   });
 
   it('leaves settings the file does not mention as they are', () => {
