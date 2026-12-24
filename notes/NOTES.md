@@ -960,3 +960,4 @@ then) and is in the git history before that day.
 - A PDF continuation can link to its first caption while its heading has no link (issue #409)
 - Chinese table captions have no source link and the rows can switch fonts (issue #409)
 - Chart labels and two sides of an EPUB sentence (issue #410)
+- Vector panel labels and cross-page start lookup (issue #410)

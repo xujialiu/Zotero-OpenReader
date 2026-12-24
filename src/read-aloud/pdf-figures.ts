@@ -1,9 +1,12 @@
-interface Block {
+import { hasPanelLabels, type PdfLabelBlock } from './pdf-panel-labels';
+
+interface Block extends PdfLabelBlock {
   type?: string;
   flowClass?: string;
   backRefs?: ArrayLike<unknown>;
   anchor?: { pageRects?: ArrayLike<ArrayLike<number>> };
-  content?: ArrayLike<{ text?: string }>;
+  nextPart?: unknown;
+  previousPart?: unknown;
 }
 interface Page { viewRect?: ArrayLike<number>; extractionDegraded?: boolean }
 
@@ -28,9 +31,113 @@ function label(block: Block): string {
   return text.trim();
 }
 
+function linkedTitle(content: ArrayLike<Block>, index: number): boolean {
+  const title = content[index];
+  if (title.type !== 'caption' || title.flowClass !== 'auxiliary' || !title.backRefs?.length) return false;
+  const number = /^(?:fig(?:ure)?\.?|[图圖])\s*(\d+)\s*[.:：．、]/iu.exec(label(title))?.[1];
+  if (!number || title.nextPart || title.previousPart) return false;
+  for (let j = 0; j < (title.content?.length ?? 0); j++) {
+    const n = title.content![j];
+    if (n.refs?.length || n.target) return false;
+  }
+  for (let i = 0; i < title.backRefs.length; i++) {
+    const source = title.backRefs[i];
+    if (!Array.isArray(source) || source.length !== 2) continue;
+    const paragraph = content[source[0]];
+    if (paragraph?.type !== 'paragraph' || paragraph.flowClass === 'excluded') continue;
+    const node = paragraph.content?.[source[1]];
+    if (!node || /^(?:fig(?:ure)?\.?|[图圖])\s*(\d+)[a-z]?[.,]?$/iu.exec(node.text?.trim() ?? '')?.[1] !== number) continue;
+    for (let j = 0; j < (node.refs?.length ?? 0); j++) {
+      const target = node.refs![j];
+      if (Array.isArray(target) && target.length === 1 && target[0] === index) return true;
+    }
+  }
+  return false;
+}
+
+function independent(block: Block) {
+  if (block.nextPart || block.previousPart || block.backRefs?.length) return false;
+  for (let i = 0; i < (block.content?.length ?? 0); i++) {
+    const n = block.content![i];
+    if (n.refs?.length || n.backRefs?.length || n.target) return false;
+  }
+  return true;
+}
+
+interface PanelGroup {
+  start: number;
+  end: number;
+  bounds: number[];
+}
+
+function panelGroup(content: ArrayLike<Block>, pages: ArrayLike<Page> | undefined, start: number): PanelGroup | undefined {
+  const title = rect(content[start]);
+  if (!title || !linkedTitle(content, start)) return;
+  const page = pages?.[title[0]], view = page?.viewRect;
+  if (!view || page?.extractionDegraded || !(view[2] > view[0] && view[3] > view[1])) return;
+  let plot: Block | undefined;
+  const captions: Array<{ block: Block; bounds: ArrayLike<number> }> = [];
+  for (let end = start + 1; end < content.length; end++) {
+    const b = content[end], r = rect(b);
+    if (b.flowClass !== 'auxiliary' || !r || r[0] !== title[0]
+      || (b.type !== 'caption' && b.type !== 'paragraph') || !independent(b)) return;
+    const key = /^(?:panels?\s+|分图\s*|分圖\s*)([A-Z])\s*[-–—]\s*([A-Z])(?=[:：,，.。\s]|$)/iu.exec(label(b));
+    if (key) {
+      if (!plot || (b.type === 'paragraph' && !/^[:：]/u.test(label(b).slice(key[0].length)))) return;
+      const chart = rect(plot)!;
+      if (title[2] < chart[4] - 1 || r[4] > chart[2] + 1
+        || !nearby(content[start], plot, 24) || !nearby(b, plot, 24)) return;
+      if (!hasPanelLabels(plot, chart, key[1].toUpperCase(), key[2].toUpperCase(), captions)) return;
+      const bounds = [title[0], Math.min(title[1], chart[1], r[1]), r[2], Math.max(title[3], chart[3], r[3]), title[4]];
+      if (bounds[1] < view[0] || bounds[2] < view[1] || bounds[3] > view[2] || bounds[4] > view[3]) return;
+      if (bounds[3] - bounds[1] >= 0.8 * (view[2] - view[0]) && bounds[4] - bounds[2] >= 0.8 * (view[3] - view[1])) return;
+      return { start, end, bounds };
+    }
+    if (b.type === 'caption') {
+      if (captions.length === 26) return;
+      captions.push({ block: b, bounds: r });
+    } else {
+      if (plot) return;
+      plot = b;
+    }
+  }
+}
+
+function addPanelFigures<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined, figures: Set<T>) {
+  const groups = new Map<number, PanelGroup[]>();
+  for (let i = 0; i < content.length; i++) {
+    if (content[i].type !== 'caption' || !content[i].backRefs?.length) continue;
+    const group = panelGroup(content, pages, i);
+    if (!group) continue;
+    const page = group.bounds[0];
+    const list = groups.get(page) ?? [];
+    list.push(group);
+    groups.set(page, list);
+    i = group.end;
+  }
+  if (!groups.size) return;
+  // Reading order can put an overlapping table, note or body paragraph
+  // elsewhere in the list. Inspect every native rectangle on candidate pages.
+  const ambiguous = new Set<PanelGroup>();
+  for (let i = 0; i < content.length; i++) {
+    const ranges = content[i].anchor?.pageRects;
+    for (let j = 0; j < (ranges?.length ?? 0); j++) {
+      const r = ranges![j];
+      for (const group of groups.get(r[0]) ?? []) {
+        if (i >= group.start && i <= group.end) continue;
+        const box = group.bounds;
+        if (r[1] < box[3] && box[1] < r[3] && r[2] < box[4] && box[2] < r[4]) ambiguous.add(group);
+      }
+    }
+  }
+  for (const list of groups.values()) for (const group of list) {
+    if (!ambiguous.has(group)) for (let i = group.start; i <= group.end; i++) figures.add(content[i]);
+  }
+}
+
 /** Processor 14 clears auxiliary flow on raster text pages. Keep those blocks,
  * degraded pages and page-sized images even if their OCR text has short lines. */
-export function pdfFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined): Set<T> {
+function imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined): Set<T> {
   const figures = new Set<T>();
   for (let i = 0; i < content.length; i++) {
     const b = content[i];
@@ -67,5 +174,11 @@ export function pdfFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: A
     if (next && ['image', 'table', 'caption'].includes(next.type ?? '') && nearby(b, next, 14)) continue;
     if (/^(?:notes?|legend|panel\s+[a-z]|图注|圖註|图例|圖例|注|註)\s*[:：]/iu.test(label(b))) figures.add(b);
   }
+  return figures;
+}
+
+export function pdfFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined): Set<T> {
+  const figures = imageFigureBlocks(content, pages);
+  addPanelFigures(content, pages, figures);
   return figures;
 }

@@ -50,6 +50,21 @@ Provider. Record selected source Positions with skipping off.
    Skip EPUB tables too. The Paris cell disappears while Cities and the
    code listing remain. Check the other format's list independently.
 
+5. **Vector PDF (beta6).** Generate a third synthetic attachment with
+   `python3 test/fixtures/figures/build_vector_pdf.py <vector.pdf>`.
+   Use the same silent Provider, cache isolation and cleanup. Processor
+   14 emits a linked caption, plot paragraph and panel key. With figure
+   skipping off there are four chart Segments between the surrounding
+   paragraphs. Beta5 kept all four with the switch on. Beta6 reports
+   `state.figures = {skipped: 4, mixed: 0}` and keeps four prose
+   Segments. Check automatic advance from “The surrounding paragraphs”
+   to “The following passage”, the original Highlight rectangle, and
+   the retained sentence beginning “The shaded bars in Figure 7”.
+   Start at the figure caption and Jump to a plotted label. Both land
+   on “The following passage”. If transport inputs are available,
+   verify zero chart requests on the enabled pass. This fixture has no
+   cross-page paragraph. The host regression covers that overlap.
+
 The [host tests](../../read-aloud/figure-reading.test.ts) cover empty
 bounded ranges, source round-trip failure and Estimated remaining
 reading time. The [ownership tests](../../read-aloud/figures.test.ts)

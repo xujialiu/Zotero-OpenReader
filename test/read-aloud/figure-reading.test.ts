@@ -12,7 +12,7 @@ interface Segment {
   sourcePosition?: Point; paragraphSourcePosition?: Point;
 }
 
-function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false) {
+function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false, crossPage = false) {
   const epub = format === 'epub';
   const labels = epub ? ['As Figure 2A shows.', 'Photo.', 'Before Panel X after.', 'Final prose.', 'Last photo.']
     : ['As Figure 2A shows.', 'AB Time', '图 2. 治疗效果', '注：误差线表示标准误', 'Final prose.', 'Last photo.'];
@@ -52,6 +52,7 @@ function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false) {
   };
   labels.forEach((s, i) => { collection.addSegment(chain(i), 0, s.length, 'sentence'); list[i].anchor = 'paragraphStart'; });
   const original = list.slice();
+  if (crossPage) original[0].position.end = [4, 0];
   class Manager {
     segments: Segment[] | null = null;
     active = true;
@@ -69,9 +70,12 @@ function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false) {
       sourceToSDTPosition: (pos: Point) => badRange ? { start: [99], end: [99] } : pos,
     } };
     _readAloudSegments = collection;
+    _activePrimaryView = { getVisibleBlockIndex: () => 2 };
+    _findFirstVisibleSegmentIndex(items: Segment[]) { return items.findIndex(s => s.position.end[0] >= 2); }
     _requestReadAloudSegments() {}
     _materializeSourcePositions(items: Segment[]) { items.forEach(s => { s.sourcePosition = s.position; }); }
-    _findReadAloudStartIndex(items: Segment[], [block, offset]: number[]) {
+    _findReadAloudStartIndex(items: Segment[], position: Point) {
+      const [block, offset] = position.start;
       const i = items.findIndex(s => s.position.end[0] > block || (s.position.end[0] === block && s.position.end[1] >= offset));
       return i < 0 ? items.length - 1 : i;
     }
@@ -82,9 +86,9 @@ function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false) {
   patch.attach(reader);
   ir._materializeSourcePositions(list);
   const manager = ir._readAloudManager;
-  const locate = (block: number, offset = 1) => ir._findReadAloudStartIndex(list, [block, offset]);
+  const locate = (block: number, offset = 1) => ir._findReadAloudStartIndex(list, { start: [block, offset], end: [block, offset] });
   function publish(block: number, endBlock?: number) { manager.setSegments(list, locate(block), endBlock === undefined ? null : locate(endBlock)); }
-  return { list, manager, original, locate, publish, inspect: () => patch.inspect(reader) };
+  return { list, manager, original, locate, publish, visible: () => ir._findFirstVisibleSegmentIndex(list), inspect: () => patch.inspect(reader) };
 }
 
 describe('figure boundaries at the reader and Engine entry points', () => {
@@ -103,6 +107,18 @@ describe('figure boundaries at the reader and Engine entry points', () => {
     off.publish(1);
     expect(off.list).toEqual(off.original);
     expect(off.manager.start).toBe(1);
+  });
+
+  it('starts and jumps past a PDF figure inside the interval of earlier continuing prose', () => {
+    const f = prepare('pdf', true, false, true);
+    // The end of this retained sentence is on the next page. Zotero compares
+    // only its end to the target and consequently returns it for a chart label.
+    expect(f.visible()).toBe(2);
+    f.publish(2);
+    expect(f.list[f.manager.start!].text).toBe('Final prose.');
+    expect(f.list[f.locate(3)].text).toBe('Final prose.');
+    expect(f.list[f.locate(0)]).toBe(f.original[0]);
+    expect(f.list[f.locate(4, 0)]).toBe(f.original[0]);
   });
 
   it('keeps both native positions around an exact omission, with a continuous time estimate', () => {

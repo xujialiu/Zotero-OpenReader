@@ -16,7 +16,7 @@ Zotero removes auxiliary flow on raster text pages (148658–148674).
 Its numbered caption index supplies reference targets, including the
 target of an ordinary sentence about the figure (150687–150727).
 
-Require an auxiliary image with a valid, non-degraded page and bounds.
+For raster figures, require an auxiliary image with a valid, non-degraded page and bounds.
 Reserve page-sized images for ordinary Reading. Associate a native
 caption, or an explicitly labeled auxiliary title, with one adjacent
 image when their page and geometry agree. Preserve competing owners,
@@ -25,6 +25,24 @@ immediately below the image or its caption can join it. Type and flow
 alone would silence unrelated prose. The beta uses local English and
 Chinese label forms and conservative distances measured in PDF points.
 A separated legend with insufficient source evidence can remain audible.
+
+A vector chart can have native text for every axis label and no image
+block. For this case require a reciprocal prose reference to the
+numbered title and a panel key below the plot naming a letter range.
+Every letter needs its own styled source glyph and an adjacent heading.
+Require short labels repeated across horizontally separated panels and
+an aligned series for unique category names. Validate the native
+horizontal text runs against the source glyphs and their block bounds
+(resource/reader/reader.js:61827–61910). Reject competing content in the
+same rectangle even when Zotero places it elsewhere in reading order.
+A caption with auxiliary flow alone leaves the reading intact.
+
+Native start lookup compares Segment ends
+(resource/reader/reader.js:71375–71391, 84190–84220). A paragraph
+continuing on another page can reach past a figure in source order.
+For a confirmed figure block with a single retained destination, resolve
+the selected or visible block directly when an earlier retained
+Segment's end overlaps it. Mixed blocks keep native lookup.
 
 EPUB processor 2 can separate the image, caption and note into sibling
 blocks. Use their selector paths in the original spine documents. A
