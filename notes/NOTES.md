@@ -954,3 +954,8 @@ then) and is in the git history before that day.
 - A Position can change before the next sample (issues #314, #343–#353)
 - What the settings check verified (issues #310, #322, #328–#333, #338, #360, #406)
 - Text processing before speech and after playback (issues #326, #327, #339, #392, #399, #401)
+
+### [2026-12-24](NOTES_2026-12-24.md)
+
+- A PDF continuation can link to its first caption while its heading has no link (issue #409)
+- Chinese table captions have no source link and the rows can switch fonts (issue #409)

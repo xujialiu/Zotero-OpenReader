@@ -1,5 +1,6 @@
 /** Keep initial segment requests from consuming a one-shot start twice (#234). */
 import { type AnyFn, createProtoPatches, type ProtoPatchDeps } from './proto-patches';
+import { pdfTableLabels } from './pdf-table-labels';
 import { divideLongSegments } from './long-segments';
 import { epubNotePaths, inspectEpubSegments, type NoteChoices, type NotePaths } from './epub-footnotes';
 import type { FootnoteOmissions, SpeechSegment } from '../core/text-cleaning';
@@ -49,7 +50,7 @@ function inEpubTable(span: Span, content: ArrayLike<Block>): boolean {
 function tableSegments(collection: {
   segments: ArrayLike<SpeechSegment>;
   getSegmentTextSpans(segment: SpeechSegment): ArrayLike<Span>;
-}, belongs: (span: Span) => boolean): Set<SpeechSegment> {
+}, belongs: (span: Span, segment: SpeechSegment) => boolean): Set<SpeechSegment> {
   const omitted = new Set<SpeechSegment>();
   for (let i = 0; i < collection.segments.length; i++) {
     const segment = collection.segments[i];
@@ -57,7 +58,7 @@ function tableSegments(collection: {
     if (!spans?.length) continue;
     // Reader-realm arrays cannot run a sandbox callback through every().
     let j = 0;
-    while (j < spans.length && spans[j] && belongs(spans[j])) j++;
+    while (j < spans.length && spans[j] && belongs(spans[j], segment)) j++;
     if (j === spans.length) omitted.add(segment);
   }
   return omitted;
@@ -189,7 +190,16 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
               tableCount = omitted.size;
               epubTables.set(self, { skipped: tableCount });
             } else if (usePdf && nativeList && deps.skipPdfTables?.()) {
-              omitted = tableSegments(collection, span => span.block?.type === 'table');
+              const blocks = self._sdt?.structure?.content;
+              const labels = pdfTableLabels(blocks);
+              omitted = tableSegments(collection, ({ block, blockRef }, segment) => {
+                if (!block) return false;
+                if (!blocks) return block.type === 'table';
+                if (blockRef?.length !== 1 || blocks[blockRef[0]] !== block) return false;
+                if (block.type === 'table') return true;
+                const label = labels.get(block);
+                return label === null || (label !== undefined && label === segment.text);
+              });
               pdfTables.set(self, { skipped: omitted.size });
             }
           } catch (error) {

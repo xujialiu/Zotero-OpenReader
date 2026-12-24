@@ -4,15 +4,17 @@ date: 2026-12-17
 issue: 307
 ---
 
-# Use Zotero's table blocks as the boundary for PDF reading
+# Use source evidence to skip PDF tables and their labels
 
 *See the [listening choices](../design/0032-pdf-tables.md).*
 
-With **Skip PDF tables (beta)** enabled, omit a PDF Segment only when
-its source spans are present and all belong to table blocks. Keep a
-Segment with mixed or unresolved sources. A separate caption, note or
-reference retains its ordinary reading behavior. A caption inside a
-table block shares the table's fate, even when it forms its own Segment.
+## Source membership
+
+The initial beta in #307 omitted only Segments whose spans all belonged
+to native table blocks. That retained every separate caption and note.
+On 2026-12-24, [#409](https://github.com/xujialiu/Zotero-OpenReader/issues/409)
+extended the same PDF switch to identifiable PDF table labels. The
+[EPUB decision](0033-epub-tables.md) still uses cell membership.
 
 Zotero 10.0.10 emits a table as text nodes under one block. It can emit
 a caption separately (`resource/document-worker/worker.js:156002–156009,
@@ -36,3 +38,50 @@ every omitted Segment.
 require a later page to identify an earlier note. Table membership is
 already available at the start. Keep the published list stable during
 those later checks and leave the shared document structure intact.
+
+## Detached PDF table labels
+
+In Zotero 10.0.11 the worker recognizes numbered table references by
+looking up caption blocks. A continuation can link back to the first
+caption for the number. An ordinary reference can point there too
+(`resource/document-worker/worker.js:150490–150540,150687–150728`).
+Use the caption as the candidate. Keep the referring passage.
+
+Test only the immediate neighbors of a recognized table in the source
+structure. Require overlapping horizontal bounds on the same page and
+a gap of at most two label heights, capped at 24 PDF points. These
+bounds constrain a candidate already identified by its content and
+role. They cannot identify a table or a label by themselves.
+
+- A numbered caption such as “Table 2: Accuracy” or “表 2. 各模型准确率”
+  qualifies. An explicit continuation such as “续表 2” or “表２（續）”
+  can also qualify. Normalize full-width punctuation and digits for
+  matching. Keep a reference such as “表2显示…” even in a caption block.
+- Match the entire detached heading to the numbered table's first
+  horizontal text run. Confirm that the next run begins below it, even
+  when a font change puts the rows in a separate text node. Zotero maps
+  non-whitespace characters to advances in these runs
+  (`resource/reader/reader.js:61848–61914,61944–61974`).
+- Use a continuation's source link when present. The installed worker
+  does not index the Chinese table labels. For an unlinked numbered
+  Chinese continuation, require the immediately preceding table
+  fragment on the preceding page to have the same established number.
+  The continuation, exact repeated heading and new rows must be
+  consecutive sources. A stale or conflicting link fails the check.
+- Immediately below the rows, an auxiliary paragraph or caption can say
+  “Table note:” or “表注：”. A generic “Note:” or “注：” needs a subject
+  that names a heading word and a supported definition or unit phrase,
+  as in “注：延迟以毫秒计”. Keep linked note destinations, paragraph
+  continuations and notes that do not occupy the entire Segment.
+- With the source structure available, each span's top-level source
+  path must still resolve to that same block. Retain mixed and
+  unresolved Segments.
+
+The [two fixture layouts](../../notes/NOTES_2026-12-24.md) distinguish
+a detached repeated heading from an ordinary sentence with the same
+caption role. Neither cell boundaries nor a unique note owner survive
+in the worker's flat table text. A single word, a superscript, proximity
+or auxiliary flow alone would also match ordinary prose. Unnumbered
+titles, other languages, unmarked notes and complex header layouts
+can remain audible. Even the conjunction of cues cannot recover a
+publisher's intent when two passages have identical evidence.

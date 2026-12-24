@@ -3,7 +3,19 @@ import { EngineSession } from '../../src/core/engine/session';
 import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
 import { FakeAudio, FakeFetch, VirtualClock, voice } from '../core/engine/harness';
 
-function setup(enabled = true, type = 'pdf') {
+interface Block {
+  type: string;
+  flowClass?: string;
+  anchor?: { pageRects: number[][] };
+  content?: { text: string; refs?: number[][]; anchor?: { textMap: string } }[];
+  backRefs?: number[][];
+}
+interface Item {
+  text: string; index: number; anchor: string;
+  spans: { block?: Block; blockRef?: number[] }[];
+}
+
+function legacySegments(): Item[] {
   const entries = [
     ['See Table 2.', 'paragraph'],
     ['Table 2. Results.', 'caption'],
@@ -16,11 +28,13 @@ function setup(enabled = true, type = 'pdf') {
     ['Unresolved.', 'table', undefined],
     ['Last table', 'table'],
   ];
-  const original = entries.map(([text, ...types], index) => ({
+  return entries.map(([text, ...types], index) => ({
     text: text!, index, anchor: 'paragraphStart',
     spans: types.map(type => ({ block: type ? { type, flowClass: 'auxiliary' } : undefined })),
   }));
-  type Item = typeof original[number];
+}
+
+function setup(enabled = true, type = 'pdf', original = legacySegments(), content?: Block[]) {
   const list = original.slice();
   const getSegmentTextSpans = vi.fn((s: Item) => Object.assign(s.spans, { every: () => false }));
   const sources = { get: vi.fn() };
@@ -40,7 +54,7 @@ function setup(enabled = true, type = 'pdf') {
     _type = type;
     _readAloudManager = new Manager();
     _readAloudSegments = { segments: list, getSegmentTextSpans, _sources: sources, addSegment: vi.fn() };
-    _sdt = { structure: {}, mapper: {} };
+    _sdt = { structure: { content }, mapper: {} };
     _requestReadAloudSegments() {}
     _materializeSourcePositions(_items: Item[]) {}
     _findReadAloudStartIndex(items: Item[], target: Item) { return items.indexOf(target); }
@@ -92,9 +106,9 @@ describe('Skip PDF tables (#307)', () => {
     expect(tableOnly.manager.segments).toBeNull();
   });
 
-  it('prefetches and hands off directly from the caption to the note without requesting table text', async () => {
-    const f = setup();
-    f.start(1);
+  it.each([['English', detached], ['Chinese', chinese]] as const)('prefetches and hands off without requesting %s table labels', async (_lang, fixture) => {
+    const f = fromBlocks(fixture());
+    f.start(0);
     const clock = new VirtualClock();
     const audio = new FakeAudio(clock);
     const provider = new FakeFetch();
@@ -107,7 +121,7 @@ describe('Skip PDF tables (#307)', () => {
     session.bind({ voice: first, segments, backwardStopIndex: f.manager.start, forwardStopIndex: null });
     session.setPaused(false);
     await clock.advance(100);
-    expect(provider.of(first.id).slice(0, 2)).toEqual(['Table 2. Results.', 'Higher is better.']);
+    expect(provider.of(first.id).slice(0, 2)).toEqual([f.original[0].text, f.original[7].text]);
     session.prepareHandoff({
       target: next,
       notice() {},
@@ -118,9 +132,9 @@ describe('Skip PDF tables (#307)', () => {
       },
     });
     await clock.advance(10_000);
-    expect(provider.of(next.id)).toContain('Higher is better.');
-    expect(audio.started[1].clip.name).toBe('system::next:Higher is better.');
-    for (const i of [2, 3, 9]) expect(provider.texts()).not.toContain(f.original[i].text);
+    expect(provider.of(next.id)).toContain(f.original[7].text);
+    expect(audio.started[1].clip.name).toBe('system::next:' + f.original[7].text);
+    for (const i of [1, 2, 3, 4, 5, 6, 10]) expect(provider.texts()).not.toContain(f.original[i].text);
   });
 
   it.each(['tail', 'whole document'])('ends instead of replaying text for a table-only %s', scope => {
@@ -129,5 +143,180 @@ describe('Skip PDF tables (#307)', () => {
     f.start(9);
     expect(f.manager.active).toBe(false);
     expect(f.manager.segments).toBeNull();
+  });
+});
+
+// Block order, roles, refs and page coordinates from the --detached-header PDF.
+// The table text and per-glyph run are shortened for the negative controls.
+function detached(header = 'Model Accuracy Latency Precision Recall'): Block[] {
+  const block = (type: string, text: string, page: number, bottom: number, top: number): Block => ({
+    type, flowClass: 'auxiliary', content: [{ text }],
+    anchor: { pageRects: [[page, 74, bottom, type === 'table' ? 520 : 300, top]] },
+  });
+  const table = block('table', header + ' Method 1 95', 0, 341, 661);
+  const run = [0, 0, 78, 643.5, 483.6, 653.5, ...Array(header.replaceAll(' ', '').length).fill(5)];
+  table.content![0].anchor = { textMap: JSON.stringify([run, [0, 0, 78, 628.5, 480, 638.5, 5]]) };
+  const continuation = block('caption', '', 1, 691.5, 701.5);
+  continuation.content = [{ text: 'Table 2', refs: [[1]] }, { text: ' continued' }];
+  return [
+    block('paragraph', 'Table 2 shows the results.', 0, 717, 728),
+    block('caption', 'Table 2: Accuracy by model.', 0, 673.5, 683.5),
+    table, continuation, block('caption', header, 1, 664.5, 674.5),
+    block('table', 'Method 1 95', 1, 565, 645),
+    block('paragraph', 'Note: Latency is measured in milliseconds.', 1, 547.75, 556.75),
+    block('paragraph', 'The next paragraph discusses the model.', 1, 523, 534),
+    block('paragraph', '1 Supporting information.', 1, 473, 482),
+    block('caption', 'The last comparison follows.', 1, 420, 431),
+    block('table', 'Last table', 1, 247, 387),
+  ];
+}
+
+function fromBlocks(content: Block[]) {
+  return setup(true, 'pdf', content.map((block, index) => ({
+    text: block.content!.map(n => n.text).join(''), index, anchor: 'paragraphStart',
+    spans: [{ block, blockRef: [index] }],
+  })), content);
+}
+
+describe('PDF table labels (#409)', () => {
+  it('maps every omitted start and Jump through the continuation and note', () => {
+    for (let at = 0; at < 10; at++) {
+      const f = fromBlocks(detached());
+      f.start(at);
+      expect(f.list.map(s => s.index)).toEqual([0, 7, 8, 9]);
+      const next = f.list.findIndex(s => s.index >= at);
+      expect(f.manager.start).toBe(next);
+      expect(f.locate(at)).toBe(next);
+      expect(f.inspect()?.pdfTables?.skipped).toBe(7);
+    }
+    const bounded = fromBlocks(detached());
+    bounded.start(1, 7);
+    expect(bounded.manager.active).toBe(false);
+  });
+
+  it.each([
+    [1, 'caption', 'Figure 2: Accuracy by model.'],
+    [1, 'paragraph', 'Table 2 shows the results.'],
+    [1, 'caption', 'Table 2 shows the results.'],
+    [4, 'caption', 'Model accuracy improved.'],
+    [6, 'paragraph', 'Latency is measured in milliseconds.'],
+    [6, 'paragraph', 'Note: Enrollment begins tomorrow.'],
+    [6, 'note', 'Note: Latency is measured in milliseconds.'],
+  ] as const)('retains ambiguous or unrelated %s %s %s', (i, type, text) => {
+    const blocks = detached();
+    Object.assign(blocks[i], { type, content: [{ text }] });
+    const f = fromBlocks(blocks);
+    f.start(0);
+    expect(f.list).toContain(f.original[i]);
+  });
+
+  it('accepts a labeled table note and a source-linked repeated heading in a paragraph', () => {
+    const blocks = detached();
+    blocks[4].type = 'paragraph';
+    blocks[6].content = [{ text: 'Table note: Only complete responses were included.' }];
+    const f = fromBlocks(blocks);
+    f.start(0);
+    expect(f.list.map(s => s.index)).toEqual([0, 7, 8, 9]);
+  });
+
+  it('keeps an unconfirmed repetition and a note sharing its block with another sentence', () => {
+    const blocks = detached();
+    blocks[3].content![0].refs = [[0]];
+    blocks[6].content![0].text += ' The discussion resumes.';
+    const f = fromBlocks(blocks);
+    f.original[6].text = 'The discussion resumes.';
+    f.start(0);
+    for (const i of [4, 6]) expect(f.list).toContain(f.original[i]);
+  });
+
+  it('retains a table span with a stale path in an available structure', () => {
+    const f = fromBlocks(detached());
+    f.original[5].spans[0].blockRef = [0];
+    f.start(0);
+    expect(f.list).toContain(f.original[5]);
+  });
+
+  it('keeps a distant note, a footnote destination, mixed spans and stale label paths', () => {
+    for (const change of ['page', 'distance', 'column', 'footnote', 'mixed', 'stale']) {
+      const blocks = detached();
+      const f = fromBlocks(blocks);
+      const note = blocks[6], rect = note.anchor!.pageRects[0];
+      if (change === 'page') rect[0] = 2;
+      if (change === 'distance') { rect[2] -= 100; rect[4] -= 100; }
+      if (change === 'column') { rect[1] += 520; rect[3] += 520; }
+      if (change === 'footnote') note.backRefs = [[0, 1]];
+      if (change === 'mixed') f.original[6].spans.push({ block: blocks[7], blockRef: [7] });
+      if (change === 'stale') f.original[6].spans[0].blockRef = [7];
+      f.start(0);
+      expect(f.list, change).toContain(f.original[6]);
+    }
+  });
+});
+
+function chinese() {
+  const header = '模型 准确率 延迟 精度 召回率';
+  const blocks = detached(header);
+  const first = blocks[2].content![0];
+  const [heading, row] = JSON.parse(first.anchor!.textMap);
+  // The native worker splits the Chinese header and Latin rows by font.
+  blocks[2].content = [
+    { text: header, anchor: { textMap: JSON.stringify([heading]) } },
+    { text: ' ' },
+    { text: 'Method 1 95', anchor: { textMap: JSON.stringify([row]) } },
+  ];
+  blocks[0].content = [{ text: '表2显示各模型在三次试验中均表现稳定。' }];
+  blocks[1].content = [{ text: '表 2. 各模型准确率' }];
+  // The native worker supplies no table reference on the Chinese caption.
+  blocks[3].content = [{ text: '表 2（续）' }];
+  blocks[6].content = [{ text: '注：延迟以毫秒计。' }];
+  return blocks;
+}
+
+describe('Chinese PDF table labels (#409)', () => {
+  it.each(['续表 2', '表２（续）', '續表２', '表2（續表）'])('skips %s, its exact repeated heading and the field note', text => {
+    const blocks = chinese();
+    blocks[3].content = [{ text }];
+    const f = fromBlocks(blocks);
+    f.start(1);
+    expect(f.list.map(s => s.index)).toEqual([0, 7, 8, 9]);
+    expect(f.list[f.manager.start]).toBe(f.original[7]);
+  });
+  it.each(['表注：仅纳入完整结果。', '表註: 僅列完整結果。'])('accepts an explicit table note %s', text => {
+    const blocks = chinese();
+    blocks[6].content = [{ text }];
+    const f = fromBlocks(blocks);
+    f.start(0);
+    expect(f.list).not.toContain(f.original[6]);
+  });
+  it.each([
+    [1, '表2显示两组的差异。'], [1, '表2.5显示两组的差异。'], [1, '图2：各模型准确率'],
+    [1, '续表2列出了下一组结果。'], [6, '注：招募按月进行。'],
+    [6, '注：生存期以月计。'], [6, '延迟以毫秒计。'],
+    [6, '注：延迟以外还应改进设计。'],
+  ] as const)('keeps adjacent prose or an unrelated label %s %s', (at, text) => {
+    const blocks = chinese();
+    blocks[at].content = [{ text }];
+    const f = fromBlocks(blocks);
+    f.start(0);
+    expect(f.list).toContain(f.original[at]);
+  });
+  it('passes a detached header on a third page of the same numbered table', () => {
+    const blocks = chinese();
+    const third = structuredClone(blocks.slice(3, 6));
+    for (const block of third) block.anchor!.pageRects[0][0] = 2;
+    blocks.splice(6, 0, ...third);
+    const f = fromBlocks(blocks);
+    f.start(0);
+    expect(f.list).not.toContain(f.original[7]);
+  });
+  it.each(['different table', 'different headings', 'wrong page', 'stale reference'])('keeps an unproven detached heading with %s', mismatch => {
+    const blocks = chinese();
+    if (mismatch === 'different table') blocks[3].content = [{ text: '表3（续）' }];
+    if (mismatch === 'different headings') blocks[4].content = [{ text: '准确率 延迟' }];
+    if (mismatch === 'wrong page') blocks[2].anchor!.pageRects[0][0] = 1;
+    if (mismatch === 'stale reference') blocks[3].content![0].refs = [[0]];
+    const f = fromBlocks(blocks);
+    f.start(0);
+    expect(f.list).toContain(f.original[4]);
   });
 });

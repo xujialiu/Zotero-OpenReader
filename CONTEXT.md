@@ -44,6 +44,13 @@ below the table and references in the surrounding text are outside it.
 _Avoid_: table body (can exclude headings), table data (can imply numbers
 alone)
 
+**PDF table label**:
+A title, continuation caption, heading or note that belongs to a PDF
+table, including one placed outside its cells. A sentence referring to
+a table is part of the surrounding text.
+_Avoid_: table content (the text in cells), footnote (can refer to a
+passage elsewhere)
+
 **Text cleaning**:
 Built-in corrections to the text read aloud, such as removing extra
 whitespace in Chinese, without changing the document. Distinct from the

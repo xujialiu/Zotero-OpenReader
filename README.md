@@ -532,11 +532,12 @@ provider (or Zotero's Standard / Premium), language, voice.
   skip confirmed note text. Reading checks the starting page first and
   checks other pages in the background. A note identified after its
   sentence starts finishes playing and can be skipped on the next visit.
-- *Skip PDF tables (beta)* starts off. Turn it on to skip the tables
-  Zotero recognizes in any PDF. Separate captions and notes still play.
-  You may miss a caption grouped with a table or hear a table that
-  Zotero missed. Starting or resuming inside a skipped table moves to
-  the next passage, or ends the reading if nothing follows.
+- *Skip PDF tables (beta)* starts off. Turn it on to pass over recognized
+  tables, including identifiable titles, repeated headings, continuation
+  captions and table notes. You still hear references in the text and
+  passages whose connection to the table is unclear. Starting or resuming
+  inside a skipped passage moves to the next one, or ends the reading if
+  nothing follows.
 - *Remove enclosing brackets when reading* — on by default for every voice,
   with `<> []` as the default pairs. A pair is removed wherever it encloses
   text, and the words inside are read: `He cast [Fireball] at the wolf.` is
