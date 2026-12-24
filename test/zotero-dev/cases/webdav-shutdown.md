@@ -58,8 +58,15 @@ succeeds starting nothing (`test/core/settings-autoupload.test.ts`), and
 a run the settings sync had queued behind the shutdown's push never
 starting (`test/core/settings-sync-transport.test.ts`).
 
-### Regression check (issue #343)
+### Local shutdown checks (issue #343)
 
-Hold both Position GETs beyond the shutdown deadline. Release after store
-closure. No additional PUT or trailing GET may start. Use a virtual clock
-and a request recorder.
+The main session runs `test/index.test.ts`. Both startup GETs stay
+pending while shutdown queues its final pushes. The Position store
+remains open at 7,999 ms and closes at 8,000 ms. After shutdown, both
+GETs receive valid files that would normally trigger a PUT to write
+canonical JSON. The request log must still contain exactly the two
+original GETs, one for each file.
+
+`test/read-aloud/position-lifecycle.test.ts` covers each transport
+separately. Items 1 and 2 above retain the installed plugin's reload
+and disable observations.

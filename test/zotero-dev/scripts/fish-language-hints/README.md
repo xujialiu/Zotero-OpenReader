@@ -2,16 +2,14 @@
 
 [Case](../../cases/fish-language-hints.md) · [Checklist index](../../README.md) · [All scripts](../README.md)
 
-This kit checks that a short Fish cloud request gains its voice's language
-cue and that nothing else does: the real outgoing request and its word
-ranges, the fewer-than-four-word threshold, cache and in-flight identity
-per locale, prefetch, the excluded locales and providers, and the state
-left behind. The files are zotero-dev bridge snippets, each sent on its own
-through `zotero_execute_js`; they are not a Node test runner. Reusing them
-means adapting the literals named below and taking a fresh baseline, and an
-old run's PASS results are not a fresh pass.
+The case assigns thresholds, cache identity, concurrency and exclusions
+to local tests. Use the bridge for the player-supplied locale (including
+a prepared switch), real Fish transport and timings, and restoration.
+03 captures real transport with a supplied locale. 05 observes a player
+request with a stubbed response. Neither covers a prepared switch.
+Use the current baseline and cleanup for any selected live probes.
 
-## Before you start
+## Prerequisites for selected live probes
 
 - **Build and bridge.** Follow `.agents/zotero-tester.md` (How to drive,
   Rules) and the [baseline](../../baseline.md): bridge ping, the build
@@ -96,7 +94,7 @@ old run's PASS results are not a fresh pass.
   The pronunciation research scripts stay archived: they read
   `Zotero.Reader._readers[0]`, the owner's book, at fixed segment indices.
 
-## Run order
+## Historical script order and measurements
 
 | Script | What it does | Items | Expected |
 | --- | --- | --- | --- |

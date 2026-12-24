@@ -76,5 +76,6 @@ unavailable; do not report those as verified by a resolver-only call.
 ### Regression check (issues #342, #386)
 
 Select the third sentence in the secondary pane while paused and press
-Shift+Space. Expect a Jump there. Change the selection while listing the
-chosen voice and confirm the original requested target remains in effect.
+Shift+Space. Expect a Jump there. For the timing of a selection change
+during Voice listing, the local [Player lifecycle tests](../../read-aloud/player-lifecycle.test.ts)
+delay activation and check that it consumes the original request once.

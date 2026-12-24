@@ -146,4 +146,7 @@
 | --- | --- | --- |
 | `switches.js` | After reading-positions/position.js, expect Drive Street, Doctor Street, Drive St, Dr St, Drive Street. One worker, zero timeouts. | None |
 
-Follow the [shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile). [2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).
+The December 19 run used the
+[shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile).
+
+[2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).

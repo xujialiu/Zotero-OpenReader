@@ -1,6 +1,6 @@
 ---
 name: zotero-tester
-description: "Verify an implementation in the running Zotero through zotero-dev after local checks, or investigate a live question in a delegated research run. Use for live verification by default; personal-driving exceptions are in MEMORY/agents.md. Writes only script kits and scratch probes, never production code."
+description: "Verify only checks that require a running Zotero, or investigate a live question through zotero-dev. The main session handles local checks and the personal-driving exceptions in MEMORY/agents.md. Writes only script kits and scratch probes, never production code."
 model: sonnet
 effort: max
 disallowedTools: Agent, NotebookEdit, Artifact, Workflow

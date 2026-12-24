@@ -2,13 +2,20 @@
 
 [Case](../../cases/angle-brackets.md) · [Checklist index](../../README.md) · [All scripts](../README.md)
 
+The case assigns each observation to local tests, Zotero or a human.
+For Zotero, select the probes for the installed pane, real fixture and
+Provider, same-tab reopen, playback progression and restoration. The
+historical sequences below also contain synthetic requests, native stubs
+and cache/prefetch repetitions now covered locally. Use the current
+baseline and cleanup for any selected live probes.
+
 Bridge snippets (`zotero_execute_js`, or the [shared runner](../_shared/README.md)). Four
 sequences: `pairs-` (base + configurable list, Fish voice), `groups-` (several groups, Kokoro),
 `sentence-` (a pair in a sentence, #127, Fish, runner `params`/`state`), `ab-` (item 4's session
 setting and the #189 reopen, inside a larger run owning baseline and cleanup). Reusing
 `pairs-`/`groups-` means adapting their literals to the run.
 
-## Before you start
+## Prerequisites for selected live probes
 
 - **Build and bridge.** Read `.agents/zotero-tester.md` and the case first; `zotero_ping`, install
   in place, `diagnostics.startup()` `ok` with `failed: []`; never run while another agent drives
@@ -35,7 +42,7 @@ setting and the #189 reopen, inside a larger run owning baseline and cleanup). R
   borrow the reader prototype from another already-open reader (paused, untouched); open no other
   tab while a stub runs.
 
-## Run order
+## Historical script order and measurements
 
 | Script | What it does | Items | Expected |
 | --- | --- | --- | --- |

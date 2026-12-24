@@ -140,15 +140,19 @@ connection, and whether the warning reads well where it wraps.
     A restore listing of the page reports an error. A 207 reply naming
     the collection and reporting no children gives an empty file list.
 
-### Regression check (issues #314, #330, #404, #406)
+### Local folder checks (issues #314, #328–#330, #404, #406)
 
-Delay a GET, a file listing or an initial PUT. Disable before returning an
-item or HTTP 409. No new adoption, download, MKCOL or PUT may start.
-Re-enable another verified folder within five seconds of a failed run and
-expect an immediate sync.
-
-### Regression check (issues #328, #329)
-
-Check a folder with a tenant query. Capture child URLs. The filename
-precedes the query, and a different collection in the depth-zero result
-fails the check. Keep case and encoded path separators distinct.
+- The main session uses `test/core/webdav.test.ts` for #328 and #329.
+  Child filenames precede the tenant query, and the depth-zero reply
+  must identify the requested collection, preserving path case and
+  encoded separators. The same suite checks that an expired PUT's 409
+  cannot start MKCOL (#314).
+- For #314 and #330, `test/read-aloud/position-lifecycle.test.ts` exercises both
+  Position transports. A held GET from a previous activation cannot
+  adopt or upload. A new activation five seconds after a failure can
+  sync immediately.
+- For #404, `test/ui/webdav-rows.test.ts` disables the folder during
+  backup discovery or upload and checks that the next request never
+  starts. For #406, `test/core/settings-sync-transport.test.ts` and
+  `test/core/settings-autoupload.test.ts` check that a late 409 cannot
+  start MKCOL or a retry PUT against the previous folder.

@@ -47,6 +47,8 @@ the exact favorite settings, user-value flags and fixture voice choices.
 
 ### Regression check (issues #334, #400, #402)
 
-Unmark the default in a different document while filtering favorites. Expect
-the default cleared. A refused switch must not stop Reading. Changing
-another favorite during confirmation must preserve the newer edit.
+The local [Player tests](../../player-controller.test.ts) check that
+unmarking the filtered default clears it across documents. The
+[switch tests](../../ui/guarded-reading-switches.test.ts) check that a
+refusal keeps Reading active. The [Voice browser tests](../../ui/voice-browser-rows.test.ts)
+hold the confirmation open and check that a newer favorite edit survives.

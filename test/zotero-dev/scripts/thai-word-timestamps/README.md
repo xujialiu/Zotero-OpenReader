@@ -2,6 +2,9 @@
 
 [Case](../../cases/thai-word-timestamps.md) · [Checklist index](../../README.md) · [Tester workflow](../../../../.agents/zotero-tester.md)
 
+Use this kit for the case's reader integration check. For a change
+confined to word alignment, run [the local tests](../../../core/align.test.ts).
+
 | Script | What it checks | Expected output | Params |
 |---|---|---|---|
 | `303-thai-live-timestamps.js` | Real imported snapshots and reader audio response for spaced/unspaced Thai via the loopback Kokoro-shaped fixture | Four original Provider times retained; spans match the source text including spaces | `state.sixFix`, `fixturesDir` |

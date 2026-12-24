@@ -3,8 +3,8 @@
 # Provider replies read as what they are (issues #198, #199, #200, #201, #202)
 
 Run the [baseline](../baseline.md) first and [cleanup](../cleanup.md) last.
-Snapshot the OpenAI Compatible and Azure sections (values and user-value
-flags) and restore them at the end; never print a key.
+Snapshot the OpenAI Compatible settings and their user-value flags
+privately and restore them at the end.
 
 A local stub server stands in for OpenAI Compatible (a few lines of
 Python on `127.0.0.1`, killed at cleanup): `GET /v1/models` answers
@@ -36,23 +36,24 @@ what each item says. Point the section's Base URL at it, key empty.
    activation, so the long Segment was read in another voice. Pick the
    stub's voice in the Player after the Segment is active, or give the
    fixture a Document voice of OpenAI Compatible first.
-4. **Azure (#200, #202): unit-tested.** A refused key and a key with a
-   stray space need a wrong key in the owner's Azure section; run them
-   only if the brief authorizes it, otherwise report NOT TESTABLE and the
-   unit tests (`test/core/providers/azure.test.ts`).
-5. **Cleanup.** Kill the stub, restore both sections, delete fixture
+4. **Azure (#200, #202).** The main session checks a refused key and a
+   key with a stray space in `test/core/providers/azure.test.ts`.
+5. **Cleanup.** Kill the stub, restore OpenAI Compatible, delete fixture
    records; no new plugin error.
 
-### Regression check (issues #311, #312, #372)
+### Local response handling (issues #311, #312, #372)
 
-Use a loopback speech fixture. Empty 200 or 204 audio must fail the
-Compatible probe. A dropped Voices response must not publish fallback
-voices. A 429 for a short Kokoro or Fish Speech sentence must surface a
-failure.
+The main session uses `test/core/providers/connection-recovery.test.ts`.
+An empty 200 or 204 fails the OpenAI Compatible speech probe, a dropped
+Voices response yields an unreachable Provider with no fallback voices,
+and a 429 on a short Kokoro or Fish Speech sentence reports quota
+exhaustion. The kit records the installed Test connection result for
+empty audio and a valid WAV with OpenAI Compatible switched off.
 
-### Regression check (issues #316, #368, #397)
+### Local timeout and discovery checks (issues #316, #368, #397)
 
-With provider doubles, time out a Speechify check, release the server and
-retry listing. Expect a working queue. No new Fish or Speechify probe may
-leave after timeout. Explicit Fish discovery must refresh a previously
-missing manual voice.
+In `test/core/providers/connection-recovery.test.ts`, the main session
+checks that a timed-out Speechify request releases its queue slot and
+that Fish Audio and Speechify send no further probe after expiry.
+`test/core/providers/fish.test.ts` checks that explicit discovery
+refreshes a manual voice after an earlier 404.

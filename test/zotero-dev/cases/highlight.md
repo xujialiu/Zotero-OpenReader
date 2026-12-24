@@ -45,13 +45,15 @@ Items 3.5 and 5.5 of the checklist, under their original numbers.
 
 ### Regression check (issues #319, #340, #341)
 
-Use PDF geometry fixtures with only point rectangles, then a visible second
-page. Expect no native request or extra sentence geometry for invisible
-text. Visible continuations remain eligible. Never exercise this against
-paid credits.
+Use local PDF geometry fixtures. The [visibility tests](../../read-aloud/invisible-text.test.ts)
+cover point rectangles and a visible continuation on the next page. The
+[request tests](../../read-aloud/remote-interface.test.ts) count native
+requests for invisible text and the [Highlight tests](../../read-aloud/highlight-style.test.ts)
+check that it adds no sentence geometry.
 
 ### Regression check (issues #327, #392)
 
-Check sentence Highlight around a linked EPUB Footnote marker, with and
-without word timing. Feed four unspaced Khmer, Lao and Myanmar word timings
-and verify four exact source ranges.
+In Zotero, inspect the rendered sentence Highlight around a linked EPUB
+Footnote marker with and without word timing (#327). For #392, the local
+[alignment tests](../../core/align.test.ts) feed four unspaced Khmer, Lao
+and Myanmar words to the aligner and check all four timed source ranges.

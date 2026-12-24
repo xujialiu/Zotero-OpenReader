@@ -70,6 +70,17 @@ describe('alignWordsToText', () => {
     ] });
   });
 
+  it('keeps the same Thai word times across spaces and skips those spaces in the source ranges', () => {
+    const words = ['ฉัน', 'ชอบ', 'อ่าน', 'หนังสือ'].map((text, start) => ({ text, start, end: start + 0.5 }));
+    const report = alignWords(words, 'ฉัน ชอบ อ่าน หนังสือ');
+    expect(report.timestamps).toEqual([
+      { start: 0, end: 0.5, charStart: 0, charEnd: 3 },
+      { start: 1, end: 1.5, charStart: 4, charEnd: 7 },
+      { start: 2, end: 2.5, charStart: 8, charEnd: 12 },
+      { start: 3, end: 3.5, charStart: 13, charEnd: 20 },
+    ]);
+  });
+
   it.each([
     ['Khmer', ['ខ្ញុំ', 'ចូលចិត្ត', 'អាន', 'សៀវភៅ']],
     ['Lao', ['ຂ້ອຍ', 'ມັກ', 'ອ່ານ', 'ປຶ້ມ']],

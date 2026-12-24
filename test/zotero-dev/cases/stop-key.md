@@ -74,4 +74,5 @@ Item 4.9 of the checklist, under its original number.
 
 Press Shift+Space in tab B with a Position pull delayed. Press Shift+S in A
 before B opens. Release the pull. Neither tab may start and pending starts
-must be empty. Repeat with B alone.
+must be empty. The single-reader cancellation is covered by the local
+[Player lifecycle tests](../../read-aloud/player-lifecycle.test.ts).

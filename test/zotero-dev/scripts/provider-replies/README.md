@@ -50,6 +50,7 @@ Run notes (2026-10-18, 1.16.12-beta6):
 | --- | --- | --- |
 | `probe.js` | With a fresh pending.mjs server, Test connection refuses empty audio and accepts WAV. Compatible stays off. | url (loopback origin) |
 
-Follow the [shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile).
+The December 19 run used the
+[shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile).
 
 [2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).

@@ -98,6 +98,7 @@ Issue #144's first pass and corrected rerun are recorded in the
 | `catalog.js` | After prefetch-cache/control.js both Players show the favorite and 1.25×. | None |
 | `finish.js` | Complete at 16. Skip to 15 stays silent until Play. | None |
 
-Follow the [shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile).
+The December 19 run used the
+[shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile).
 
 [2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).

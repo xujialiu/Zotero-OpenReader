@@ -8,8 +8,11 @@ for main-session synchronization, not another tester reading requirement.
 
 ## Run from disk
 
-Read the case and its kit README, not every script. Use
-`test/zotero-dev/scripts/_shared/run.js`; its README documents invocation.
+Read the case and its kit README. Select the scripts needed by the live
+items in the brief, including their setup and cleanup. Local checks in a
+mixed case stay with the main session even when the kit retains scripts
+from an earlier run. Use `test/zotero-dev/scripts/_shared/run.js` as
+documented in its README.
 Read driving-reference §8 for transport, runner inputs and result handling.
 Open a kit script only to diagnose a failing row or revise it. Preserve the
 case's baseline and cleanup; reuse methods, never old PASS results.

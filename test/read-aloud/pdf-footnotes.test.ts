@@ -4,12 +4,16 @@ import { readPdfNotePage } from '../../src/read-aloud/pdf-note-page';
 import { prepareSegmentSpeech } from '../../src/core/text-cleaning';
 import { findReplacements } from '../../src/core/replacements';
 
-function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolean; ligature?: boolean; twoDigitTargetX?: number } = {}) {
+function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolean; ligature?: boolean; twoDigitTargetX?: number; letterMarker?: boolean } = {}) {
   const pagesBehindWrappers = new WeakMap<object, object>();
   const rect = (x: number, y: number) => [x, y, x + 4, y + 8];
   const digit = rect(50, 100), body = rect(10, 20);
   const points = [[rect(10, 100), digit], [body, rect(14, 20)], [rect(10, 200)]];
   const texts = ['44', options.ligature ? '4fi' : '4N', 'A'];
+  if (options.letterMarker) {
+    texts[0] = 'aSay a word.';
+    points[0] = [digit, ...Array.from(texts[0].slice(1), (_, i) => rect(56 + 4 * i, 96))];
+  }
   if (options.twoDigitTargetX !== undefined) {
     texts[0] = 'A12';
     texts[1] = '12N';
@@ -133,6 +137,11 @@ it('accepts an isolated letter only under a named PDF footnote link (#376)', asy
   expect(await links('a', 'Hfootnote.missing')).toMatchObject([{ label: 'a', namedFootnote: true }]);
   expect(await links('a', 'section')).toEqual([]);
   expect(await links('See', 'Hfootnote.missing')).toEqual([]);
+
+  const f = fixture({ letterMarker: true, broken: true });
+  const checks = f.create(true, false);
+  await checks.prepare(0);
+  expect(prepareSegmentSpeech(f.segments[0], [], {}).text).toBe('Say a word.');
 });
 
 it('excludes a tagged note from a Replacement starting in the preceding piece (#378)', async () => {

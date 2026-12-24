@@ -114,9 +114,9 @@ aligned with its label, in both locales.
     first response and verify the normal window and no duplicate request
     for the second sentence. Repeat with one request at once and expect
     the second request only after the first response. With a fast first
-    response the full window opens at playback. Stop before the startup
-    timer fires and verify no later request. Use a same-task stop or the
-    virtual clock for the sub-50 ms race and identify which one ran.
+    response the full window opens at playback. The main session checks
+    Stop before the 50 ms timer fires in `test/core/engine/session.test.ts`. Its virtual
+    clock verifies that no startup request follows.
 
 ### 11
 
@@ -130,10 +130,11 @@ aligned with its label, in both locales.
     target POST again. Record the request counts and both Player states.
     Restore the Provider, cache and fixture state after the run.
 
-### Regression check (issues #320, #321, #374, #377)
+### Local Prefetch requests (issues #320, #321, #374, #377)
 
-Delay text preparation or a pending response. Stop must prevent new
-submissions. Saving a nonmatching Replacement during native Prefetch must
-keep a single POST. Handing over a prepared Voice must reuse pending
-identical speech and respect Requests at once. Use recorded calls and
-synthetic replies only.
+The main session uses `test/core/engine/reading-requests.test.ts` to
+hold preparation and replies. Stop prevents a later submission, and an
+unrelated Replacement leaves one native request for the same speech.
+After Handoff, the Engine shares identical pending speech and counts it
+toward Requests at once. Item 11 covers the separate installed behavior
+of two reader tabs sharing one request as the active Player changes.

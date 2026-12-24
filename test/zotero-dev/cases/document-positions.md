@@ -262,9 +262,15 @@ Inspect the shared file for both generated Document Ids. A must retain
 its original quotation and B must carry its own. Repeat across a plugin
 restart. Restore the fixture files and remove the test items.
 
-### Regression check (issues #347, #348)
+### Edition changes and offline resume (issues #347, #348)
 
-Replace a fixture EPUB with a second edition and reopen twice without
-reading. Preserve both editions’ distinct Positions. With the folder off,
-Play during identification of an unchanged file must use its locally saved
-shared Position.
+The main session uses `test/read-aloud/position-session.test.ts` and
+`test/read-aloud/position-store.test.ts` for #347. Reopening a replacement
+edition without reading and reloading the stored binding must keep the
+old desktop row retired. Item 18 records the installed two-edition
+check and its distinct saved quotations.
+
+For #348 the session test checks that an unchanged file retains its
+locally saved shared Position through identification. The installed
+observation is the actual Play action with the WebDAV folder off.
+Starting during identification must land on the saved shared sentence.

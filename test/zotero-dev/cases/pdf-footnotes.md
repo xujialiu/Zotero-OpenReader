@@ -75,6 +75,7 @@ run. Remove files and items imported for the case.
 
 ### Regression check (issues #376, #378)
 
-Check a uniquely linked superscript letter and a Replacement across a long
-Segment split. Omit only the confirmed marker and note text. The Replacement
-must not reintroduce the note.
+The local [PDF Footnote tests](../../read-aloud/pdf-footnotes.test.ts)
+check a uniquely linked superscript letter and a Replacement across a
+long Segment split. They check that only the confirmed marker and note
+text are omitted and that the Replacement cannot reintroduce the note.

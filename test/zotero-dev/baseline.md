@@ -1,6 +1,6 @@
 [Checklist index](README.md)
 
-## 0. Before every case — the baseline
+## 0. Before every live case — the baseline
 
 - On a disposable run, use the `perpare-zotero` READY record and its
   session-bound bridge command throughout this case.

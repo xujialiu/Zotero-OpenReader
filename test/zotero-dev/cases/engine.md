@@ -233,10 +233,13 @@ isolation rules, and close only the fixtures opened for this run.
     sentence (`last.kind` `word` or `sentence`); `stats.carriedOn` up one
     at the switch, `stats.started` unchanged; picks within 120 ms are one
     switch; 60 s per request and 120 s per switch, then "failed" and the
-    old voice reads on (a live check waits the budget out, and keeps the
-    old voice's own next sentences answered — cached, or from a server the
-    failure does not touch — or the old voice stalls too); a skip, a speed
-    change, a jump or Stop calls it off
+    old voice reads on. The main session checks both deadlines separately
+    in `test/core/engine/handoff.test.ts`. One request stays unanswered
+    for 60 s. In the 120 s check, both requests finish immediately, but
+    the next sentence boundary arrives after the switch expires. The old
+    voice reads the next sentence. The live kit observed the old voice
+    advancing from cache during retries. A skip, a speed change, a jump
+    or Stop calls it off
     (`stage: cancelled`). Paused: silent preparation, "ready" once the
     paused word is known, and Play starts the new voice at the next word;
     otherwise the old voice resumes and hands over later. A voice pick while
@@ -352,17 +355,19 @@ isolation rules, and close only the fixtures opened for this run.
     Play, and zero new audio starts after 600 ms. Press Play and expect
     the target to start once. Restore the fixture Position and Provider.
 
-### Regression check (issues #379, #381, #383, #387, #388, #390)
+### Local Engine checks (issues #379, #381, #383, #387, #388, #390)
 
-Change Voice at the last sentence or while PDF evidence is pending. Deliver
-stale failures and omissions. Expect the new Voice at the selected readable
-sentence, no old refusal ending it, and continued Prefetch after omitted
-notes. Pause and resume before the page answer and check the intended
-target.
+The main session uses `test/core/engine/playback-transitions.test.ts`
+for the last-sentence voice choice, a failed initial request, and a
+Handoff or Pause while PDF inspection is pending. The chosen voice starts
+at the readable target and Prefetch refills after confirmed notes.
+`test/read-aloud/engine/engine.test.ts` checks that a late refusal from
+the old voice cannot disable Premium after Handoff.
 
-### Regression check (issues #391, #393, #396, #399)
+### Local recovery and word timing (issues #391, #393, #396, #399)
 
-With host doubles reject a native account lookup and a cached decode. Expect
-bounded completion and fresh audio on explicit Retry. Check that a delayed
-final word is signalled and two-word rewind counts a 200 ms silence only
-once.
+The main session uses `test/read-aloud/voice-recovery.test.ts` for the
+native account timeout and fresh audio on Retry after a cached decode
+failure. Under `test/core/engine/`, `playback-transitions.test.ts`
+checks the final timed word on delayed output, and `word-onset.test.ts`
+checks that a two-word rewind counts a 200 ms silence once.

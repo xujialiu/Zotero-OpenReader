@@ -235,10 +235,19 @@ The target must match the seeded page. With an empty remote file, the
 same key must still start reading. Remove the fixture and restore the
 previous file.
 
-### Regression check (issues #331, #344, #349, #350)
+### Local Position sync checks (issues #331, #344, #349, #350)
 
-Check adoption before a failed PUT, a paused desktop receiving the same
-newer stamp in both files, an explicit return to an earlier sentence, and a
-short pause after adopting from a faster clock. Expect retained adoption
-history, the peer sentence, the explicit new Position and no self-induced
-Jump respectively.
+The main session uses `test/read-aloud/position-lifecycle.test.ts` for
+#331. Both transports retain adoption history through a failed PUT and
+a successful retry with zero new adoptions.
+
+In `test/read-aloud/position-session.test.ts`, a paused reader keeps an
+incoming desktop Position until the Jump is consumed (#344). Deliberately
+returning to an earlier sentence updates the shared Position (#349).
+After adoption from a faster clock, both local stamps advance to the
+same value, one past the peer's stamp (#350), and a short pause leaves
+no incoming Jump.
+
+For #344, verify in Zotero that a paused reader resumes on the peer
+sentence when both files carry its newer stamp. The local test supplies
+the desktop adoption directly.

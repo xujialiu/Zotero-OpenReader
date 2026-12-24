@@ -240,10 +240,33 @@ describe('Handoff: called off', () => {
     t.session.setPaused(false);
     t.prepare();
     t.fetch.hold = true;
-    await t.clock.advance(120 + HANDOFF_REQUEST_MS);
+    await t.clock.advance(120 + 59_999);
+    expect(t.notices).toEqual(['preparing']);
+    await t.clock.advance(1);
     expect(t.notices).toEqual(['preparing', 'failed']);
     expect(t.errors.some((e) => String(e).includes('timed out'))).toBe(true);
     expect(t.session.voice?.id).toBe(alloy.id);
+  });
+
+  it('fails after 120 s without a Handoff boundary even when every request has finished', async () => {
+    const t = setup({ texts: [TEXT, 'Four five.'] });
+    t.fetch.answer = (segment, v) => ({
+      audio: { name: `${v.id}:${segment.text}`, duration: 121 },
+      timestamps: null,
+    });
+    t.session.setPaused(false);
+    t.prepare();
+    await t.clock.advance(120);
+    expect(t.report.prepared).toEqual([0, 1]);
+
+    await t.clock.advance(119_999 - t.clock.now());
+    expect(t.notices).toEqual(['preparing']);
+    await t.clock.advance(25); // Allow one Handoff poll to observe expiry.
+    expect(t.notices).toEqual(['preparing', 'failed']);
+    expect(t.commits).toEqual([]);
+
+    await t.clock.advance(1_000);
+    expect(playing(t)).toEqual([['alloy:One two three.', 0], ['alloy:Four five.', 0]]);
   });
 
   it('fails when the manager does not take the new voice', async () => {

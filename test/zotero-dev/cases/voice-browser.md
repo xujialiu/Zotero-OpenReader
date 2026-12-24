@@ -55,6 +55,7 @@ Items 1.9, 2.1, 2.2 and 2.7 of the checklist, under their original numbers.
 
 ### Regression check (issues #336, #362, #365)
 
-Keep a list open through a reload. Old rows must not send samples to a
-changed server. A listing error names the Provider. Re-enabling Global speed
-must show the effective speed.
+The local [Voice browser row tests](../../ui/voice-browser-rows.test.ts)
+hold a reload open and click the old row to check that it sends no sample
+to the changed server. They also check the Provider name on a listing
+error and the displayed speed after re-enabling Global speed.

@@ -167,9 +167,13 @@ pick feels right in each layout (Top bar, Bottom bar, Floating panel).
 
 ### Regression check (issues #318, #335, #356, #357, #358, #361, #363, #395)
 
-Leave a Voice unchosen after selecting a Provider. Refresh, invoke Read
-Aloud from Here and check that the old Provider receives no new requests.
-Check the first and last shortcuts against the visible favorite order,
-including an idle Player. A Language needs a Provider. Select a Voice
-offered under two Languages and reopen. Expect the chosen Language and the
-correct sentence on Play.
+The local [Player lifecycle tests](../../read-aloud/player-lifecycle.test.ts)
+cover an unfinished choice across refresh, the old Provider's request
+count, previous and next selection in favorite order, and the sentence
+used on Play. The [controls tests](../../ui/player-controls.test.ts)
+check that a Language needs a Provider.
+
+In Zotero, use the native Read Aloud from Here command with an unfinished
+choice and check that the old Provider receives no request. For a Voice
+offered under two Languages, reopen the actual Player and check the
+displayed Language and the sentence where Reading starts.

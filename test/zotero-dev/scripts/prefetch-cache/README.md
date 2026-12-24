@@ -93,24 +93,25 @@ Every reading needs a **trusted Shift+Space** after the popup opens (workflow
 | `pending.js` | One synthesis POST for the target. A pauses while B receives the clip. | None |
 | `control.js` | After engine/skip.js, replay in each reader. Both clocks advance. | None |
 
-Run the baseline before each case. Use a disposable profile with a
-standalone copy of fixture-a.pdf and no readers. Keep WebDAV, both paid
-tiers and external Providers off. Keep volume at zero. Use the replacements
-kit’s `00-baseline-six-fix.js` and `01-preinstall-isolate.js`. Save the
-original sync bookkeeping in memory, including its user-value flag.
+The December 19 run used the replacements kit's `00-baseline-six-fix.js`
+and `01-preinstall-isolate.js`, a standalone copy of fixture-a.pdf and
+a disposable profile with no readers. WebDAV, both paid tiers and
+external Providers were off, and volume was zero. The baseline held the
+original sync bookkeeping and its user-value flag in memory.
 
-Start the server with Node on a free loopback port and a temporary log. Use
-only synthetic text. Run provider-replies/probe.js before
-replacements/02-configure-local-voice.js. Check that local::af_bella is the
-default and caching is on. Run readers.js and pending.js. Activate the
-reader in engine/skip.js before control.js. Then run engine/catalog.js,
-engine/finish.js and reading-positions/position.js. Close both Players
-before replacements/switches.js.
+The loopback server handled synthetic text and wrote a temporary log.
+The run used provider-replies/probe.js, then
+replacements/02-configure-local-voice.js with local::af_bella as default
+and caching on. readers.js and pending.js supplied the two-reader
+observation. engine/skip.js activated the reader before control.js.
+The later observations used engine/catalog.js, engine/finish.js and
+reading-positions/position.js, then replacements/switches.js with both
+Players closed.
 
-Register the two fixture IDs in state.sixFix.items. Run
-replacements/99-cleanup-sixfix.js, remove any remaining fixture records,
-restore sync bookkeeping and restore voice memory last. Check preference
-flags, zero rows, windows and tabs. Stop the server and remove the temporary
-profile after the handoff.
+Cleanup registered both fixture IDs in state.sixFix.items, ran
+replacements/99-cleanup-sixfix.js, removed residual fixture records and
+restored sync bookkeeping, with voice memory last. The run checked
+preference flags, zero rows, windows and tabs, then stopped the server
+and removed the temporary profile after handoff.
 
 [2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).

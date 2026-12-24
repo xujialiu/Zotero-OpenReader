@@ -111,13 +111,13 @@ Never click the tutorial link: it opens the system browser.
     the draft and a length message. An oversized row saved by a previous
     version remains editable and can be shortened.
 
-14. **Japanese prolonged sound mark (#278).** Set one Exact row from
-    `ID` to `識別子`. Preview `ユーザーID`, `ユーザID` and `xID`. Expect
-    `ユーザー識別子`, `ユーザ識別子` and `xID`. Restore the replacement list.
-15. **Halfwidth Japanese voicing marks (#281).** With the same Exact row
-    and Match case on, preview `ﾀｸﾞID` and `ﾏｯﾌﾟID`. Expect `ﾀｸﾞ識別子` and
-    `ﾏｯﾌﾟ識別子`. The controls `タグID` and `xID` give `タグ識別子` and `xID`.
-    Restore the previous list and its preference's user-value flag.
+14. **Japanese prolonged sound mark (#278).** The main session checks
+    Exact matching in `test/core/replacements.test.ts`. The kit recorded
+    `ユーザーID` → `ユーザー識別子`, `ユーザID` → `ユーザ識別子`, and
+    unchanged `xID`.
+15. **Halfwidth Japanese voicing marks (#281).** The same local suite
+    checks `ﾀｸﾞID` → `ﾀｸﾞ識別子` and `ﾏｯﾌﾟID` → `ﾏｯﾌﾟ識別子`. The kit
+    also recorded the fullwidth and Latin controls, `タグ識別子` and `xID`.
 16. **Unicode Exact duplicates (#287).** With Match case off, add
     `İ` and `i̇` in one list. Both save. Across Document and Global
     replacements the global row stays available. Repeat with `Σ` and
@@ -138,16 +138,23 @@ Never click the tutorial link: it opens the system browser.
     reading returns. Repeat item 8 by toggling the relevant switch.
     Restore the switches, their user-value flags and both lists.
 
-### Regression check (issues #317, #325, #326, #359)
+### Local edits during reading (issues #317, #325, #326, #359)
 
-Reverse a rule while a Handoff is preparing, change a span without changing
-speech and edit during a held request across Pause. Only the latest text and
-spans may play. A paused edit must affect the next Play.
+The main session uses `test/core/engine/reading-requests.test.ts`.
+Reversing an edit during Handoff or resuming after a held request plays
+only the current text. A span-only edit remaps the word without a second
+request, and Play after a paused edit starts at the prepared word.
 
-### Regression check (issues #339, #366, #367, #373, #380)
+### Local editor and speech checks (issues #339, #366, #367, #373, #380)
 
-Check syntax and empty matches in the editor. Simulate worker expiry with a
-host double and expect a bounded failure. Delete the last row and verify
-Edit and Remove are disabled. Prepopulate a selection over 200 characters.
-Check short refusal behavior against the spoken text and Exact matches
-beside Japanese marks and Han variation selectors.
+The main session checks these assertions locally:
+
+- `test/core/replacements.test.ts` covers regex syntax and Exact matches
+  beside kana voicing marks and Han variation selectors.
+  `test/read-aloud/replacements-worker.test.ts` checks empty matches.
+- `test/read-aloud/replacement-runner.test.ts` bounds worker validation.
+  `test/ui/replacements-dialog.test.ts` keeps the draft open on expiry
+  and disables Edit and Remove when the last row is deleted.
+- `test/index.test.ts` prefills the full selection across the 200-unit
+  boundary. `test/read-aloud/voice-recovery.test.ts` classifies a short
+  refusal using the text sent for speech.

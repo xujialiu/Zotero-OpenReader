@@ -128,6 +128,7 @@ was measured on 1.11.7-beta10, Zotero 10.0.2-beta.9 (2026-09-10).
 
 ### Regression check (issue #382)
 
-Load the same structure repeatedly and toggle the first-line correction.
-Reading order must remain stable on repeated loads and the original
-exclusion must return when switched off.
+The local [skipped-line tests](../../read-aloud/skipped-lines.test.ts)
+load the same structure twice and compare the links and reading order.
+In Zotero, use the fresh-tab checks above when verifying that a change
+to the switch takes effect as the reader loads the document.

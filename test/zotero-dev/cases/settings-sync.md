@@ -206,20 +206,22 @@ or tab change, observe the next GET and PUT after the retry window.
 The remote file must hold the new speed. Restore the prior settings
 and fixture files.
 
-### Regression check (issue #310)
+### Settings sync regressions (issues #310, #322, #360, #403)
 
-Merge two Compatible setups with the server localhost., a local DNS name
-ending in a dot, and IPv4 loopback or LAN mapped to IPv6. Expect zero
-settings transferred in either direction. A public server still transfers.
-
-### Regression check (issue #322)
-
-Hold an adopted account check, correct the Provider and enable it again.
-Fail the old check. Expect the new switch, stamp and successful status to
-survive.
-
-### Regression check (issues #360, #403)
-
-Assign Shift+Q to Faster on one computer and later to Stop on another.
-Expect one Stop binding and a cleared Faster binding after both merges. A
-failed PUT after adoption must not leave stale shortcut labels.
+- The main session uses `test/core/settings-sync.test.ts` for #310.
+  Localhost and local DNS aliases with a trailing dot, and IPv4 loopback
+  or LAN addresses mapped to IPv6, keep Compatible settings local in
+  both merge directions. Public addresses remain eligible.
+- For #322, `test/core/settings-sync-transport.test.ts` releases an old
+  failed Provider check after a manual Enable. The new switch and stamp
+  survive and the Provider has no failure hold. The test covers both a
+  corrected region and a second Enable with the same region. The
+  installed Settings check for this race is the status line in the open
+  pane. It must still show the later successful Enable.
+- For #360, `test/core/shortcut-sync.test.ts` gives Shift+Q to Faster
+  and then to Stop. Stop keeps the binding and the next merge settles.
+  For #403, `test/ui/shortcut-rows.test.ts` checks that a downloaded
+  binding redraws on notification without a completed sync report. It
+  exercises the label update directly. When verifying the installed
+  observer, keep the pane open during adoption, fail the PUT and read the
+  shortcut labels. They must already show the adopted binding.

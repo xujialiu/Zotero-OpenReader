@@ -27,13 +27,16 @@ Items 1.8, 1.17 and 1.18 of the checklist, under their original numbers.
    would have spoken Samantha, exit 0; Test connection → `Connected. N
    voices available. Synthesis works. No word timestamps: macOS voices
    have none, so the sentence is highlighted.`; Enable turns
-   `system.enabled` on and locks the section, and a planted
-   `reader.readAloudVoices` entry naming `local-urn:moz-tts:osx:<id>` is
-   rewritten to `system::osx/<id>` in `voice` and `tierVoices.local`
-   about 0.5 s *after* the button reads Disable (the adoption is not
-   awaited — poll the pref; and reset `readAloud.memory` after planting,
-   since a chrome-scope write of that pref is a pick to memory-sync),
-   with `adopted 1 remembered voice(s)` in the log; Disable off; the note
+   `system.enabled` on and locks the section. When checking the installed
+   macOS preference update (#324), first snapshot the native voice
+   preference privately. Seed a listed native ID in both `voice` and
+   `tierVoices.local` for its language. Enable System, wait for the
+   voice refresh to settle, then check that both entries still hold that
+   ID. Disable, recheck and restore the original preference and its
+   user-value flag. The earlier macOS build rewrote a planted native ID to
+   `system::osx/<id>` in `voice` and `tierVoices.local` about 0.5 s after
+   Enable and logged `adopted 1 remembered voice(s)`. Disable turns
+   the section off. The current note
    reads `Your Mac's voices, highlighted by sentence.` with the Windows
    and Linux notes `hidden`. **On Linux** instead: `unsupported` is the
    platform sentence (`System voices are available on Windows and macOS
@@ -89,8 +92,10 @@ Items 1.8, 1.17 and 1.18 of the checklist, under their original numbers.
     can discover voices. In disposable Zotero, confirm a local System
     voice can be listed and used after an in-place plugin restart.
 
-### Regression check (issues #324, #369)
+### Local System voice checks (issues #324, #369)
 
-Record native voice choices privately. Enable System, then disable it.
-Native IDs must remain unchanged. Delay the temporary path in a host test
-and stop the backend. Expect no late helper launch.
+The main session uses `test/ui/prefs-pane-state.test.ts` to check that
+enabling and disabling System preserves the native voice IDs and speed.
+In `test/core/providers/system/index.test.ts`, Stop during temporary
+path allocation prevents a late Windows or macOS helper launch. Item
+1.19 retains the installed macOS listing and synthesis observation.

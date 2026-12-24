@@ -48,5 +48,6 @@ and the fixture reading position. Restore them and remove the fixture.
 
 ### Regression check (issue #375)
 
-Use a mixed-case stylesheet link before a marked Footnote and a paragraph of
-ordinary prose. Skipping the note must preserve that paragraph.
+The local [EPUB Footnote tests](../../read-aloud/epub-footnotes.test.ts)
+put a mixed-case stylesheet link before a marked Footnote and check that
+skipping the note preserves the ordinary paragraph after it.

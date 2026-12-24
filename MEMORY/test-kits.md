@@ -19,7 +19,10 @@ the tester's table afterward. A changed expected output changes in the
 same commit. The tester writes scripts, not cases; research creates no
 case file.
 
-A verification brief runs the behavior's case plus baseline section 0.
+A verification brief names the case's required live items plus baseline
+section 0 and cleanup. In mixed cases, identify local items by their test
+files and keep human observations explicit. A local-only case needs no
+baseline, kit or handoff.
 A behavior with no case gets its own file, items numbered from 1, and an
 index entry under its group. Split a case covering several behaviors;
 preserve each item's number as a `### <section>.<item>` heading so old
@@ -32,7 +35,8 @@ after a release, Zotero update or accumulated changes. The first requested
 full pass was the 1.10.1 bug hunt on 2026-08-31 (issues #31–#39).
 
 Retain methods incrementally. Reuse preparation methods, not earlier PASS
-results: each new full pass checks every case again. On an interrupted
+results: each new full pass checks every case again with its assigned
+method. The tester runs only the live items. On an interrupted
 run's return, verify build identity, environment and restored state first;
 changed conditions invalidate affected results. A failure/rebuild still
 restarts from the first check. Keep per-case baseline and cleanup instead

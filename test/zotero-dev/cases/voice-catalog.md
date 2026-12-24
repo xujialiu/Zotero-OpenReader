@@ -108,15 +108,23 @@ reader back and proves Zotero still chooses B, not the first native voice.
 Finish with [playback item 3.26](playback.md) and the restoration report.
 No perceptual timing or paid-provider validation is claimed by this case.
 
-### Regression check (issues #315, #371, #398)
+### Local catalog recovery (issues #315, #371, #398)
 
-Delay a favorite listing. A pending Play must survive until availability is
-decided. Retry on a listing error while paused must refresh the list without
-unpausing. With every Provider disabled, expect a route to Settings and
-Cancel. Do not invoke native prompts through the bridge.
+The main session checks pending Play during favorite discovery in
+`test/read-aloud/voice-catalog-flow.test.ts`. Retry refreshes the
+requesting reader's list without resuming paused reading in
+`test/read-aloud/live-voice-list.test.ts` and
+`test/read-aloud/player-lifecycle.test.ts`. With all Providers off,
+`test/read-aloud/voice-availability.test.ts` and
+`test/ui/player.test.ts` check the recovery decision and the Settings
+and Cancel choices using a prompt double.
 
-### Regression check (issues #370, #389)
+### Upgrade and reader state (issues #370, #389)
 
-In an upgrade fixture retain the configured Document voice across a server
-ID change and a long legacy ID. A live manager must not report playing
-without a controller.
+The main session uses `test/core/compatible-migration.test.ts` to
+verify that adding the server qualifier preserves a Document voice with
+a maximum-length legacy ID. In `test/read-aloud/catalog-memory.test.ts`
+the manager fixture releases the obsolete controller, becomes inactive,
+and starts the migrated voice only on Play. For an installed reader kept
+open across the upgrade, the distinguishing observation is its manager's
+playing state: it must be idle while it has no controller.

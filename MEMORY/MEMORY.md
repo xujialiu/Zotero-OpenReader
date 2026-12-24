@@ -99,7 +99,10 @@ This organization was settled on 2026-09-12 and split on 2026-09-22.
   Markdown edits also
   require the preview render in `MEMORY/docs.md`; that is not a plugin
   build. Translations retain their dedicated workflow checks.
-- **Other implementation changes:** follow `MEMORY/testing.md`.
+- **Other implementation changes:** run the local checks. Before preparing
+  Zotero or assigning `zotero-tester`, identify which expected result
+  requires a running Zotero, following [Testing](testing.md). Finish
+  locally when the local checks establish every required result.
 - **Explicit full verification, `finish worktree`, or release:** keep the
   checks required by that request and its Git workflow.
 

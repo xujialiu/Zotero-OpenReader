@@ -79,10 +79,12 @@ Items 5.1–5.4 and 5.8 of the checklist, under their original numbers.
    document and a Shift+Space later resume at the end, not at the run's
    start. Zotero's own behavior, not a fault.
 
-### Regression check (issues #345, #346, #353)
+### Local Position capture and import checks (issues #345, #346, #353)
 
-Wait before delivering the first Segment. Keep the newer target through that
-wait. Start and pause before an idle sample, then Skip while paused and
-close the Player. The final sentence must be saved and the close must
-request sync. Use host import doubles for unsafe numeric timestamps and
-expect rejection.
+The main session uses `test/read-aloud/position-session.test.ts`. A
+delayed first Segment preserves the newer incoming target (#345). A
+quick pause, a close, or a paused Skip between samples captures the
+final sentence and calls the pause or stop sync hook (#346). The parser
+drops unsafe desktop timestamps and marks an unsafe shared entry
+unusable (#353). Item 5.2 records the installed reader's close hooks
+and saved sentence.

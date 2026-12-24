@@ -2,9 +2,10 @@
 
 ## A phone's position resolves to its quotation, not a similar or earlier copy (issue #234)
 
-Run [baseline 0](../baseline.md) and [cleanup](../cleanup.md). Item 9 uses
-only local fixture rows in a disposable profile with the WebDAV folder off.
-For items 1–8, use only the dedicated test WebDAV configuration,
+For installed checks, run [baseline 0](../baseline.md) and
+[cleanup](../cleanup.md). Item 9 uses only local fixture rows in a
+disposable profile with the WebDAV folder off.
+For live items 1–5, 7 and 8, use only the dedicated test WebDAV configuration,
 never the normal folder. If it is unavailable or isolation cannot be proved,
 report NOT TESTABLE and stop before any fixture or server write.
 
@@ -103,7 +104,7 @@ caller's handling of the matcher flag, not just `matchAnchor` in isolation.
 
 ### 6
 
-**Host-only boundary, ranking and scaling matrix.** Run
+**Host-only boundary, ranking and scaling matrix.** The main session runs
 `test/core/document-anchor-integrity.test.ts` and
 `test/read-aloud/shared-position-integrity.test.ts` alongside the existing
 anchor, aligner and SDT tests. Expected: all pass. These cover astral letters
@@ -179,9 +180,11 @@ With the prefix cleared, the resolver must report ambiguity (host test).
 Keep the WebDAV folder off for this local check and remove the fixture
 and its rows afterward.
 
-### Regression check (issues #351, #352)
+### Local quotation matching checks (issues #351, #352)
 
-Resume the second copy of Café déjà. with one combined accent and one accent
-split over nodes. Expect the second occurrence. When two approximate matches
-have equal context, refuse the tie. A distinct prefix must select the
-matching occurrence.
+The main session uses `test/read-aloud/shared-position-integrity.test.ts`.
+For #351 the second `Café déjà.` has a decomposed accent split across
+nodes. Context selects that occurrence at its original SDT coordinates.
+For #352 equally strong approximate matches are ambiguous, while a
+distinct prefix selects the later match. Item 9 retains the separate
+installed-reader observation of the Position delivered to Read Aloud.

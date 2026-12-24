@@ -93,6 +93,9 @@ describe('sampling a Reading session', () => {
     h.change(3); h.sync.sample();
     expect(h.sync.list()[0].ts).toBe(3001);
     expect(h.documents.list()[0].stamp.at).toBe(3001);
+    h.change(3, true);
+    h.sync.sample();
+    expect(h.sync.incoming(h.reader)).toBeNull();
   });
 });
 

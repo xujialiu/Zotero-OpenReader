@@ -6,7 +6,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 [history](history.md) when resolving an older report. Follow the
 [checklist entry point](README.md) for the run sequence.
 
-- [0. Before every case — the baseline](baseline.md)
+- [0. Before every live case — the baseline](baseline.md)
 
 ## The plugin and its settings pane
 

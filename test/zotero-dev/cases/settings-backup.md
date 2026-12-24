@@ -109,14 +109,12 @@ Items 3.21 and 6.6–6.9 of the checklist, under their original numbers.
 
 ### 6.24
 
-24. **A backup restore survives settings sync (#279).** Use a fixture
-    document, two manual voices and two Document replacements lists.
-    Back up A, sync B, then restore A and run settings sync. Check A
-    locally and in the shared file for both records. Their embedded
-    timestamps must advance past B. Use the dedicated test folder for
-    any network run. The host transport test covers the restore and
-    both copies with an in-memory server and a clock behind B. Leave
-    native file and confirmation dialogs to human checks.
+24. **A backup restore survives settings sync (#279).** The main
+    session uses `test/core/settings-sync-transport.test.ts` to back up
+    A, sync B, restore A, and sync with the clock behind B. Both the
+    local and shared Document voice and Document replacements must
+    return to A with stamps above B. Native restore dialogs remain
+    human-only under 6.9.
 
 ### 6.30
 
@@ -134,21 +132,16 @@ in shared settings, let this computer adopt it, and inspect its machine
 backup. Repeat with only Document replacements. The backup must contain
 each new record with the received timestamp. Restore both files.
 
-### Regression check (issues #332, #333)
+### Local restore checks (issues #332, #333, #338, #405)
 
-Restore a backup while a previous Provider or folder check is pending. A
-stale answer must not change the restored switch. An unreachable restored
-Provider must stay off even if Settings closes. Use host file picker
-doubles.
-
-### Regression check (issue #338)
-
-Generate first-use names for two fresh profiles with the same hostname or
-two Chinese hostnames. Expect distinct stable filenames, no change to an
-explicit name and access to the existing backup.
-
-### Regression check (issue #405)
-
-Capture the two Position picker titles using a host FilePicker double. They
-must identify Position export and import in both locales. Never open a
-native dialog from the bridge.
+- The main session uses `test/ui/provider-rows.test.ts` and
+  `test/ui/webdav-rows.test.ts` for #332 and #333. Late checks cannot
+  override restored Provider or WebDAV switches. A failed restored
+  Provider check still disables the Provider after Settings closes.
+- For #338, `test/core/machine-id.test.ts` checks that identical or
+  Chinese hostnames yield distinct first-use names and that a saved name
+  persists. Item 6.8 records the installed backup filename behavior.
+- For #405, `test/ui/prefs-pane-state.test.ts` triggers both Position
+  actions and captures the titles at the file picker. `test/l10n.test.ts`
+  checks the export and import titles in English and Chinese. The native
+  dialog steps remain human-only under 6.9.

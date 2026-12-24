@@ -5,6 +5,25 @@ zotero-dev bridge for live work, including research. First choose the
 verification tier in `MEMORY/MEMORY.md`. Select the driver and apply
 blocked-agent ownership through `MEMORY/agents.md`.
 
+## Decide what needs Zotero
+
+Choose per assertion, before preparing an instance. The main session runs
+the applicable local tests, typecheck and build. Use local tests for
+calculations, parsing, file contents, and request or timing assertions
+that a test double can settle. If coverage is missing, add a local
+regression test. A case file or an existing bridge script alone is no
+reason to launch Zotero.
+
+Send `zotero-tester` only the checks whose result depends on the installed
+plugin interacting with Zotero. Name the observation a local test cannot
+make, such as a real reader resolving a selection, a settings observer
+updating an open pane, or a plugin starting after an in-place upgrade.
+For mixed cases, keep the local evidence with the main session and put
+only the required live items in the brief. Leave listening quality and
+other human judgments with the user. When there is no live item, finish
+after the applicable local checks. Preparing a test instance, assigning
+a new beta version and handing off the XPI are steps for a live run.
+
 ## Select the test instance
 
 For live plugin tests, the main session gives `perpare-zotero` the case,
@@ -18,8 +37,9 @@ personal state names the target separately.
 
 ## Prepare the evidence contract
 
-- **Verification brief:** xpi path, every behavior to verify, diagnostic
-  and expected output, case/kit to run, and state the run may touch.
+- **Verification brief:** xpi path, live case items and why they need
+  Zotero, diagnostic and expected output, kit steps, and state the run
+  may touch.
 - **Research brief:** question to settle and state it may touch. The
   driver states the hypothesis and deciding observation; the installed
   build is the subject unless the brief authorizes an install.
@@ -45,9 +65,9 @@ case files and commits; the report is evidence.
 
 ## Building for a test
 
-For an implementation change requiring verification, run tests, typecheck
-and build before handing off the xpi. `zotero_plugin_install` upgrades it
-in place without a restart. Ordinary documentation and translation use
+For an implementation change requiring live verification, run tests,
+typecheck and build before handing off the xpi. `zotero_plugin_install`
+upgrades it in place without a restart. Ordinary documentation and translation use
 the tiers in `MEMORY/MEMORY.md`, not this implementation pipeline.
 
 **Test builds carry a beta version.** Every xpi built for testing sets
@@ -69,9 +89,9 @@ the build adds — never by the version string alone.
 included. A minor bump, `+0.1.0`, happens only when the user says
 `+0.1.0` or names the version; never because the change looks big.
 
-**Every build is verified by its mechanism, not only by its visible
-effect** — a diagnostic that proves the code path ran, with the expected
-output stated before it runs. A fix that merely looks right may be working
+**Every live verification checks the mechanism** using a diagnostic
+that proves the code path ran, with the expected output stated before
+it runs. A fix that merely looks right may be working
 by accident (2026-08-26, multilingual-first: the dropdown looked fixed
 while diagnostics showed the patch absent — the "fix" and the symptom's
 cause had not actually met); every such delivery quietly turns into debt.

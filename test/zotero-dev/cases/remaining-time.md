@@ -2,7 +2,7 @@
 
 # Estimated remaining reading time (issues #148, #150, #152, #156)
 
-The owner authorized live verification after the local checks. Follow the
+For installed reader and Player checks, follow the
 [baseline](../baseline.md) and tester workflow, including test WebDAV
 isolation and full restoration. Verified on beta6: the
 [retained kit](../scripts/remaining-time/README.md) records the completed
@@ -35,19 +35,17 @@ Ordinary reading has `scope: document`; the EPUB's `sectionTitle` is
 the deepest heading at the current position. Crossing a nested chapter
 changes that title. In the retained fixture, a part and its first chapter
 share their start: expect Chapter 1, then Chapter 2 within each part.
-Also verify a parent introduction and a nested introduction ending at the
-first child's start, using a controlled outline when the fixture has no
-introduction. Check the last section through document end. Section time
-is no greater than document time. Test segment boundaries on both sides,
-not just page turns.
+The main session checks parent and nested introductions ending at the
+first child's start in `test/read-aloud/reading-sections.test.ts`.
+Check the last section through document end. Section time is no greater
+than document time. Check both sides of segment boundaries.
 An absent or unordered outline yields document time without section
 fields; a partly anchored one is item 7. Selecting text and pressing Shift+Space starts there and
 continues to document end; expect document scope for that actual UI path.
-Zotero currently provides no selection-only UI action. Separately supply
-a bounded run through the manager's `setSegments` contract: expect
-`scope: selection`, no section fields, and completion at its forward stop.
-After its completion, Play continues with document scope. Report this as a
-controlled contract check, not a user-facing selection-only feature.
+Zotero currently provides no selection-only UI action. The main session
+checks the bounded run in
+`test/core/engine/session.test.ts`: selection scope, no section fields,
+completion at the forward stop, and document scope on the next Play.
 
 ### 3. Clocks, pace and no extra synthesis
 
@@ -67,9 +65,9 @@ but the displayed correction remains bounded rather than jumping at pause.
 
 Change voice: without enough new-voice audio the display returns to
 Estimating; old-voice calibration must not carry over.
-Skipping recomputes from the new position. Verify through finite numeric
-snapshots and deterministic audio where timing needs exact comparison;
-play ordinary configured audio separately to prove the production path.
+Skipping recomputes from the new position. The main session checks exact
+clock comparisons in `test/core/engine/session.test.ts`. The installed
+reader supplies finite snapshots with ordinary configured audio.
 Comparing the same controlled run with the setting on and off must not
 increase audio requests. Repeated snapshots do not request audio.
 
@@ -108,14 +106,14 @@ configured gaps, not paused, stalled or buffering wall time. Diagnostic
 snapshots and the rendered minute text must agree. No new synthesis is
 caused by the time display.
 
-Use controlled deterministic audio to provoke upward and downward raw
-revisions. After readiness, newly decoded slow audio must not raise the
-number; fast audio cannot drop it immediately. Pause while read-ahead
+The main session checks revisions with controlled audio in
+`test/core/engine/remaining-time-stability.test.ts`. After readiness,
+newly decoded slow audio must not raise the number. Fast audio cannot
+drop it immediately. Pause while read-ahead
 finishes and verify the displayed number holds. Delay a response at a
 later sentence and verify buffering adds no correction budget, including
-when snapshots were absent during the wait. Exact stalled-clock coverage
-belongs to the virtual-audio unit test when the live device cannot be
-safely stalled.
+when snapshots were absent during the wait. The same local suite covers
+exact stalled clocks.
 
 An explicit slower speed or backward jump can increase Doc. A same-speed
 write and ordinary pause/resume cannot reset the envelope. Entering a new
@@ -170,9 +168,11 @@ refs: Lesson 1, Lesson 2, Ii and Jj each have their own `readingSection`.
 Erase both copies and their position rows; the original PDF tab's state
 (active, paused, popup) is unchanged.
 
-### Regression check (issues #385, #401)
+### Local calibration and outline checks (issues #385, #401)
 
-Feed two spoken clips and a generated pause. Expect no early calibration.
-Use a heading ref without text and an unrelated heading sharing a start.
-Preserve unaffected intervals in the first outline and reject the
-contradictory one.
+In `test/core/engine/reading-requests.test.ts`, the main session checks
+that two spoken clips totaling eight seconds plus a generated 400 ms
+pause leave calibration at two samples and the estimate at Estimating.
+`test/read-aloud/reading-sections.test.ts` preserves unaffected sections
+when a reversed ref has no text and rejects an unrelated heading sharing
+a start. Item 7 records the installed reader's real PDF and EPUB outlines.

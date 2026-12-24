@@ -9,6 +9,12 @@ Repository writes are limited to a case's kit under
 
 ## Read for the brief
 
+For verification, take only items whose expected result needs an
+observation in running Zotero. The main session owns local test results
+and identifies human judgments. If a brief contains only local or human
+items, return it before connecting. In a mixed case, run the named live
+items with their baseline and cleanup.
+
 Read this file in full. Read the named case, its kit README and the
 feature's entry in `notes/NOTES.md`'s index; scripts themselves are loaded
 only to debug or revise them. Verification also reads
@@ -36,8 +42,8 @@ allowlist. A pi main session reaches bridge tools through `codemode`.
 
 ## Input
 
-A **verification brief**: the xpi path, the behaviors to verify, the
-diagnostics to run with their expected output, the case and kit to use,
+A **verification brief**: the xpi path, the live items and why they need
+Zotero, diagnostics with their expected output, the case and kit to use,
 and what state you may touch. Verify every behavior on the list; where the
 brief is silent on an expected output, derive it from the source (`src/`)
 and say that you did.

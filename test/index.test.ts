@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { POSITIONS_FILENAMES, serializePositions } from '../src/read-aloud/position-file';
+import { SHARED_POSITIONS_FILENAMES, serializeSharedPositions } from '../src/read-aloud/xujialiu-positions-file';
 import { englishBundle } from './setup';
 import { compatibleVoicePrefix } from '../src/core/providers/compatible-voice';
 
@@ -639,6 +641,63 @@ describe('the shutdown with a WebDAV folder that stops answering (issue #219)', 
     await stopped;
     return { heldFor, hung };
   }
+
+  it('starts no PUT or trailing GET when both startup GETs finish after the shutdown closes the store (#343)', async () => {
+    vi.useFakeTimers();
+    const requests: string[] = [];
+    const closeDatabase = vi.fn();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    // Both files are valid but noncanonical: an active sync would PUT them back.
+    const replies = new Map([
+      [FOLDER + POSITIONS_FILENAMES[0], ' ' + serializePositions([])],
+      [FOLDER + SHARED_POSITIONS_FILENAMES[0], ' ' + serializeSharedPositions([])],
+    ]);
+    globalThis.fetch = async (target, init) => {
+      requests.push(`${init?.method} ${target}`);
+      await held;
+      return new Response(replies.get(String(target)));
+    };
+    const prefsPrefix = 'extensions.zotero.zotero-tts.webdav.';
+    const migrated = JSON.stringify([JSON.stringify([FOLDER, ''])]);
+    try {
+      const { report, errors } = await start([], {
+        prefs: {
+          [prefsPrefix + 'url']: FOLDER,
+          [prefsPrefix + 'syncPositions']: true,
+          [prefsPrefix + 'positionFilenameMigrations.' + POSITIONS_FILENAMES[1]]: migrated,
+          [prefsPrefix + 'positionFilenameMigrations.' + SHARED_POSITIONS_FILENAMES[1]]: migrated,
+        },
+        zotero: { DBConnection: class {
+          valueQueryAsync() { return 4; }
+          queryAsync() { return []; }
+          closeDatabase = closeDatabase;
+        } },
+      });
+      expect(report.failed).toEqual([]);
+      await vi.advanceTimersByTimeAsync(0);
+      const expected = [...replies.keys()].map(url => 'GET ' + url).sort();
+      expect([...requests].sort()).toEqual(expected);
+
+      const shutdown = running.shutdown(ADDON_UPGRADE);
+      await vi.advanceTimersByTimeAsync(SYNC_SHUTDOWN_TIMEOUT_MS - 1);
+      expect(closeDatabase).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(closeDatabase.mock.calls).toEqual([[true]]);
+      await shutdown;
+      running = null;
+      expect(errors.map(String)).toEqual(expect.arrayContaining([
+        'Error: zotero-tts: position sync flush timed out at shutdown',
+        'Error: zotero-tts: shared position sync flush timed out at shutdown',
+      ]));
+
+      release();
+      await vi.advanceTimersByTimeAsync(1000);
+      expect([...requests].sort()).toEqual(expected);
+    } finally {
+      release();
+    }
+  });
 
   it('lets go within one bound at the default switches, both positions files asked for at once', async () => {
     const { heldFor, hung } = await shutdownAgainstHangingFolder({ 'extensions.zotero.zotero-tts.webdav.syncPositions': true });

@@ -205,6 +205,16 @@ describe('the strings TypeScript writes (issue #43)', () => {
   const en = renderer('en-US');
   const zh = renderer('zh-CN');
 
+  it('names Position export and import in both picker titles (#405)', () => {
+    for (const [key, english, chinese] of [
+      ['ztts-picker-export-positions', 'Export reading positions', '导出朗读位置'],
+      ['ztts-picker-import-positions', 'Import reading positions', '导入朗读位置'],
+    ]) {
+      expect(en(key)).toBe(english);
+      expect(zh(key)).toBe(chinese);
+    }
+  });
+
   it('joins two sentences with a space in English and with nothing in Chinese', () => {
     expect(en('ztts-join', { first: 'Connected.', second: 'Synthesis works.' })).toBe('Connected. Synthesis works.');
     expect(zh('ztts-join', { first: '已连接。', second: '合成正常。' })).toBe('已连接。合成正常。');

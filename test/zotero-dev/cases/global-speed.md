@@ -81,5 +81,7 @@ builds passing the unknown key through their merge.
 
 Set two tab speeds differently and restore Use one speed everywhere. Both
 must follow Global speed, including a speed key reaching the previous native
-value. With the switch off, use a Multilingual Voice. Check the document
-Language’s speed.
+value. With the switch off, the local
+[speed control tests](../../read-aloud/global-speed-controls.test.ts)
+and [catalog memory tests](../../read-aloud/catalog-memory.test.ts)
+check which Language's speed is read and written for a Multilingual Voice.

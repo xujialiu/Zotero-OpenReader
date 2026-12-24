@@ -49,11 +49,12 @@ Restricted-scope exclusion, missing-metadata fail-closed behavior and empty
 scope lists are pure-module checks; report that boundary, not a live PASS
 based only on the all/all label. There is no added setting or rule editor.
 
-### 2. Speech preparation in the installed sandbox
+### 2. Speech preparation (local)
 
-With no applicable Replacement rows, call the same diagnostic for the
-following literal inputs. Whitespace escapes below name the actual
-characters, not a backslash sequence to send verbatim.
+The [cleaning tests](../../core/text-cleaning.test.ts) and
+[request tests](../../read-aloud/text-cleaning.test.ts) check the text
+and offsets for these inputs. Item 1 checks the installed sandbox's
+reader and Provider context. Item 4 observes actual fixture requests.
 
 | Original | Expected `text` |
 | --- | --- |
@@ -70,8 +71,8 @@ characters, not a backslash sequence to send verbatim.
 For the supplementary-Han row, expect five removed UTF-16 units; the
 retained ranges include document `[0,2)`, `[4,5)`, `[7,8)` and `[9,10)`.
 Neither original text nor source positions may be mutated. With bracket
-removal enabled (`<> []`), `中 [文]` becomes `中文`; disabled after
-stop/reactivation, it stays `中 [文]`. This does not change sentence or
+removal enabled (`<> []`), `中 [文]` becomes `中文`. With removal
+disabled it stays `中 [文]`. This does not change sentence or
 paragraph boundaries. Long runs and the fixed punctuation set are covered
 by host tests rather than timing-sensitive live loops.
 

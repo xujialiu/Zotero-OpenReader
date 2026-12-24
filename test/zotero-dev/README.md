@@ -2,17 +2,21 @@
 
 This is the entry point for checking Zotero-OpenReader in the running Zotero.
 **Run the whole checklist only when the user asks.** A branch's own
-verification runs its case plus the baseline.
+verification uses the local tests for assertions they can settle. A
+live run covers the selected Zotero-dependent items plus the baseline
+and cleanup.
 
 ## Run a check
 
-1. Read [the tester workflow](../../.agents/zotero-tester.md) for driving
-   the bridge, protecting state and reporting results. Delegation and the
-   verification brief follow [the testing rules](../../MEMORY/testing.md).
-2. Choose the behavior in the [case index](case-index.md), then read only
-   that case and its linked script kit. For a requested full pass, cover
-   every case in the index.
-3. Run the [baseline](baseline.md) before each case. Run cases one at a
+1. Choose the behavior in the [case index](case-index.md). Follow
+   [the testing rules](../../MEMORY/testing.md) to identify any observation
+   that requires Zotero. For a local-only case, run its linked tests and
+   finish here. Keep human judgments with the user.
+2. For live items, read the selected case, its kit and the
+   [tester workflow](../../.agents/zotero-tester.md) for driving the
+   bridge, protecting state and reporting results. For a requested full
+   pass, cover every case using its assigned method.
+3. Run the [baseline](baseline.md) before each live case. Run cases one at a
    time, restoring what each touched before starting the next. A case
    opening a fixture ends with [playback item 3.26](cases/playback.md).
 4. Finish with [cleanup](cleanup.md). Consult [limitations](limitations.md)

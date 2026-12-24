@@ -3,6 +3,7 @@ import { DEFAULTS, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type ZoteroTier }
 import { flattenSettings } from '../../src/core/settings-backup';
 import { createZoteroRefusals } from '../../src/read-aloud/zotero-refusals';
 import { onPaneLoad, type PaneHooks } from '../../src/ui/prefs-pane';
+import { POSITIONS_IDS } from '../../src/ui/backup-rows';
 import { providerRowIds } from '../../src/ui/provider-rows';
 import { FISH_SOURCE_IDS } from '../../src/ui/fish-voice-sources';
 import { FISH_MODEL_MENU_ID, FISH_MODEL_PREF } from '../../src/ui/fish-model-rows';
@@ -97,6 +98,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   });
   vi.stubGlobal('fetch', fetch);
   const elements = new Map<string, Element>();
+  for (const id of Object.values(POSITIONS_IDS)) elements.set(id, new Element());
   for (const id of ['compatible', 'fish', 'system', 'zotero-standard', 'zotero-premium'] as const) {
     for (const key of Object.values(providerRowIds(id))) elements.set(key, new Element());
   }
@@ -128,6 +130,20 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
 const URL_PREF = PREF_PREFIX + 'compatible.baseURL';
 const ENABLED_PREF = PREF_PREFIX + 'compatible.enabled';
 const compatible = { 'compatible.baseURL': 'https://good.example', 'compatible.voices': 'alloy' };
+
+it('passes the Position export and import titles to the file picker (#405)', async () => {
+  const init = vi.fn();
+  class FilePicker {
+    init = init;
+    appendFilter() {}
+    async show() { return 'cancel'; }
+  }
+  vi.stubGlobal('ChromeUtils', { importESModule: () => ({ FilePicker }) });
+  const p = pane({}, { positionsIO: { list: () => [], importEntries: () => 0 } });
+  await p.elements.get(POSITIONS_IDS.export)!.fire();
+  await p.elements.get(POSITIONS_IDS.import)!.fire();
+  expect(init.mock.calls.map(([, title]) => title)).toEqual(['Export reading positions', 'Import reading positions']);
+});
 
 describe('checked settings in the real pane (#214)', () => {
   it('holds the input during a real synthesis check and enables only the checked address', async () => {

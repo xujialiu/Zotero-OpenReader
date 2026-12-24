@@ -34,8 +34,10 @@
 
 | Script | Check and expected result | Parameters |
 | --- | --- | --- |
-| `position.js` | After engine/finish.js, Skip while paused to 14. Closing saves page 1 at (324.5, 708.9). | None |
+| `position.js` | In the December 19 run, after engine/finish.js, Skip while paused to 14. Closing saved page 1 at (324.5, 708.9). | None |
 
-Follow the [shared setup, order and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile).
+Use the [shared setup and cleanup](../prefetch-cache/README.md#two-reader-check-in-a-disposable-profile)
+when checking the installed reader's close hook. The local Position
+capture and import tests are listed in the [case](../../cases/reading-positions.md).
 
 [2026-12-19, 1.17.9-beta2, Zotero 10.0.11, focused PASS and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/313#issuecomment-7862968758).
