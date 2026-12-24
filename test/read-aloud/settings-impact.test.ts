@@ -9,11 +9,11 @@ describe('settings changes during reading', () => {
     const readers = [reader('epub'), reader('pdf'), reader('snapshot')];
     const impact = createReadingImpact({ readers: () => readers, values: () => flattenSettings(DEFAULTS),
       pending: () => [], title: item => item._internalReader._type });
-    for (const pref of ['readAloud.skipPdfFootnotes', 'readAloud.skipPdfFootnoteMarkers', 'readAloud.skipPdfTables']) {
+    for (const pref of ['readAloud.skipPdfFootnotes', 'readAloud.skipPdfFootnoteMarkers', 'readAloud.skipPdfTables', 'readAloud.skipPdfFigures']) {
       expect(impact.affectedTabs({ [pref]: true })).toEqual(['pdf']);
       expect(impact.affectedTabs({ [pref]: false })).toEqual([]);
     }
-    for (const pref of ['readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes', 'readAloud.skipEpubTables']) {
+    for (const pref of ['readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes', 'readAloud.skipEpubTables', 'readAloud.skipEpubFigures']) {
       expect(impact.affectedTabs({ [pref]: true })).toEqual(['epub']);
       expect(impact.affectedTabs({ [pref]: false })).toEqual([]);
     }

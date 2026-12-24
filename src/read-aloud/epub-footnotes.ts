@@ -1,3 +1,4 @@
+import { createEpubSourcePaths } from './epub-source-paths';
 import { rawBoundaries } from './long-segments';
 import type { FootnoteOmissions, SpeechSegment } from '../core/text-cleaning';
 
@@ -51,40 +52,19 @@ function referencedNote(target: Element): Element | null {
   return target.textContent?.trim() ? target : null;
 }
 
-/** The SDT element steps exclude the stylesheet and title elements removed by the EPUB renderer. */
-function omittedFromCFI(el: Element): boolean {
-  return el.localName === 'style' || el.localName === 'title'
-    || (el.localName === 'link' && /\bstylesheet\b/i.test(el.getAttribute('rel') ?? ''));
-}
-
 /** Read author-supplied labels from the parsed book, including chapters that are off screen. */
 export function epubNotePaths(book: Book | undefined): NotePaths {
   const paths: NotePaths = { markers: new Set(), notes: new Set() };
   if (!book?.spine?.spineItems) return paths;
-  const elementPaths = new WeakMap<Element, string>();
+  const { register, pathOf } = createEpubSourcePaths();
   const noteElements = new Set<Element>();
   const links: Array<{ el: Element; target: Element; explicit: boolean }> = [];
-
-  function pathOf(el: Element): string | undefined {
-    const cached = elementPaths.get(el);
-    if (cached !== undefined) return cached;
-    const parent = el.parentElement;
-    const parentPath = parent && pathOf(parent);
-    if (!parentPath) return undefined;
-    let step = 0;
-    for (let child = parent.firstElementChild; child; child = child.nextElementSibling) {
-      if (omittedFromCFI(child)) continue;
-      step += 2;
-      elementPaths.set(child, parentPath + '/' + step);
-    }
-    return elementPaths.get(el);
-  }
 
   for (let i = 0; i < book.spine.spineItems.length; i++) {
     const section = book.spine.spineItems[i];
     const doc = section.document;
     if (!doc?.documentElement || !section.cfiBase) continue;
-    elementPaths.set(doc.documentElement, section.cfiBase.replace(/\[[^\]]*\]/g, '') + '!');
+    register(doc.documentElement, section.cfiBase);
     const items = doc.querySelectorAll('a[href], [role], [*|type]');
     for (let j = 0; j < items.length; j++) {
       const el = items[j];

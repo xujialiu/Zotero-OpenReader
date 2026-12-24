@@ -15,6 +15,8 @@ export interface EngineSegment {
   readonly anchor?: string | null;
   readonly openReaderOriginal?: string;
   readonly openReaderOffset?: number;
+  /** More retained text from the same sentence after a skipped illustration. */
+  readonly openReaderContinuesSentence?: boolean;
 }
 
 /** One word timing, in seconds of the provider's audio and characters of the segment's text (reader.js `normalizedOffsetsToRawOffsets`). */

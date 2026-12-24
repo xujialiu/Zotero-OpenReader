@@ -45,9 +45,9 @@ function affectedSessions<S extends ReadingSession>(current: FlatSettings, chang
   const protectedProviders = new Set(providerKeys.filter(key => !turnsOn(key, changes[key])).map(sectionOf));
   const playbackChanged = changed.some(key => PLAYBACK_SETTINGS.has(key));
   const epubReadingChanged = changed.some(key => key === 'readAloud.skipEpubFootnoteMarkers'
-    || key === 'readAloud.skipEpubFootnotes' || key === 'readAloud.skipEpubTables');
+    || key === 'readAloud.skipEpubFootnotes' || key === 'readAloud.skipEpubTables' || key === 'readAloud.skipEpubFigures');
   const pdfReadingChanged = changed.some(key => key === 'readAloud.skipPdfFootnoteMarkers'
-    || key === 'readAloud.skipPdfFootnotes' || key === 'readAloud.skipPdfTables');
+    || key === 'readAloud.skipPdfFootnotes' || key === 'readAloud.skipPdfTables' || key === 'readAloud.skipPdfFigures');
   const favoritesEdited = changed.some(key => key === 'readAloud.favoritesOnly' || key === 'readAloud.favoriteVoices');
   const favorites = new Set(next['readAloud.favoritesOnly'] === true && favoritesEdited
     ? parseFavoriteVoices(next['readAloud.favoriteVoices']) : []);

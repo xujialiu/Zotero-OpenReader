@@ -14,12 +14,23 @@ export type SkipGranularity = 'sentence' | 'paragraph';
 
 const isParagraphStart = (segment: EngineSegment | undefined): boolean => segment?.anchor === 'paragraphStart';
 
+// A source sentence can have two audible ranges around an EPUB figure.
+// A direct Jump can enter either range. Sentence Skip counts the sentence once.
+function sentenceTarget(segments: ArrayLike<EngineSegment>, position: number, direction: number, count: number) {
+  let target = position;
+  for (let step = 0; step < count; step++) {
+    target += direction;
+    while (segments[target]?.openReaderContinuesSentence) target += direction;
+  }
+  return target;
+}
+
 /** The index a skip back from `position` lands on. */
 export function skipBackTarget(segments: ArrayLike<EngineSegment>, position: number, granularity: string = 'paragraph', accelerate = false): number {
   let delta = accelerate ? 5 : 1;
   let target: number;
   if (granularity === 'sentence') {
-    target = position - delta;
+    target = sentenceTarget(segments, position, -1, delta);
   } else {
     target = position;
     if (!isParagraphStart(segments[target])) delta++;
@@ -46,7 +57,7 @@ export function skipAheadTarget(segments: ArrayLike<EngineSegment>, position: nu
   const delta = accelerate ? 5 : 1;
   let target: number;
   if (granularity === 'sentence') {
-    target = position + delta;
+    target = sentenceTarget(segments, position, 1, delta);
   } else {
     target = position;
     for (let i = 0; i < delta; i++) {

@@ -51,6 +51,12 @@ a table is part of the surrounding text.
 _Avoid_: table content (the text in cells), footnote (can refer to a
 passage elsewhere)
 
+**Figure**:
+A standalone illustration, photograph, diagram or chart, numbered or
+unnumbered. Its title, number, caption, alternative text, legend, axis
+and panel labels, and notes that belong to it are part of the figure.
+_Avoid_: image (can also contain a word, inline symbol or scanned page)
+
 **Text cleaning**:
 Built-in corrections to the text read aloud, such as removing extra
 whitespace in Chinese, without changing the document. Distinct from the

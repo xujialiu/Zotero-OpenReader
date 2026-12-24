@@ -538,6 +538,12 @@ provider (or Zotero's Standard / Premium), language, voice.
   passages whose connection to the table is unclear. Starting or resuming
   inside a skipped passage moves to the next one, or ends the reading if
   nothing follows.
+- *Skip PDF figures (beta)* and *Skip EPUB figures (beta)* both start
+  off. Turn either on to pass over identifiable illustrations, including
+  their labels, captions and notes. References in the surrounding prose
+  and inline words still play. A caption or note whose figure is unclear
+  can still be read. Starting inside a skipped figure moves to the next
+  passage or ends the reading if nothing follows.
 - *Remove enclosing brackets when reading* — on by default for every voice,
   with `<> []` as the default pairs. A pair is removed wherever it encloses
   text, and the words inside are read: `He cast [Fireball] at the wolf.` is

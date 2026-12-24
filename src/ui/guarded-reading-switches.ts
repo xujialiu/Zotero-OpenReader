@@ -34,9 +34,11 @@ export const GUARDED_READING_SWITCHES: readonly GuardedReadingSwitch[] = [
   { id: 'ztts-skip-epub-footnote-markers', pref: 'readAloud.skipEpubFootnoteMarkers', observer: 'zotero-tts.readAloud.skipEpubFootnoteMarkers' },
   { id: 'ztts-skip-epub-footnotes', pref: 'readAloud.skipEpubFootnotes', observer: 'zotero-tts.readAloud.skipEpubFootnotes' },
   { id: 'ztts-skip-epub-tables', pref: 'readAloud.skipEpubTables', observer: 'zotero-tts.readAloud.skipEpubTables' },
+  { id: 'ztts-skip-epub-figures', pref: 'readAloud.skipEpubFigures', observer: 'zotero-tts.readAloud.skipEpubFigures' },
   { id: 'ztts-skip-pdf-footnote-markers', pref: 'readAloud.skipPdfFootnoteMarkers', observer: 'zotero-tts.readAloud.skipPdfFootnoteMarkers' },
   { id: 'ztts-skip-pdf-footnotes', pref: 'readAloud.skipPdfFootnotes', observer: 'zotero-tts.readAloud.skipPdfFootnotes' },
   { id: 'ztts-skip-pdf-tables', pref: 'readAloud.skipPdfTables', observer: 'zotero-tts.readAloud.skipPdfTables' },
+  { id: 'ztts-skip-pdf-figures', pref: 'readAloud.skipPdfFigures', observer: 'zotero-tts.readAloud.skipPdfFigures' },
 ];
 
 export interface GuardedReadingSwitchesDeps extends ReadingGuardDeps {

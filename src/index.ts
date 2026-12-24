@@ -2637,7 +2637,9 @@ function startSegmentPreparation(): void {
   segmentPreparation?.dispose();
   segmentPreparation = createSegmentPreparation({
     skipEpubTables: () => prefs.get(PREF_PREFIX + 'readAloud.skipEpubTables') === true,
+    skipEpubFigures: () => prefs.get(PREF_PREFIX + 'readAloud.skipEpubFigures') === true,
     skipPdfTables: () => prefs.get(PREF_PREFIX + 'readAloud.skipPdfTables') === true,
+    skipPdfFigures: () => prefs.get(PREF_PREFIX + 'readAloud.skipPdfFigures') === true,
     epubChoices: () => ({
       markers: prefs.get(PREF_PREFIX + 'readAloud.skipEpubFootnoteMarkers') === true,
       notes: prefs.get(PREF_PREFIX + 'readAloud.skipEpubFootnotes') === true,

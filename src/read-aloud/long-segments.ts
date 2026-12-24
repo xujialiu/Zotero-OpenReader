@@ -8,6 +8,7 @@ const LONG_SEGMENT = 480;
 const PIECE_LENGTH = 240;
 
 interface Segment extends SpeechSegment {
+  openReaderContinuesSentence?: boolean;
   granularity: string;
   anchor: string | null;
   sourcePosition?: unknown;
@@ -62,6 +63,7 @@ function divide(collection: Collection, original: Segment, mapper: Mapper): Segm
       if (!piece.sourcePosition) return null;
       piece.paragraphSourcePosition = original.paragraphSourcePosition;
       piece.anchor = pieces.length ? null : original.anchor;
+      if (!pieces.length && original.openReaderContinuesSentence) piece.openReaderContinuesSentence = true;
       piece.openReaderOriginal = original.text;
       piece.openReaderOffset = offset;
       if (original.openReaderFootnotes) piece.openReaderFootnotes = original.openReaderFootnotes;

@@ -85,6 +85,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Skip EPUB tables (issue #308)](cases/epub-tables.md)
 - [PDF footnote markers and note text (issue #268)](cases/pdf-footnotes.md)
 - [Skip PDF tables (issue #307)](cases/pdf-tables.md)
+- [Skip PDF and EPUB figures (issue #410)](cases/figures.md)
 - [Replacements (issue #237)](cases/replacements.md)
 - [Automatic, scoped Text cleaning (issue #240)](cases/text-cleaning.md)
 - [3j. A sentence across Zotero's paragraph break, read as one (issue #104, 1.12.8)](cases/paragraph-parts.md)

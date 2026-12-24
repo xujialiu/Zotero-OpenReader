@@ -120,9 +120,11 @@ export interface Settings {
     skipEpubFootnoteMarkers: boolean;
     skipEpubFootnotes: boolean;
     skipEpubTables: boolean;
+    skipEpubFigures: boolean;
     skipPdfFootnoteMarkers: boolean;
     skipPdfFootnotes: boolean;
     skipPdfTables: boolean;
+    skipPdfFigures: boolean;
     /** Remove configured enclosing brackets from speech text at the next reading session. */
     stripAngleBrackets: boolean;
     bracketPairs: string;
@@ -331,9 +333,11 @@ export const DEFAULTS: Settings = {
     skipEpubFootnoteMarkers: false,
     skipEpubFootnotes: false,
     skipEpubTables: false,
+    skipEpubFigures: false,
     skipPdfFootnoteMarkers: false,
     skipPdfFootnotes: false,
     skipPdfTables: false,
+    skipPdfFigures: false,
     stripAngleBrackets: true,
     bracketPairs: '<> []',
     globalReplacementsEnabled: true,
@@ -489,9 +493,11 @@ export function loadSettings(prefs: PrefsBackend): Settings {
       skipEpubFootnoteMarkers: bool(prefs, 'readAloud.skipEpubFootnoteMarkers', DEFAULTS.readAloud.skipEpubFootnoteMarkers),
       skipEpubFootnotes: bool(prefs, 'readAloud.skipEpubFootnotes', DEFAULTS.readAloud.skipEpubFootnotes),
       skipEpubTables: bool(prefs, 'readAloud.skipEpubTables', DEFAULTS.readAloud.skipEpubTables),
+      skipEpubFigures: bool(prefs, 'readAloud.skipEpubFigures', DEFAULTS.readAloud.skipEpubFigures),
       skipPdfFootnoteMarkers: bool(prefs, 'readAloud.skipPdfFootnoteMarkers', DEFAULTS.readAloud.skipPdfFootnoteMarkers),
       skipPdfFootnotes: bool(prefs, 'readAloud.skipPdfFootnotes', DEFAULTS.readAloud.skipPdfFootnotes),
       skipPdfTables: bool(prefs, 'readAloud.skipPdfTables', DEFAULTS.readAloud.skipPdfTables),
+      skipPdfFigures: bool(prefs, 'readAloud.skipPdfFigures', DEFAULTS.readAloud.skipPdfFigures),
       remainingTime: bool(prefs, 'readAloud.remainingTime', DEFAULTS.readAloud.remainingTime),
       stripAngleBrackets: bool(prefs, 'readAloud.stripAngleBrackets', DEFAULTS.readAloud.stripAngleBrackets),
       bracketPairs: str(prefs, 'readAloud.bracketPairs', DEFAULTS.readAloud.bracketPairs),

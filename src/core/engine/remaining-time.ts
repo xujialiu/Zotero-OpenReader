@@ -1,4 +1,4 @@
-import { computeGap, type PauseSettings } from './gap';
+import { computeGap, continuesSentence, type PauseSettings } from './gap';
 import type { EngineSegment } from './types';
 
 /** Text weight for audio calibration, never a standalone duration or word timing. */
@@ -68,7 +68,7 @@ export class RemainingTime {
       this.base[i + 1] = this.base[i] + weight;
       // Eight word equivalents, including CJK, with real letters rather than only numbers.
       this.representative[i] = weight >= 8 / 3 && /\p{L}/u.test(text) ? 1 : 0;
-      this.continuations[i + 1] = this.continuations[i] + (segments[i].openReaderOffset ? 1 : 0);
+      this.continuations[i + 1] = this.continuations[i] + (continuesSentence(segments[i]) ? 1 : 0);
       this.paragraphs[i + 1] = this.paragraphs[i] + (segments[i].anchor === 'paragraphStart' ? 1 : 0);
     }
   }

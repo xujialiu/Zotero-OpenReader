@@ -1,3 +1,4 @@
+import type { EngineSegment } from './types';
 /**
  * The pause between sentences, and the pause where a paragraph begins, set
  * by the user for every voice in the player (issues #44, #142).
@@ -53,8 +54,12 @@ export function computeGap(input: GapInput): number {
   return Math.round(Math.max(0, finite(setting.ms, 0)) / speed);
 }
 
+export function continuesSentence(segment: Pick<EngineSegment, 'openReaderOffset' | 'openReaderContinuesSentence'>): boolean {
+  return !!(segment.openReaderOffset || segment.openReaderContinuesSentence);
+}
+
 /** The gap before `next`, by whether it begins a paragraph. */
-export function gapBefore(next: { anchor?: string | null; openReaderOffset?: number } | null | undefined, speed: number, settings: PauseSettings): number {
-  if (next?.openReaderOffset) return 0;
+export function gapBefore(next: Pick<EngineSegment, 'anchor' | 'openReaderOffset' | 'openReaderContinuesSentence'> | null | undefined, speed: number, settings: PauseSettings): number {
+  if (next && continuesSentence(next)) return 0;
   return computeGap({ paragraph: next?.anchor === 'paragraphStart', speed, settings });
 }

@@ -79,8 +79,8 @@ describe('initGuardedReadingSwitches', () => {
   it('covers the settings with guarded checkbox writes and names Zotero’s favorites observer', () => {
     expect(GUARDED_READING_SWITCHES.map((s) => s.pref)).toEqual([
       'readAloud.favoritesOnly',
-      'readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes', 'readAloud.skipEpubTables',
-      'readAloud.skipPdfFootnoteMarkers', 'readAloud.skipPdfFootnotes', 'readAloud.skipPdfTables',
+      'readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes', 'readAloud.skipEpubTables', 'readAloud.skipEpubFigures',
+      'readAloud.skipPdfFootnoteMarkers', 'readAloud.skipPdfFootnotes', 'readAloud.skipPdfTables', 'readAloud.skipPdfFigures',
     ]);
     expect(FAVORITES.observer).toBe(FAVORITES_ONLY_OBSERVER);
     expect('extensions.zotero.' + FAVORITES_ONLY_OBSERVER).toBe(PREF_PREFIX + 'readAloud.favoritesOnly');

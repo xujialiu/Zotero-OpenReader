@@ -1,0 +1,155 @@
+import { describe, expect, it } from 'vitest';
+import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
+import { EngineSession } from '../../src/core/engine/session';
+import { RemainingTime } from '../../src/core/engine/remaining-time';
+import { skipAheadTarget, skipBackTarget } from '../../src/core/engine/skip';
+import { gapBefore } from '../../src/core/engine/gap';
+import { FakeAudio, FakeFetch, VirtualClock, voice } from '../core/engine/harness';
+
+type Point = { start: number[]; end: number[] };
+interface Segment {
+  text: string; position: Point; granularity: string; anchor: string | null;
+  sourcePosition?: Point; paragraphSourcePosition?: Point;
+}
+
+function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false) {
+  const epub = format === 'epub';
+  const labels = epub ? ['As Figure 2A shows.', 'Photo.', 'Before Panel X after.', 'Final prose.', 'Last photo.']
+    : ['As Figure 2A shows.', 'AB Time', '图 2. 治疗效果', '注：误差线表示标准误', 'Final prose.', 'Last photo.'];
+  const markup = '<html><head/><body><p>As Figure 2A shows.</p><img alt="Photo."/>' +
+    '<p>Before <span role="figure"><svg><text>Panel X</text></svg></span> after.</p>' +
+    '<p>Final prose.</p><img alt="Last photo."/></body></html>';
+  const document = new DOMParser().parseFromString(markup, 'application/xhtml+xml');
+  const types = epub ? ['paragraph', 'image', 'paragraph', 'paragraph', 'image']
+    : ['paragraph', 'image', 'caption', 'paragraph', 'paragraph', 'image'];
+  const ys = [740, 510, 491, 471, 400, 250];
+  const content = labels.map((text, i) => ({
+    type: types[i], flowClass: 'auxiliary',
+    anchor: { selectorMap: '/6/2!/4/' + (2 * (i + 1)), pageRects: [[0, 50, ys[i], 300, ys[i] + 10]] },
+    content: [{ text, anchor: { selectorMap: epub && i === 2 ? '7 /1\n7 /2/2/2/1\n7 /3' : '/1' } }],
+  }));
+  function chain(i: number) {
+    const b = content[i], node = b.content[0], end = node.text.length;
+    return { text: node.text, mappings: [{ block: b, node, blockRef: [i], start: 0, end, absStart: 0, absEnd: end }] };
+  }
+  type Chain = ReturnType<typeof chain>;
+  const list: Segment[] = [];
+  const sources = new WeakMap<Segment, { chain: Chain; rawStart: number; rawEnd: number }>();
+  const collection = {
+    segments: list, _sources: sources,
+    addSegment(c: Chain, rawStart: number, rawEnd: number, granularity: string) {
+      const i = c.mappings[0].blockRef[0];
+      const position = { start: [i, rawStart], end: [i, rawEnd] };
+      const segment: Segment = { text: c.text.slice(rawStart, rawEnd).trim(), position, granularity, anchor: null };
+      if (!segment.text) return false;
+      sources.set(segment, { chain: c, rawStart, rawEnd });
+      list.push(segment);
+      return true;
+    },
+    getSegmentTextSpans(s: Segment) {
+      return [{ ...sources.get(s)!.chain.mappings[0], position: s.position }];
+    },
+  };
+  labels.forEach((s, i) => { collection.addSegment(chain(i), 0, s.length, 'sentence'); list[i].anchor = 'paragraphStart'; });
+  const original = list.slice();
+  class Manager {
+    segments: Segment[] | null = null;
+    active = true;
+    segmentGranularity = "sentence";
+    start: number | null = null;
+    end: number | null = null;
+    setSegments(items: Segment[], start: number | null, end: number | null) { Object.assign(this, { segments: items, start, end }); }
+  }
+  class Reader {
+    _type = format;
+    _readAloudManager = new Manager();
+    _primaryView = { book: { spine: { spineItems: [{ cfiBase: '/6/2', document }] } } };
+    _sdt = { structure: { content, catalog: { pages: [{ viewRect: [0, 0, 612, 792] }] } }, mapper: {
+      textNodeSpansToSourcePosition: (spans: Array<{ position: Point }>) => spans[0].position,
+      sourceToSDTPosition: (pos: Point) => badRange ? { start: [99], end: [99] } : pos,
+    } };
+    _readAloudSegments = collection;
+    _requestReadAloudSegments() {}
+    _materializeSourcePositions(items: Segment[]) { items.forEach(s => { s.sourcePosition = s.position; }); }
+    _findReadAloudStartIndex(items: Segment[], [block, offset]: number[]) {
+      const i = items.findIndex(s => s.position.end[0] > block || (s.position.end[0] === block && s.position.end[1] >= offset));
+      return i < 0 ? items.length - 1 : i;
+    }
+    toggleReadAloudPopup(open: boolean) { this._readAloudManager.active = open; }
+  }
+  const ir = new Reader(), reader = { _internalReader: ir };
+  const patch = createSegmentPreparation({ error(e) { throw e; }, skipPdfFigures: () => enabled, skipEpubFigures: () => enabled });
+  patch.attach(reader);
+  ir._materializeSourcePositions(list);
+  const manager = ir._readAloudManager;
+  const locate = (block: number, offset = 1) => ir._findReadAloudStartIndex(list, [block, offset]);
+  function publish(block: number, endBlock?: number) { manager.setSegments(list, locate(block), endBlock === undefined ? null : locate(endBlock)); }
+  return { list, manager, original, locate, publish, inspect: () => patch.inspect(reader) };
+}
+
+describe('figure boundaries at the reader and Engine entry points', () => {
+  it.each(['pdf', 'epub'] as const)('maps a bounded %s start, a Jump and an omitted tail', format => {
+    const f = prepare(format), after = format === 'pdf' ? 'Final prose.' : 'Before';
+    f.publish(1);
+    expect(f.list[f.manager.start!].text).toBe(after);
+    expect(f.list[f.locate(1)].text).toBe(after);
+    expect(f.locate(f.original.length - 1)).toBeNull();
+    expect(f.manager.active).toBe(false);
+    const empty = prepare(format);
+    empty.publish(1, format === 'pdf' ? 4 : 2);
+    expect(empty.manager.segments).toBeNull();
+    expect(empty.manager.active).toBe(false);
+    const off = prepare(format, false);
+    off.publish(1);
+    expect(off.list).toEqual(off.original);
+    expect(off.manager.start).toBe(1);
+  });
+
+  it('keeps both native positions around an exact omission, with a continuous time estimate', () => {
+    const f = prepare('epub');
+    f.publish(0);
+    expect(f.list.map(s => s.text)).toEqual(['As Figure 2A shows.', 'Before', 'after.', 'Final prose.']);
+    expect(f.list[f.locate(2, 10)]).toBe(f.list[2]);
+    const pauses = { sentence: { enabled: true, ms: 1000 }, paragraph: { enabled: true, ms: 2000 } };
+    expect(skipAheadTarget(f.list, 1, 'sentence')).toBe(3);
+    expect(skipBackTarget(f.list, 3, 'sentence')).toBe(1);
+    expect(skipBackTarget(f.list, 2, 'sentence')).toBe(1);
+    expect(gapBefore(f.list[2], 1, pauses)).toBe(0);
+    const time = new RemainingTime(f.list);
+    f.list.forEach((s, i) => { expect(s.sourcePosition).toEqual(s.position); time.record(i, 1); });
+    expect(time.seconds(0, 4, 1, pauses)).toBe(8);
+    expect(f.inspect()?.figures).toEqual({ skipped: 2, mixed: 1 });
+  });
+
+  it('retains the whole mixed sentence if its mapper cannot reproduce the source boundaries', () => {
+    const f = prepare('epub', true, true);
+    f.publish(0);
+    expect(f.list).toContain(f.original[2]);
+    expect(f.inspect()?.figures).toEqual({ skipped: 2, mixed: 0 });
+  });
+
+  it.each(['pdf', 'epub'] as const)('requests only retained %s text during Prefetch and Handoff', async format => {
+    const f = prepare(format);
+    f.publish(0);
+    const clock = new VirtualClock(), provider = new FakeFetch(), audio = new FakeAudio(clock);
+    const session = new EngineSession({ clock, audio, fetch: provider.fetch, emit() {},
+      pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }) });
+    const segments = f.manager.segments!;
+    const first = voice('fixture::first'), next = voice('fixture::next');
+    session.bind({ voice: first, segments, backwardStopIndex: 0, forwardStopIndex: null });
+    session.setPaused(false);
+    await clock.advance(100);
+    session.prepareHandoff({ target: next, notice() {},
+      report: { pending: next.id, stage: 'preparing', prepared: [], last: null, wordDecision: null, audioReady: [] },
+      commit() {
+        session.bind({ voice: next, segments, backwardStopIndex: session.position, forwardStopIndex: null });
+        session.setPaused(false);
+      },
+    });
+    await clock.advance(10_000);
+    const kept = format === 'pdf' ? ['As Figure 2A shows.', 'Final prose.']
+      : ['As Figure 2A shows.', 'Before', 'after.', 'Final prose.'];
+    expect(new Set(provider.texts())).toEqual(new Set(kept));
+    expect(provider.of(next.id)).toContain('Final prose.');
+  });
+});
