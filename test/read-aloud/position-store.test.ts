@@ -8,6 +8,8 @@ import {
   type PositionStoreDeps,
 } from '../../src/read-aloud/position-store';
 import type { PositionEntry } from '../../src/read-aloud/read-aloud-position';
+import { createPositionSync } from '../../src/read-aloud/position-sync';
+import { serializePositions } from '../../src/read-aloud/position-file';
 
 // The tests run the store's real SQL against real SQLite — Node's built-in
 // engine behind the same interface Zotero.DBConnection presents — so the
@@ -546,9 +548,73 @@ it('upgrades existing schema 3 document bindings without retiring their Position
     PRAGMA user_version = 3;
   `);
   expect(await h.store.open()).toEqual([entry({ pos: { value: 'original' }, ts: 12 })]);
-  expect(h.fake.userVersion()).toBe(4);
+  expect(h.fake.userVersion()).toBe(SCHEMA_VERSION);
   expect((await h.store.loadShared()).documents).toEqual([
     { lib: 1, key: 'ABCD1234', documentId: 'edition', publicationId: null, identifiedAt: 10 },
   ]);
   await h.store.close();
+});
+
+it('upgrades schema 4 without guessing which rows came from another computer (#486)', async () => {
+  const h = harness();
+  h.fake.raw.exec(`
+    CREATE TABLE positions (libraryID INTEGER NOT NULL, key TEXT NOT NULL, pos TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (libraryID, key));
+    INSERT INTO positions VALUES (1, 'ABCD1234', '{"value":"original"}', 12);
+    CREATE TABLE documents (libraryID INTEGER NOT NULL, key TEXT NOT NULL, documentId TEXT NOT NULL,
+      publicationId TEXT, identifiedAt INTEGER NOT NULL, retiredThrough INTEGER, PRIMARY KEY (libraryID, key));
+    INSERT INTO documents VALUES (1, 'ABCD1234', 'edition', NULL, 10, 7);
+    CREATE TABLE deletions (libraryID INTEGER, key TEXT, ts INTEGER);
+    CREATE TABLE document_positions (documentId TEXT, format TEXT, publicationId TEXT, locator TEXT,
+      anchorExact TEXT, anchorPrefix TEXT, anchorSuffix TEXT, stampAt INTEGER, stampDevice TEXT);
+    PRAGMA user_version = 4;
+  `);
+  expect(await h.store.open()).toEqual([entry({ pos: { value: 'original' }, ts: 12 })]);
+  expect((await h.store.loadShared()).documents[0].retiredThrough).toBe(7);
+  expect(h.fake.userVersion()).toBe(SCHEMA_VERSION);
+});
+
+it('does not transfer a pending Jump to a local replacement or deleted row (#486)', async () => {
+  const h = harness();
+  await h.store.open();
+  h.store.save(entry(), true);
+  h.store.save(entry({ key: 'DELETE01' }), true);
+  h.store.save(entry({ ts: 101, pos: CFI }));
+  h.store.remove(1, 'DELETE01');
+  await h.store.drain();
+  const next = harness({ db: fakeDB(h.fake.raw).db }).store;
+  expect(await next.open()).toEqual([entry({ ts: 101, pos: CFI })]);
+});
+
+it('keeps an incoming row through shutdown, consumes it once and leaves the desktop file unchanged (#486)', async () => {
+  const h = harness();
+  let paused = true, saved = { ...CFI, value: 'earlier' };
+  const reader = {};
+  const make = async (store: typeof h.store) => createPositionSync({
+    initial: await store.open(), readers: () => [reader], attachmentOf: () => entry(),
+    managerOf: () => ({ active: true, paused, activeSegment: {} }), savedPositionOf: () => saved,
+    save: store.save, retryWrites: store.retry, now: () => 1000,
+    setTimeout() {}, clearTimeout() {}, error(e) { throw e; },
+  });
+  const remote = entry({ pos: CFI, ts: 200 });
+  const first = await make(h.store);
+  first.stop();
+  first.adopt(remote);
+  await h.store.drain();
+  await h.store.close();
+  const second = harness({ db: fakeDB(h.fake.raw).db }).store;
+  const sync = await make(second);
+  sync.sample();
+  expect(sync.adopt(remote)).toBe(false);
+  expect(sync.incoming(reader)).toEqual(remote);
+  expect(sync.list()).toEqual([remote]);
+  expect(serializePositions(sync.list())).toEqual(serializePositions([remote]));
+  saved = CFI;
+  paused = false;
+  sync.sample();
+  await second.drain();
+  await second.close();
+  saved = { ...CFI, value: 'earlier' };
+  const third = await make(harness({ db: fakeDB(h.fake.raw).db }).store);
+  expect(third.incoming(reader)).toBeNull();
+  expect(third.list()).toEqual([remote]);
 });

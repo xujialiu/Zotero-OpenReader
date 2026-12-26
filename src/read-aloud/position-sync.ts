@@ -1,5 +1,6 @@
 import { normalizePosition, samePosition, validPositionTime, type PdfCapture, type PositionEntry } from './read-aloud-position';
 import type { ProtoPatchDeps } from './proto-patches';
+import type { StoredPosition } from './position-store';
 import type { SharedItem } from './xujialiu-positions-file';
 import type { SharedCapture } from './sdt-anchor';
 
@@ -63,9 +64,9 @@ export interface Attachment {
 
 export interface PositionSyncDeps {
   /** The rows the store loaded at startup — or the legacy pref, when the database could not open. */
-  initial: PositionEntry[];
+  initial: StoredPosition[];
   /** One changed bookmark, into position-store's write queue. Synchronous, never awaited. */
-  save(entry: PositionEntry): void;
+  save(entry: PositionEntry, incoming?: boolean): void;
   /** The tick's nudge: retry a failed store write once its window has passed. */
   retryWrites(): void;
   /** `Zotero.Reader._readers`. */
@@ -154,8 +155,10 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   }
   // Normalized on the way in: rows from the database already are, but the
   // legacy-pref fallback can carry pre-#14 rect lists
-  for (const e of deps.initial) {
-    entries.set(e.lib + '/' + e.key, { ...e, pos: normalizePosition(e.pos) });
+  for (const { incoming: pending, ...e } of deps.initial) {
+    const entry = { ...e, pos: normalizePosition(e.pos) };
+    entries.set(e.lib + '/' + e.key, entry);
+    if (pending) incoming.add(entry);
   }
   let tick: unknown = null;
   let running = false;
@@ -288,7 +291,11 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     const previous = entryOf(attachment.lib, attachment.key);
     const shared = guard(() => deps.sharedItemOf?.(attachment), null);
     const same = samePosition(previous?.pos, norm);
-    if (same && (!shared || shared.stamp.at <= (previous?.ts ?? -Infinity))) return;
+    if (same && (!shared || shared.stamp.at <= (previous?.ts ?? -Infinity))) {
+      // Arrival consumes the pending Jump without changing the synced time.
+      if (previous && seen.active && incoming.delete(previous)) guard(() => deps.save(previous), undefined);
+      return;
+    }
     const capture = guard(() => deps.sharedCaptureOf?.(seen.reader), null);
     if (same && (!capture || !seen.speaking)) return;
     // Both copies must advance together, even after adopting a faster clock (#350).
@@ -420,7 +427,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     const taken: PositionEntry = { lib: entry.lib, key: entry.key, pos: normalizePosition(entry.pos), ts: entry.ts };
     entries.set(id, taken);
     incoming.add(taken);
-    guard(() => deps.save(taken), undefined);
+    guard(() => deps.save(taken, true), undefined);
     return true;
   }
 

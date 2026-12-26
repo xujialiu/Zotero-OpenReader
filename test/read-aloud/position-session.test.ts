@@ -14,7 +14,7 @@ const capture = (n: number) => ({ locator: 'epubcfi(/6/2!/4/' + (2 * n + 2) + ')
 const peer = (n: number, time: number) => ({ id, ...capture(n), format: 'epub', publicationId: null, stamp: { at: time, device: 'peer' } });
 const loaded = { ...att, documentId: id, identifiedAt: 10, publicationId: null };
 
-async function fixture(initial = [entry(1, 100)]) {
+async function fixture(initial: (ReturnType<typeof entry> & { incoming?: boolean })[] = [entry(1, 100)]) {
   const documents = createDocumentPositions({ identify: async () => id, now: () => 1000, saveSharedPosition() {}, saveDocument() {}, device: () => 'desk', error: e => { throw e; } });
   await documents.name(1, att.key);
   const manager = { active: false, paused: true, activeSegment: null as { n: number } | null };
@@ -25,7 +25,7 @@ async function fixture(initial = [entry(1, 100)]) {
   const stops: unknown[] = [];
   const sync = createPositionSync({
     initial, readers: () => [reader], attachmentOf: () => att,
-    managerOf: () => manager, savedPositionOf: () => saved, now: () => 1000,
+    managerOf: () => manager, savedPositionOf: r => r === reader ? saved : at(1), now: () => 1000,
     onPauseOrStop: () => { stops.push(sync.lookup(reader)); },
     save() {}, retryWrites() {}, error: e => { throw e; }, setTimeout() {}, clearTimeout() {},
     sharedCaptureOf: () => manager.activeSegment && capture(manager.activeSegment.n),
@@ -40,6 +40,31 @@ async function fixture(initial = [entry(1, 100)]) {
 }
 
 describe('sampling a Reading session', () => {
+  it.each([true, false])('only jumps to an unconsumed incoming desktop row after reload: %s (#486)', async incoming => {
+    const remote = entry(8, 200);
+    const h = await fixture([{ ...remote, incoming }]);
+    h.documents.adopt(peer(8, 200));
+    h.change(1, true);
+    h.sync.sample();
+    expect(h.sync.adopt(remote)).toBe(false);
+    expect(h.sync.incoming(h.reader)).toEqual(incoming ? remote : null);
+    h.change(3); // An explicit new selection supersedes either row.
+    h.sync.sample();
+    expect(h.sync.incoming(h.reader)).toBeNull();
+    expect(h.sync.lookup(h.reader)).toEqual(at(3));
+    expect(h.documents.list()[0].anchor).toEqual(capture(3).anchor);
+  });
+
+  it('does not replay a consumed incoming Position in a paused duplicate (#486)', async () => {
+    const h = await fixture();
+    h.change(1, true); h.sync.sample();
+    h.sync.adopt(entry(8, 200));
+    const duplicate = {};
+    expect(h.sync.incoming(duplicate)?.ts).toBe(200);
+    h.change(8); h.sync.sample();
+    expect(h.sync.incoming(duplicate)).toBeNull();
+  });
+
   it.each([true, false])('saves a paused Skip as the first published Segment, prior row %s (#484)', async held => {
     const h = await fixture(held ? [entry(1, 100)] : []);
     const detach = watchPositionChanges(h.reader, h.sync.sample, { error: e => { throw e; } });

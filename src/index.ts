@@ -77,7 +77,7 @@ import { HIGHLIGHT_LEVEL_PREF, readHighlightLevels, type HighlightLevels, type W
 import { createHighlightPin, type HighlightPin } from './core/highlight-pin';
 import { createZoteroHighlightMenu, type ZoteroHighlightMenu } from './ui/zotero-highlight-menu';
 import { createPositionSync, watchPositionChanges, ACTIVE_TICK_MS, IDLE_TICK_MS, type PositionSync } from './read-aloud/position-sync';
-import { createPositionStore, type PositionStore } from './read-aloud/position-store';
+import { createPositionStore, type PositionStore, type StoredPosition } from './read-aloud/position-store';
 import { createPositionTransport, entryHere, SYNC_POSITIONS_OBSERVER, withLibrariesOnce, type LibraryLookup, type PositionTransport } from './read-aloud/position-transport';
 import { POSITIONS_FILENAMES } from './read-aloud/position-file';
 import { withPositionFilenameMigration } from './read-aloud/position-file-copies';
@@ -2102,7 +2102,7 @@ async function startPositionTracking(): Promise<void> {
     now: () => Date.now(),
     error: (e) => Zotero.logError(e),
   });
-  let initial: PositionEntry[] = [];
+  let initial: StoredPosition[] = [];
   try {
     initial = await positionStore.open();
   } catch (e) {
@@ -2132,7 +2132,7 @@ async function startPositionTracking(): Promise<void> {
   }
   const sync = createPositionSync({
     initial,
-    save: (entry) => positionStore?.save(entry),
+    save: (entry, incoming) => positionStore?.save(entry, incoming),
     retryWrites: () => positionStore?.retry(),
     readers: () => Zotero.Reader._readers ?? [],
     // The item key, not itemID: itemID is a local autoincrement, the key is

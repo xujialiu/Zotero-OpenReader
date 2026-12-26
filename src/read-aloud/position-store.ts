@@ -55,7 +55,10 @@ import type { SharedItem } from './xujialiu-positions-file';
  * any write would throw "Database permanently closed".
  */
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
+
+/** Only the local row remembers a pending Jump across an in-place update. */
+export type StoredPosition = PositionEntry & { incoming?: boolean };
 
 /** A failed write retries at most once per window — the pref store's cadence. */
 export const RETRY_MS = 10000;
@@ -115,7 +118,7 @@ export interface PositionStore {
    * and return every surviving row. Rejects when the database cannot be
    * opened — the caller keeps the sampler running in memory and reports.
    */
-  open(): Promise<PositionEntry[]>;
+  open(): Promise<StoredPosition[]>;
   /** The two shared-sync tables, read once after `open()`; rejects only when the read itself fails. */
   loadShared(): Promise<{ documents: DocumentRow[]; positions: SharedItem[] }>;
   /** Queue one `documents` row; coalesced per attachment like a position. */
@@ -123,7 +126,7 @@ export interface PositionStore {
   /** Queue one Positions File item for a document this machine holds; coalesced per Document Id. */
   saveSharedPosition(item: SharedItem): void;
   /** Queue one row write; coalesced per attachment, safe before open and after close. */
-  save(entry: PositionEntry): void;
+  save(entry: PositionEntry, incoming?: boolean): void;
   /**
    * Queue one row's removal — permanent item deletion; same queue, last op
    * per attachment wins. With `deletedAt`, a tombstone is recorded too
@@ -144,7 +147,7 @@ export interface PositionStore {
 }
 
 type Op =
-  | { kind: 'put'; entry: PositionEntry }
+  | { kind: 'put'; entry: PositionEntry; incoming: boolean }
   | { kind: 'remove'; lib: number; key: string }
   | { kind: 'tombstone'; lib: number; key: string; ts: number }
   | { kind: 'document'; row: DocumentRow }
@@ -184,11 +187,12 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
     await deps.db.executeTransaction(async () => {
       for (const [, op] of batch) {
         if (op.kind === 'put') {
-          await deps.db.queryAsync('REPLACE INTO positions (libraryID, key, pos, ts) VALUES (?, ?, ?, ?)', [
+          await deps.db.queryAsync('REPLACE INTO positions (libraryID, key, pos, ts, incoming) VALUES (?, ?, ?, ?, ?)', [
             op.entry.lib,
             op.entry.key,
             JSON.stringify(op.entry.pos),
             op.entry.ts,
+            op.incoming ? 1 : 0,
           ]);
         } else if (op.kind === 'remove') {
           await deps.db.queryAsync('DELETE FROM positions WHERE libraryID = ? AND key = ?', [op.lib, op.key]);
@@ -258,7 +262,7 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
     return pumping;
   }
 
-  async function open(): Promise<PositionEntry[]> {
+  async function open(): Promise<StoredPosition[]> {
     // Schema, keyed off PRAGMA user_version; 0 is a fresh file. Every
     // step is additive and idempotent, so one pass brings any older file
     // up: 1 (#16) the rows, 2 (#51) the tombstones, 3 (#126) the Document
@@ -303,7 +307,9 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
             'stampDevice TEXT NOT NULL)',
         );
         // Schema 4 adds a local cutoff for a replaced attachment (#347).
-        await deps.db.queryAsync('ALTER TABLE documents ADD COLUMN retiredThrough INTEGER');
+        if (version < 4) await deps.db.queryAsync('ALTER TABLE documents ADD COLUMN retiredThrough INTEGER');
+        // Earlier rows carry no evidence that a paused reader owes a Jump (#486).
+        await deps.db.queryAsync('ALTER TABLE positions ADD COLUMN incoming INTEGER NOT NULL DEFAULT 0');
         await deps.db.queryAsync('PRAGMA user_version = ' + SCHEMA_VERSION);
       });
     }
@@ -313,14 +319,15 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
     // first existence check that throws turns the sweep off for this start
     // — a row wrongly kept costs nothing, a row wrongly deleted is the
     // user's bookmark.
-    const rows = ((await deps.db.queryAsync('SELECT libraryID, key, pos, ts FROM positions')) ?? []) as {
+    const rows = ((await deps.db.queryAsync('SELECT libraryID, key, pos, ts, incoming FROM positions')) ?? []) as {
       libraryID: unknown;
       key: unknown;
       pos: unknown;
       ts: unknown;
+      incoming: unknown;
     }[];
     let checksBroken = false;
-    const alive: PositionEntry[] = [];
+    const alive: StoredPosition[] = [];
     const dead: { lib: number; key: string; tombstone: number | null }[] = [];
     for (const row of rows) {
       const lib = Number(row.libraryID);
@@ -352,7 +359,7 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
       try {
         const pos = JSON.parse(String(row.pos)) as unknown;
         if (pos === null || pos === undefined) throw new Error('zotero-tts: stored position is null');
-        alive.push({ lib, key, pos, ts: Number(row.ts) });
+        alive.push({ lib, key, pos, ts: Number(row.ts), ...(Number(row.incoming) === 1 ? { incoming: true } : {}) });
       } catch (e) {
         // Skipped, not deleted: the row stays on disk for inspection
         report(e);
@@ -431,9 +438,9 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
       }
       return { documents, positions };
     },
-    save: (entry) => {
+    save: (entry, incoming = false) => {
       if (state === 'closed') return; // the tick that lost the race with shutdown
-      queue.set(opKey(entry.lib, entry.key), { kind: 'put', entry });
+      queue.set(opKey(entry.lib, entry.key), { kind: 'put', entry, incoming });
       void pump();
     },
     saveDocument: (row) => {

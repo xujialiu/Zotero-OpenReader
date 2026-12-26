@@ -3,6 +3,7 @@ import AdmZip from 'adm-zip';
 import { documentIdOf } from '../src/core/document-id/identity';
 import { bytesAsArchive } from '../src/core/document-id/zip';
 import { POSITIONS_FILENAMES, serializePositions } from '../src/read-aloud/position-file';
+import { SCHEMA_VERSION } from '../src/read-aloud/position-store';
 import { SHARED_POSITIONS_FILENAMES, serializeSharedPositions } from '../src/read-aloud/xujialiu-positions-file';
 import { englishBundle } from './setup';
 import { compatibleVoicePrefix } from '../src/core/providers/compatible-voice';
@@ -787,7 +788,7 @@ describe('the shutdown with a WebDAV folder that stops answering (issue #219)', 
           [prefsPrefix + 'positionFilenameMigrations.' + SHARED_POSITIONS_FILENAMES[1]]: migrated,
         },
         zotero: { DBConnection: class {
-          valueQueryAsync() { return 4; }
+          valueQueryAsync() { return SCHEMA_VERSION; }
           queryAsync() { return []; }
           closeDatabase = closeDatabase;
         } },
