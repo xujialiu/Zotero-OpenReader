@@ -72,7 +72,7 @@ function setup(manual: boolean, options: { modelList?: Promise<FishModelList>; s
   const rows = initProviderRows(doc, {
     prefs, check: () => { checks++; return check.promise; }, readingTabs: () => [], warn: () => {}, watch,
     onVoicesChanged: () => {},
-    loadFishModels: () => modelList,
+    loadModels: async () => [], loadFishModels: () => modelList,
   });
   cleanups.push(() => rows.dispose());
   return { ids, prefs, rows, observers, finish: check.resolve, checks: () => checks, el: (id: string) => elements.get(id)!, fields: () => fieldIds.map(id => elements.get(id)!.disabled) };
@@ -88,7 +88,7 @@ describe('Fish controls share the provider check lock (#214, #216)', () => {
     expect(f.prefs.get(PREF_PREFIX + FISH_SOURCE_PREFS[source])).toBe(false);
     expect(f.el(FISH_SOURCE_IDS.modelIds).disabled).toBe(source === 'manual');
     f.prefs.set(PREF_PREFIX + 'fish.enabled', true);
-    expect(f.fields()).toEqual([true, true, true, true, true]);
+    expect(f.fields()).toEqual([true, true, true, true, false]);
     box.checked = true;
     await box.fire();
     expect(f.prefs.get(PREF_PREFIX + FISH_SOURCE_PREFS[source])).toBe(false);
@@ -156,7 +156,7 @@ describe('Fish controls share the provider check lock (#214, #216)', () => {
     expect(f.el(FISH_SOURCE_IDS.manual).checked).toBe(true);
     expect(f.fields()).toEqual([false, false, false, false, false]);
     f.prefs.set(PREF_PREFIX + 'fish.enabled', true);
-    expect(f.fields()).toEqual([true, true, true, true, true]);
+    expect(f.fields()).toEqual([true, true, true, true, false]);
     f.prefs.set(PREF_PREFIX + 'fish.enabled', false);
     f.prefs.set(PREF_PREFIX + 'fish.includeManual', false);
     f.rows.refresh();
@@ -176,6 +176,7 @@ describe('Fish controls share the provider check lock (#214, #216)', () => {
     const checking = f.el(f.ids.toggle).fire();
     list.resolve({ ok: true, models: new Map([['s1', { free: false }]]) });
     await list.promise;
+    await Promise.resolve();
     expect(model.entries.map(entry => entry.value)).toEqual(['s2.1-pro-free', 's2.1-pro', 'drama-3', 's2-pro', 's1', ...unlisted]);
     expect(model.value).toBe(storedModel);
     expect(f.fields()).toEqual([true, true, true, true, true]);

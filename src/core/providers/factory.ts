@@ -44,8 +44,8 @@ function fishCache(fetchImpl: typeof fetch): FishVoiceCache {
 }
 
 /** Fish's model list for the pane's Model dropdown (issue #182), kept in the provider's session cache. */
-export function fishModelList(fetchImpl: typeof fetch): Promise<FishModelList> {
-  return loadFishModelList({ fetch: fetchImpl, cache: fishCache(fetchImpl) });
+export function fishModelList(fetchImpl: typeof fetch, force = false): Promise<FishModelList> {
+  return loadFishModelList({ fetch: fetchImpl, cache: fishCache(fetchImpl), force });
 }
 
 /** Non-secret counters for the Fish voice-list diagnostic. No account or voice identifier leaves the cache. */

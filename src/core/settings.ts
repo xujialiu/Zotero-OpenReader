@@ -61,7 +61,7 @@ export interface Settings {
    * every voice the key lists is offered.
    */
   speechify: { enabled: boolean; apiKey: string };
-  openrouter: { enabled: boolean; apiKey: string };
+  openrouter: { enabled: boolean; apiKey: string; model: string };
   /**
    * Fish Audio's cloud API (core/providers/fish.ts, issue #89): one key;
    * `model` is the model every request names (issue #182, which replaced
@@ -259,7 +259,7 @@ export const DEFAULTS: Settings = {
   compatible: { enabled: false, officialKey: false, baseURL: '', apiKey: '', model: '', voices: '', headers: '' },
   azure: { enabled: false, apiKey: '', region: 'eastasia', voice: 'zh-CN-XiaoxiaoNeural' },
   cloudflare: { enabled: false, accountId: '', apiToken: '' },
-  openrouter: { enabled: false, apiKey: '' },
+  openrouter: { enabled: false, apiKey: '', model: '' },
   speechify: { enabled: false, apiKey: '' },
   fish: { enabled: false, apiKey: '', model: DEFAULT_FISH_MODEL, voices: '', includeOfficial: true, includeOwn: false, includeManual: false },
   fishspeech: { enabled: false, baseURL: 'http://localhost:8080', headers: '' },
@@ -412,6 +412,7 @@ export function loadSettings(prefs: PrefsBackend): Settings {
     openrouter: {
       enabled: bool(prefs, 'openrouter.enabled', DEFAULTS.openrouter.enabled),
       apiKey: str(prefs, 'openrouter.apiKey', DEFAULTS.openrouter.apiKey),
+      model: str(prefs, 'openrouter.model', DEFAULTS.openrouter.model),
     },
     speechify: {
       enabled: bool(prefs, 'speechify.enabled', DEFAULTS.speechify.enabled),

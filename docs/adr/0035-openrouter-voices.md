@@ -34,7 +34,29 @@ Models that can read the supplied text under the project's
 [Provider admission rule](../PHILOSOPHY.md#rules).
 See the [OpenRouter speech guide](https://openrouter.ai/docs/guides/overview/multimodal/tts).
 
-Enable and Test connection validate the key and list the public catalog.
+The original Enable and Test connection checks validated the key and
+listed the public catalog together.
 Only synthesis uses the speech route. Select a supported format for the
 chosen voice, constrain routing when only some endpoints support the
 combination, and keep the Model's natural speaking rate.
+
+## Settings filter (2026-12-26)
+
+[Issue #412](https://github.com/xujialiu/Zotero-OpenReader/issues/412)
+adds an optional Model filter over the eligible public speech catalog.
+All models is the default. A specific Model limits availability for
+selection and synthesis. The scoped Model and voice ID remains the
+identity for favorites, the Global default voice and Document voices.
+A filter change cannot migrate those records or authorize a fallback.
+Retrieve pricing for the exact Model variant. An unknown price has its
+own label. Labels are localized separately from Model IDs.
+
+For Fish Audio, Xiaomi MiMo and OpenRouter, enabling a Provider with
+automatic discovery of usable speech Models validates the account key
+without generating speech. The Model remains editable while enabled.
+
+The explicit Test connection action follows the same rule as Enable.
+OpenRouter and Fish Audio can verify a key even when separate catalog
+discovery fails. Show the failure with a retry action beside the Model
+menu and retain the selected ID. MiMo uses its authenticated Model list
+for both operations. A timeout leaves a pending Enable uncommitted.

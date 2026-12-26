@@ -100,6 +100,8 @@
       <label data-l10n-id="ztts-field-model" class="ztts-field-label"/>
       <menulist id="ztts-fish-model"><menupopup/></menulist>
       <label class="ztts-help" value="?" data-l10n-id="ztts-help-fish-model" data-l10n-attrs="help"/>
+      <button id="ztts-fish-model-retry" data-l10n-id="ztts-models-retry" hidden="true"/>
+      <description id="ztts-fish-model-status" hidden="true"/>
     </hbox>
     <hbox align="center">
       <description class="ztts-field-label ztts-fish-voices-label" data-l10n-id="ztts-field-fish-voices">
@@ -224,6 +226,12 @@
       <label class="ztts-help" value="?" data-l10n-id="ztts-help-openrouter" data-l10n-attrs="help"/>
     </hbox>
     <hbox align="center">
+      <label data-l10n-id="ztts-field-model" class="ztts-field-label"/>
+      <menulist id="ztts-openrouter-model"><menupopup/></menulist>
+      <button id="ztts-openrouter-model-retry" data-l10n-id="ztts-models-retry" hidden="true"/>
+      <description id="ztts-openrouter-model-status" hidden="true"/>
+    </hbox>
+    <hbox align="center">
       <button id="ztts-enable-openrouter"/>
       <button id="ztts-test-openrouter" data-l10n-id="ztts-test-connection"/>
       <description id="ztts-test-result-openrouter"/>
@@ -275,8 +283,9 @@
     </hbox>
     <hbox align="center">
       <label data-l10n-id="ztts-field-model" class="ztts-field-label"/>
-      <html:input type="text" list="ztts-mimo-models" preference="extensions.zotero.zotero-tts.mimo.model"/>
-      <html:datalist id="ztts-mimo-models"/>
+      <menulist id="ztts-mimo-model"><menupopup/></menulist>
+      <button id="ztts-mimo-model-retry" data-l10n-id="ztts-models-retry" hidden="true"/>
+      <description id="ztts-mimo-model-status" hidden="true"/>
     </hbox>
     <hbox align="center">
       <label data-l10n-id="ztts-field-voices" class="ztts-field-label"/>

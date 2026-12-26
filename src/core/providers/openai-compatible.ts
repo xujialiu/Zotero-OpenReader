@@ -309,8 +309,15 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
       // Not every OpenAI-compatible server has a model list (Chatterbox-TTS-
       // Server answers 404); that is "no models published", not a failure —
       // the voice list and the synthesis probe still prove the connection.
-      if (response.status === 404 || response.status === 405) return [];
+      if (cfg.id !== 'mimo' && (response.status === 404 || response.status === 405)) return [];
       if (!response.ok) throw statusError(response.status, url);
+      if (cfg.id === 'mimo') {
+        const reply = await response.json();
+        if (!Array.isArray(reply?.data)) throw new SynthesisError('unknown', 'MiMo returned an invalid Model list');
+        // The plain TTS series accepts preset voices. Design and clone Models
+        // need additional input that a document and a preset voice cannot supply.
+        return parseModelList(reply).filter(id => /^mimo-v[0-9]+(?:\.[0-9]+)*-tts$/.test(id));
+      }
       try {
         return parseModelList(await response.json());
       } catch {

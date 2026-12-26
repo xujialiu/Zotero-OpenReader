@@ -63,7 +63,7 @@ describe('connection check deadlines', () => {
       const provider = createProvider(id, {
         ...DEFAULTS, fish: { ...DEFAULTS.fish, apiKey: 'fixture', includeOfficial: false }, speechify: { ...DEFAULTS.speechify, apiKey: 'fixture' },
       }, deps(async (_, init) => {
-        if (init?.method !== 'POST') return Response.json({ voices: [{ id: 'sam', locale: 'en-US' }] });
+        if (init?.method !== 'POST') return Response.json(id === 'fish' ? { items: [] } : { voices: [{ id: 'sam', locale: 'en-US' }] });
         posts++;
         await new Promise(resolve => setTimeout(resolve, 400));
         return new Response('', { status: 429, headers: { 'Retry-After': '5' } });

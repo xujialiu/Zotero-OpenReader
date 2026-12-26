@@ -17,14 +17,13 @@ Save every pref named above first and restore it at the end.
 1. **The entries.** Fish Audio off. Open the settings window: the Model
    dropdown `menulist#ztts-fish-model` lists, once Fish's own list has
    arrived (a keyless `GET https://api.fish.audio/compat/v1/models`, about
-   a second), `s2.1-pro-free — free`, `s2.1-pro — paid`, `drama-3 —
-   paid`, `s2-pro — paid`, then `s1 — paid` while Fish still lists it —
+   a second), `s2.1-pro-free (free)`, `s2.1-pro (paid)`, `drama-3 (paid)`, `s2-pro (paid)`, then `s1 (paid)` while Fish still lists it —
    free or paid, never a price (the owner, 2026-10-16: the user looks the
-   price up); in a zh-CN Zotero, `s2.1-pro-free（免费）`,
-   `s2.1-pro（付费）` and so on. The
-   selected entry is `fish.model`. A pick writes the pref; Enable then
-   locks the dropdown with the other fields, and a pick is impossible
-   until Disable.
+   price up); in a zh-CN Zotero, `s2.1-pro-free (免费)`,
+   `s2.1-pro (付费)` and so on. The
+   selected entry is `fish.model`. A pick writes the pref. Enable keeps the Model menu editable
+   while locking credentials. See the [Model menus case](provider-models.md)
+   for the current checks.
 
    For issue #230, verify the Model and source controls through the real
    settings pane, together with [voice sources item 10](fish-voice-sources.md).
@@ -51,7 +50,7 @@ Save every pref named above first and restore it at the end.
    one, and the answer is always false), and the debug store holds `[zotero-tts] Fish Audio reads with
    s2.1-pro: the free-model switch was off`. Repeat with `freeOnly`
    cleared (On, the default): `fish.model` stays unset and the dropdown
-   shows `s2.1-pro-free — free`.
+   shows `s2.1-pro-free (free)`.
 
 ### 1c.3
 
@@ -59,8 +58,8 @@ Save every pref named above first and restore it at the end.
    `fish.model` to `s9-not-a-model` by pref. The dropdown's last entry
    reads `s9-not-a-model`, with no price, and is selected. Put back
    `s2.1-pro-free`. (Until 2026-10-16 this item checked #181's refusal of
-   such a model before any request; that check was withdrawn. Do not run
-   Test connection on it: Fish would answer it as the paid `s2.1-pro`.)
+   such a model before any request; that check was withdrawn. Test connection now checks only the key. A preview can still incur
+   paid fallback charges.)
 
 ### 1c.4
 

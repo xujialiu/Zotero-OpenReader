@@ -19,6 +19,7 @@ pref('extensions.zotero.zotero-tts.cloudflare.accountId', '');
 pref('extensions.zotero.zotero-tts.cloudflare.apiToken', '');
 pref('extensions.zotero.zotero-tts.openrouter.enabled', false);
 pref('extensions.zotero.zotero-tts.openrouter.apiKey', '');
+pref('extensions.zotero.zotero-tts.openrouter.model', '');
 pref('extensions.zotero.zotero-tts.speechify.enabled', false);
 pref('extensions.zotero.zotero-tts.speechify.apiKey', '');
 pref('extensions.zotero.zotero-tts.fish.enabled', false);

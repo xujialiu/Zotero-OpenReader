@@ -25,3 +25,20 @@ page. Checking the key and loading these choices generates no speech.
 A preview or reading can incur the chosen Model's charges. Adjust speed
 in the Player. The plugin selects the audio format and uses the Model's
 normal delivery.
+
+## Limiting OpenRouter to one Model
+
+Settled for [issue #412](https://github.com/xujialiu/Zotero-OpenReader/issues/412).
+The Model menu in Settings fetches the current choices when the pane
+opens. **All models** keeps the per-document choices described above.
+Choosing one Model offers only its voices. A paper that remembers a
+different Model waits for a new voice pick before reading and keeps
+its saved choice in the meantime.
+
+Free Models appear first. Each Model name carries its cost in
+parentheses in the reader's language. When a price cannot be confirmed,
+the menu says so. The Model menu stays editable after Enable.
+
+Enable and Test connection only check the key. If OpenRouter verifies
+it while the Model list is unavailable, you can still enable the service.
+Your Model choice stays in place and you can retry the list separately.

@@ -4,6 +4,7 @@ import { readDefaultVoice, DEFAULT_VOICE_KEY } from '../core/document-voices';
 import type { FlatSettings } from '../core/settings-backup';
 import { initBracketRows } from './bracket-rows';
 import type { ProviderId, TTSProvider } from '../core/providers/types';
+import { openRouterModels } from '../core/providers/openrouter';
 import { LOCAL_ENGINES } from '../core/providers/local/registry';
 import { createProvider, fishModelList, type ProviderDeps } from '../core/providers/factory';
 import { audioSetup, createZoteroPrefs, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
@@ -85,7 +86,7 @@ export function rankModelsForSpeech(ids: string[]): string[] {
  */
 export async function testConnection(
   provider: TTSProvider,
-  options: { timeoutMs?: number; model?: string; synthesisVoice?: string; probeSynthesis?: boolean; newAbortController?: () => AbortController | null } = {},
+  options: { keyOnly?: boolean; timeoutMs?: number; model?: string; synthesisVoice?: string; probeSynthesis?: boolean; newAbortController?: () => AbortController | null } = {},
 ): Promise<ConnectionResult> {
   const timeoutMs = options.timeoutMs ?? TEST_CONNECTION_TIMEOUT_MS;
   const timeout = () => new SynthesisError('network', t('ztts-no-reply', { seconds: Math.round(timeoutMs / 1000) }));
@@ -102,11 +103,13 @@ export async function testConnection(
         if (provider.listModels) models = await provider.listModels(signal);
         else await provider.checkConnection?.(signal);
         if (signal?.aborted) throw timeout();
+        if (options.keyOnly) return { voices: [] };
         return { voices: await provider.listVoices({ signal, ...(provider.id === 'fish' && { refresh: true }) }) };
       })(),
       timeoutMs,
       timeout, abort,
     );
+    if (options.keyOnly) return { ok: true, models, message: t('ztts-key-valid') };
     let synthesisPart = '';
     // Probe with the configured voice, else the first voice the server just
     // listed — a fixed name like "alloy" is wrong on servers with their own
@@ -377,19 +380,6 @@ function confirmClose(win: any, message: string): boolean {
 }
 
 /**
- * The provider's connection check as the pane runs it, for Test connection
- * and for Enable alike (ui/provider-rows.ts): the provider built from the
- * prefs as they are, and testConnection with the probes each provider
- * gets — Azure, OpenAI, Cloudflare, Speechify and Fish Audio cost money and have quotas, so
- * theirs also proves the account can spend (Azure with its configured
- * voice, OpenAI-compatible servers, Cloudflare, Speechify and Fish Audio with the first voice they
- * list, since a fixed name would be wrong); the local engine has neither. The server's
- * models, when it lists them, become the Model field's suggestions.
- */
-/** The two sections that speak OpenAI's API (issue #113): a Model field with the server's list as suggestions, and a synthesis probe. */
-const isOpenAIApiSection = (id: SwitchId): id is 'mimo' | 'compatible' => id === 'mimo' || id === 'compatible';
-
-/**
  * The check without the pane: what the settings sync runs after it adopted
  * a provider's settings (core/settings-sync-transport.ts, issue #68) — the
  * same probes, bounded the same way, no document to write into.
@@ -407,14 +397,14 @@ export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps
     const provider = createProvider(id, settings, deps);
     outcome = await testConnection(provider, {
       newAbortController: deps.newAbortController,
-      model: isOpenAIApiSection(id) ? settings[id].model : undefined,
-      synthesisVoice: id === 'azure' ? settings.azure.voice : id === 'fish' ? 'mul/default' : undefined,
+      keyOnly: id === 'fish' || id === 'mimo' || id === 'openrouter',
+      model: id === 'compatible' ? settings.compatible.model : undefined,
+      synthesisVoice: id === 'azure' ? settings.azure.voice : undefined,
       // The System provider defines checkSynthesis only where it has no
       // word marks to probe (macOS): one real `say`, caught here not mid-sentence
       // Cloudflare's first listed voice is a MeloTTS one, the cheapest probe it has;
       // Speechify's two characters go through its queue, never beside a reading tab's request;
-      // Fish Audio's run on whichever model the free switch says, so a paid model with no credit fails here (issue #89)
-      probeSynthesis: isOpenAIApiSection(id) || id === 'system' || id === 'cloudflare' || id === 'speechify' || id === 'fish',
+      probeSynthesis: id === 'compatible' || id === 'system' || id === 'cloudflare' || id === 'speechify',
     });
   } catch (e) {
     outcome = { ok: false, message: t('ztts-connection-failed', { detail: String(e) }) };
@@ -428,7 +418,7 @@ async function checkProvider(doc: Document, prefs: PrefsBackend, id: SwitchId, d
   const outcome = await runConnectionCheck(prefs, id, deps);
   // A restore can outlive this window or replace the address while a
   // different probe is pending. Its result must not depend on a repaint.
-  if (!outcome.models || !doc.defaultView || doc.defaultView.closed || address() !== checked) return outcome;
+  if (id !== 'compatible' || !outcome.models || !doc.defaultView || doc.defaultView.closed || address() !== checked) return outcome;
   const suggestions = doc.getElementById(`ztts-${id}-models`);
   if (suggestions) {
     suggestions.replaceChildren(
@@ -712,7 +702,19 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     },
     onExternalSwitch: refreshExternalSwitch,
     check: (id) => checkProvider(doc, prefs, id, providerDeps()),
-    loadFishModels: () => fishModelList(providerDeps().fetch),
+    loadFishModels: force => fishModelList(providerDeps().fetch, force),
+    loadModels: async id => {
+      const deps = providerDeps();
+      if (id === 'openrouter') {
+        return (await openRouterModels(deps.fetch)).map(({ id, name, cost }) => ({
+          id, label: cost === 'unknown' ? t('ztts-model-unknown-price', { model: name })
+            : cost === 'free' ? t('ztts-fish-model-free', { model: name }) : t('ztts-fish-model-paid', { model: name }),
+        }));
+      }
+      const result = await runConnectionCheck(prefs, id, deps);
+      if (!result.ok || !result.models) throw new Error(result.message);
+      return result.models.map(id => ({ id, label: id }));
+    },
     onVoicesChanged: () => {
       void voiceBrowserRows.load();
       hooks.voicesChanged?.();

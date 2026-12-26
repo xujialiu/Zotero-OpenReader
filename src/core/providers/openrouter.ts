@@ -21,7 +21,7 @@ type SpeechOutput = {
 };
 type Endpoint = { provider_slug?: string; output_modalities?: SpeechOutput[] };
 type SpeechModel = Endpoint & { id: string; name?: string; endpoints?: Endpoint[] };
-type Choice = { info: VoiceInfo; model: string; voice: string | null; format: Format; only?: string[] };
+type Choice = { info: VoiceInfo; model: string; modelName: string; voice: string | null; format: Format; only?: string[] };
 type Catalog = Map<string, Choice>;
 
 // A provider instance is built per operation. Keep only public speech metadata
@@ -80,13 +80,53 @@ function catalogOf(models: SpeechModel[]): Catalog {
       const id = model.id + '#' + (voice ?? '');
       const info = { id, label: (model.name || model.id) + ' · ' + (voice ?? t('ztts-openrouter-default')),
         locale: voiceLocale(model.id, voice, model.output_modalities?.find(o => o.type === 'speech')?.languages) };
-      result.set(id, { info, model: model.id, voice, format, only });
+      result.set(id, { info, model: model.id, modelName: model.name || model.id, voice, format, only });
     }
   }
   return result;
 }
 
-export function createOpenRouterProvider(config: { apiKey: string }, deps: { fetch: typeof fetch }): TTSProvider {
+const timeout = () => new SynthesisError('network', 'OpenRouter request timed out');
+
+async function publicData(fetch: typeof globalThis.fetch, path: string, signal?: AbortSignal) {
+  const read = async () => {
+    const response = await fetch(BASE + path, { headers: {}, redirect: 'error', signal });
+    if (!response.ok) throw new SynthesisError('network', 'OpenRouter returned HTTP ' + response.status);
+    const data: unknown = (await response.json())?.data;
+    if (!Array.isArray(data)) throw new SynthesisError('unknown', 'OpenRouter returned an invalid Model list');
+    return data;
+  };
+  return withTimeout(read(), 15000, timeout);
+}
+
+async function loadCatalog(fetch: typeof globalThis.fetch, signal?: AbortSignal): Promise<Catalog> {
+  const catalog = catalogOf(await publicData(fetch, '/audio/speech/models', signal));
+  if (!catalog.size) throw new SynthesisError('unknown', 'OpenRouter returned no selectable speech voices');
+  if (!signal?.aborted) catalogs.set(fetch, catalog);
+  return catalog;
+}
+
+type Cost = 'free' | 'paid' | 'unknown';
+function modelCost(pricing?: Record<string, unknown>): Cost {
+  if (!pricing || pricing.prompt == null || pricing.completion == null) return 'unknown';
+  const rates = Object.entries(pricing).filter(([key]) => key !== 'discount').map(([, value]) =>
+    typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN);
+  if (rates.some(rate => !Number.isFinite(rate) || rate < 0)) return 'unknown';
+  return rates.every(rate => rate === 0) ? 'free' : 'paid';
+}
+
+export async function openRouterModels(fetch: typeof globalThis.fetch) {
+  const [catalog, prices] = await Promise.all([loadCatalog(fetch),
+    publicData(fetch, '/models?output_modalities=speech').catch(() => [])]);
+  const costs = new Map<string, Cost>(prices.map(item => [item?.id, modelCost(item?.pricing)]));
+  const names = new Map<string, string>();
+  for (const choice of catalog.values()) names.set(choice.model, choice.modelName);
+  return Array.from(names, ([id, name]) => ({
+    id, name: name.replace(/ +\(free\)$/i, ''), cost: costs.get(id) ?? 'unknown',
+  })).sort((a, b) => Number(b.cost === 'free') - Number(a.cost === 'free') || a.name.localeCompare(b.name));
+}
+
+export function createOpenRouterProvider(config: { apiKey: string; model?: string }, deps: { fetch: typeof fetch }): TTSProvider {
   function key(): string {
     const value = config.apiKey.trim();
     if (!value) throw new SynthesisError('no-key', 'OpenRouter API key is required');
@@ -106,15 +146,6 @@ export function createOpenRouterProvider(config: { apiKey: string }, deps: { fet
     throw new SynthesisError(kind, 'OpenRouter returned HTTP ' + status);
   }
 
-  async function load(signal?: AbortSignal): Promise<Catalog> {
-    const response = await request('/audio/speech/models', { signal, headers: {} });
-    const data = (await response.json())?.data;
-    const catalog = Array.isArray(data) ? catalogOf(data) : new Map<string, Choice>();
-    if (!catalog.size) throw new SynthesisError('unknown', 'OpenRouter returned no selectable speech voices');
-    if (!signal?.aborted) catalogs.set(deps.fetch, catalog);
-    return catalog;
-  }
-  const timeout = () => new SynthesisError('network', 'OpenRouter request timed out');
   return {
     id: 'openrouter', capabilities: { wordTimestamps: false },
     async checkConnection(signal) {
@@ -124,14 +155,14 @@ export function createOpenRouterProvider(config: { apiKey: string }, deps: { fet
     },
     async listVoices(options = {}) {
       key();
-      const catalog = await withTimeout(load(options.signal), 15000, timeout);
-      return Array.from(catalog.values(), v => v.info);
+      const catalog = await loadCatalog(deps.fetch, options.signal);
+      return Array.from(catalog.values()).filter(v => !config.model || v.model === config.model).map(v => v.info);
     },
     async synthesize(text, { voice, signal }) {
       const headers = { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' };
-      const catalog = catalogs.get(deps.fetch) ?? await withTimeout(load(signal), 15000, timeout);
+      const catalog = catalogs.get(deps.fetch) ?? await loadCatalog(deps.fetch, signal);
       const selected = catalog.get(voice);
-      if (!selected) throw new SynthesisError('unknown', 'OpenRouter no longer lists the selected voice');
+      if (!selected || (config.model && config.model !== selected.model)) throw new SynthesisError('unknown', 'OpenRouter no longer lists the selected voice');
       if (signal?.aborted) throw new SynthesisError('network', 'OpenRouter request cancelled');
       const body = { model: selected.model, input: text, response_format: selected.format,
         ...(selected.voice !== null && { voice: selected.voice }), ...(selected.only && { provider: { only: selected.only } }) };

@@ -124,7 +124,7 @@ function setup(
     prefs,
     check,
     onVoicesChanged,
-    loadFishModels: async () => ({ ok: false, reason: 'Not needed' }),
+    loadModels: async () => [], loadFishModels: async () => ({ ok: false, reason: 'Not needed' }),
     onChecked,
     onExternalSwitch,
     ...(options.observe ? { watch: prefs.watch } : {}),
@@ -680,7 +680,7 @@ describe('initProviderRows', () => {
 
   it('tolerates a pane without the sections', () => {
     const doc = { getElementById: () => null };
-    const deps = { prefs: fakePrefs(), check: vi.fn(async () => CONNECTED), loadFishModels: async () => ({ ok: false as const, reason: 'Not needed' }), onVoicesChanged: vi.fn(), readingTabs: () => [], warn: vi.fn() };
+    const deps = { prefs: fakePrefs(), check: vi.fn(async () => CONNECTED), loadModels: async () => [], loadFishModels: async () => ({ ok: false as const, reason: 'Not needed' }), onVoicesChanged: vi.fn(), readingTabs: () => [], warn: vi.fn() };
     expect(() => initProviderRows(doc, deps).refresh()).not.toThrow();
   });
 });

@@ -144,7 +144,9 @@ while their switches are on, sorted by name.
   under 3 minutes.
 - **Enable** keeps a tier off while its time is 0: add more time first.
 - **Test connection** probes without switching anything on.
-- While a provider is on its fields are locked — **Disable** to edit them.
+- **Fish Audio, Xiaomi MiMo and OpenRouter** let you change Model while
+  enabled. Enable and Test connection verify the key without generating
+  speech. Disable the Provider to edit its credentials.
 - **Keys, gateway headers and the WebDAV password** are covered by dots.
   The eye beside a field uncovers it, so the value can be read, selected
   and copied; a provider that is on keeps its own covered.
@@ -155,10 +157,14 @@ while their switches are on, sorted by name.
 <summary><b>OpenRouter</b></summary>
 
 Enter your API key in **Settings → OpenReader → OpenRouter** and click
-**Enable**. Enable and Test connection check the key and list voices
-without generating speech. Previewing a voice or reading text can incur
-the selected Model's charges.
+**Enable**. The Model menu loads the public speech catalog and lists free
+choices first. Each Model shows its cost status. Use **Retry** if the list
+fails to load. A verified key can still enable OpenRouter. Previewing a
+voice or reading text can incur the selected Model's charges.
 
+Choose **All models** to use different Models across documents, or choose
+one Model to limit the voices offered. A document that used another
+Model keeps its saved choice and waits for you to pick an available voice.
 In the Player, choose **OpenRouter**, a language, and then a voice.
 Expand a Model or search by Model or voice name. **Pricing** opens the
 Model's page. Each document remembers its Model and voice. Playback speed
@@ -187,8 +193,9 @@ uses the Player's speed control.
 - **Restoring a backup** with both setups uses the same priority as
   upgrading. Update all computers to sync the affected settings and
   voices again. Local servers stay on each computer.
-- **Xiaomi MiMo** has its own section with a fixed address. Enter your
-  **API key** and **Model** there.
+- **Xiaomi MiMo** lists Models for preset voices after you enter the API
+  key. Select one from the Model menu. If MiMo times out while checking
+  the key, retry the check before enabling.
 - **Voices** in either section accepts a comma-separated list of voice
   IDs. Leave it empty for the server's voices. Both sections highlight
   by sentence. For word highlighting with Kokoro, use **Kokoro-FastAPI**.

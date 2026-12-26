@@ -6,7 +6,8 @@ import { switchLabel } from '../read-aloud/voice-catalog';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
 import { isSecretField, setSecretLocked } from './secret-rows';
 import { initFishVoiceSources } from './fish-voice-sources';
-import { initFishModelRows } from './fish-model-rows';
+import { initModelMenu, type ModelSection, type ModelOption } from './model-menu';
+import { fishModelOptions } from './fish-model-rows';
 
 /**
  * Provider settings own the enabled/checking lock and the nested Fish
@@ -18,10 +19,8 @@ import { initFishModelRows } from './fish-model-rows';
  * lock): one button, "Enable" or "Disable".
  * Enable is a commit point — the provider's connection check (the very one
  * Test connection runs, prefs-pane.ts checkProvider) has to pass before
- * the pref goes on, and while it is on the section's fields are locked. So
- * an enabled provider always carries settings that were checked as they
- * are, and the voice browser lists again on the switch alone: no watching
- * of a dozen prefs, no debounce. The outcome is written where Test
+ * the pref goes on. Credentials stay locked while enabled. The three
+ * Providers with automatic Model menus can change Model after the check. The outcome is written where Test
  * connection writes its own; a failed check leaves the provider off, with
  * the message.
  *
@@ -44,6 +43,7 @@ import { initFishModelRows } from './fish-model-rows';
 export interface CheckOutcome {
   ok: boolean;
   message: string;
+  models?: string[];
 }
 
 export interface ProviderRowsDeps extends ReadingGuardDeps {
@@ -60,7 +60,8 @@ export interface ProviderRowsDeps extends ReadingGuardDeps {
    */
   onSwitched?(id: SwitchId, on: boolean): void;
   /** The existing bounded, cached Fish Model list; reading it requests no synthesis. */
-  loadFishModels(): Promise<FishModelList>;
+  loadFishModels(force?: boolean): Promise<FishModelList>;
+  loadModels(id: 'mimo' | 'openrouter'): Promise<ModelOption[]>;
   /** Pref names are relative to extensions.zotero, as in Zotero.Prefs.registerObserver. */
   watch?(name: string, changed: () => void): () => void;
   /** A switch changed outside these rows: refresh the pane's catalog and account information. */
@@ -160,6 +161,7 @@ export function initProviderRows(
     // The generic field lock and Fish's Manual voices restriction are one
     // paint, including checks and external switch/account changes.
     if (id === 'fish') fishVoiceSources.refresh();
+    if (id === 'fish' || id === 'mimo' || id === 'openrouter') modelMenus[id].paint();
     if (id === 'compatible') {
       const address = doc.getElementById('ztts-compatible-address');
       const bound = deps.prefs.get(PREF_PREFIX + 'compatible.officialKey') === true && !!deps.prefs.get(PREF_PREFIX + 'compatible.apiKey');
@@ -192,7 +194,13 @@ export function initProviderRows(
     return job.result.then(outcome => (): CheckedOutcome | null => {
       if (busy.get(id) !== job) return null;
       busy.delete(id);
-      return current() ? outcome : { ok: false, stale: true, message: t('ztts-provider-settings-changed') };
+      if (current()) {
+        if (!disposed && id === 'mimo' && outcome.ok && outcome.models) {
+          modelMenus.mimo.listed(outcome.models.map(id => ({ id, label: id })));
+        }
+        return outcome;
+      }
+      return { ok: false, stale: true, message: t('ztts-provider-settings-changed') };
     });
   }
 
@@ -245,13 +253,27 @@ export function initProviderRows(
     locked: () => locked('fish'),
     watch: deps.watch,
   });
-  const fishModelRows = initFishModelRows(doc, {
-    prefs: deps.prefs,
-    t,
-    loadList: deps.loadFishModels,
-    locked: () => locked('fish'),
-    watch: deps.watch,
-  });
+  const allModels = { id: '', label: t('ztts-all-models') };
+  function setupMenu(id: ModelSection) {
+    return initModelMenu(doc, id, {
+      prefs: deps.prefs,
+      initial: id === 'fish' ? fishModelOptions('', null, t) : id === 'openrouter' ? [allModels] : [],
+      checking: () => disposed || busy.has(id),
+      refuse: changes => refuseWhileReading(deps, changes),
+      changed: () => { if (enabled(id)) deps.onExternalSwitch?.(id); },
+      watch: deps.watch,
+      load: async force => {
+        if (id === 'fish') {
+          const list = await deps.loadFishModels(force);
+          if (!list.ok) throw new Error(list.reason);
+          return fishModelOptions('', list, t);
+        }
+        const options = await deps.loadModels(id);
+        return id === 'openrouter' ? [allModels, ...options] : options;
+      },
+    });
+  }
+  const modelMenus = { fish: setupMenu('fish'), mimo: setupMenu('mimo'), openrouter: setupMenu('openrouter') };
 
   const keyWatch = deps.watch?.('zotero-tts.compatible.apiKey', () => {
     if (!deps.prefs.get(PREF_PREFIX + 'compatible.apiKey') && deps.prefs.get(PREF_PREFIX + 'compatible.officialKey') === true) {
@@ -281,16 +303,11 @@ export function initProviderRows(
     paint(id);
   }
 
-  // The known Model entries are already painted; its bounded list only
-  // adds entries and preserves the section's lock when it arrives.
-  void fishModelRows.load();
-
   /** Refresh the whole group after a restore or account change without releasing a checking section. */
   function refresh(): void {
     if (disposed) return;
     for (const id of SWITCH_IDS) if (!busy.has(id)) paint(id);
     fishVoiceSources.refresh();
-    fishModelRows.refresh();
   }
 
   /**
@@ -347,7 +364,7 @@ export function initProviderRows(
     disposed = true;
     for (const stop of stops.splice(0)) stop();
     fishVoiceSources.dispose();
-    fishModelRows.dispose();
+    for (const menu of Object.values(modelMenus)) menu.dispose();
   }
 
   return { refresh, verifyEnabled, dispose };

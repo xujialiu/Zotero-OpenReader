@@ -966,3 +966,4 @@ then) and is in the git history before that day.
 ### [2026-12-26](NOTES_2026-12-26.md)
 
 - OpenRouter publishes voices and formats by endpoint (issue #411)
+- Provider key checks and speech Model prices (issue #412)

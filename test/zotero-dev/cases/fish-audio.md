@@ -21,7 +21,7 @@ Items 1a.1–1a.9 and 1a.14 of the checklist, under their original numbers.
    `Fish Audio (fish.audio)`, the host a `label[is="zotero-text-link"]`
    with `href` `https://fish.audio`; a password input on
    `fish.apiKey`, the `Model` dropdown `menulist#ztts-fish-model` on
-   `fish.model` showing `s2.1-pro-free — free` by default (issue #182; it
+   `fish.model` showing `s2.1-pro-free (free)` by default (issue #182; it
    replaced the checkbox `Use only the free model` on `fish.freeOnly`; its
    entries are [1c](fish-model.md)), a text input `ztts-fish-model-ids` on
    `fish.voices` whose placeholder is `IDs from Fish Audio`, three `?`
@@ -40,15 +40,10 @@ Items 1a.1–1a.9 and 1a.14 of the checklist, under their original numbers.
 
 ### 1a.2
 
-2. **Test connection with nothing pasted.** Key set, `model`
-   `s2.1-pro-free`,
-   `voices` empty, provider off. Click `ztts-test-fish`: `Testing…` within
-   2 ms, then `Connected. N voices available. Synthesis works.` The
-   count includes enabled official, own, and manual sources; Default is
-   included only with Your voices (#147). With all three on,
-   verify more than one with an ordinary working account. The earlier
-   #89 pass (2026-09-10) returned only Default. No `[zotero-tts]` line:
-   the pane's probe logs nothing.
+2. **Test connection with a valid key.** Fish off. Click Test connection.
+   Expect `API key verified.` and the switch still off. The check does
+   not synthesize. Automatic Model discovery is covered in the
+   [Model menus case](provider-models.md).
 
 ### 1a.3
 
@@ -67,13 +62,10 @@ Items 1a.1–1a.9 and 1a.14 of the checklist, under their original numbers.
 
 ### 1a.4
 
-4. **The paid model with no credit.** Choose `s2.1-pro — paid` in the
-   Model dropdown (the pick writes `fish.model`). Test connection →
-   `Connected, but synthesis failed: Fish Audio s2.1-pro: Fish Audio
-   refused the request (402) — Insufficient API credit. API credit is
-   managed independently from platform credit…` — the model named in it
-   (`s2.1-pro`, not `-free`) is what proves the choice reached the
-   request. Choose `s2.1-pro-free` again before going on.
+4. **The paid Model with no credit.** Choose a paid Model. With a valid
+   key and zero balance, Test connection still verifies the key. A paid
+   preview can report insufficient credit. Use the provider tests for
+   this billing response without incurring charges. Restore the Model.
 
 ### 1a.5
 
@@ -142,7 +134,7 @@ Items 1a.1–1a.9 and 1a.14 of the checklist, under their original numbers.
      without custom voices. Re-enable Your voices after disabling it:
      Default returns even when source lists are cached.
    - With all sources off, use Test connection once: the pane reports
-     zero voices and successful synthesis. Enabling remains possible;
+     a verified key. Enabling remains possible;
      Default must not reappear in the browser or the diagnostic.
    - Save Default as a fixture's document voice, close its player, and
      disable Your voices while leaving official voices available. Reopen

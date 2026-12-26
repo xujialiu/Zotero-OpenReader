@@ -260,18 +260,18 @@ describe('Fish source restrictions across pane refreshes (#216)', () => {
     expect(p.prefs.get(PREF_PREFIX + 'fish.includeManual')).toBe(true);
     expect(ids.disabled).toBe(false);
     p.prefs.set(PREF_PREFIX + 'fish.enabled', true);
-    expect([model.disabled, manual.disabled, ids.disabled]).toEqual([true, true, true]);
+    expect([model.disabled, manual.disabled, ids.disabled]).toEqual([false, true, true]);
     model.value = 'drama-3';
     await model.fire();
-    expect(p.prefs.get(FISH_MODEL_PREF)).toBe('s2-pro');
-    expect(model.value).toBe('s2-pro');
+    expect(p.prefs.get(FISH_MODEL_PREF)).toBe('drama-3');
+    expect(model.value).toBe('drama-3');
     p.prefs.set(PREF_PREFIX + 'fish.enabled', false);
     p.prefs.set(PREF_PREFIX + 'fish.includeManual', false);
     p.accountChanged();
     expect([model.disabled, manual.disabled, ids.disabled]).toEqual([false, false, true]);
     await p.win.fire('unload');
     p.prefs.set(FISH_MODEL_PREF, 'drama-3');
-    expect(model.value).toBe('s2-pro');
+    expect(model.value).toBe('drama-3');
     expect(p.observers.size).toBe(0);
   });
 
@@ -322,4 +322,51 @@ it('finishes a connection check without reaching into a closed pane for Model su
   p.finish();
   await pending;
   expect(get).not.toHaveBeenCalledWith('ztts-compatible-models');
+});
+
+it('retries a failed public Model list with a valid enabled OpenRouter key and retains the selection', async () => {
+  const { initModelMenu } = await import('../../src/ui/model-menu');
+  const menu = new Element(), status = new Element(), retry = new Element();
+  const items = new Map([['ztts-openrouter-model', menu], ['ztts-openrouter-model-status', status], ['ztts-openrouter-model-retry', retry]]);
+  const values = new Map<string, string | boolean>([[PREF_PREFIX + 'openrouter.model', 'fish-audio/s3-pro:free'], [PREF_PREFIX + 'openrouter.enabled', true]]);
+  const load = vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce([
+    {id:'', label:'All models'}, {id:'fish-audio/s3-pro:free', label:'S3 Pro (free)'}, {id:'fish-audio/s3-pro', label:'S3 Pro (paid)'},
+  ]);
+  const refuse = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+  const picker = initModelMenu({getElementById: id => items.get(id)}, 'openrouter', {
+    prefs: { get:key => values.get(key), set:(key,value) => values.set(key, String(value)) },
+    initial:[{id:'', label:'All models'}], load, refuse, changed: vi.fn(), checking: () => false,
+  });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(menu.value).toBe('fish-audio/s3-pro:free');
+  expect(retry.hidden).toBe(false);
+  await retry.fire();
+  expect(load).toHaveBeenLastCalledWith(true);
+  expect(retry.hidden).toBe(true);
+  expect(menu.entries[1].label).toBe('S3 Pro (free)');
+  menu.value = 'fish-audio/s3-pro';
+  await menu.fire();
+  expect(menu.value).toBe('fish-audio/s3-pro:free');
+  menu.value = '';
+  await menu.fire();
+  expect(values.get(PREF_PREFIX + 'openrouter.model')).toBe('');
+  picker.dispose();
+});
+
+it('ignores an older MiMo listing after an authenticated check publishes the current choices', async () => {
+  const { initModelMenu } = await import('../../src/ui/model-menu');
+  const menu = new Element();
+  const first = deferred();
+  const entries = [{ id: 'mimo-v2.5-tts', label: 'mimo-v2.5-tts' }];
+  const picker = initModelMenu({ getElementById: id => id === 'ztts-mimo-model' ? menu : null }, 'mimo', {
+    prefs: { get: key => key.endsWith('apiKey') ? 'test' : entries[0].id, set: vi.fn() },
+    initial: [], load: async () => { await first.promise; return []; },
+    checking: () => false, refuse: async () => false, changed: vi.fn(),
+  });
+  picker.listed(entries);
+  first.resolve();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect(menu.disabled).toBe(false);
+  expect(menu.entries).toEqual([{ value: entries[0].id, label: entries[0].label }]);
+  picker.dispose();
 });

@@ -25,7 +25,7 @@ function fixture(models = data, key = 'test') {
       default: throw Error('unexpected URL');
     }
   });
-  const provider = () => createProvider('openrouter', { ...DEFAULTS, openrouter: { enabled: true, apiKey: key } },
+  const provider = () => createProvider('openrouter', { ...DEFAULTS, openrouter: { ...DEFAULTS.openrouter, enabled: true, apiKey: key } },
     { fetch, getWebSocket: () => WebSocket, newRequestId: () => '' });
   return { fetch, provider };
 }

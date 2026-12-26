@@ -205,6 +205,14 @@ describe('the strings TypeScript writes (issue #43)', () => {
   const en = renderer('en-US');
   const zh = renderer('zh-CN');
 
+  it('puts a localized cost in parentheses after the Fish Model ID (#412)', () => {
+    const model = 's3-pro-free';
+    expect(en('ztts-fish-model-free', { model })).toBe('s3-pro-free (free)');
+    expect(zh('ztts-fish-model-free', { model })).toBe('s3-pro-free (免费)');
+    expect(en('ztts-fish-model-paid', { model: 's3-pro' })).toBe('s3-pro (paid)');
+    expect(zh('ztts-fish-model-paid', { model: 's3-pro' })).toBe('s3-pro (付费)');
+  });
+
   it('names Position export and import in both picker titles (#405)', () => {
     for (const [key, english, chinese] of [
       ['ztts-picker-export-positions', 'Export reading positions', '导出朗读位置'],

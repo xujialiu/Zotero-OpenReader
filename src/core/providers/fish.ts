@@ -105,6 +105,7 @@ export class FishVoiceCache {
   /** Fish's model list, for the Model dropdown (issue #182): keyless, so one for every account; never counted in the stats, which are the voices'. */
   readonly models: { value?: FishModelList; expires: number; inFlight?: Promise<FishModelList> } = { expires: 0 };
   readonly official = new Map<string, CacheSlot<FishListSnapshot>>();
+  readonly refreshOnNextList = new Set<string>();
   readonly own = new Map<string, CacheSlot<FishListSnapshot>>();
   readonly pasted = new Map<string, Map<string, VoiceInfo>>();
   readonly pastedInFlight = new Map<string, Map<string, Promise<VoiceInfo>>>();
@@ -192,10 +193,10 @@ export function parseFishModelList(json: unknown): Map<string, { free: boolean }
  * the provider's session cache; a failed read stands
  * FISH_MODEL_LIST_RETRY_MS. Never throws: a failure is the list's reason.
  */
-export async function loadFishModelList(deps: { fetch: typeof fetch; cache: FishVoiceCache; now?: () => number; timeoutMs?: number }): Promise<FishModelList> {
+export async function loadFishModelList(deps: { fetch: typeof fetch; cache: FishVoiceCache; now?: () => number; timeoutMs?: number; force?: boolean }): Promise<FishModelList> {
   const now = deps.now ?? Date.now;
   const slot = deps.cache.models;
-  if (slot.value && now() < slot.expires) return slot.value;
+  if (!deps.force && slot.value && now() < slot.expires) return slot.value;
   if (slot.inFlight) return slot.inFlight;
   const timeoutMs = deps.timeoutMs ?? FISH_MODEL_LIST_TIMEOUT_MS;
   const read = async (): Promise<FishModelList> => {
@@ -880,7 +881,8 @@ export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider
       const signal = options?.signal;
       if (signal?.aborted) throw abortedError('Fish Audio voice list');
       const account = apiKey();
-      const refresh = options?.refresh === true;
+      const requested = cache.refreshOnNextList.delete(account);
+      const refresh = requested || options?.refresh === true;
       const deadline = Date.now() + listTimeoutMs;
       const includeOfficial = cfg.includeOfficial !== false;
       const includeOwn = cfg.includeOwn !== false;
@@ -971,6 +973,9 @@ export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider
       const what = 'Fish Audio key check';
       const response = await request('/model?self=true&page_size=1', { headers: headers(), signal }, what);
       if (!response.ok) throw refusal(response, await response.text().catch(() => ''), what);
+      const reply = await response.json();
+      if (!Array.isArray(reply?.items)) throw new SynthesisError('unknown', 'Fish Audio returned an invalid account reply');
+      cache.refreshOnNextList.add(apiKey());
     },
     /** Two letters on the voice, discarded: proves the model answers — and, on a paid one, that the credit is there. */
     async checkSynthesis(voice: string, signal?: AbortSignal): Promise<void> {

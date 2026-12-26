@@ -28,8 +28,8 @@ The block's **Model** dropdown chooses the model every Fish Audio voice
 reads with. It starts on the free one, and each entry says whether it is
 free; what a paid one costs is on Fish Audio's
 [pricing page](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits).
-To change it, click **Disable**, choose, then **Enable**, which tries the
-new model.
+Choose a Model while Fish Audio is enabled. Enable and Test connection
+validate the key. To hear the selected Model, preview a voice.
 
 - **s2.1-pro-free** — free, and it needs no balance on the account. Its
   terms, in Fish Audio's words: no cap on the amount of text, no
@@ -47,8 +47,8 @@ new model.
 The paid models are billed to your **API credit**, the **Balance** under
 **Developer → API Billing**, filled with **Top Up**. It is separate from
 the website's own plan and credits under **Creative → Billing**. With no
-API credit, **Test connection** says *Insufficient API credit* and
-nothing plays until you top up or choose the free model again.
+API credit, previewing or reading with a paid Model can report
+*Insufficient API credit*. Top up or choose a free Model to read.
 
 **When a model stops.** Fish Audio answers a model it no longer offers
 with the paid S2.1 Pro, billed to your API credit, and says nothing; the
@@ -102,8 +102,7 @@ start off. The three source switches work independently.
   with a warning; changing the API key does not reuse another account's
   list.
 
-**Test connection** counts the listed voices and checks that the model
-can speak. A manually entered voice whose page has gone is listed as
+A manually entered voice whose page has gone is listed as
 *(not found)* until you remove its ID.
 
 ## Good to know
