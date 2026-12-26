@@ -95,7 +95,7 @@ export function createPdfFootnotes(options: Options) {
       for (const i of segmentsByPage.get(page) ?? []) {
         const seg = collection.segments[i], block = blockFor(content, seg);
         const start = seg.position?.start;
-        if (!block || !['paragraph', 'caption'].includes(block.type) || block.flowClass !== 'auxiliary' || block.prevPart || block.nextPart
+        if (!block || !['paragraph', 'caption'].includes(block.type) || block.flowClass !== 'auxiliary' || block.previousPart || block.nextPart
           || block.anchor?.pageRects?.length !== 1 || block.anchor.pageRects[0][0] !== page
           || !start || start[start.length - 2] !== 0 || start[start.length - 1] !== 0) continue;
         const label = block.content?.[0];

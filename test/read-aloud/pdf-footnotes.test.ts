@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EngineSession } from '../../src/core/engine/session';
-import { FakeAudio, VirtualClock, voice } from '../core/engine/harness';
+import { FakeAudio, FakeFetch, VirtualClock, voice } from '../core/engine/harness';
 import { divideLongSegments } from '../../src/read-aloud/long-segments';
 import { createRemoteInterface } from '../../src/read-aloud/remote-interface';
 import { createPdfFootnotes } from '../../src/read-aloud/pdf-footnotes';
@@ -54,7 +54,7 @@ function fixture(options: { tagged?: boolean; broken?: boolean; wrapped?: boolea
   const create = (markers: boolean, notes: boolean) => createPdfFootnotes({ pdf: doc, collection, mapper, content,
     choices: { markers, notes }, clone: v => v,
     waive: <T>(value: T): T => (pagesBehindWrappers.get(value as object) as T | undefined) ?? value, changed, alive: () => true, schedule: fn => tasks.push(fn), error: e => { throw e; } });
-  return { segments, create, load, changed, tasks };
+  return { segments, content, create, load, changed, tasks };
 }
 
 describe('PDF footnote evidence', () => {
@@ -101,6 +101,38 @@ describe('PDF footnote evidence', () => {
     await checks.prepare(0);
     await checks.prepare(1);
     expect(checks.omitted(1)).toBe(false);
+  });
+
+  it.each([
+    { part: 'previous', targetFirst: false, tagged: false, notes: true, omit: false },
+    { part: 'previous', targetFirst: true, tagged: false, notes: true, omit: false },
+    { part: 'next', targetFirst: true, tagged: false, notes: true, omit: false },
+    { part: 'standalone', targetFirst: false, tagged: false, notes: true, omit: true },
+    { part: 'previous', targetFirst: true, tagged: true, notes: true, omit: true },
+    { part: 'standalone', targetFirst: true, tagged: false, notes: false, omit: false },
+  ])('checks a $part part with target first $targetFirst, tagged $tagged, notes $notes (#422)', async test => {
+    const f = fixture({ tagged: test.tagged });
+    if (test.part !== 'standalone') {
+      const from = test.part === 'previous' ? 0 : 1;
+      Object.assign(f.content[from], { nextPart: [from + 1] });
+      Object.assign(f.content[from + 1], { previousPart: [from] });
+    }
+    const checks = f.create(true, test.notes);
+    for (const index of test.targetFirst ? [1, 0] : [0, 1]) await checks.prepare(index);
+    expect(checks.inspect()).toMatchObject({ checked: 2, failed: 0 });
+    expect(checks.omitted(1)).toBe(test.omit);
+    expect(prepareSegmentSpeech(f.segments[0], [], {}).text).toBe('4');
+    expect(prepareSegmentSpeech(f.segments[1], [], {}).text).toBe(test.omit ? '' : '4N');
+
+    const clock = new VirtualClock(), audio = new FakeAudio(clock), provider = new FakeFetch();
+    const session = new EngineSession({ clock, audio, fetch: provider.fetch, emit() {},
+      pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }) });
+    session.notePages = checks;
+    session.bind({ voice: voice(), segments: f.segments, backwardStopIndex: 1, forwardStopIndex: null });
+    session.setPaused(false);
+    await clock.advance(0);
+    expect(session.currentSegment).toBe(f.segments[test.omit ? 2 : 1]);
+    expect(provider.texts()[0]).toBe(test.omit ? 'A' : '4N');
   });
 });
 
