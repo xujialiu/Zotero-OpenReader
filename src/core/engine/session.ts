@@ -1146,6 +1146,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.currentIndex = null;
     this.resumePoint = null;
     this.halted = true;
+    // A switch picked during the last sentence now prepares the replay
+    // landing. Keep its clips and defer selection until Play (#481).
+    this.handoff?.moved();
     this.deps.emit('Complete', null);
   }
 

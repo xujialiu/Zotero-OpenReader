@@ -12,7 +12,7 @@ const NOVA = 'compatible::nova';
  * excerpt), the real Engine and the real voice pick. `failAlloy` makes
  * ALLOY's audio for that text fail; NOVA always answers.
  */
-async function setup(texts: string[], failAlloy?: string) {
+async function setup(texts: string[], failAlloy?: string, start = 0) {
   const clock = new VirtualClock();
   FakeAudioContext.made = [];
   const window = readerWindow(clock);
@@ -20,7 +20,9 @@ async function setup(texts: string[], failAlloy?: string) {
   const remote = {
     getVoices: async () => ({ voices: voicesResponse([ALLOY, NOVA]) }),
   };
+  const selected = vi.fn();
   const manager = new ReadAloudManager({
+    onSetVoice: selected,
     remoteInterface: remote,
     onStateChange: () => {},
     onRequestSegments: () => {},
@@ -55,10 +57,53 @@ async function setup(texts: string[], failAlloy?: string) {
   const pick = createVoicePick({ engine, notice: (_reader, kind) => notices.push(kind), error: (e) => errors.push(e) });
   const segments = texts.map((text, i) => ({ text, anchor: i === 0 ? 'paragraphStart' : null }));
   manager.activate();
-  manager.setSegments(segments, 0, null);
+  manager.setSegments(segments, start, null);
   pick.attach(reader);
-  return { clock, manager, notices, errors, source, session: () => engine.session(reader)! };
+  return { clock, manager, notices, errors, source, selected, session: () => engine.session(reader)! };
 }
+
+it.each([
+  { start: 0, when: 'before' }, { start: 1, when: 'before' }, { start: 3, when: 'before' },
+  { start: 0, when: 'after' }, { start: 1, when: 'held' }, { start: 1, when: 'stop' },
+])('prepares the replay start at $start when the pick meets completion ($when, #481)', async ({ start, when }) => {
+  const texts = ['First line.', 'Second line.', 'Third line.', 'Final line.'];
+  const t = await setup(texts, undefined, start);
+  const end = texts.slice(start).reduce((sum, text) => sum + text.length * 50, 0);
+  const original = t.source.getAudio.getMockImplementation()!;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  t.source.getAudio.mockImplementation(async (segment, voice, options) => {
+    if (voice.id === NOVA && segment.text === texts[3] && (when === 'held' || when === 'stop')) await wait;
+    return original(segment, voice, options);
+  });
+  await t.clock.advance(end + (when === 'after' ? 20 : -300));
+  t.selected.mockClear();
+  t.manager.selectVoice(NOVA);
+  await t.clock.advance(305);
+  expect(t.session().completed).toBe(true);
+  expect(t.session().position).toBe(start);
+  if (when === 'stop') t.manager.deactivate();
+  release();
+  await t.clock.advance(when === 'before' && start === 0 ? 130_000 : 500);
+  const asked = () => t.source.getAudio.mock.calls.filter(([, v, opt]) => v.id === NOVA && !opt?.held).map(([seg]) => seg.text);
+  expect(t.selected).not.toHaveBeenCalled();
+  expect(t.manager.paused).toBe(true);
+  expect(FakeAudioContext.made[0].sources).toHaveLength(4 - start);
+  if (when === 'stop') {
+    expect(asked()).toEqual([texts[3]]);
+    return;
+  }
+  expect(t.notices.at(-1)).toBe('ready');
+  expect(asked().filter(text => text === texts[start])).toHaveLength(1);
+  t.manager.play();
+  await t.clock.advance(1);
+  expect(t.manager.selectedVoiceID).toBe(NOVA);
+  expect(t.manager.activeSegment.text).toBe(texts[start]);
+  expect(t.selected).toHaveBeenCalledOnce();
+  expect(FakeAudioContext.made[0].sources.at(-1)?.offset).toBe(0);
+  expect(asked().filter(text => text === texts[3])).toHaveLength(1);
+  t.manager.deactivate();
+});
 
 describe('a voice picked while the player shows the play arrow after an error or the end of the document (#194)', () => {
   it.each([
