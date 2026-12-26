@@ -292,6 +292,27 @@ describe('voice pick', () => {
     expect(t.manager.selectedVoiceID).toBe('c');
   });
 
+  it.each(['next', 'return', 'same Voice'])('distinguishes a prepared Skip landing from a word resume (%s, #483)', async action => {
+    const t = setup();
+    await t.clock.advance(100);
+    t.manager.pause();
+    if (action !== 'same Voice') t.manager.selectVoice('c');
+    await t.clock.advance(200);
+    t.manager.skipAhead('sentence');
+    await t.clock.advance(100);
+    if (action !== 'next') t.manager.skipBack('sentence');
+    await t.clock.advance(700);
+    expect(t.audio.current).toBeUndefined();
+    expect(t.playing()).toEqual(['a@0']);
+    const target = action === 'next' ? 'Four five.' : TEXT;
+    const selected = action === 'same Voice' ? 'a' : 'c';
+    t.manager.play();
+    await t.clock.advance(1);
+    expect(t.playing()).toEqual(['a@0', selected === 'a' ? 'a@0.1' : 'c@0']);
+    expect(t.audio.current?.clip.name).toBe(selected + ':' + target);
+    expect(t.fetch.of(selected).filter(text => text === target)).toHaveLength(1);
+  });
+
   it('steps through the list from the pending target, and cancels on coming back to the voice reading', async () => {
     const t = setup();
     await t.clock.advance(10);

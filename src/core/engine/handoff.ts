@@ -526,7 +526,8 @@ export class Handoff<Clip extends EngineClip> {
   private pausedBoundary(): WordBoundary | null {
     const s = this.session;
     const index = s.position;
-    if (!this.valid() || !s.waitsForPlay || !this.ready.has(index) || s.currentIndex !== index) return null;
+    // Even a Skip back to the paused index is a fresh sentence start (#483).
+    if (!this.valid() || !s.waitsForPlay || s.landing || !this.ready.has(index) || s.currentIndex !== index) return null;
     return pausedWordHandoff(
       String(this.segments[index]?.text ?? ''),
       s.timings,
