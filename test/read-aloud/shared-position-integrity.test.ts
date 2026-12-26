@@ -106,6 +106,18 @@ describe('mixed canonical spellings within one quotation (#351)', () => {
 
 describe('competing approximate quotations (#352)', () => {
   const quote = quotation('She has [1] cats.');
+  it.each([locator(paths[0]), missingLocator])('keeps competing placements past a footnote at %s (#489)', where => {
+    for (const marker of [1, 2]) {
+      const lead = `She has cats. [${marker}] Then one day it rained. `;
+      const blocks = blocksOf(lead + 'She has cats.');
+      const result = resolveSharedItem({ ...quote, prefix: lead.slice(-32) }, where, blocks);
+      expect(result).toMatchObject({ outcome: 'resolved', start: 42, end: 54, agreement: 'aligned' });
+      if (result.outcome === 'resolved') {
+        expect(sdtPositionAt(result.block, result.start, result.end)?.start).toEqual([0, 0, 42]);
+      }
+      expect(resolveSharedItem(quote, where, blocks)).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });
+    }
+  });
   it('refuses an approximate tie in the locator block', () => {
     const blocks = blocksOf('She has cats. She has cats.');
     expect(resolveSharedItem(quote, locator(paths[0]), blocks)).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });

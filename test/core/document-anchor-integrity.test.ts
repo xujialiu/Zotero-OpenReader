@@ -62,6 +62,30 @@ describe('quotation boundaries across matching paths (#234)', () => {
   });
 });
 
+describe('local alignments around an intervening footnote number (#489)', () => {
+  const quote = quotation('She has [1] cats.');
+  it.each([1, 2])('ranks both approximate matches around [%i]', marker => {
+    const prefix = `She has cats. [${marker}] Then one day it rained. `;
+    const text = prefix + 'She has cats.';
+    expect(matchAnchor({ ...quote, prefix: prefix.slice(-32) }, text)).toMatchObject({
+      start: 42, end: 54, matched: 0.75, ambiguous: false,
+    });
+    expect(matchAnchor(quote, text)).toMatchObject({ ambiguous: true });
+  });
+
+  it('refuses scattered words and keeps a stronger local match', () => {
+    expect(matchAnchor(quote, 'She looked around. Everyone has to go back. Some cats.')).toBeNull();
+    const text = 'She has cats. [1] Then one day it rained. She has many [1] cats.';
+    expect(matchAnchor(quote, text)).toMatchObject({ start: 42, matched: 1, ambiguous: false });
+  });
+
+  it('finds the final approximate match in a large block', () => {
+    const prefix = 'She has cats. [1] Then one day it rained. '.repeat(5000) + 'After the storm. ';
+    const text = prefix + 'She has cats.';
+    expect(matchAnchor({ ...quote, prefix: prefix.slice(-32) }, text)).toMatchObject({ start: prefix.length, ambiguous: false });
+  });
+});
+
 describe('every repeated occurrence remains eligible (#234)', () => {
   it.each([40, 64, 65, 100])('finds the final reply among %i exact occurrences by its context', (count) => {
     const text = repeatedText(count);

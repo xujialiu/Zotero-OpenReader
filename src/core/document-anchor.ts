@@ -316,12 +316,10 @@ function runSpans(tokens: readonly Token[], keys: readonly string[]): Span[] {
 }
 
 /**
- * Position matching needs every competing placement, while the speech
- * aligner chooses one early pairing. Keep a rolling LCS row for each
- * prefix of the quotation, preferring a later start on equal scores.
- * Each matching end can complete a placement. For a given start, keep
- * the shortest span at its best score so a stray later word cannot turn
- * a single occurrence into a tie (#352).
+ * Score every local placement by its longest common subsequence (LCS).
+ * A single best prefix can stretch past the density limit and hide a
+ * later, shorter match (#489). For each start keep the shortest span
+ * at its best score so a stray later word cannot create a tie (#352).
  */
 function alignedSpans(exact: string, text: string, tokens: readonly Token[], keys: readonly string[]): Span[] {
   if (tokens.length < keys.length * MIN_MATCHED) return [];
@@ -332,32 +330,41 @@ function alignedSpans(exact: string, text: string, tokens: readonly Token[], key
     const words = tokens.filter(t => t.start >= match.start && t.end <= match.end).map(t => t.key);
     return runSpans(tokens, words).map(span => ({ ...span, matched: match.matched }));
   }
-  const scores = new Uint32Array(keys.length + 1);
-  const starts = new Uint32Array(keys.length + 1);
+  // Semi-local LCS. For all possible suffix starts s, each quotation
+  // column adds one to the score exactly when s <= lastStart[column].
+  // Each new text row adds one exactly when s > unchangedThrough.
+  // This represents every suffix score using just one row of thresholds.
+  const lastStart = new Int32Array(keys.length).fill(-1);
+  const maxWidth = Math.floor(keys.length / MIN_DENSITY);
+  const starts = new Uint8Array(maxWidth);
   const places = new Map<number, Span>();
   for (let i = 0; i < tokens.length; i++) {
-    let diagonal = 0;
-    let from = i;
-    for (let j = 1; j <= keys.length; j++) {
-      const above = scores[j];
-      const aboveStart = starts[j];
-      if (scores[j - 1] > above || (scores[j - 1] === above && starts[j - 1] > aboveStart)) {
-        scores[j] = scores[j - 1];
-        starts[j] = starts[j - 1];
+    let unchangedThrough = i;
+    for (let j = 0; j < keys.length; j++) {
+      // A match takes the diagonal plus one, swapping the two thresholds.
+      // A mismatch takes the better neighbor, leaving the smaller threshold
+      // in the column and carrying the larger one to the right.
+      const prior = lastStart[j];
+      if (tokens[i].key === keys[j] || prior > unchangedThrough) {
+        lastStart[j] = unchangedThrough;
+        unchangedThrough = prior;
       }
-      if (tokens[i].key === keys[j - 1]) {
-        const score = diagonal + 1;
-        if (score > scores[j] || (score === scores[j] && from > starts[j])) {
-          scores[j] = score;
-          starts[j] = from;
-          const matched = score / keys.length;
-          if (matched >= MIN_MATCHED && score / (i - from + 1) >= MIN_DENSITY && matched > (places.get(from)?.matched ?? 0)) {
-            places.set(from, { start: tokens[from].start, end: tokens[i].end, matched });
-          }
-        }
+    }
+
+    // The row inserts i and removes the final carried threshold. Only
+    // starts within maxWidth can pass density, even with every word matched.
+    starts[i % maxWidth] = 1;
+    const lower = Math.max(0, i - maxWidth + 1);
+    if (unchangedThrough >= lower) starts[unchangedThrough % maxWidth] = 0;
+    let score = 0;
+    for (let from = i; from >= lower && from > unchangedThrough; from--) {
+      if (!starts[from % maxWidth]) continue;
+      // Each threshold crossed adds one match. Both ends now contribute.
+      score++;
+      const matched = score / keys.length;
+      if (matched >= MIN_MATCHED && score / (i - from + 1) >= MIN_DENSITY && matched > (places.get(from)?.matched ?? 0)) {
+        places.set(from, { start: tokens[from].start, end: tokens[i].end, matched });
       }
-      diagonal = above;
-      from = above ? aboveStart : i;
     }
   }
   return [...places.values()];
