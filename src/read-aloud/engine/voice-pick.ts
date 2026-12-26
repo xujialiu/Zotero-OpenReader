@@ -553,11 +553,13 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
    * sentence from its start. An idle manager takes it through its own pick.
    */
   function commitDraft(reader: unknown, manager: any, target: any): void {
-    clearDraft(reader);
     const locale = typeof target.language === 'string' ? target.language : '';
     const base = baseLanguage(locale);
     const region = locale.length > base.length ? locale.slice(base.length + 1) : null;
     const selection = () => {
+      // Recovery can refuse a pick before the first Segments arrive. Keep
+      // the draft's Play guards until the selection actually runs (#456).
+      clearDraft(reader);
       if (base) {
         manager._lang = base;
         manager._region = region;

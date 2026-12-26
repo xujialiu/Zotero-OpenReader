@@ -7,7 +7,7 @@ import { createPlayerController } from '../../src/read-aloud/player-controller';
 import { createRemoteInterface } from '../../src/read-aloud/remote-interface';
 import { collectCatalog, type CatalogEntry } from '../../src/read-aloud/catalog';
 import { SynthesisError } from '../../src/core/providers/errors';
-import { writeDefaultVoice } from '../../src/core/document-voices';
+import { createDocumentVoices, writeDefaultVoice } from '../../src/core/document-voices';
 import { READ_ALOUD_VOICES_PREF } from '../../src/core/read-aloud-speed';
 import { createReadAloudMemorySync } from '../../src/read-aloud/memory-sync';
 import { createReadingStart, listingProblem, type StartProblem } from '../../src/read-aloud/reading-start';
@@ -170,6 +170,7 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
   const opening = manager.loadVoices(true);
   return {
     reader, manager, memory, lists, player: () => player.snapshot(reader), clock, requests, errors, positions, problems,
+    picker, record: () => createDocumentVoices(prefs).get('user/FIXTURE1'),
     pendingVoice: () => start.pendingVoice(reader),
     selectPosition(p: number) { selection = p; },
     command: (action: 'open' | 'provider' | 'locale' | 'voice', value?: string) => player.command(reader, action, value),
@@ -370,6 +371,52 @@ it.each([false, true])('waits for the favorites decision before giving up on a p
     expect(f.pendingVoice()).toBeNull();
     expect(f.requests[0]).toBe(failed ? undefined : 'system::sam');
     expect(f.problems).toEqual(failed ? [{ kind: 'unreachable', source: 'azure' }] : []);
+  } finally { await f.close(); }
+});
+
+it.each(['before', 'during', 'after', 'shortcut', 'close'])('keeps a draft until a Voice can be selected during initial Segmentation (#456), %s', async timing => {
+  const f = fixture({ keepNativeVoice: true, slowAzure: true, saved: 'azure::ava' });
+  try {
+    const deliver = f.manager._options.onRequestSegments;
+    f.manager._options.onRequestSegments = () => {};
+    f.pendingAzure.resolve(azure);
+    await f.play();
+    expect(f.player()).toMatchObject({ active: true, voice: 'azure::ava' });
+    const saved = f.record();
+    if (timing === 'before') deliver();
+    await f.command('provider', 'system');
+    const draft = { provider: 'system', locale: 'en-US', voice: '', chooseVoice: true, playing: false };
+    expect(f.player()).toMatchObject(draft);
+    const chooseSam = () => timing === 'shortcut' ? f.picker.step(f.reader, 1) : f.command('voice', 'system::sam');
+    if (timing === 'during') deliver();
+    if (timing !== 'before' && timing !== 'during') {
+      await chooseSam();
+      expect(f.picker.inspect(f.reader)?.notice).toBe('unavailable');
+      expect(f.player()).toMatchObject(draft);
+      expect(f.record()).toEqual(saved);
+      if (timing === 'close') {
+        await f.stop();
+        expect(f.player().chooseVoice).toBe(false);
+        expect(f.record()).toEqual(saved);
+        expect(f.requests).toEqual([]);
+        return;
+      }
+      deliver();
+      await f.play();
+      f.manager.play();
+      await f.clock.advance(1);
+      expect(f.player()).toMatchObject(draft);
+      expect(f.requests).toEqual([]);
+    }
+    f.requests.length = 0;
+    await chooseSam();
+    await f.clock.advance(1);
+    expect(f.player()).toMatchObject({ voice: 'system::sam', playing: false, chooseVoice: false });
+    expect(f.record()).toMatchObject({ voice: { id: 'system::sam' }, manual: true });
+    expect(f.requests).toEqual([]);
+    await f.play();
+    expect([...new Set(f.requests)]).toEqual(['system::sam']);
+    expect(f.errors).toEqual([]);
   } finally { await f.close(); }
 });
 
