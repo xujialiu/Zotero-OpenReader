@@ -783,3 +783,35 @@ describe('restore verification across Settings windows (#459)', () => {
     expect(sharedPrefs.observers.size).toBe(0);
   });
 });
+
+describe('key-only check feedback (#464)', () => {
+  it.each(['fish', 'mimo', 'openrouter'] as const)('invalidates only completed %s feedback', async id => {
+    const key = PREF_PREFIX + id + '.apiKey';
+    const t = setup({ prefs: { [key]: 'fixture' }, observe: true });
+    const row = t.of(id);
+    const gate = deferred<CheckOutcome>();
+    t.check.mockReturnValueOnce(gate.promise);
+    const pending = row.test.fire('command');
+    t.prefs.set(key, 'changed');
+    expect(row.result()).toBe('Testing…');
+    gate.resolve(CONNECTED);
+    await pending;
+    expect(row.result()).toMatch(/settings changed/i);
+    await row.test.fire('command');
+    expect(row.result()).toBe(CONNECTED.message);
+    t.prefs.set(PREF_PREFIX + 'azure.apiKey', 'unrelated');
+    expect(row.result()).toBe(CONNECTED.message);
+    t.prefs.set(key, '');
+    expect(row.result()).toBe('');
+    expect(t.check).toHaveBeenCalledTimes(2);
+    t.rows.dispose();
+    expect(t.prefs.observers.size).toBe(0);
+  });
+
+  it('keeps the reason a Provider is blocked', () => {
+    const t = setup({ observe: true, blocked: () => 'Unavailable' });
+    t.prefs.set(PREF_PREFIX + 'openrouter.apiKey', 'replacement');
+    expect(t.of('openrouter').result()).toBe('Unavailable');
+    t.rows.dispose();
+  });
+});

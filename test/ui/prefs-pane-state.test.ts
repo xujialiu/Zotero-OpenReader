@@ -827,3 +827,22 @@ it.each(['test', 'enable'])('recovers a missing OpenRouter manual Fish voice aft
   expect(p.prefs.get(PREF_PREFIX + 'openrouter.voices')).toBe(id);
   expect(posts).toBe(0);
 });
+
+it.each(['', 'replacement'])('retires OpenRouter verification after editing the key to %j (#464)', async value => {
+  let checks = 0;
+  const p = pane({ 'openrouter.apiKey': 'fixture' }, providerHooks(async input => {
+    if (String(input).endsWith('/key')) {
+      checks++;
+      return Response.json({ data: { label: 'fixture' } });
+    }
+    return Response.json({ data: [] });
+  }));
+  const row = p.row('openrouter');
+  await row.test.fire();
+  expect(row.result.textContent).toBe('API key verified.');
+  p.prefs.set(PREF_PREFIX + 'openrouter.apiKey', value);
+  await settlePane();
+  expect(row.result.textContent).toBe('');
+  expect(p.prefs.get(PREF_PREFIX + 'openrouter.enabled')).toBe(false);
+  expect(checks).toBe(1);
+});

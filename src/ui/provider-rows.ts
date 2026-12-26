@@ -294,6 +294,11 @@ export function initProviderRows(
     watch: deps.watch,
   }, 'openrouter');
   function setupMenu(id: ModelSection) {
+    // Key-only results describe the credential that was checked (#464).
+    const stop = deps.watch?.(`zotero-tts.${id}.apiKey`, () => {
+      if (!disposed && !busy.has(id)) say(id, blocked(id) ?? '');
+    });
+    if (stop) stops.push(stop);
     return initModelMenu(doc, id, {
       prefs: deps.prefs,
       initial: id === 'fish' ? fishModelOptions('', null) : [],
