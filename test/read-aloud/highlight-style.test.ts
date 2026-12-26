@@ -10,6 +10,8 @@ import {
 } from '../../src/read-aloud/highlight-style';
 import { WHOLE_SEGMENT_END_SECONDS } from '../../src/read-aloud/remote-interface';
 import { BR, paragraph, type Child } from './fake-dom';
+import { createDOMFollow } from '../../src/read-aloud/dom-follow';
+import { createFollowIntents } from '../../src/read-aloud/follow-intent';
 
 const STYLE: HighlightStyle = { wordColor: '#ff0000', wordAlpha: 50, sentenceColor: '#00ff00', sentenceAlpha: 20, sentence: true };
 const WORD = '#ff000080';
@@ -617,6 +619,9 @@ function fakeRangeDOM(text: string, granularity = 'word') {
       public startOffset: number,
       public endOffset: number,
     ) {}
+    getClientRects() {
+      return [{ left: 10, right: 150, top: 1200, bottom: 1220, width: 140, height: 20 }];
+    }
     get collapsed() {
       return this.startOffset >= this.endOffset;
     }
@@ -662,8 +667,8 @@ function fakeRangeDOM(text: string, granularity = 'word') {
   class ReadAloud {
     state: any = { popupOpen: false }; // Zotero's DOM view pushes the initial state from its constructor
     constructor(public _view: DOMView) {}
-    _effectivePrimaryGranularity(_state: unknown) {
-      return granularity;
+    _effectivePrimaryGranularity(state: any) {
+      return state.openReaderWaiting ? 'sentence' : granularity;
     }
     _resolveSegmentSelector = vi.fn((state: any) => state.activeSegment?.selector ?? null);
     setState(state: any) {
@@ -677,7 +682,8 @@ function fakeRangeDOM(text: string, granularity = 'word') {
       // Without an active segment Zotero touches nothing: the last word's
       // spotlight stays on screen
       if (!state.activeSegment) return null;
-      this._view.setSpotlight('ReadAloudActiveSegment', state.activeWordSourcePosition ?? null, null);
+      const primary = state.openReaderWaiting ? state.activeSegment.selector : state.activeWordSourcePosition;
+      this._view.setSpotlight('ReadAloudActiveSegment', primary ?? null, null);
       if (state.activeSegment !== previous?.activeSegment) {
         const flash = state.flash ?? null;
         this._view.setSpotlight('ReadAloudActiveSentence', flash, flash ? 2000 : null);
@@ -696,7 +702,7 @@ function fakeRangeDOM(text: string, granularity = 'word') {
     const range = view.toDisplayedRange(selector);
     return range === null ? null : String(range);
   };
-  return { view, helper: view._readAloud as ReadAloud, reader, manager, drawn, DOMView };
+  return { view, helper: view._readAloud as ReadAloud, reader, manager, drawn, DOMView, ReadAloud };
 }
 
 describe('EPUB and snapshot: the sentence is drawn around the word', () => {
@@ -1940,5 +1946,113 @@ describe('EPUB sentences containing two references', () => {
       expect(result.primary.color).toBe('#00000000');
       expect(result.tail).toBeUndefined();
     }
+  });
+});
+
+describe('Highlight on DOM views discovered by Follow (#515)', () => {
+  const text = 'One more word.';
+  const segment = { text, selector: { from: 0, to: text.length } };
+  const primary = 'ReadAloudActiveSegment';
+
+  function setup(kind: 'pdf' | 'split' | 'existing') {
+    const { DOMView, ReadAloud, manager } = fakeRangeDOM(text);
+    const original = ReadAloud.prototype.setState;
+    const pane = () => {
+      const view = new DOMView();
+      view._readAloud = new ReadAloud(view);
+      return Object.assign(view, {
+        initialized: true, initializedPromise: Promise.resolve(),
+        iframeDocument: { documentElement: { clientHeight: 800, clientWidth: 600, scrollHeight: 4800, scrollWidth: 600 } },
+        iframeWindow: { scrollTo: vi.fn(), scrollY: 0, scrollX: 0 },
+        setReadAloudState: (state: unknown) => view._readAloud.setState(state),
+        destroy() {},
+      });
+    };
+    const base = kind === 'pdf' ? fakePDF('word').view : pane();
+    let state = { active: true, popupOpen: true, paused: false, openReaderWaiting: false,
+      activeSegment: segment, activeWordSourcePosition: { from: 0, to: 3 } as typeof segment.selector | null };
+    manager.activeTimestamp = { ...REAL_TIMESTAMP, charEnd: 3 };
+    const internal = {
+      _primaryView: base, _readAloudManager: manager,
+      _primarySDTView: null as ReturnType<typeof pane> | null,
+      _secondaryView: kind === 'existing' ? pane() : null as ReturnType<typeof pane> | null,
+      _createView: pane,
+      _composeReadAloudStateSnapshot: () => state,
+      _pushReadAloudToViews() {
+        for (const v of [base, this._secondaryView, this._primarySDTView]) v?.setReadAloudState(state);
+      },
+    };
+    const reader = { _internalReader: internal };
+    const { styling: highlight, deps } = styling();
+    const intents = createFollowIntents();
+    const hooks = { intents, error: deps.error, attachHighlight: highlight.attach };
+    const follow = createDOMFollow(hooks);
+    highlight.attach(reader);
+    follow.attach(reader);
+    const push = (changes: Partial<typeof state> = {}) => {
+      state = { ...state, ...changes };
+      internal._pushReadAloudToViews();
+    };
+    const check = (v: ReturnType<typeof pane>, from: number, to: number) => {
+      const drawn = (key: string) => v.toDisplayedRange(v._spotlights.get(key))?.toString() ?? '';
+      expect(v._getSpotlightColor(primary)).toBe(WORD);
+      expect(drawn(primary)).toBe(text.slice(from, to));
+      expect(v._spotlights.has('ReadAloudActiveSentence')).toBe(false);
+      expect(drawn(HEAD)).toBe(text.slice(0, from));
+      expect(drawn(TAIL)).toBe(text.slice(to));
+      expect(v._getSpotlightColor(TAIL)).toBe(SENTENCE);
+    };
+    const dispose = () => {
+      follow.dispose();
+      highlight.dispose();
+      expect(ReadAloud.prototype.setState).toBe(original);
+      expect(deps.error).not.toHaveBeenCalled();
+    };
+    return { reader, internal, original, intents, manager, push, check, dispose };
+  }
+
+  it('styles the first broadcast in PDF Reading Mode and updates the word without overlapping it', () => {
+    const f = setup('pdf');
+    f.push();
+    const view = f.internal._primarySDTView = f.internal._createView();
+    f.push();
+    f.check(view, 0, 3);
+    f.manager.activeTimestamp = { ...REAL_TIMESTAMP, charStart: 4, charEnd: 8 };
+    f.push({ activeWordSourcePosition: { from: 4, to: 8 } });
+    f.check(view, 4, 8);
+    f.dispose();
+    expect(view._readAloud.setState).toBe(f.original);
+    expect(view._spotlights.has(HEAD)).toBe(false);
+    expect(view._getSpotlightColor(primary)).toBe(ZOTERO_SEGMENT);
+  });
+
+  it.each(['split', 'existing'] as const)('styles the %s snapshot pane on a shared prototype, including a paused reopen', async kind => {
+    const f = setup(kind);
+    f.push();
+    const first = f.internal._secondaryView ?? (f.internal._secondaryView = f.internal._createView());
+    await first.initializedPromise;
+    f.check(first, 0, 3);
+    f.intents.get(f.reader, first).automatic = false;
+    first.iframeWindow.scrollTo.mockClear();
+    f.manager.activeTimestamp = { ...REAL_TIMESTAMP, charStart: 4, charEnd: 8 };
+    f.push({ activeWordSourcePosition: { from: 4, to: 8 } });
+    f.check(first, 4, 8);
+    expect(first.iframeWindow.scrollTo).not.toHaveBeenCalled();
+    expect(f.intents.mode(f.reader)).toBe('P');
+    f.push({ paused: true });
+    first.destroy();
+    const next = f.internal._secondaryView = f.internal._createView();
+    await next.initializedPromise;
+    f.check(next, 4, 8);
+    f.manager.activeTimestamp = null;
+    f.push({ openReaderWaiting: true, activeWordSourcePosition: null });
+    expect(next._getSpotlightColor(primary)).toBe(SENTENCE);
+    expect(next._spotlights.get(primary)).toBe(segment.selector);
+    f.manager.activeTimestamp = wholeOf(text);
+    f.push({ openReaderWaiting: false, activeWordSourcePosition: segment.selector });
+    expect(next._getSpotlightColor(primary)).toBe(SENTENCE);
+    expect(next._spotlights.has('ReadAloudActiveSentence')).toBe(false);
+    f.dispose();
+    expect(next._readAloud.setState).toBe(f.original);
   });
 });

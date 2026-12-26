@@ -2666,7 +2666,11 @@ function startSentenceInView(): void {
     debug: (message) => Zotero.debug('[zotero-tts] ' + message),
   };
   sentenceInView = createSentenceInView(deps);
-  domFollowing = createDOMFollow({ ...deps, pdfReady: reader => sentenceInView?.attach(reader) });
+  domFollowing = createDOMFollow({
+    ...deps,
+    pdfReady: reader => sentenceInView?.attach(reader),
+    attachHighlight: reader => highlightStyling?.attach(reader),
+  });
   followResumeGuard = createResumeGuard({ ...deps, beforeResume: pullBeforePlay });
   // One walk per module: one module's throw on a reader does not keep the next one off it
   eachReader((reader) => followResumeGuard?.attach(reader));

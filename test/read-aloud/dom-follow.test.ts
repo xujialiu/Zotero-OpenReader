@@ -618,3 +618,24 @@ it('places the whole waiting sentence in line mode before any timed word (#408)'
     expect(f.win.scrollTo).not.toHaveBeenCalled();
   } finally { f.module.dispose(); }
 });
+
+it('attaches Highlight before capturing a new helper and skips later broadcasts (#515)', () => {
+  const a = fixture(), b = fixture();
+  const internal = Object.assign(a.reader._internalReader, {
+    _secondaryView: null as typeof b.view | null, _pushReadAloudToViews() {},
+  });
+  const attachHighlight = vi.fn(() => {
+    if (internal._secondaryView) expect(Object.hasOwn(b.helper, 'setState')).toBe(false);
+  });
+  const deps = { ...a.deps, attachHighlight };
+  const follow = createDOMFollow(deps);
+  follow.attach(a.reader);
+  attachHighlight.mockClear();
+  internal._secondaryView = b.view;
+  internal._pushReadAloudToViews();
+  internal._pushReadAloudToViews();
+  follow.attach(a.reader);
+  expect(attachHighlight).toHaveBeenCalledExactlyOnceWith(a.reader);
+  expect(a.deps.error).not.toHaveBeenCalled();
+  follow.dispose();
+});

@@ -29,7 +29,10 @@ interface Owned {
   navigating: number; undo: Array<() => void>;
 }
 
-export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: any): void }) {
+export function createDOMFollow(deps: SentenceInViewDeps & {
+  pdfReady?(reader: any): void;
+  attachHighlight?(reader: any): void;
+}) {
   const intents = deps.intents ?? createFollowIntents(undefined, deps.waiveXrays);
   const records = new Map<any, Owned>();
   /** Internal readers whose state push attaches views made after the first attach, with the undo of that shadow. */
@@ -329,6 +332,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
   function attachViews(reader: any): boolean {
     for (const r of records.values()) if (dead(r.view)) release(r);
     let attached = false;
+    let checkedHighlight = false;
     const internal = reader?._internalReader;
     const slots: Array<[any, boolean]> = [
       [internal?._primaryView, false], [internal?._secondaryView, false],
@@ -339,6 +343,12 @@ export function createDOMFollow(deps: SentenceInViewDeps & { pdfReady?(reader: a
       // Every DOM view: EPUB, web snapshot, Reading Mode (issue #188). A PDF view carries no ReadAloud helper.
       if (!view || dead(view) || !view._readAloud || !view.iframeDocument || Array.isArray(view._pages)) continue;
       if (records.has(view)) { attached = true; continue; }
+      // Highlight installs per-view pieces and patches the helper prototype.
+      // Do this once for the reader before Follow captures any new setState (#515).
+      if (!checkedHighlight) {
+        checkedHighlight = true;
+        try { deps.attachHighlight?.(reader); } catch (e) { deps.error(e); }
+      }
       const helper = waive(view._readAloud);
       const state = waive(helper.state);
       const kind: DOMViewKind = readingMode ? 'reading-mode' : ['scrolled', 'paginated'].includes(view.flowMode) ? 'epub' : 'snapshot';
