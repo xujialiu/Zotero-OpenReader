@@ -209,6 +209,54 @@ describe('Handoff: the preparation asks for as many sentences at once as the pre
   });
 });
 
+describe('paused Handoff failures (#480)', () => {
+  async function paused(failedIndex: number) {
+    const t = setup({
+      texts: ['One two three.', 'Four five six.'], oldMs: 0, newMs: 5,
+      fails: (v, index, attempt) => v === nova && index === failedIndex && attempt < 3,
+    });
+    await t.clock.advance(100);
+    t.session.setPaused(true);
+    t.pick();
+    await t.clock.advance(500);
+    return t;
+  }
+
+  it('keeps the prepared word when the adjacent sentence fails and allows foreground Retry', async () => {
+    const t = await paused(1);
+    expect(t.notices).toEqual(['preparing', 'ready']);
+    expect(t.novas()).toEqual([0, 1]);
+    t.session.handoff!.play(() => t.session.setPaused(false));
+    await t.clock.advance(10);
+    expect(t.report.last).toMatchObject({ kind: 'word', index: 0, charStart: 4 });
+    expect(t.novas()).toEqual([0, 1, 1]);
+    await t.clock.advance(1000);
+    expect(t.session.error).toBe('network');
+    expect(t.novas()).toEqual([0, 1, 1, 1]);
+    t.session.retry();
+    await t.clock.advance(10);
+    expect(t.novas()).toEqual([0, 1, 1, 1, 1]);
+    expect(t.session.error).toBeNull();
+    expect(t.session.isPlaying).toBe(true);
+  });
+
+  it('fails when the current sentence is unavailable', async () => {
+    const t = await paused(0);
+    expect(t.notices.at(-1)).toBe('failed');
+    expect(t.session.waitsForPlay).toBe(true);
+  });
+
+  it('requires the failed neighbor after a paused Skip lands on it', async () => {
+    const t = await paused(1);
+    expect(t.notices.at(-1)).toBe('ready');
+    t.session.skipAhead('sentence');
+    await t.clock.advance(50);
+    expect(t.novas()).toEqual([0, 1, 1]);
+    expect(t.notices.at(-1)).toBe('failed');
+    expect(t.session.waitsForPlay).toBe(true);
+  });
+});
+
 describe('Handoff: a cut at a word waits until the next sentence can be in time (issue #226)', () => {
   it('with the next sentence in, cuts at the first word boundary, and the next sentence plays without a wait', async () => {
     const t = setup({ requests: 2 });

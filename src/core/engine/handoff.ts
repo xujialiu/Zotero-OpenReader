@@ -248,7 +248,9 @@ export class Handoff<Clip extends EngineClip> {
       } else if (this.waitingAt !== null) {
         // The reading waits for this voice: its sentence, before anything ahead
         if (free && !this.ready.has(this.waitingAt) && !this.loads.has(this.waitingAt)) this.ask(this.waitingAt);
-      } else if (!this.armWord() && free) {
+      } else if (!this.session.waitsForPlay && !this.armWord() && free) {
+        // Only a moving reading can outrun preparation. While paused, a
+        // failed neighboring load must stay optional until Play or Skip (#480).
         const position = this.session.position;
         let future = false;
         for (const index of this.ready) if (index > position) future = true;
