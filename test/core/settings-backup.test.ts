@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { createDocumentReplacements } from '../../src/core/document-replacements';
+import { createDocumentVoices } from '../../src/core/document-voices';
 import { DEFAULTS, loadSettings, PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
 import { mergeSharedSettings, readSyncState, SYNCABLE_KEYS, writeSyncState } from '../../src/core/settings-sync';
 import {
@@ -19,6 +21,35 @@ function fakePrefs(initial: Record<string, unknown> = {}): PrefsBackend & { stor
 const everyKey = Object.keys(flattenSettings(DEFAULTS)).sort();
 
 describe('createBackup', () => {
+  it.each([1_700_023_123_432, Number.MAX_SAFE_INTEGER])('round trips both document edits after a backup at %s (#453)', ts => {
+    const p = fakePrefs();
+    p.keys = prefix => Object.keys(p.store).filter(key => key.startsWith(prefix));
+    const doc = 'user/ABCD2345', voice = 'documentVoices.' + doc, rules = 'documentReplacements.' + doc;
+    const row = { text: 'IL', readAs: 'one', mode: 'exact' as const, matchCase: true };
+    const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings: {
+      [voice]: JSON.stringify({ voice: { id: 'local::first', lang: 'en' }, manual: true, ts }),
+      [rules]: JSON.stringify({ rows: [row], ts }),
+    } }));
+    const now = () => 1_700_000_000_000;
+    expect(applyBackup(p, parsed, now())).toBe(ts === Number.MAX_SAFE_INTEGER ? 0 : 2);
+    const edited = createDocumentReplacements(p, now).save(doc, [{ ...row, readAs: 'two' }]);
+    const chosen = createDocumentVoices(p, now).choose(doc, { id: 'local::second', lang: 'en' });
+    const out = parseBackup(serializeBackup(createBackup(p)));
+    expect(edited.ts).toBe(ts === Number.MAX_SAFE_INTEGER ? now() : ts + 1);
+    expect(chosen.ts).toBe(edited.ts);
+    expect(out.settings).toMatchObject({ [voice]: JSON.stringify(chosen), [rules]: JSON.stringify(edited) });
+  });
+
+  it('drops corrupt persisted stamps while preserving zero and advancing valid neighbors on restore (#453)', () => {
+    const key = 'readAloud.volume', speed = 'readAloud.speedPercent';
+    const prefs = fakePrefs({ [PREF_PREFIX + 'webdav.syncState']: JSON.stringify({
+      seeded: true, stamps: { [key]: 2 ** 53, [speed]: 500, cacheAudio: 0 },
+    }) });
+    expect(readSyncState(prefs).stamps).toEqual({ [speed]: 500, cacheAudio: 0 });
+    applyBackup(prefs, { settings: { [key]: 75, [speed]: 125 }, ignored: [] }, 300);
+    expect(readSyncState(prefs).stamps).toEqual({ [key]: 300, [speed]: 501, cacheAudio: 0 });
+  });
+
   it('dates an equal restored setting so the following sync honors the restore (#293)', () => {
     const key = 'readAloud.speedPercent';
     const prefs = fakePrefs({ [PREF_PREFIX + key]: 125 });

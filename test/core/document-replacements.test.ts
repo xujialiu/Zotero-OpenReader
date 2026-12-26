@@ -49,6 +49,33 @@ describe('global replacements', () => {
 });
 
 describe('document replacements', () => {
+  it.each([1_700_023_123_432, Number.MAX_SAFE_INTEGER])('keeps edited rows readable after restoring time %s (#453)', ts => {
+    const p = prefs(), doc = 'user/ABCD2345', key = 'documentReplacements.' + doc;
+    const now = 1_700_000_000_000;
+    const records = createDocumentReplacements(p, () => now);
+    const before = records.save(doc, [row('IL', 'before')]);
+    const value = JSON.stringify({ rows: [row('IL', 'one')], ts });
+    const parsed = parseBackup(JSON.stringify({ format: 'zotero-tts-settings', settings: { [key]: value } }));
+    const plan = mergeSharedSettings({ values: createBackup(p).settings, stamps: {}, machine: 'here' },
+      [{ key, value, ts: now, by: 'other' }]);
+    const valid = ts !== Number.MAX_SAFE_INTEGER;
+    expect(plan.adopt).toHaveLength(valid ? 1 : 0);
+    expect(applyBackup(p, parsed, now)).toBe(valid ? 1 : 0);
+    expect(records.get(doc)).toEqual(valid ? { ts, rows: [row('IL', 'one')] } : before);
+    const saved = records.save(doc, [row('IL', 'two')]);
+    expect(saved.ts).toBe((valid ? ts : now) + 1);
+    expect(records.rows(doc)).toEqual(saved.rows);
+    expect(parseBackup(serializeBackup(createBackup(p))).settings[key]).toBe(JSON.stringify(saved));
+  });
+
+  it('keeps a cleared list readable at the upper epoch boundary (#453)', () => {
+    const p = prefs(), doc = 'user/ABCD2345';
+    const records = createDocumentReplacements(p, () => 8_640_000_000_000_000);
+    records.save(doc, [row('IL', 'one')]);
+    records.save(doc, []);
+    expect(records.get(doc)).toEqual({ rows: [], ts: 8_640_000_000_000_000 });
+  });
+
   it('keep one record per document, timed, and pulse the sync on a save', () => {
     const p = prefs();
     let now = 100;

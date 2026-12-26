@@ -1,5 +1,6 @@
 import { validVoiceId } from './providers/model-voices';
 import { PREF_PREFIX, type PrefsBackend } from './settings';
+import { nextSettingTime, validSettingTime } from './settings-values';
 
 export interface VoiceChoice { id: string; lang: string }
 export interface DocumentVoice { voice: VoiceChoice; manual: boolean; ts: number }
@@ -37,7 +38,7 @@ export function parseDocumentVoice(value: unknown): DocumentVoice | null {
   if (!raw || typeof raw !== 'object') return null;
   const { voice, manual, ts } = raw as Record<string, unknown>;
   const choice = parseVoice(voice);
-  return choice && typeof manual === 'boolean' && typeof ts === 'number' && Number.isSafeInteger(ts) && ts > 0
+  return choice && typeof manual === 'boolean' && validSettingTime(ts) && ts > 0
     ? { voice: choice, manual, ts } : null;
 }
 
@@ -66,7 +67,7 @@ export function createDocumentVoices(prefs: PrefsBackend, now = Date.now) {
   function get(document: string): DocumentVoice | null { return parseDocumentVoice(prefs.get(key(document))); }
   function save(document: string, voice: VoiceChoice, manual: boolean): DocumentVoice {
     if (!parseVoice(voice)) throw new Error('Invalid document voice');
-    const record = { voice, manual, ts: Math.max(now(), (get(document)?.ts ?? 0) + 1) };
+    const record = { voice, manual, ts: nextSettingTime(now(), get(document)?.ts) };
     prefs.set(key(document), JSON.stringify(record));
     // Dynamic keys cannot be registered in advance. One pulse drives debounce,
     // while the record's timestamp (not the pulse) carries the choice's age.

@@ -859,6 +859,17 @@ describe('a provider the settings sync held off, then enabled by hand', () => {
 // Issue #205: an adopted item keeps the other computer's stamp, which may be
 // ahead of this computer's clock; a change made here must still outrank it
 describe('a setting changed here right after it was adopted from a computer whose clock runs ahead', () => {
+  it.each([Number.MAX_SAFE_INTEGER, 2 ** 53, 1e100, 1.5, -1])('rejects unusable stamp %s without blocking the next edit (#453)', async ts => {
+    const key = 'readAloud.volume';
+    const h = harness({ remote: file(item({ key, value: 60, ts }), item({ key: 'readAloud.speedPercent', value: 125 })) });
+    await h.transport.flush('startup');
+    expect(h.store['readAloud.speedPercent']).toBe(125);
+    expect(h.store[key]).toBe(defaults[key]);
+    h.userSets(key, 75);
+    await h.transport.flush('edit');
+    expect(h.remoteItems().find(i => i.key === key)).toMatchObject({ value: 75, ts: h.now() });
+  });
+
   it('keeps the user’s value through the next sync, and pushes it', async () => {
     const h = harness({ state: { stamps: {}, held: {}, seeded: true } });
     const ahead = h.now() + 60_000;

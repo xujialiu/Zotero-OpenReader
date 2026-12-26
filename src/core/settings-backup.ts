@@ -1,7 +1,7 @@
 import { convertCompatibleBackup, type MigrationReport } from './compatible-migration';
 import { compatibleKeys, compatibleSetup, validSetup, writeCompatible } from './compatible-settings';
 import { readSyncState, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
-import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings } from './settings-values';
+import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, nextSettingTime, type FlatSettings } from './settings-values';
 import { documentReplacementSettings, isDocumentReplacementsKey } from './document-replacements';
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
@@ -172,7 +172,7 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
         // The sync compares these embedded times. Restoring an old backup is
         // a new edit even when this machine's clock trails the last known edit.
         const previous = parse(prefs.get(full));
-        record.ts = Math.min(Number.MAX_SAFE_INTEGER, Math.max(restoredAt, record.ts, (previous?.ts ?? 0) + 1));
+        record.ts = Math.max(record.ts, nextSettingTime(restoredAt, previous?.ts));
         restored = JSON.stringify(record);
         pulses.add(voice ? 'documentVoiceChanged' : 'documentReplacementsChanged');
       }
@@ -185,7 +185,7 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
     // ordinary restore, including a partial restore if a later write fails.
     if (ordinary.length) {
       const state = readSyncState(prefs);
-      for (const key of ordinary) state.stamps[key] = Math.max(restoredAt, (state.stamps[key] ?? 0) + 1);
+      for (const key of ordinary) state.stamps[key] = nextSettingTime(restoredAt, state.stamps[key]);
       writeSyncState(prefs, state);
     }
   }

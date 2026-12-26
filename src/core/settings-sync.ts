@@ -3,7 +3,7 @@ import { compareDocumentReplacements, isDocumentReplacementsKey } from './docume
 import { compareDocumentVoices, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
 import { DEFAULTS, fishModelOfFreeOnly, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from './settings';
-import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings, type SettingValue } from './settings-values';
+import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, nextSettingTime, validSettingTime, type FlatSettings, type SettingValue } from './settings-values';
 import { parseShortcut, sameShortcut, type Shortcut } from './shortcuts';
 
 /**
@@ -204,7 +204,7 @@ const isSettingValue = (value: unknown): value is SettingValue => typeof value =
 function asItem(raw: unknown): SharedItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const { key, value, ts, by } = raw as Record<string, unknown>;
-  if (typeof key !== 'string' || !key || !isSettingValue(value) || typeof ts !== 'number' || !Number.isFinite(ts)) return null;
+  if (typeof key !== 'string' || !key || !isSettingValue(value) || !validSettingTime(ts)) return null;
   return { key, value, ts, by: typeof by === 'string' ? by : '' };
 }
 
@@ -291,14 +291,14 @@ export function readSyncState(prefs: PrefsBackend): SyncState {
   }
   if (stamps && typeof stamps === 'object') {
     for (const [key, ts] of Object.entries(stamps as Record<string, unknown>)) {
-      if (typeof ts === 'number' && Number.isFinite(ts) && ts >= 0) state.stamps[key] = ts;
+      if (validSettingTime(ts)) state.stamps[key] = ts;
     }
   }
   if (held && typeof held === 'object') {
     for (const [id, entry] of Object.entries(held as Record<string, unknown>)) {
       if (!isSwitchId(id) || !entry || typeof entry !== 'object') continue;
       const { ts, reason } = entry as Record<string, unknown>;
-      if (typeof ts === 'number' && Number.isFinite(ts) && typeof reason === 'string') state.held[id] = { ts, reason };
+      if (validSettingTime(ts) && typeof reason === 'string') state.held[id] = { ts, reason };
     }
   }
   state.seeded = !!seeded;
@@ -464,7 +464,7 @@ function reconcileShortcuts(local: MergeInput, next: Map<string, SharedItem>, pl
       claimed.push(binding);
       continue;
     }
-    const cleared = { key, value: '', ts: ts + 1, by: local.machine };
+    const cleared = { key, value: '', ts: nextSettingTime(0, ts), by: local.machine };
     next.set(key, cleared);
     if (!plan.pushed.includes(key)) plan.pushed.push(key);
     const incoming = plan.adopt.findIndex(item => item.key === key);
@@ -481,6 +481,7 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
   const remoteByKey = new Map<string, SharedItem>();
   const remoteValues: Partial<FlatSettings> = {};
   for (const item of remote) {
+    if (!validSettingTime(item.ts)) continue;
     remoteByKey.set(item.key, item);
     remoteValues[item.key] = item.value;
   }

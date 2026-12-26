@@ -4,6 +4,19 @@ export type SettingValue = string | number | boolean;
 /** `{ 'openai.apiKey': … }`: the pref names without their prefix, as in prefs.js. */
 export type FlatSettings = Record<string, SettingValue>;
 
+// The range of nonnegative integer epoch milliseconds representable by Date.
+// This leaves room below Number.MAX_SAFE_INTEGER for the increment itself.
+const MAX_SETTING_TIME = 8_640_000_000_000_000;
+
+export function validSettingTime(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_SETTING_TIME;
+}
+
+export function nextSettingTime(now: number, previous = 0): number {
+  const next = validSettingTime(previous) ? previous + 1 : 1;
+  return Math.min(MAX_SETTING_TIME, Math.max(validSettingTime(now) ? now : 0, next));
+}
+
 export function flattenSettings(s: Settings): FlatSettings {
   const out: FlatSettings = {};
   const walk = (value: unknown, prefix: string) => {

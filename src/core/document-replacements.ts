@@ -7,6 +7,7 @@ import {
   type Replacement,
 } from './replacements';
 import { PREF_PREFIX, type PrefsBackend } from './settings';
+import { nextSettingTime } from './settings-values';
 
 /**
  * Where the replacements live (issue #237). The global list is one setting,
@@ -65,7 +66,7 @@ export function createDocumentReplacements(prefs: PrefsBackend, now = Date.now) 
       return document ? get(document)?.rows ?? [] : [];
     },
     save(document: string, rows: readonly Replacement[]): DocumentReplacements {
-      const record = { rows: [...rows], ts: Math.max(now(), (get(document)?.ts ?? 0) + 1) };
+      const record = { rows: [...rows], ts: nextSettingTime(now(), get(document)?.ts) };
       prefs.set(key(document), serializeDocumentReplacements(record));
       const pulse = PREF_PREFIX + 'documentReplacementsChanged';
       prefs.set(pulse, String(Number(prefs.get(pulse) || 0) + 1));

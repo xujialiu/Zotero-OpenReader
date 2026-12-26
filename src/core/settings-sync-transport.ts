@@ -1,6 +1,7 @@
 import { compatibleKeys, compatibleSetup, writeCompatible } from './compatible-settings';
 import type { SwitchId } from './settings';
 import type { FlatSettings, SettingValue } from './settings-backup';
+import { nextSettingTime } from './settings-values';
 import {
   accountValues,
   COMPATIBLE_ACCOUNT,
@@ -272,7 +273,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         // (the rule of document-voices.ts and SYNC-FORMAT.md 6.6)
         const keys = SERVER_PAIRS.find(([url, headers]) => key === url || key === headers) ?? [key];
         const previous = section === 'compatible' ? compatibleStamp(state.stamps) : Math.max(...keys.map(k => state.stamps[k] ?? 0));
-        for (const k of keys) state.stamps[k] = Math.max(now, previous + 1);
+        for (const k of keys) state.stamps[k] = nextSettingTime(now, previous);
         // The user switched a provider the sync held off back on (#192):
         // the hold was the sync's, and the Enable that passed its own check ends it
         if (key === `${section}.enabled` && isSwitchId(section, providerIds) && state.held[section] && deps.values()[key] === true) {

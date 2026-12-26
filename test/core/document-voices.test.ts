@@ -11,6 +11,24 @@ function prefs(): PrefsBackend {
 }
 
 describe('document voices', () => {
+  it('keeps a manual choice through a corrupt restore, sync and the next backup (#453)', () => {
+    const p = prefs(), doc = 'user/ABCD2345', key = 'documentVoices.' + doc;
+    const voices = createDocumentVoices(p, () => 100);
+    const previous = voices.choose(doc, { id: 'local::first', lang: 'en' });
+    const bad = JSON.stringify({ ...previous, voice: { id: 'local::other', lang: 'en' }, ts: Number.MAX_SAFE_INTEGER });
+    const parsed = parseBackup(JSON.stringify({ format: 'zotero-tts-settings', settings: { [key]: bad, 'readAloud.volume': 75 } }));
+    expect(applyBackup(p, parsed, 200)).toBe(1);
+    expect(parsed.ignored).toEqual([key]);
+    expect(voices.get(doc)).toEqual(previous);
+    const plan = mergeSharedSettings({ values: createBackup(p).settings, machine: 'here', stamps: {} },
+      [{ key, value: bad, ts: 300, by: 'other' }]);
+    expect(plan.adopt).toEqual([]);
+    const saved = voices.choose(doc, { id: 'local::second', lang: 'en' });
+    expect(saved).toMatchObject({ manual: true, ts: 101 });
+    expect(voices.get(doc)).toEqual(saved);
+    expect(parseBackup(serializeBackup(createBackup(p))).settings[key]).toBe(JSON.stringify(saved));
+  });
+
   it('does not invent a default and can initialize after the owner chooses one', () => {
     const p = prefs();
     const documents = createDocumentVoices(p);

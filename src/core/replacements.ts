@@ -1,4 +1,5 @@
 import type { Timestamp } from './providers/types';
+import { validSettingTime } from './settings-values';
 
 /**
  * Replacements (issue #237): rules that change the text a voice is given
@@ -163,7 +164,7 @@ export function parseDocumentReplacements(value: unknown): DocumentReplacements 
   const record = json(value);
   if (!record || typeof record !== 'object') return null;
   const { rows, ts } = record as Record<string, unknown>;
-  if (!Array.isArray(rows) || typeof ts !== 'number' || !Number.isSafeInteger(ts) || ts <= 0) return null;
+  if (!Array.isArray(rows) || !validSettingTime(ts) || ts <= 0) return null;
   return { rows: parseReplacements(rows), ts };
 }
 
