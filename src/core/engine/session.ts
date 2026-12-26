@@ -554,6 +554,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     if (this.ended || !segments) return;
     this.clearTail();
     this.lastSkipGranularity = granularity;
+    this.store?.leavePosition();
     if (!this.notePages) {
       const target = direction < 0 ? skipBackTarget : skipAheadTarget;
       this.skipTo(target(segments, this.position, granularity, accelerate));
@@ -1200,6 +1201,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       omitted: this.notePages?.omitted,
     });
     this.lastPrefetch = { from: startIndex, sentences, requests, order, ...(startup ? { startup } : {}) };
+    store.retainPending(order);
     this.prefetcher.run(order, {
       fetch: async (index) => {
         const end = this.forwardStopIndex ?? segments.length;

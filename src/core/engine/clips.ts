@@ -63,6 +63,8 @@ export class ClipStore<Clip extends EngineClip> {
   readonly inflight = new Map<number, Promise<Clip>>();
   /** One speculative attempt per speech revision, cleared on success or foreground use. */
   private readonly prefetchAttempts = new Set<number>();
+  /** Pending clips still requested at the current location, checked before synthesis. */
+  private readonly wanted = new Set<number>();
   /** The text each kept clip was made from, replacements applied (issue #237): an edit asks again only where it differs. */
   readonly speech = new Map<number, string>();
   /** Bumped per segment by `forget`: an answer asked for before it is handed to its caller but not kept. */
@@ -105,6 +107,16 @@ export class ClipStore<Clip extends EngineClip> {
     return !this.clips.has(index) && !this.inflight.has(index) && !this.prefetchAttempts.has(index);
   }
 
+  /** A Skip drops unsent work. Previously submitted audio still fills this store. */
+  leavePosition(): void {
+    this.wanted.clear();
+  }
+
+  /** The new window can still need a pending clip from the previous location. */
+  retainPending(indices: readonly number[]): void {
+    for (const index of indices) if (this.inflight.has(index)) this.wanted.add(index);
+  }
+
   prefetch(index: number): Promise<Clip> | undefined {
     // A page check can outlast another window's attempt. Recheck at submission.
     if (!this.needsPrefetch(index)) return;
@@ -121,12 +133,17 @@ export class ClipStore<Clip extends EngineClip> {
   private load(index: number): Promise<Clip> {
     const cached = this.clips.get(index);
     if (cached) return Promise.resolve(cached);
+    // Playback can reclaim a request still preparing text after a Skip (#424).
+    this.wanted.add(index);
     const inflight = this.inflight.get(index);
     if (inflight) return inflight;
     const segment = this.deps.segments[index];
     // A request `forget` let go of must not take a newer one's place with it
     const job: Promise<Clip> = this.fetchAndDecode(index, segment).finally(() => {
-      if (this.inflight.get(index) === job) this.inflight.delete(index);
+      if (this.inflight.get(index) !== job) return;
+      this.inflight.delete(index);
+      this.wanted.delete(index);
+      this.preparingText.delete(index);
     });
     this.inflight.set(index, job);
     return job;
@@ -201,6 +218,7 @@ export class ClipStore<Clip extends EngineClip> {
       this.speech.delete(index);
       this.durations.delete(index);
       this.inflight.delete(index);
+      this.wanted.delete(index);
       this.prefetchAttempts.delete(index);
       this.epochs.set(index, (this.epochs.get(index) ?? 0) + 1);
     }
@@ -230,6 +248,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.clips.clear();
     this.timings.clear();
     this.inflight.clear();
+    this.wanted.clear();
     this.prefetchAttempts.clear();
     this.speech.clear();
     this.rawTimings.clear();
@@ -250,7 +269,13 @@ export class ClipStore<Clip extends EngineClip> {
     const epoch = this.revision(index);
     const current = () => !this.closed && this.revision(index) === epoch;
     const hooks: SpeechRequest = {
-      shouldSubmit: () => current() && (this.deps.maySubmit?.() ?? true),
+      shouldSubmit: () => {
+        if (!current()) return false;
+        if (this.wanted.has(index) && (this.deps.maySubmit?.() ?? true)) return true;
+        // No synthesis was attempted, so a later window may still ask (#421).
+        this.prefetchAttempts.delete(index);
+        return false;
+      },
       onPreparingText: () => {
         if (!current()) return;
         this.preparingText.add(index);

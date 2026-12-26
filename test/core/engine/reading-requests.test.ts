@@ -9,6 +9,7 @@ import { DEFAULTS } from '../../../src/core/settings';
 import { createReplacementRefresh } from '../../../src/read-aloud/replacement-refresh';
 import { createMemoryCache } from '../../../src/core/memory-cache';
 import { createOpenAICompatibleProvider } from '../../../src/core/providers/openai-compatible';
+import { createReplacementRunner, type WorkerLike } from '../../../src/read-aloud/replacement-runner';
 
 function gate() {
   let release!: () => void;
@@ -75,7 +76,7 @@ it.each([
   expect(audio.current?.clip.name).toBe(target);
 });
 
-function setup(texts: string[], native = false) {
+function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps, 'cache' | 'pendingAudio'> = {}) {
   const clock = new VirtualClock(), audio = new FakeAudio(clock), reader = {};
   let rules: Replacement[] = [];
   const calls: string[] = [];
@@ -94,6 +95,7 @@ function setup(texts: string[], native = false) {
     })) };
   };
   const remote = createRemoteInterface({
+    ...shared,
     replacements: async text => { await preparing.get(text); return replacements(text); },
     cacheVersion: () => '', getProvider: () => ({ synthesize } as any), listCatalog: async () => [],
     native: () => ({ getAudio: (segment: any, v: any) => synthesize(segment.text, { voice: v.id }) } as any),
@@ -158,6 +160,134 @@ it.each(['stop', 'switch'])('does not submit old speech after %s during preparat
   if (action === 'stop') f.s.end(); else f.pick();
   g.release(); await f.clock.advance(20);
   expect(f.calls).toEqual(['A:Opening.']);
+});
+
+it.each(['skip', 'pause and skip', 'jump', 'stop'])('checks the destination after worker preparation on %s (#424)', async action => {
+  const clock = new VirtualClock(), audio = new FakeAudio(clock);
+  const list = segments('First.', 'Second.', 'Third.', 'Fourth.', 'Last.');
+  const jobs: string[] = [], posts: [number, string][] = [];
+  const worker: WorkerLike = {
+    onmessage: null, onerror: null, terminate() {},
+    postMessage(message) {
+      const { id, text } = message as { id: number; text: string };
+      jobs.push(text);
+      clock.setTimeout(() => worker.onmessage?.({ data: { type: 'done', id, spans: [] } }), 200);
+    },
+  };
+  const runner = createReplacementRunner({
+    createWorker: () => worker,
+    setTimeout: (fn, ms) => clock.setTimeout(fn, ms), clearTimeout: handle => clock.clearTimeout(handle),
+  });
+  const provider = createOpenAICompatibleProvider({
+    id: 'compatible', label: 'Test', baseURL: 'https://speech.invalid', model: 'tts-1',
+    apiKey: '', keyRequired: false, route: 'speech',
+  }, { fetch: async (_, init) => {
+    const { input } = JSON.parse(String(init?.body));
+    posts.push([clock.now(), input]);
+    return new Response(input, { headers: { 'Content-Type': 'audio/mpeg' } });
+  } });
+  const remote = createRemoteInterface({
+    cacheVersion: () => 'v1', getProvider: () => provider, listCatalog: async () => [],
+    replacements: text => runner.run(text, [{ mode: 'regex', text: 'unused', readAs: '', matchCase: true }]),
+  });
+  audio.decode = async data => ({ name: await (data as Blob).text(), duration: 4 });
+  const session = new EngineSession<FakeClip>({
+    clock, audio, emit() {}, prefetch: () => ({ sentences: 10, requests: 3 }),
+    pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+    fetch: async (seg, v, _, onRequest, hooks) => {
+      const result = await remote.getAudio(seg, v, { onRequest, ...hooks });
+      return result.audio ? { audio: result.audio } : { error: result.error };
+    },
+  });
+  const bind = { segments: list, voice: voice(), backwardStopIndex: 0, forwardStopIndex: null };
+  session.bind(bind);
+  session.setPaused(false);
+  worker.onmessage?.({ data: { type: 'ready' } });
+  await clock.advance(270);
+  expect(runner.report().queued).toBe(3);
+  if (action === 'stop') session.end();
+  else if (action === 'jump') {
+    session.bind({ ...bind, backwardStopIndex: 4, jump: true });
+    session.setPaused(false);
+  } else {
+    if (action === 'pause and skip') session.setPaused(true);
+    for (let i = 0; i < 4; i++) {
+      session.skipAhead('sentence');
+      await clock.advance(90);
+    }
+  }
+  await clock.advance(800);
+  expect(jobs.slice(0, 4)).toEqual(['First.', 'Second.', 'Third.', 'Fourth.']);
+  if (action === 'pause and skip') {
+    expect(posts).toEqual([[200, 'First.']]);
+    session.setPaused(false);
+    await clock.advance(201);
+  }
+  expect(posts.map(([, text]) => text)).toEqual(action === 'stop' ? ['First.'] : ['First.', 'Last.']);
+  if (action !== 'stop') expect(audio.current?.clip.name).toBe('Last.');
+  runner.dispose();
+});
+
+it.each([false, true])('checks both readers after Skip during a shared cache lookup (other reader %s, #424)', async other => {
+  const g = gate();
+  const shared = { pendingAudio: new Map(), cache: () => ({
+    match: async () => { await g.wait; return null; }, put: async () => {},
+  }) };
+  const a = setup(['First.', 'Second.'], false, shared), b = setup(['First.'], false, shared);
+  a.play(); await a.clock.advance(1);
+  if (other) { b.play(); await b.clock.advance(1); }
+  a.s.skipAhead('sentence');
+  g.release();
+  await a.clock.advance(10);
+  expect([...a.calls, ...b.calls]).toEqual(other ? ['A:First.'] : []);
+  if (other) expect(b.s.isPlaying).toBe(true);
+  expect(a.s.error).toBeNull();
+});
+
+it.each([false, true])('reclaims a pending request on returning to its Segment (native %s, #424)', async native => {
+  const f = setup(['First.', 'Second.'], native), g = gate();
+  f.preparing.set('First.', g.wait);
+  f.play();
+  f.s.skipAhead('sentence');
+  f.s.skipBack('sentence');
+  await f.clock.advance(605);
+  g.release();
+  await f.clock.advance(1);
+  expect(f.calls.filter(name => name.endsWith(':First.'))).toHaveLength(1);
+  expect(f.audio.current?.clip.name).toMatch(/:First\.$/);
+  expect(f.s.error).toBeNull();
+});
+
+it('reuses pending preparation that is still in the new Prefetch window after Skip (#424)', async () => {
+  const f = setup(['First.', 'Second.', 'Third.']), g = gate();
+  f.preparing.set('Third.', g.wait);
+  f.play(); await f.clock.advance(10);
+  f.s.skipAhead('sentence');
+  await f.clock.advance(601);
+  expect(f.audio.current?.clip.name).toBe('A:Second.');
+  g.release(); await f.clock.advance(1);
+  expect(f.calls).toEqual(['A:First.', 'A:Second.', 'A:Third.']);
+});
+
+it('keeps previously submitted audio and allows Retry on the new foreground after Skip (#424)', async () => {
+  const f = setup(['First.', 'Second.', 'Third.']), sent = gate(), preparing = gate(), fail = gate();
+  f.delays.set('A:Second.', sent.wait);
+  f.preparing.set('Third.', preparing.wait);
+  f.play(); await f.clock.advance(10);
+  f.s.skipAhead('sentence');
+  f.s.skipAhead('sentence');
+  sent.release(); preparing.release();
+  await f.clock.advance(10);
+  expect(f.calls).toEqual(['A:First.', 'A:Second.']);
+  expect(f.s.store?.cached(1)?.name).toBe('A:Second.');
+  f.delays.set('A:Third.', fail.wait.then(() => { throw new Error('offline'); }));
+  await f.clock.advance(600);
+  fail.release(); await f.clock.advance(1);
+  expect(f.s.error).toBeTruthy();
+  f.delays.clear();
+  f.s.retry(); await f.clock.advance(1);
+  expect(f.calls).toEqual(['A:First.', 'A:Second.', 'A:Third.', 'A:Third.']);
+  expect(f.audio.current?.clip.name).toBe('A:Third.');
 });
 it('ignores obsolete speech after an edit and resume (#325)', async () => {
   const f = setup(['One IL two.']), g = gate();
