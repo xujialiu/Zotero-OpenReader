@@ -619,7 +619,11 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       const parts = rangeParts(range);
       if (!parts) return false;
       if (rangeSpells(parts, text, normText)) return true;
-      // Only accept a linked-marker omission if all surrounding text still agrees.
+      // Segmentation can omit bracketed and raised markers while keeping
+      // bare note labels in the same sentence (#494). Try that reading
+      // before the broader #327 fallback, always checking the entire text.
+      const native = rangeParts(range, 'native');
+      if (native && native.length < parts.length && rangeSpells(native, text, normText)) return true;
       const withoutMarkers = rangeParts(range, true);
       return !!withoutMarkers && withoutMarkers.length < parts.length && rangeSpells(withoutMarkers, text, normText);
     } catch (e) {

@@ -1875,13 +1875,14 @@ it('uses sentence color and opacity for the waiting PDF primary with Sentence of
 });
 
 describe('EPUB sentences containing two references', () => {
-  function references(left: string, middle: string, right: string, text: string, linked = true) {
+  function references(left: string, middle: string, right: string, text: string, linked = true, raised = 0) {
     const p = paragraph([left, { span: ['1'] }, middle, { span: ['2'] }, right]);
     const nodes = p.root.childNodes;
     if (linked) {
       for (const i of [1, 3]) {
         Object.assign(nodes[i], {
           localName: 'a', textContent: p.texts[i].data,
+          closest: (tag: string) => tag === 'sup' && i === raised ? {} : null,
           previousSibling: nodes[i - 1], nextSibling: nodes[i + 1],
           getAttribute: (k: string) => k === 'href' ? '#n' + p.texts[i].data : k === 'role' ? 'doc-noteref' : null,
         });
@@ -1905,6 +1906,29 @@ describe('EPUB sentences containing two references', () => {
     const result = references('The claim[', ', ', '] still holds.', 'The claim still holds.');
     expect.soft(result.primary).toEqual({ color: SENTENCE, text: 'The claim[1, 2] still holds.' });
     expect.soft(result.tail).toBe(' claim[1, 2] still holds.');
+  });
+
+  it.each([
+    ['The claim[', '] and point ', ' still hold.', 'The claim and point 2 still hold.', 0],
+    ['The point ', ' and claim[', '] still hold.', 'The point 1 and claim still hold.', 0],
+    ['The claim', ' and point ', ' still hold.', 'The claim and point 2 still hold.', 1],
+    ['The point ', ' and claim', ' still hold.', 'The point 1 and claim still hold.', 3],
+  ] as const)('keeps the bare reference in %s1%s2%s (#494)', (left, middle, right, text, raised) => {
+    const result = references(left, middle, right, text, true, raised);
+    const displayed = left + '1' + middle + '2' + right;
+    expect.soft(result.primary).toEqual({ color: SENTENCE, text: displayed });
+    expect.soft(result.tail).toBe(displayed.slice(3));
+  });
+
+  it('rejects a changed word, a changed digit and an arbitrary subset of bare references (#494)', () => {
+    for (const result of [
+      references('The claim[', '] and point ', ' still hold.', 'The claim and line 2 still hold.'),
+      references('The claim[', '] and point ', ' still hold.', 'The claim and point 3 still hold.'),
+      references('The claim ', ' and point ', ' still hold.', 'The claim and point 2 still hold.'),
+    ]) {
+      expect(result.primary.color).toBe('#00000000');
+      expect(result.tail).toBeUndefined();
+    }
   });
 
   it('rejects different prose and unlinked digits even between brackets (#493)', () => {

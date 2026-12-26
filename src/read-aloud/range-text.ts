@@ -29,15 +29,18 @@ export type RangePart = string | typeof IMAGE;
 
 // Zotero elides linked bracket groups and superscript references from a
 // Segment but its CFI still covers the link (reader.js 71483–71509).
-function linkedMarker(node: any, wrapped: boolean): boolean {
+function linkedMarker(node: any, mode: 'wrapped' | 'native' | 'all'): boolean {
   const href = node.getAttribute?.('href')?.trim();
   if (!href || !/#\S+$/u.test(href) || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(href)) return false;
   const label = String(node.textContent ?? '').trim();
   if (!label || label.length > 40) return false;
   const bracketed = /^\[.+\]$|^\(.+\)$/u.test(label);
-  const roles = [node.getAttribute('epub:type'), node.getAttribute('role')].join(' ').split(/\s+/);
-  if (!wrapped && !bracketed && !roles.includes('noteref') && !roles.includes('doc-noteref')
-    && !node.closest?.('sup') && !node.querySelector?.('sup')) return false;
+  if (mode !== 'wrapped' && !bracketed && !node.closest?.('sup') && !node.querySelector?.('sup')) {
+    // A reference role alone does not make native Segmentation omit a baseline label (#494).
+    if (mode === 'native') return false;
+    const roles = [node.getAttribute('epub:type'), node.getAttribute('role')].join(' ').split(/\s+/);
+    if (!roles.includes('noteref') && !roles.includes('doc-noteref')) return false;
+  }
   const inner = bracketed ? label.slice(1, -1) : label;
   // Roman letters alone also match ordinary words such as "mild".
   return /^(?:[\p{N}*†‡§¶][\p{N}*†‡§¶,;.\s–—-]*[a-z]?|[a-z])$/iu.test(inner)
@@ -52,7 +55,7 @@ function groupEnd(range: any, nodes: ArrayLike<any>, first: number, open: string
   for (let i = first; i + 1 < nodes.length && i < first + 2 * MAX_GROUP_LINKS; i += 2) {
     const link = nodes[i];
     const after = nodes[i + 1];
-    if (link.localName?.toLowerCase() !== 'a' || !linkedMarker(link, true)
+    if (link.localName?.toLowerCase() !== 'a' || !linkedMarker(link, 'wrapped')
       || after.nodeType !== TEXT_NODE || !range.intersectsNode(after)
       || (after === range.endContainer && !range.endOffset)) break;
     const data = after.data;
@@ -68,7 +71,7 @@ function groupEnd(range: any, nodes: ArrayLike<any>, first: number, open: string
  * walked; the caller then has `toString()` alone. A dead node throws, as a
  * read of it does anywhere; the caller reports it.
  */
-export function rangeParts(range: any, omitLinkedMarkers = false): RangePart[] | null {
+export function rangeParts(range: any, omitLinkedMarkers: boolean | 'native' = false): RangePart[] | null {
   const root = range?.commonAncestorContainer;
   if (!root || typeof range.intersectsNode !== 'function') return null;
   const start = range.startContainer;
@@ -86,7 +89,7 @@ export function rangeParts(range: any, omitLinkedMarkers = false): RangePart[] |
     }
     if (type !== ELEMENT_NODE || !range.intersectsNode(node)) return;
     const name = String(node.localName ?? '').toLowerCase();
-    if (omitLinkedMarkers && name === 'a' && linkedMarker(node, false)
+    if (omitLinkedMarkers && name === 'a' && linkedMarker(node, omitLinkedMarkers === 'native' ? 'native' : 'all')
       && !node.contains?.(start) && !node.contains?.(end)) return;
     if (name === 'br') {
       parts.push('\n');
