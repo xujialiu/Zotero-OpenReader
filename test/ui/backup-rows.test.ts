@@ -125,6 +125,22 @@ describe('Backup settings', () => {
 });
 
 describe('Restore settings', () => {
+  it('keeps the requested folder choice separate from the gate during file restore (#448)', async () => {
+    const key = PREF_PREFIX + 'webdav.enabled';
+    const verify = vi.fn(async () => '');
+    const t = setup({ prefs: { [key]: true }, verify, file: JSON.stringify({ format: BACKUP_FORMAT, version: 1,
+      settings: { 'webdav.url': 'https://restored.example', 'webdav.syncSettings': true } }) });
+    const set = t.prefs.set;
+    const gates: unknown[] = [];
+    t.prefs.set = (name, value) => {
+      if (name.endsWith('.syncSettings')) gates.push(t.prefs.get(key));
+      set(name, value);
+    };
+    await t.el('ztts-restore').fire('command');
+    expect(gates).toEqual([false]);
+    expect(verify).toHaveBeenCalledWith(expect.objectContaining({ 'webdav.enabled': true }));
+  });
+
   it('restores Word only and favorites together while a voiceless Player and Settings are open', async () => {
     const favorites = PREF_PREFIX + 'readAloud.favoriteVoices';
     const file = serializeBackup(createBackup(fakePrefs({ [sentence]: false, [word]: true, [favorites]: '["azure::ava"]' })));

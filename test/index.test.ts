@@ -606,6 +606,45 @@ describe('the WebDAV folder switch at startup', () => {
     expect(requests).toEqual([]);
   });
 
+  it('sends only the folder probe when verification of a legacy backup fails (#448)', async () => {
+    vi.useFakeTimers();
+    const prefix = 'extensions.zotero.zotero-tts.';
+    const values = new Map<string, unknown>([[prefix + 'webdav.url', FOLDER], [prefix + 'webdav.enabled', true],
+      [prefix + 'webdav.syncPositions', false]]);
+    const observers = new Map<string, Set<() => void>>();
+    const prefs = {
+      get: (key: string) => values.get(key),
+      set: (key: string, value: unknown) => {
+        if (values.get(key) === value) return;
+        values.set(key, value);
+        observers.get(key)?.forEach(fn => fn());
+      },
+      prefHasUserValue: (key: string) => values.has(key),
+      registerObserver(name: string, fn: () => void) {
+        const key = 'extensions.zotero.' + name;
+        if (!observers.has(key)) observers.set(key, new Set());
+        observers.get(key)!.add(fn);
+      },
+    };
+    const methods: string[] = [];
+    globalThis.fetch = async (_, init) => { methods.push(init!.method!); return new Response(null, { status: 403 }); };
+    await start([], { zotero: { Prefs: stub(prefs) } });
+    await vi.advanceTimersByTimeAsync(100);
+    const { applyBackup, parseBackup, BACKUP_FORMAT } = await import('../src/core/settings-backup');
+    const { initWebDAVRows } = await import('../src/ui/webdav-rows');
+    const { createWebDAVClient } = await import('../src/core/webdav');
+    const rows = initWebDAVRows({ getElementById: () => null }, {
+      prefs, machineId: { get: () => 'desktop', set: v => v },
+      createClient: (cfg, isCurrent) => createWebDAVClient(cfg, { fetch, isCurrent }),
+    });
+    const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, version: 1,
+      settings: { 'webdav.url': 'https://restore.example/folder/', 'webdav.syncSettings': true } }));
+    applyBackup(prefs, parsed);
+    await rows.verifyEnabled(parsed.settings['webdav.enabled'] as boolean);
+    expect(methods).toEqual(['PROPFIND']);
+    expect(prefs.get(prefix + 'webdav.enabled')).toBe(false);
+  });
+
   it('rechecks an adopted account after Disable and a fresh startup (#447)', async () => {
     vi.useFakeTimers();
     const prefix = 'extensions.zotero.zotero-tts.';

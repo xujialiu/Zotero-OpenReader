@@ -642,10 +642,17 @@ describe('verifyEnabled, after a restore', () => {
   it('a backup from before the switch that holds an address is checked, then turned on', async () => {
     const old = JSON.stringify({ format: BACKUP_FORMAT, version: 1, settings: { 'webdav.url': 'https://dav.example.com/zotero-tts', 'webdav.syncPositions': true } });
     const t = setup();
+    const set = t.prefs.set;
+    const gates: unknown[] = [];
+    t.prefs.set = (key, value) => {
+      if (key.endsWith('.syncPositions')) gates.push(t.prefs.get(ENABLED));
+      set(key, value);
+    };
     t.client.download.mockResolvedValueOnce(old);
     t.deps.verifyProviders = async (settings: FlatSettings) => t.rows.verifyEnabled(settings['webdav.enabled'] as boolean | undefined);
     await t.el(WEBDAV_IDS.download).fire('command');
     expect(t.client.check).toHaveBeenCalledOnce();
+    expect(gates).toEqual([false]);
     expect(t.prefs.store[ENABLED]).toBe(true);
   });
 

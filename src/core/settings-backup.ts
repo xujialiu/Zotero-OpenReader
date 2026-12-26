@@ -5,7 +5,7 @@ import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings }
 import { documentReplacementSettings, isDocumentReplacementsKey } from './document-replacements';
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
-import { DEFAULTS, fishModelOfFreeOnly, loadSettings, PREF_PREFIX, type PrefsBackend } from './settings';
+import { DEFAULTS, fishModelOfFreeOnly, loadSettings, PREF_PREFIX, WEBDAV_ENABLED_PREF, type PrefsBackend } from './settings';
 
 export { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings, type SettingValue } from './settings-values';
 
@@ -143,10 +143,20 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
       ordinary.push(...compatibleKeys);
       applied += compatibleKeys.length;
     }
-    for (const [key, value] of Object.entries(parsed.settings)) {
-      if (compatibleKeys.includes(key)) continue;
+    const entries = Object.entries(parsed.settings);
+    // Switch observers run inside the pref write. A legacy backup can put the
+    // inferred folder switch last, after the sync switches have fired (#448).
+    if (entries.some(([key]) => key.startsWith('webdav.'))) {
+      // A partial backup without a switch asks the pane to recheck the prior
+      // choice. Capture it before closing the gate, without counting an extra key.
+      if ('webdav.enabled' in parsed.settings) applied++;
+      else parsed.settings['webdav.enabled'] = prefs.get(WEBDAV_ENABLED_PREF) === true;
+      prefs.set(WEBDAV_ENABLED_PREF, false);
+    }
+    for (const [key, value] of entries) {
+      if (compatibleKeys.includes(key) || key === 'webdav.enabled') continue;
       const full = PREF_PREFIX + key;
-      let restored = key === 'webdav.enabled' ? false : value;
+      let restored = value;
       const voice = isDocumentVoiceKey(key);
       if (voice || isDocumentReplacementsKey(key)) {
         const parse = voice ? parseDocumentVoice : parseDocumentReplacements;

@@ -241,6 +241,29 @@ describe('parseBackup / applyBackup', () => {
   });
 
   // Issue #175: nothing may reach a restored address before the pane's check passes
+  it.each([true, false, undefined])('gates every folder field before restoring a trailing switch of %s (#448)', wanted => {
+    const settings = { 'webdav.url': 'https://restored.example', 'webdav.syncSettings': true, 'webdav.enabled': wanted };
+    const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, version: 1, settings }));
+    const prefs = fakePrefs({ [PREF_PREFIX + 'webdav.enabled']: true });
+    const active: string[] = [];
+    const set = prefs.set;
+    prefs.set = (key, value) => {
+      set(key, value);
+      if (prefs.get(PREF_PREFIX + 'webdav.enabled')) active.push(key);
+    };
+    expect(applyBackup(prefs, parsed)).toBe(3);
+    expect(active).toEqual([]);
+    expect(parsed.settings['webdav.enabled']).toBe(wanted ?? true);
+  });
+
+  it('retains the previous folder choice for verification of a partial WebDAV restore (#448)', () => {
+    const prefs = fakePrefs({ [PREF_PREFIX + 'webdav.enabled']: true });
+    const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings: { 'webdav.syncSettings': true } }));
+    expect(applyBackup(prefs, parsed)).toBe(1);
+    expect(prefs.get(PREF_PREFIX + 'webdav.enabled')).toBe(false);
+    expect(parsed.settings['webdav.enabled']).toBe(true);
+  });
+
   it('never switches the WebDAV folder on by itself: the switch is written off, and the check turns it on', () => {
     const prefs = fakePrefs({ [PREF_PREFIX + 'webdav.enabled']: true });
     const on = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, version: 1, settings: { 'webdav.url': 'https://other.example.com/dav/', 'webdav.enabled': true } }));
