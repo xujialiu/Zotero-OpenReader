@@ -283,7 +283,8 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
   async function readReply<T>(response: Response, what: string): Promise<T> {
     try {
       return (await response.json()) as T;
-    } catch {
+    } catch (e) {
+      if ((e as Error)?.name !== 'SyntaxError') throw new SynthesisError('network', `${what}: reply download failed`);
       throw new SynthesisError('unknown', `${what}: the reply was not JSON`);
     }
   }

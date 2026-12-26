@@ -145,6 +145,7 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
         try {
           body = (await captioned.json()) as CaptionedResponse;
         } catch (e) {
+          if ((e as Error)?.name !== 'SyntaxError') throw new SynthesisError('network', 'Kokoro captioned reply download failed');
           throw new SynthesisError('decode-failed', `Kokoro captioned response is not valid JSON: ${e}`);
         }
         if (typeof body.audio === 'string') {

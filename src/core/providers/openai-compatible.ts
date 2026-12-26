@@ -251,7 +251,8 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
     let reply: unknown;
     try {
       reply = await response.json();
-    } catch {
+    } catch (e) {
+      if ((e as Error)?.name !== 'SyntaxError') throw new SynthesisError('network', `${what}: reply download failed`);
       throw new SynthesisError('unknown', `${what}: the reply was not JSON`);
     }
     const data = chatAudioData(reply);

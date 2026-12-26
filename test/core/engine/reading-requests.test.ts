@@ -851,3 +851,37 @@ for (const [id, status] of [['fish', 429], ['fish', 503], ['speechify', 429], ['
     } finally { vi.useRealTimers(); }
   });
 }
+
+it('retries the original short sentence after a dropped JSON speech body (#511)', async () => {
+  const clock = new VirtualClock(), audio = new FakeAudio(clock), requests: string[] = [];
+  const provider = createProvider('local', DEFAULTS, {
+    getWebSocket: () => WebSocket, newRequestId: () => '',
+    fetch: async (_, init) => {
+      const text = JSON.parse(String(init?.body)).input;
+      requests.push(text);
+      if (requests.length === 1) return new Response(new ReadableStream({ start(c) { c.error(new TypeError('offline')); } }));
+      return Response.json({ audio: btoa(text) });
+    },
+  });
+  const cache = createMemoryCache({ maxBytes: 65536 });
+  const remote = createRemoteInterface({ listCatalog: async () => [], getProvider: () => provider, cache: () => cache, cacheVersion: () => '' });
+  audio.decode = async data => ({ name: await (data as Blob).text(), duration: (data as Blob).size === 6444 ? 0.4 : 1 });
+  const session = new EngineSession<FakeClip>({
+    clock, audio, emit() {}, pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+    fetch: async (segment, v, _, onRequest, hooks) => {
+      const result = await remote.getAudio(segment, v, { onRequest, ...hooks });
+      return result.audio ? { audio: result.audio } : { error: result.error };
+    },
+  });
+  session.bind({ segments: segments('Hello!', 'The next sentence.'), voice: voice('local::af_bella'), backwardStopIndex: 0, forwardStopIndex: null });
+  session.setPaused(false);
+  await clock.advance(600);
+  expect(session.error).toBe('network');
+  expect(audio.started).toHaveLength(0);
+  session.retry();
+  await clock.advance(1);
+  expect(session.error).toBeNull();
+  expect(audio.current?.clip.name).toBe('Hello!');
+  expect(requests.filter(text => text === 'Hello!')).toHaveLength(2);
+  session.end();
+});

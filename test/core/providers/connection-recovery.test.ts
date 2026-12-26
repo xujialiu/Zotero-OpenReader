@@ -116,3 +116,32 @@ it('releases an aborted queue slot even for a transport that never settles (#316
   const [entry] = await collectCatalog(['speechify'], () => provider, undefined, { timeoutMs: 100 });
   expect(entry.voices).toHaveLength(1);
 });
+
+it.each([
+  ['local', 'af_bella'], ['speechify', 'en-US/sam'], ['mimo', 'Mia'], ['cloudflare', '@cf/myshell-ai/melotts/en'],
+] as const)('preserves a %s network failure after the speech headers (#511)', async (id, speaker) => {
+  const settings = structuredClone(DEFAULTS);
+  settings.mimo.apiKey = settings.speechify.apiKey = settings.cloudflare.apiToken = 'fixture';
+  settings.cloudflare.accountId = 'account';
+  const fetch = vi.fn(async (): Promise<Response> => { throw new TypeError('connection lost'); });
+  const provider = createProvider(id, settings, deps(fetch));
+  const onSilence = vi.fn();
+  const remote = createRemoteInterface({ getProvider: () => provider, listCatalog: async () => [], cacheVersion: () => '1' });
+  const read = (text: string) => remote.getAudio({ text }, { id: id + '::' + speaker }, { onSilence });
+  for (const text of ['Hello!', 'Longer sentence.']) {
+    expect(await read(text)).toMatchObject({ audio: null, error: 'network' });
+    fetch.mockImplementationOnce(async () => new Response(new ReadableStream({
+      start(c) { c.error(new TypeError('connection lost')); },
+    }), { headers: { 'Content-Type': 'application/json' } }));
+    expect(await read(text)).toMatchObject({ audio: null, error: 'network' });
+  }
+  expect(onSilence).not.toHaveBeenCalled();
+  expect(fetch).toHaveBeenCalledTimes(4);
+
+  fetch.mockResolvedValueOnce(new Response('{'));
+  await expect(provider.synthesize('Hi', { voice: speaker, signal: new AbortController().signal }))
+    .rejects.toMatchObject({ kind: id === 'local' ? 'decode-failed' : 'unknown', message: /JSON/ });
+  fetch.mockImplementation(async () => new Response('input too short', { status: 400 }));
+  expect((await read('Hi')).audio?.type).toBe('audio/wav');
+  expect(onSilence).toHaveBeenCalledOnce();
+});
