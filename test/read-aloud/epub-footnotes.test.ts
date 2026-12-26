@@ -5,11 +5,11 @@ import { prepareSegmentSpeech, snapshotSpeechSegment } from '../../src/core/text
 
 const base = '/6/2!/4/2';
 const paths: NotePaths = { notes: new Set(['/6/4!/4/4']), markers: new Set([base + '/2']) };
-function sample() {
+function sample(label = '1') {
   const content = [
     { type: 'paragraph', anchor: { selectorMap: base }, content: [
       { text: 'Keep 1   then ', anchor: { selectorMap: '/1' } },
-      { text: '1', anchor: { selectorMap: '/2/1' }, refs: [[1]] },
+      { text: label, anchor: { selectorMap: '/2/1' }, refs: [[1]] },
       { text: ' here.', anchor: { selectorMap: '/3' } },
     ] },
     { type: 'note', content: [{ type: 'paragraph', content: [{ text: 'First note.' }] }] },
@@ -34,7 +34,45 @@ function sample() {
   return { content, collection: { _sources: sources, segments }, segments };
 }
 
+function chapter(body: string, canonical = '/ch1.xhtml', cfiBase = '/6/2') {
+  const document = new DOMParser().parseFromString(
+    '<html><head/><body>' + body + '</body></html>', 'application/xhtml+xml',
+  );
+  // xmldom has no querySelectorAll. The source walk filters these elements by tag and role.
+  Object.defineProperty(document, 'querySelectorAll', { value: () => document.getElementsByTagName('*') });
+  return { document, canonical, cfiBase };
+}
+
 describe('EPUB footnotes (#267)', () => {
+  it.each([
+    ['mild', false], ['civil', false], ['vivid', false], ['iv', true], ['XLIX', true],
+    ['mmmdccclxxxviii', true], ['a', true], ['12B', true], ['[ix]', true], ['', false],
+  ] as const)('preserves prose and recognizes Roman numeral labels in ordinary links: %s (#434)', (label, marker) => {
+    const section = chapter('<p>Keep 1 then <a href="#n">' + label + '</a> here.</p>' +
+      '<aside id="n" role="doc-footnote"><p>First note.</p></aside>');
+    const paths = epubNotePaths({ spine: { spineItems: [section], get: () => undefined }, path: { relative: p => p } });
+    if (!label) {
+      expect(paths.markers.size).toBe(0);
+      return;
+    }
+    for (const markers of [false, true]) for (const notes of [false, true]) {
+      const { collection, content, segments } = sample(label);
+      const { omitted } = inspectEpubSegments(collection, content, paths, { markers, notes }, value => value);
+      const input = snapshotSpeechSegment(segments[0]);
+      const speech = prepareSegmentSpeech(input, [], { stripBrackets: false });
+      expect(speech.text).toBe(markers && marker ? 'Keep 1 then here.' : 'Keep 1 then ' + label + ' here.');
+      expect(speech.pieces.at(-1)?.docTo).toBe(input.text.length);
+      expect(omitted.has(segments[1])).toBe(notes);
+    }
+  });
+
+  it('honors explicit references and requires a note destination for an ordinary numeral (#434)', () => {
+    const section = chapter('<p><a role="doc-noteref" href="#n">mild</a><a href="#p">iv</a></p>' +
+      '<p id="n">First note.</p><p id="p">Main text.</p>');
+    const paths = epubNotePaths({ spine: { spineItems: [section], get: () => undefined }, path: { relative: p => p } });
+    expect([...paths.markers]).toEqual([base + '/2']);
+  });
+
   it('recognizes a letter-suffixed number only when its link points to a note (#282)', () => {
     const doc = new DOMParser().parseFromString(
       '<body><p><a href="#n">1a</a><a href="#n">read more</a><a href="#p">1a</a></p>' +

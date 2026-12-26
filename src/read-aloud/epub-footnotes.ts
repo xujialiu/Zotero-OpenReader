@@ -13,7 +13,9 @@ const nonNoteLinks = new Set(['biblioref', 'glossref', 'backlink', 'doc-bibliore
 function isMarkerLabel(label: string): boolean {
   const inner = label.replace(/^[\[(【（]\s*|\s*[\])】）]$/gu, '');
   if (/^\p{Nd}+[a-z]$/iu.test(inner)) return true; // Subnotes such as 1a or 12B.
-  return /^(?:[\p{N}*†‡§¶※⁎⁕][\p{N}*†‡§¶※⁎⁕,;、，.\s–—-]*|[a-z]|[ivxlcdm]+|(?:note|fn|注)\s*\p{N}+)$/iu.test(inner);
+  // Check the place values of a Roman numeral. Prose such as “mild” uses the same letters.
+  if (inner && /^m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/i.test(inner)) return true;
+  return /^(?:[\p{N}*†‡§¶※⁎⁕][\p{N}*†‡§¶※⁎⁕,;、，.\s–—-]*|[a-z]|(?:note|fn|注)\s*\p{N}+)$/iu.test(inner);
 }
 
 function semantics(el: Element): string[] {
