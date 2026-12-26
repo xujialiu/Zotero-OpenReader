@@ -3,7 +3,9 @@ import { EngineSession } from '../../../src/core/engine/session';
 import { FakeAudio, VirtualClock, segments, voice, type FakeClip } from './harness';
 import { findReplacements, type Replacement } from '../../../src/core/replacements';
 import { prepareSegmentSpeech } from '../../../src/core/text-cleaning';
-import { createRemoteInterface } from '../../../src/read-aloud/remote-interface';
+import { createRemoteInterface, type RemoteInterfaceDeps } from '../../../src/read-aloud/remote-interface';
+import { createProvider } from '../../../src/core/providers/factory';
+import { DEFAULTS } from '../../../src/core/settings';
 import { createReplacementRefresh } from '../../../src/read-aloud/replacement-refresh';
 import { createMemoryCache } from '../../../src/core/memory-cache';
 import { createOpenAICompatibleProvider } from '../../../src/core/providers/openai-compatible';
@@ -266,6 +268,66 @@ it.each([true, false])('checks all waiting readers at submission after a cache l
   await Promise.all([a, b]);
   expect(calls).toBe(Number(other));
 });
+it.each(['stop', 'handoff', 'draft', 'shared', 'continue'])('rechecks OpenRouter speech after Fish discovery: %s (#427)', async action => {
+  const clock = new VirtualClock(), audio = new FakeAudio(clock);
+  audio.decode = async () => ({ name: 'speech', duration: 4 });
+  const lookup = gate(), replacement = gate(), model = 'fish-audio/s3-pro', speaker = 'a'.repeat(32);
+  const posts: string[] = [], cached: string[] = [];
+  let lookups = 0;
+  const fetch: typeof globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith('/audio/speech/models')) return Response.json({ data: [{ id: model,
+      output_modalities: [{ type: 'speech', supported_parameters: { response_format: { values: ['mp3'] } } }] }] });
+    if (String(url).endsWith('/model/' + speaker)) {
+      // A manual ID remains selectable after a metadata failure. Its next lookup is shared.
+      if (++lookups === 1) throw Error('offline');
+      await lookup.wait;
+      return Response.json({ _id: speaker, title: 'Narrator', languages: ['en'], state: 'trained', type: 'tts' });
+    }
+    if (init?.method !== 'POST' || !String(url).endsWith('/audio/speech')) throw Error('Unexpected request');
+    posts.push(JSON.parse(String(init.body)).input);
+    return new Response('clip', { headers: { 'Content-Type': 'audio/mpeg' } });
+  };
+  const settings = { ...DEFAULTS, openrouter: { ...DEFAULTS.openrouter, enabled: true, model, apiKey: 'fixture',
+    includeManual: true, includeOfficial: false, voices: speaker } };
+  const make = () => createProvider('openrouter', settings, { fetch, newRequestId: () => '', getWebSocket: () => WebSocket });
+  const picked = (await make().listVoices()).find(v => v.id.endsWith(speaker))!;
+  const current = voice('openrouter::' + picked.id, picked.locale);
+  const shared: RemoteInterfaceDeps = { getProvider: make, listCatalog: async () => [], cacheVersion: () => 'v',
+    pendingAudio: new Map(), cache: () => ({ match: async () => null, put: async key => { cached.push(key); } }) };
+  const remote = createRemoteInterface(shared);
+  const answers: Array<{ audio: Blob | null; error?: string }> = [];
+  const session = new EngineSession<FakeClip>({ clock, audio, emit() {}, prefetch: () => ({ sentences: 5, requests: 2 }),
+    fetch: async (seg, v, signal, onRequest, hooks) => {
+      if (v !== current) { await replacement.wait; return { audio: null, error: 'network' }; }
+      const result = await remote.getAudio(seg, v, { signal: signal as AbortSignal, onRequest, ...hooks });
+      answers.push(result);
+      return result.audio ? { audio: result.audio } : { audio: null, error: result.error };
+    },
+    pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+  });
+  const texts = ['Hello!', 'The next sentence.'];
+  session.bind({ segments: segments(...texts), voice: current, backwardStopIndex: 0, forwardStopIndex: null });
+  session.setPaused(false);
+  await clock.advance(250);
+  expect(lookups).toBe(2);
+  expect(shared.pendingAudio?.size).toBe(2);
+  expect(posts).toEqual([]);
+  const other = action === 'shared' ? createRemoteInterface(shared).getAudio({ text: texts[0] }, current) : null;
+  if (action === 'stop' || action === 'shared') session.end();
+  if (action === 'draft') { session.setPaused(true); session.suspendPrefetch(); }
+  if (action === 'handoff') session.prepareHandoff({ target: voice('compatible::B'), abort: new AbortController(),
+    commit: () => true, notice() {}, report: { pending: 'B', stage: 'preparing', prepared: [], last: null, wordDecision: null, audioReady: [] } });
+  lookup.release();
+  await clock.advance(50);
+  session.end();
+  replacement.release();
+  const expected = action === 'continue' ? texts : other ? [texts[0]] : [];
+  expect(posts).toEqual(expected);
+  expect(cached).toHaveLength(expected.length);
+  expect(answers.filter(r => r.audio === null && r.error === 'network')).toHaveLength(2 - expected.length);
+  if (other) expect((await other).audio?.size).toBe(4);
+});
+
 it('remaps the active word on an edit that reuses the current audio (#326)', async () => {
   const f = setup(['Three IL.']);
   f.rule('IL', 'interleukin');

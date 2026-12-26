@@ -374,6 +374,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     text: string,
     cacheKey: string,
     languageHint: string,
+    shouldSubmit: () => boolean,
     signal?: AbortSignal,
   ): Promise<SynthesisResult> {
     const provider = deps.getProvider(providerId);
@@ -382,7 +383,8 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     // A provider that never answers must surface as an error, not as a
     // spinner that never stops; the abort also stops the request itself.
     const synthesized = await withTimeout(
-      abortable(provider.synthesize(text, { voice: voiceId, signal: controller.signal, ...(languageHint ? { languageHint } : {}) }), signal, () => controller.abort()),
+      abortable(provider.synthesize(text, { voice: voiceId, signal: controller.signal, shouldSubmit,
+        ...(languageHint ? { languageHint } : {}) }), signal, () => controller.abort()),
       timeoutMs,
       () => new SynthesisError('network', `${providerId}: no audio within ${seconds(timeoutMs)}`),
       () => controller.abort(),
@@ -443,6 +445,8 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     let job = jobs.get(key);
     if (!job) {
       const consumers = [shouldSubmit];
+      // Other readers can join while the Provider is still resolving a speaker.
+      const stillNeeded = () => consumers.some(needed => needed());
       let notify!: () => void;
       const submitted = new Promise<void>(resolve => { notify = resolve; });
       const answer = (async () => {
@@ -450,9 +454,9 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
         if (signal?.aborted) throw cancelled();
         if (hit) return { result: hit, cached: true };
         // Readers share the cache lookup. A closed reader must not cancel a live one.
-        if (!consumers.some(needed => needed())) throw cancelled();
+        if (!stillNeeded()) throw cancelled();
         if (languageHint) deps.debug?.(`fish: language hint ${languageHint.trim()} for short speech`);
-        const audio = synthesize(providerId, voiceId, text, key, languageHint, signal);
+        const audio = synthesize(providerId, voiceId, text, key, languageHint, stillNeeded, signal);
         notify();
         return { result: await audio, cached: false };
       })();

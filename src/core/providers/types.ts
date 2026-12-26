@@ -49,6 +49,8 @@ export type VoiceInfo = {
 export type SynthesisOptions = {
   voice: string;
   signal: AbortSignal;
+  /** After asynchronous preparation, check that a reader still needs the first billable request. */
+  shouldSubmit?: () => boolean;
   /** Internal Fish cue; timestamps still refer to the unprefixed input text. */
   languageHint?: string;
 };

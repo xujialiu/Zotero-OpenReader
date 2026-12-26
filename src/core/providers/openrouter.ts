@@ -206,7 +206,7 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
       return [...rows.values()];
     },
     voiceListNotices: () => [...notices],
-    async synthesize(text, { voice, signal }) {
+    async synthesize(text, { voice, signal, shouldSubmit }) {
       const headers = { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' };
       const catalog = catalogs.get(deps.fetch) ?? await loadCatalog(deps.fetch, signal);
       let selected = catalog.get(voice);
@@ -219,10 +219,10 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
         }
       }
       if (!selected || (config.model && config.model !== selected.model)) throw new SynthesisError('unknown', 'OpenRouter no longer lists the selected voice');
-      if (signal?.aborted) throw new SynthesisError('network', 'OpenRouter request cancelled');
       const body = { model: selected.model, input: text, response_format: selected.format,
         ...(selected.voice !== null && { voice: selected.voice }), ...(selected.only && { provider: { only: selected.only } }) };
       const receive = async () => {
+        if (signal?.aborted || shouldSubmit?.() === false) throw new SynthesisError('network', 'OpenRouter request cancelled');
         const response = await request('/audio/speech', { method: 'POST', signal, headers, body: JSON.stringify(body) });
         const type = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
         if (type && !type.startsWith('audio/') && type !== 'application/octet-stream')
