@@ -106,7 +106,7 @@ function updateControls() {
       if (option) button.title += ` · ${option.time}`;
     }
     button.setAttribute('aria-label', button.title);
-    button.disabled = choices(key).length === 0 || (key === 'locale' && !state.provider);
+    button.disabled = choices(key).length === 0 || (key !== 'provider' && !state.provider);
   }
   for (const key of ['speed', 'volume']) {
     const button = $(`[data-adjust="${key}"]`);

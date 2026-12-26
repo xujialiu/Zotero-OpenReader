@@ -350,6 +350,24 @@ it('requires a Provider before Language and distinguishes a missing language fro
   expect((p.status as unknown as HTMLElement).hidden).toBe(true);
 });
 
+it('disables Voice without a Provider even with stale rows, then shows both OpenRouter groups (#455)', () => {
+  const p = loadPlayer('top');
+  const { document } = p.sandbox as unknown as { document: Document };
+  const button = document.querySelector<HTMLButtonElement>('[data-pick="voice"]')!;
+  const voices = ['fish-audio/s3-pro', 'fish-audio/s3-pro:free'].map(model => ({
+    value: 'openrouter::' + model + '#amy', label: model + ' · Amy', model, speaker: 'Amy',
+  }));
+  const state = { provider: '', providers: [{ value: 'openrouter', label: 'OpenRouter' }],
+    locales: [{ value: 'en-US', label: 'English' }], voices, favorites: [] };
+  p.update(state);
+  expect(button.disabled).toBe(true);
+  p.update({ ...state, provider: 'openrouter', locale: 'en-US', chooseVoice: true });
+  expect(button.disabled).toBe(false);
+  p.openVoiceList();
+  expect(p.body.querySelectorAll('.model-toggle')).toHaveLength(2);
+  expect(p.body.querySelectorAll('.model-price')).toHaveLength(2);
+});
+
 it('expands OpenRouter Models and searches their voices without changing the document on browse', () => {
   const player = loadPlayer('top');
   const send = vi.fn();

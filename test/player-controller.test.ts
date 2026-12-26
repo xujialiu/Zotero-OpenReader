@@ -409,3 +409,30 @@ it('ignores a stale language command while no Provider is selected (#363)', asyn
   expect(cancel).not.toHaveBeenCalled();
   expect(choose).not.toHaveBeenCalled();
 });
+
+it.each([null, 'Waiting for Azure'])('keeps Voice unavailable until a Provider is selected (#455), wait = %s', async waiting => {
+  const cancel = vi.fn();
+  let draft: { tier: string; locale: string | null } | null = null;
+  const f = fixture({
+    beforeVoiceChoice: cancel, hasSavedVoice: () => true, waitingForVoice: () => waiting,
+    choose: (_, choice) => { draft = choice; return true; }, draft: () => draft,
+  });
+  const models = ['fish-audio/s3-pro', 'fish-audio/s3-pro:free'];
+  const voices = models.map(model => ({
+    id: 'openrouter::' + model + '#amy', name: model + ' · Amy', tier: 'openrouter', language: 'en-US',
+  }));
+  // With no selected tier the manager's language pool spans every Provider.
+  Object.assign(f.manager, { selectedTier: null, selectedVoiceID: null, region: null, currentVoiceRegion: null,
+    allVoices: voices, voicesForLanguage: voices, tiers: new Set(['openrouter']) });
+  expect(f.controller.snapshot(f.reader)).toMatchObject({ provider: '', voices: [], waitingForVoice: waiting });
+  await f.controller.command(f.reader, 'voice', voices[0].id);
+  expect(cancel).not.toHaveBeenCalled();
+  expect(f.manager.selectVoice).not.toHaveBeenCalled();
+  await f.controller.command(f.reader, 'provider', 'openrouter');
+  expect(f.controller.snapshot(f.reader).voices).toEqual([]);
+  await f.controller.command(f.reader, 'locale', 'en-US');
+  const state = f.controller.snapshot(f.reader);
+  expect(state.voices.map(v => v.model).sort()).toEqual(models);
+  expect(state.voice).toBe('');
+  expect(f.manager.selectVoice).not.toHaveBeenCalled();
+});

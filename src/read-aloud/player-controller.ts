@@ -163,6 +163,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
     // An entry or language picked with no voice (issue #224): the Player shows
     // the pick, the manager keeps the voice it had until one is chosen
     const draft = m ? draftOf(reader) : null;
+    const provider = draft ? draft.tier : String(m?.selectedTier ?? '');
     // The entry's voices' languages, each locale its own (issue #223) — not the
     // manager's `languages`, which Zotero normalizes into one zh for zh-CN,
     // zh-HK and zh-TW (getSupportedLanguages, reader.js 39370)
@@ -181,13 +182,14 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       remaining: m && pref('remainingTime') !== false && deps.remainingTime ? remainingTimeLines(deps.remainingTime(reader), deps.message) : [],
       opened: popupOpen(reader) || !!m?.active,
       active: !!m?.active, playing: !!m?.active && !m?.paused, buffering: !!m?.buffering,
-      provider: draft ? draft.tier : String(m?.selectedTier ?? ''), locale,
+      provider, locale,
       // A voice being switched to is the Player's at once (issue #225)
       voice: draft ? '' : pending ?? String(m?.selectedVoiceID ?? ''),
       chooseVoice: !!draft, openRouterModel: String(deps.prefs.get(PREF_PREFIX + 'openrouter.model') ?? ''),
       speed: Number(m?.speed) || 1, volume: clampVolume(deps.prefs.get(VOLUME_PREF)),
       followMode, automatic: followMode === 'A', providers, locales,
-      voices: voicesOf(draft ? entryVoices(m.allVoices, draft.tier, draft.locale) : m?.voicesForLanguage),
+      // Without a tier the manager pools speakers across Providers (#455).
+      voices: provider ? voicesOf(draft ? entryVoices(m.allVoices, draft.tier, draft.locale) : m.voicesForLanguage) : [],
       favorites: parseFavoriteVoices(pref('favoriteVoices')),
       error: errorOf(m, labels) ?? deps.catalogProblem?.(reader) ?? null,
       waitingForVoice: deps.waitingForVoice?.(reader),
@@ -253,6 +255,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         return;
       }
       case 'voice': {
+        if (!state.provider) return;
         const voice = requireChoice(state.voices);
         deps.beforeVoiceChoice?.(reader);
         await m.selectVoice(voice);
