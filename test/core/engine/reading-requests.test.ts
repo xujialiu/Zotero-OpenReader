@@ -308,6 +308,29 @@ it.each([false, true])('reclaims a pending request on returning to its Segment (
   expect(f.s.error).toBeNull();
 });
 
+it.each(['draft', 'skip'])('allows the first real Prefetch after a cancelled preparation settles (%s, #423, #424, #476)', async action => {
+  const f = setup(['First.', 'Second.', 'Third.']), g = gate();
+  f.preparing.set('Third.', g.wait);
+  f.play(); await f.clock.advance(10);
+  if (action === 'draft') {
+    f.s.suspendPrefetch();
+    f.s.setPaused(true);
+  } else f.s.skipAhead('sentence');
+  g.release(); await f.clock.advance(10);
+  expect(f.calls).toEqual(['A:First.', 'A:Second.']);
+  expect(f.s.store?.inflight.size).toBe(0);
+  if (action === 'draft') {
+    f.s.selectFromDraft(() => {
+      f.s.bind({ segments: f.s.segments!, voice: f.s.voice!, backwardStopIndex: 0, forwardStopIndex: null });
+      f.s.setPaused(true);
+    });
+    f.play();
+  }
+  await f.clock.advance(600);
+  expect(f.calls).toEqual(['A:First.', 'A:Second.', 'A:Third.']);
+  expect(f.s.store?.cached(2)?.name).toBe('A:Third.');
+});
+
 it('reuses pending preparation that is still in the new Prefetch window after Skip (#424)', async () => {
   const f = setup(['First.', 'Second.', 'Third.']), g = gate();
   f.preparing.set('Third.', g.wait);

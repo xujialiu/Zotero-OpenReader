@@ -128,6 +128,25 @@ it('does not refill the old queue after a Provider choice (#361)', async () => {
   await f.clock.advance(10);
   expect(f.fetch.texts()).toEqual(['First sentence.', 'Second sentence.']);
 });
+it('starts Prefetch on a fresh Voice even while the previous Voice is outstanding (#476)', async () => {
+  const f = fixture();
+  f.fetch.hold = true;
+  await f.clock.advance(10);
+  f.choose(); f.choose('local'); f.manager.selectVoice('B');
+  expect(f.fetch.of('B')).toEqual([]);
+  f.manager.play();
+  f.fetch.respond('First sentence.');
+  await f.clock.advance(1);
+  expect(f.fetch.of('B')).toEqual(['First sentence.', 'Second sentence.']);
+  // The oldest matching response belongs to A and cannot release B's slot.
+  f.fetch.respond('Second sentence.');
+  await f.clock.advance(1);
+  expect(f.fetch.of('B')).toHaveLength(2);
+  expect(f.session.prefetchReport?.open).toBe(1);
+  f.fetch.respond('Second sentence.');
+  await f.clock.advance(1);
+  expect(f.fetch.of('B')).toEqual(['First sentence.', 'Second sentence.', 'Third sentence.']);
+});
 it.each(['A', 'D'])('holds edited speech through a Provider draft until Play with %s (#423)', async id => {
   const f = fixture();
   await f.clock.advance(200);

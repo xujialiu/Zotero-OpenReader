@@ -385,6 +385,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.awaitingHandoff = null;
     this.handoff?.cancel();
     this.store?.close();
+    // A fresh store inherits no Prefetch slots, including from a parked
+    // switch that this bind declined. A same-store reset keeps them (#476).
+    this.prefetcher.release();
     this.store = new ClipStore<Clip>({
       segments: request.segments,
       omitted: this.notePages?.omitted,
@@ -471,6 +474,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.cancelSkip();
     this.stopSource();
     this.store?.close();
+    if (!this.parked) this.prefetcher.release();
     this.store = null;
     this.setBufferingQuietly(false);
     this.settleNotice();

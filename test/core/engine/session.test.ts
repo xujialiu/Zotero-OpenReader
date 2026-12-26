@@ -205,6 +205,28 @@ describe('EngineSession: sentence to sentence', () => {
     expect(t.fetch.texts()).toEqual([texts[0], texts[1], target]);
   });
 
+  it.each([1, 2])('releases all %i old Prefetch slots on Stop and restart (#476)', async requests => {
+    const texts = Array.from({ length: 12 }, (_, i) => `Sentence ${i}.`);
+    const t = setup({ texts, prefetch: { sentences: 5, requests } });
+    t.fetch.hold = true;
+    t.open();
+    t.fetch.respond(texts[0]);
+    await flush();
+    expect(t.session.prefetchReport?.open).toBe(requests);
+    t.session.end();
+    t.open(6);
+    t.fetch.respond(texts[6]);
+    await flush();
+    expect(t.fetch.texts().slice(requests + 1)).toEqual(texts.slice(6, 7 + requests));
+    for (let i = 1; i <= requests; i++) t.fetch.respond(texts[i]);
+    await flush();
+    expect(t.fetch.texts().slice(requests + 1)).toEqual(texts.slice(6, 7 + requests));
+    expect(t.session.prefetchReport?.open).toBe(requests);
+    t.fetch.respond(texts[7]);
+    await flush();
+    expect(t.fetch.texts().at(-1)).toBe(texts[7 + requests]);
+  });
+
   it('ends a segment with Changing/Change to none, waits the gap, and fires the next Change just before its audio', async () => {
     const t = setup({ settings: pauses(300, 200) });
     t.open(0);
