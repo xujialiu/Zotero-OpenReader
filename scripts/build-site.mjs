@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkTranslations } from './check-translations.mjs';
 import { STYLE, isMain, pandocHtml } from './render-md.mjs';
 
 export const SITE = {
@@ -198,6 +199,11 @@ export function buildSite({
   verification = process.env.GOOGLE_SITE_VERIFICATION ?? '',
   modifiedAt = lastmod,
 } = {}) {
+  const { pairs, orphans } = checkTranslations(ROOT);
+  const errors = pairs.map(pair => pair.error).filter(Boolean);
+  for (const file of orphans) errors.push('Missing English source for ' + file);
+  if (errors.length) throw new Error(errors.join('\n'));
+
   const all = pages();
   const images = new Map();
   const written = [];

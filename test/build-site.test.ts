@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -172,3 +172,53 @@ describe('build-site', () => {
     }
   }, 60_000);
 });
+
+function withSiteFixture(check: (dir: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), 'openreader-site-'));
+  try {
+    cpSync(join(root, 'scripts'), join(dir, 'scripts'), { recursive: true });
+    cpSync(join(root, 'assets/icon.png'), join(dir, 'assets/icon.png'));
+    mkdirSync(join(dir, 'docs'));
+    mkdirSync(join(dir, 'tutorials'));
+    for (const file of ['README', 'docs/PHILOSOPHY', 'tutorials/setup']) {
+      writeFileSync(join(dir, file + '.md'), '# Setup\n\nRead this first.\n');
+      writeFileSync(join(dir, file + '.zh.md'), '# Paired page\n');
+    }
+    const pin = spawnSync(process.execPath, ['scripts/pin-docs.mjs'], { cwd: dir, encoding: 'utf8' });
+    expect(pin.status, pin.stderr).toBe(0);
+    check(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function runSite(dir: string) {
+  return spawnSync(process.execPath, ['scripts/build-site.mjs'], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, GOOGLE_SITE_VERIFICATION: '' },
+  });
+}
+
+it.each(['stale', 'missing', 'orphan'])('rejects invalid translations before writing any site file (%s)', scenario => {
+  withSiteFixture(dir => {
+    const source = join(dir, 'tutorials/setup.md');
+    if (scenario === 'stale') writeFileSync(source, 'Changed step\n');
+    if (scenario === 'missing') rmSync(join(dir, 'tutorials/setup.zh.md'));
+    if (scenario === 'orphan') rmSync(source);
+    const result = runSite(dir);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/tutorials[\\/]setup\.zh\.md/);
+    expect(existsSync(join(dir, 'site'))).toBe(false);
+  });
+}, 30_000);
+
+it('publishes the same translation after a CRLF checkout', () => {
+  withSiteFixture(dir => {
+    for (const name of ['README.md', 'README.zh.md']) {
+      const file = join(dir, name);
+      writeFileSync(file, readFileSync(file, 'utf8').replaceAll('\n', '\r\n'));
+    }
+    const result = runSite(dir);
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(join(dir, 'site/index.zh.html'), 'utf8')).toContain('Paired page');
+  });
+}, 30_000);

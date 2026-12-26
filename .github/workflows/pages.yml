@@ -16,6 +16,7 @@ on:
       - 'assets/**'
       - 'scripts/render-md.mjs'
       - 'scripts/build-site.mjs'
+      - 'scripts/check-translations.mjs'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 
