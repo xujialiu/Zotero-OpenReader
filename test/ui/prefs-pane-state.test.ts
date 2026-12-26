@@ -122,6 +122,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
       if (!elements.has(key)) elements.set(key, new Element());
     }
   }
+  elements.set('ztts-voices-speed', new Element());
   elements.set('ztts-voices-status', new Element());
   elements.set('ztts-voices-locales', new Element());
   elements.set('ztts-voices-list', new Element());
@@ -845,4 +846,32 @@ it.each(['', 'replacement'])('retires OpenRouter verification after editing the 
   expect(row.result.textContent).toBe('');
   expect(p.prefs.get(PREF_PREFIX + 'openrouter.enabled')).toBe(false);
   expect(checks).toBe(1);
+});
+
+describe('Global speed in Settings with a retained closed reader (#465)', () => {
+  it.each(['global', 'sample only', 'empty'])('releases the slider at 2×: %s', async mode => {
+    const p = pane({ 'readAloud.globalSpeed': mode !== 'sample only' });
+    const dead = new Proxy({}, { get() { throw new TypeError("can't access dead object"); } });
+    vi.stubGlobal('Components', { utils: { isDeadWrapper: (value: unknown) => value === dead } });
+    const active = { active: true, selectedVoiceID: 'voice', setSpeed: vi.fn() };
+    const idle = { active: false, selectedVoiceID: 'voice', setSpeed: vi.fn() };
+    if (mode !== 'empty') Zotero.Reader._readers = [
+      { _internalReader: { _readAloudManager: active } },
+      { _internalReader: dead, _iframeWindow: dead },
+      { _internalReader: null },
+      { _internalReader: { _readAloudManager: idle } },
+    ];
+    const slider = p.elements.get('ztts-voices-speed')!;
+    slider.value = '2';
+    await slider.fire('change');
+    expect(p.prefs.get(PREF_PREFIX + 'readAloud.speedPercent')).toBe(mode === 'sample only' ? 100 : 200);
+    expect(p.errors).toEqual([]);
+    if (mode === 'global') {
+      expect(active.setSpeed).toHaveBeenCalledExactlyOnceWith(2, true);
+      expect(idle.setSpeed).toHaveBeenCalledExactlyOnceWith(2, false);
+    } else {
+      expect(active.setSpeed).not.toHaveBeenCalled();
+      expect(idle.setSpeed).not.toHaveBeenCalled();
+    }
+  });
 });

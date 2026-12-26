@@ -43,7 +43,8 @@ import { checkZoteroTier } from './zotero-tier-check';
 import { initZoteroCreditRows } from './zotero-credit-rows';
 import { createSamplePlayer, initVoiceBrowserRows } from './voice-browser-rows';
 import { initGuardedReadingSwitches } from './guarded-reading-switches';
-import { GLOBAL_SPEED_OBSERVER } from '../read-aloud/default-speed';
+import { GLOBAL_SPEED_OBSERVER, type SpeedManagerLike } from '../read-aloud/default-speed';
+import { forEachReader } from '../read-aloud/reader-access';
 import { SAME_VOICE_OBSERVER } from '../read-aloud/default-voice';
 import { askPaneQuestion, showPaneNotice, type AffectedTab } from './reading-guard';
 import { createPlayerStop } from '../read-aloud/player-stop';
@@ -638,7 +639,15 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     languageNames: (locales) => languageNames(locales, { locale: Zotero.locale ?? 'en' }),
     // The manager of every open reader, the way the shortcuts reach it: a
     // released slider changes the pace of a document that is playing at once
-    readAloudManagers: () => (Zotero.Reader._readers ?? []).map((r: any) => r?._internalReader?._readAloudManager).filter(Boolean),
+    readAloudManagers: () => {
+      const managers: SpeedManagerLike[] = [];
+      const isDead = (value: unknown) => Components.utils.isDeadWrapper(value);
+      forEachReader(Zotero.Reader._readers ?? [], reader => {
+        const manager = reader?._internalReader?._readAloudManager;
+        if (manager && !isDead(manager)) managers.push(manager);
+      }, { isDead, error: e => Zotero.logError(e) });
+      return managers;
+    },
     // Read on release and at every repaint of the status line, so the checkboxes below apply at once
     globalSpeed: () => loadSettings(prefs).readAloud.globalSpeed,
     sameVoice: () => true,
