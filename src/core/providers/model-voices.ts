@@ -5,7 +5,7 @@ import type { ListVoicesOptions, ProviderId, TTSProvider, VoiceInfo } from './ty
 
 type Target = { model: string; voice: string };
 type Setup = { model: string; baseURL?: string };
-type Catalog = { settings: string; targets?: Map<string, Target>; revision: number };
+type Catalog = { settings: string; targets?: Map<string, Target>; revision: number; published: number };
 const sessions = new WeakMap<typeof fetch, Map<ProviderId, Catalog>>();
 
 const VOICE_LIMIT = 2048;
@@ -56,8 +56,18 @@ export function withModelVoices(
   const byProvider = sessions.get(fetch) ?? new Map<ProviderId, Catalog>();
   sessions.set(fetch, byProvider);
   const previous = byProvider.get(base.id);
-  const catalog: Catalog = previous?.settings === settings ? previous : { settings, revision: 0 };
+  const catalog: Catalog = previous?.settings === settings ? previous : { settings, revision: 0, published: 0 };
   byProvider.set(base.id, catalog);
+
+  // A newer request can fail or be canceled before this one succeeds.
+  // Only a newer successful publication supersedes a usable mapping.
+  function publish(revision: number, targets: Map<string, Target>, signal?: AbortSignal) {
+    if (signal?.aborted) throw new SynthesisError('network', 'Voice listing cancelled');
+    if (revision > catalog.published) {
+      catalog.published = revision;
+      catalog.targets = targets;
+    }
+  }
 
   if (config.model !== ALL_MODELS) {
     return {
@@ -65,9 +75,7 @@ export function withModelVoices(
       async listVoices(options) {
         const revision = ++catalog.revision;
         const voices = (await base.listVoices(options)).filter(fits);
-        if (revision === catalog.revision && !options?.signal?.aborted) {
-          catalog.targets = new Map(voices.map(v => [v.id, { model: config.model, voice: v.id }]));
-        }
+        publish(revision, new Map(voices.map(v => [v.id, { model: config.model, voice: v.id }])), options?.signal);
         return voices;
       },
       async synthesize(text, options) {
@@ -109,8 +117,8 @@ export function withModelVoices(
         voices.push({ ...speaker, id, label: model + ' · ' + speaker.label });
       }
     }
-    if (revision === catalog.revision && !options.signal?.aborted) catalog.targets = targets;
-    return { voices, targets };
+    publish(revision, targets, options.signal);
+    return { voices, targets: catalog.targets ?? targets };
   }
 
   return {
