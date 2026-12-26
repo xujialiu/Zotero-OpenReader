@@ -1,7 +1,7 @@
 import type { ListedModel } from '../core/providers/model-list';
 import { sentences, t } from '../core/l10n';
 import type { FishModelList } from '../core/providers/fish';
-import { loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from '../core/settings';
+import { DEFAULTS, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from '../core/settings';
 import { providerNaming } from '../read-aloud/catalog';
 import { switchLabel } from '../read-aloud/voice-catalog';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
@@ -184,17 +184,25 @@ export function initProviderRows(
 
   // Only the latest caller owns the lock and can commit the result. Check
   // settings in its continuation, immediately before writing (#214, #332).
-  function run(id: SwitchId, progress: string) {
+  function run(id: SwitchId, progress: string, restoring = false) {
     const previous = busy.get(id);
     const snapshot = () => JSON.stringify(loadSettings(deps.prefs)[id]);
     const checked = snapshot();
     const reason = blocked(id);
-    const current = () => snapshot() === checked && blocked(id) === reason;
+    // A restore may outlive its pane. A newer Disable and Enable can
+    // leave the same snapshot, so watch this section until commit (#459).
+    let edited = false;
+    const watch = deps.watch;
+    const observers = restoring && watch
+      ? Object.keys(DEFAULTS[id]).map(field => watch(`zotero-tts.${id}.${field}`, () => { edited = true; }))
+      : [];
+    const current = () => !edited && snapshot() === checked && blocked(id) === reason;
     const job = { current, result: previous?.current() ? previous.result : probe(id) };
     busy.set(id, job);
     paint(id);
     say(id, progress);
     return job.result.then(outcome => (): CheckedOutcome | null => {
+      for (const stop of observers) stop();
       if (busy.get(id) !== job) return null;
       busy.delete(id);
       if (current()) {
@@ -342,7 +350,7 @@ export function initProviderRows(
     let stale = false;
     await Promise.all(
       wanted.map(async (id) => {
-        const completed = await run(id, t('ztts-switch-checking'));
+        const completed = await run(id, t('ztts-switch-checking'), true);
         const outcome = completed();
         if (!outcome) { stale = true; return; }
         stale ||= !!outcome.stale;

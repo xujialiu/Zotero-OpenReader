@@ -8,18 +8,23 @@ import { REVEAL_CLASS, REVEALED_ATTRIBUTE } from '../../src/ui/secret-rows';
 
 function fakePrefs(initial: Record<string, unknown> = {}) {
   const store = { ...initial };
-  const observers = new Map<string, () => void>();
+  const observers = new Map<string, Set<() => void>>();
   return {
     store, observers, get: (k: string) => store[k],
     set: (k: string, v: unknown) => {
       if (store[k] === v) return;
       store[k] = v;
-      observers.get(k)?.();
+      for (const change of [...observers.get(k) ?? []]) change();
     },
     watch: (name: string, changed: () => void) => {
       const key = 'extensions.zotero.' + name;
-      observers.set(key, changed);
-      return () => { observers.delete(key); };
+      const callbacks = observers.get(key) ?? new Set();
+      callbacks.add(changed);
+      observers.set(key, callbacks);
+      return () => {
+        callbacks.delete(changed);
+        if (!callbacks.size) observers.delete(key);
+      };
     },
   } satisfies PrefsBackend & Record<string, unknown>;
 }
@@ -82,6 +87,7 @@ function setup(
   options: {
     prefs?: Record<string, unknown>;
     observe?: boolean;
+    sharedPrefs?: ReturnType<typeof fakePrefs>;
     reading?: string[];
     protectedProvider?: string;
     check?: (id: SwitchId) => Promise<CheckOutcome>;
@@ -113,7 +119,7 @@ function setup(
     sections.set(ids.section, new FakeSection([field, secret]));
   }
   const doc = { getElementById: (id: string) => els.get(id) ?? sections.get(id) ?? null };
-  const prefs = fakePrefs(options.prefs);
+  const prefs = options.sharedPrefs ?? fakePrefs(options.prefs);
   const check = vi.fn(options.check ?? (async (_id: SwitchId) => CONNECTED));
   const onVoicesChanged = vi.fn();
   const warn = vi.fn((_message: string) => {});
@@ -725,5 +731,36 @@ describe('restored settings own their verification (#332)', () => {
     expect(t.check).toHaveBeenCalledTimes(2);
     expect(t.of('local').enabled()).toBe(false);
     expect(t.of('local').result()).toBe(REFUSED.message);
+  });
+});
+
+describe('restore verification across Settings windows (#459)', () => {
+  it.each(['re-enable', 'replace and restore key', 'unrelated edit'])('handles a later %s', async edit => {
+    const key = PREF_PREFIX + 'openrouter.apiKey';
+    const sharedPrefs = fakePrefs({ [enabledPref('openrouter')]: true, [key]: 'fixture' });
+    const old = deferred<CheckOutcome>();
+    const first = setup({ sharedPrefs, observe: true, check: () => old.promise });
+    const verification = first.rows.verifyEnabled();
+    first.rows.dispose();
+    const second = setup({ sharedPrefs, observe: true });
+    const row = second.of('openrouter');
+    if (edit === 're-enable') {
+      await row.toggle.fire('command');
+      expect(row.enabled()).toBe(false);
+      await row.toggle.fire('command');
+      expect(second.check).toHaveBeenCalledExactlyOnceWith('openrouter');
+    } else if (edit === 'replace and restore key') {
+      sharedPrefs.set(key, 'other');
+      sharedPrefs.set(key, 'fixture');
+    } else {
+      sharedPrefs.set(PREF_PREFIX + 'fish.model', 's3-pro');
+    }
+    expect(row.enabled()).toBe(true);
+    old.resolve(REFUSED);
+    await verification;
+    expect(row.enabled()).toBe(edit !== 'unrelated edit');
+    expect(row.label()).toBe(edit === 'unrelated edit' ? 'Enable' : 'Disable');
+    second.rows.dispose();
+    expect(sharedPrefs.observers.size).toBe(0);
   });
 });
