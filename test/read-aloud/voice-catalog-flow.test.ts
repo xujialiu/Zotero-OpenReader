@@ -43,6 +43,7 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
   const { ReadAloudManager } = loadZoteroReadAloud();
   const pendingZotero = deferred<unknown>();
   const pendingAzure = deferred<CatalogEntry>();
+  let azureReply = pendingAzure.promise;
   const requests: string[] = [];
   const requestedLocales: string[] = [];
   const positions: number[] = [];
@@ -60,8 +61,8 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
       return collectCatalog(options.slowAzure ? ['system', 'azure'] : ['system'], id => ({
         id, capabilities: { wordTimestamps: false },
         async listVoices() {
-          const entry = id === 'system' ? system : await pendingAzure.promise;
-          if (entry.failure) throw new SynthesisError('network', entry.failure.detail);
+          const entry = id === 'system' ? system : await azureReply;
+          if (entry.failure) throw new SynthesisError(entry.failure.reason === 'key' ? 'auth' : 'network', entry.failure.detail);
           return entry.voices;
         },
         async synthesize() { throw new Error('This fixture supplies audio at the reader boundary'); },
@@ -160,12 +161,16 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
   const picker = createVoicePick({ engine, notice() {}, error: deps.error });
   const player = createPlayerController({
     choose: picker.choose, draft: picker.draft, needsVoice: picker.needsVoice,
-    beforeVoiceChoice: reader => start.cancel(reader),
+    beforeVoiceChoice: reader => { start.cancel(reader); start.clearError(reader); },
     prefs, labels: () => ({ system: 'System', azure: 'Azure' }),
     clone: (_, value) => value,
     start: () => options.keepNativeVoice ? internal.startReadAloudAtPosition() : manager.activate(),
     close: () => internal.toggleReadAloudPopup(false),
-    catalogProblem: r => listingProblem(lists.catalog(r), 'azure')?.kind === 'unreachable' ? 'Cannot reach Azure' : null,
+    catalogProblem: r => {
+      const problem = listingProblem(lists.catalog(r), 'azure') ?? start.error(r);
+      return problem?.kind === 'unreachable' ? 'Cannot reach Azure' : problem?.kind ?? null;
+    },
+    hasFailedStart: r => !!start.error(r), retryCatalog: lists.refresh,
     togglePaused: () => manager.togglePaused(), rememberSpeed: () => {}, follow: () => {},
     navigate: () => {}, followMode: () => 'M', manual: () => {}, anyReading: () => manager.active,
     message: key => key,
@@ -176,7 +181,12 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
     picker, requestedLocales, record: () => createDocumentVoices(prefs).get('user/FIXTURE1'),
     pendingVoice: () => start.pendingVoice(reader),
     selectPosition(p: number) { selection = p; },
-    command: (action: 'open' | 'provider' | 'locale' | 'voice', value?: string) => player.command(reader, action, value),
+    command: (action: 'open' | 'provider' | 'locale' | 'voice' | 'retry', value?: string) => player.command(reader, action, value),
+    refreshAzure(reply: CatalogEntry | Promise<CatalogEntry>) {
+      azureReply = Promise.resolve(reply);
+      lists.invalidate();
+      return lists.refresh(reader);
+    },
     async stop() { await player.command(reader, 'close'); },
     async play(voice?: string) {
       if (voice) await player.command(reader, 'voice', voice);
@@ -310,6 +320,7 @@ describe('using voices while other Providers are still loading (#261)', () => {
       await f.clock.advance(1);
       expect(f.requests).toEqual([]);
       expect(f.problems).toEqual(how === 'timeout' ? [{ kind: 'timeout', source: 'azure' }] : []);
+      expect(f.player().error).toBe(how === 'timeout' ? 'timeout' : null);
     } finally { await f.close(); }
   });
 
@@ -357,6 +368,71 @@ describe('using voices while other Providers are still loading (#261)', () => {
       await f.clock.advance(0);
       expect(f.player().providers.map(v => v.value)).toEqual(failed ? [] : ['system']);
       expect(f.player().error).toBe(failed ? 'Cannot reach Azure' : null);
+      expect(f.requests).toEqual([]);
+    } finally { await f.close(); }
+  });
+});
+
+describe('catalog recovery after a failed Play (#458)', () => {
+  const offline: CatalogEntry = { provider: 'azure', voices: [], failure: { reason: 'unreachable', detail: 'offline' } };
+
+  it.each(['unreachable', 'key'] as const)('clears a recovered %s error without replaying Play or a stale Retry', async reason => {
+    const f = fixture({ keepNativeVoice: true, slowAzure: true, saved: 'azure::ava' });
+    try {
+      await f.play();
+      const failure: CatalogEntry = { ...offline, failure: { reason, detail: 'listing failed' } };
+      f.pendingAzure.resolve(failure);
+      await f.clock.advance(1);
+      const message = reason === 'key' ? 'key' : 'Cannot reach Azure';
+      expect(f.player().error).toBe(message);
+      f.pendingZotero.resolve({ voices: {} });
+      await f.clock.advance(1);
+      expect(f.player().error).toBe(message);
+      await f.refreshAzure(failure);
+      expect(f.player().error).toBe(message);
+
+      const recovered = deferred<CatalogEntry>();
+      const refreshing = f.refreshAzure(recovered.promise);
+      await f.clock.advance(1);
+      expect(f.player().error).toBe(message);
+      recovered.resolve(azure);
+      await refreshing;
+      await f.clock.advance(1);
+      expect.soft(f.player()).toMatchObject({ active: false, voice: 'azure::ava', error: null });
+      expect(f.pendingVoice()).toBeNull();
+      await f.command('retry');
+      await f.clock.advance(1);
+      expect(f.requests).toEqual([]);
+      expect(f.player().active).toBe(false);
+      await f.play();
+      expect(f.requests[0]).toBe('azure::ava');
+    } finally { await f.close(); }
+  });
+
+  it('keeps a missing saved Voice blocked when the Provider returns without it', async () => {
+    const f = fixture({ keepNativeVoice: true, slowAzure: true, saved: 'azure::ava' });
+    try {
+      await f.play();
+      f.pendingZotero.resolve({ voices: {} });
+      f.pendingAzure.resolve(offline);
+      await f.clock.advance(1);
+      await f.refreshAzure({ provider: 'azure', voices: [] });
+      expect(f.player()).toMatchObject({ active: false, voice: '' });
+      expect(f.player().error).not.toBeNull();
+      expect(f.requests).toEqual([]);
+    } finally { await f.close(); }
+  });
+
+  it('waits for the failed favorite listing to recover before clearing the error', async () => {
+    const f = fixture({ keepNativeVoice: true, slowAzure: true, saved: 'system::sam', favorites: ['azure::missing'] });
+    try {
+      await f.play();
+      f.pendingZotero.resolve({ voices: {} });
+      f.pendingAzure.resolve(offline);
+      await f.clock.advance(1);
+      expect(f.player().error).toBe('Cannot reach Azure');
+      await f.refreshAzure({ provider: 'azure', voices: [] });
+      expect(f.player()).toMatchObject({ active: false, voice: 'system::sam', error: null });
       expect(f.requests).toEqual([]);
     } finally { await f.close(); }
   });

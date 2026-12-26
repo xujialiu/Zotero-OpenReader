@@ -118,6 +118,17 @@ export function createReadingStart(deps: ReadingStartDeps) {
   }
 
   function catalogChanged(reader: unknown): void {
+    // A refresh can resolve a listing failure after fail() retired the Play.
+    // Keeping that error would let a stale Retry start the recovered Voice (#458).
+    const entry = entries.get(reader);
+    const failure = entry?.error;
+    if (entry && (failure?.kind === 'unreachable' || failure?.kind === 'key')) {
+      const snapshot = deps.catalog(reader);
+      if (snapshot?.sources[failure.source] === 'ready') {
+        const choice = deps.choice(reader);
+        if (choice && snapshot.offered.some(voice => matchesVoiceChoice(choice, voice.id, voice.language))) delete entry.error;
+      }
+    }
     const attempt = pending;
     if (!attempt || attempt.reader !== reader || !attempt.armed) return;
     if (!sameVoice(attempt, deps.choice(reader))) { cancel(reader); return; }
