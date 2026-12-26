@@ -270,6 +270,50 @@ describe('EPUB scroll at every line', () => {
     expect(f.top()).toBe(1406);
     f.module.dispose();
   });
+  it('recovers only the clipped automatic pane when a split changes height (#516)', () => {
+    const a = fixture(), b = fixture();
+    Object.assign(a.reader._internalReader, { _secondaryView: b.view });
+    a.mode('line');
+    a.module.attach(a.reader);
+    for (const f of [a, b]) {
+      f.win.scrollY = 810;
+      f.win.document.documentElement.clientHeight = 800;
+      f.push(f.range('s', 390, 410), f.range('word', 390, 410));
+    }
+    b.view.navigateToNextPage();
+    b.win.scrollTo.mockClear();
+    for (const f of [a, b]) {
+      f.win.document.documentElement.clientHeight = 700;
+      f.win.dispatchEvent(new Event('resize'));
+      expect(f.win.scrollTo).not.toHaveBeenCalled();
+      f.win.document.documentElement.clientHeight = 300;
+      f.win.dispatchEvent(new Event('resize'));
+      f.push('s', f.range('next', 390, 410));
+      f.win.dispatchEvent(new Event('focus'));
+    }
+    expect(a.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 1060, behavior: 'smooth' });
+    expect(b.win.scrollTo).not.toHaveBeenCalled();
+    expect(a.deps.intents.mode(a.reader)).toBe('P');
+    a.module.dispose();
+  });
+
+  it('remeasures a clamped line under a Bottom bar but does not move a paused view (#516)', () => {
+    const f = lines();
+    f.win.scrollY = 0;
+    f.deps.covered = () => ({ top: 0, bottom: 34 });
+    f.push(f.range('s', 250, 270), f.range('w1', 250, 270));
+    expect(f.win.scrollTo).not.toHaveBeenCalled(); // Clamped to the beginning.
+    f.win.document.documentElement.clientHeight = 290;
+    f.push('s', f.range('w2', 250, 270));
+    expect(f.top()).toBeCloseTo(250 - (290 - 34 - 20) * 0.3);
+    f.helper.setState({ ...f.helper.state, paused: true });
+    f.win.scrollTo.mockClear();
+    f.win.document.documentElement.clientHeight = 160;
+    f.win.dispatchEvent(new Event('resize'));
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+    f.module.dispose();
+  });
+
   it('turns a paginated page only when the word leaves it, to the word', () => {
     const f = lines('paginated'); const key = f.range('span', 100, 300);
     f.push(key, f.range('pw1', 100, 120)); f.push(key, f.range('pw2', 280, 300));

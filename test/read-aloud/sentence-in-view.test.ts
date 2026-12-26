@@ -279,11 +279,11 @@ function fakeReader(options: { scrollTop?: number; state?: unknown } = {}) {
     _readAloudPositionLocked = false;
     // The view's iframe in the reader document, below a 41 px toolbar
     _iframe = { getBoundingClientRect: () => ({ top: 41, bottom: 1035 }) };
-    _iframeWindow = {
+    _iframeWindow = Object.assign(new EventTarget(), {
       innerHeight: 994,
       document: { getElementById: (id: string) => (id === 'viewerContainer' ? container : null) },
       PDFViewerApplication: { pdfViewer: { _pages: [page, page, page] } },
-    };
+    });
     setReadAloudState(state: unknown) { this._readAloudState = state; }
     lockPositionToReadAloud() { this._readAloudPositionLocked = true; }
     navigateToPosition(position: unknown, opts?: unknown): unknown {
@@ -405,6 +405,49 @@ describe('createSentenceInView', () => {
       expect((f.module.inspect(f.reader) as any).last).toMatchObject({ reason: 'line', words: 'word', placedLine: [100, 3020, 160, 3035] });
       f.module.dispose();
     });
+    it('recovers a clipped line after a PDF pane shrinks without chasing same-line words (#516)', () => {
+      const f = lines({ line: () => 50 });
+      const win = f.view._iframeWindow;
+      const frames: FrameRequestCallback[] = [];
+      Object.assign(win, { requestAnimationFrame: (cb: FrameRequestCallback) => frames.push(cb) });
+      const resize = (height: number) => {
+        f.container.clientHeight = win.innerHeight = height;
+        win.dispatchEvent(new Event('resize'));
+        frames.shift()!(0);
+      };
+      f.container.clientHeight = 800;
+      f.container.scrollTop = 810;
+      const pos = { pageIndex: 1, rects: [[100, 1200, 500, 1220]] };
+      const word = (x: number) => {
+        f.state.activeWordSourcePosition = { pageIndex: 1, rects: [[x, 1200, x + 60, 1220]] };
+        push(f.view, pos);
+      };
+      word(100);
+      resize(700); // Still visible, even though no longer centered.
+      expect(f.container.scrollTo).not.toHaveBeenCalled();
+      resize(300);
+      expect(f.top()).toBe(1060);
+      word(170); // The smooth scroll has not landed yet.
+      resize(300);
+      expect(f.container.scrollTo).toHaveBeenCalledOnce();
+      f.module.locate(f.reader);
+      expect(f.container.scrollTo).toHaveBeenCalledTimes(2);
+      f.module.dispose();
+    });
+
+    it('detects a changed docked bar even at the same PDF pane height (#516)', () => {
+      let top = 0;
+      const f = lines({ line: () => 0, covered: () => ({ top, bottom: 0 }) });
+      f.container.scrollTop = 3000;
+      f.state.activeWordSourcePosition = w(100, 3000);
+      push(f.view, sentence);
+      expect(f.container.scrollTo).not.toHaveBeenCalled();
+      top = 34;
+      f.module.refresh();
+      expect(f.top()).toBe(2966);
+      f.module.dispose();
+    });
+
     it('takes the line a hyphenated word starts on', () => {
       const f = lines();
       f.state.activeWordSourcePosition = { pageIndex: 1, rects: [[940, 3000, 1000, 3015], [100, 3020, 130, 3035]] };

@@ -8,13 +8,13 @@
  * on a forgotten state (`setPositionLocked`, 53430-53433).
  */
 import { autoScrollMode, readingLine } from '../core/settings';
-import { followTarget, lineInputs, lineWords, sameLine, RETARGET_MS, type Box, type LineWords, type SentenceInViewDeps } from './sentence-in-view';
+import { followTarget, lineInputs, lineViewportChanged, lineWords, sameLine, RETARGET_MS, type Box, type LineViewport, type LineWords, type SentenceInViewDeps } from './sentence-in-view';
 import { createFollowIntents, type FollowIntent } from './follow-intent';
 
 /** Which DOM view a record follows, for the diagnostics. */
 type DOMViewKind = 'epub' | 'snapshot' | 'reading-mode';
 
-interface Owned {
+interface Owned extends LineViewport {
   kind: DOMViewKind;
   intent: FollowIntent;
   reader: any; view: any; helper: any;
@@ -227,11 +227,13 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
         inset.top = Math.max(0, inset.top - y);
         inset.bottom = Math.max(0, y + article.clientHeight - height + inset.bottom);
       }
+      const clientHeight = article?.clientHeight ?? height;
       const target = followTarget({ head: translate(boxes[0]), whole: translate(whole), part: part && translate(part),
-        viewport: { scrollTop, scrollLeft, clientWidth: article?.clientWidth ?? width, clientHeight: article?.clientHeight ?? height,
+        viewport: { scrollTop, scrollLeft, clientWidth: article?.clientWidth ?? width, clientHeight,
           scrollHeight: (article ?? root).scrollHeight, scrollWidth: (article ?? root).scrollWidth },
         mode, line, entered: fresh, force: r.force, inset,
-        ...(lines ? { words: lines.words, wordLine: lines.wordLine && translate(lines.wordLine), placedLine: r.placedLine } : {}) });
+        ...(lines ? { words: lines.words, wordLine: lines.wordLine && translate(lines.wordLine), placedLine: r.placedLine,
+          resized: lines.words === 'word' && lineViewportChanged(r, clientHeight, inset) } : {}) });
       if (target.placedLine) r.placedLine = target.placedLine;
       const now = deps.now?.() ?? Date.now();
       if (target.reason !== 'none' && !(r.last && r.last.top === target.top && r.last.left === target.left && now - r.last.at < RETARGET_MS)) {

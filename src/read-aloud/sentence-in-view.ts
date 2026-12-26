@@ -106,6 +106,8 @@ export interface FollowInput {
   words?: LineWords;
   /** Scroll at every line: the box of the highlighted word's first rect, the line it starts on. */
   wordLine?: Box | null;
+  /** The pane's usable vertical edges changed since the last word (#516). */
+  resized?: boolean;
   /** Scroll at every line: the line last placed in this sentence; null for none yet. */
   placedLine?: Box | null;
 }
@@ -323,7 +325,8 @@ export function followTarget(input: FollowInput): FollowTarget {
     if (input.words === 'word') {
       const wordLine = input.wordLine!;
       focus = wordLine;
-      if (input.force || !input.placedLine || !sameLine(wordLine, input.placedLine)) {
+      if (input.force || !input.placedLine || !sameLine(wordLine, input.placedLine)
+        || (input.resized && isOutside(wordLine, seen, 0))) {
         reason = input.force ? 'return' : 'line';
         top = placeOn(wordLine);
         placedLine = wordLine;
@@ -427,12 +430,26 @@ interface LastDecision {
   placedLine: Box | null;
 }
 
+// Compare pane-relative edges, excluding the changing scroll offset. A
+// smooth scroll in progress must not retrigger placement on each word.
+export interface LineViewport {
+  lineViewport?: { top: number; bottom: number };
+}
+
+export function lineViewportChanged(entry: LineViewport, height: number, inset: { top: number; bottom: number }): boolean {
+  const top = inset.top, bottom = height - inset.bottom;
+  const previous = entry.lineViewport;
+  if (bottom <= top || (previous?.top === top && previous.bottom === bottom)) return false;
+  entry.lineViewport = { top, bottom };
+  return !!previous;
+}
+
 /**
  * What following remembers of the sentence on a view: its key, the style and
  * reading line it was placed by, and for Scroll at every line (#157) the
  * regime it was last placed in and the line placed last.
  */
-interface Entry {
+interface Entry extends LineViewport {
   key: string;
   mode: string;
   regime: 'line' | 'sentence' | null;
@@ -554,7 +571,9 @@ export function createSentenceInView(deps: SentenceInViewDeps): SentenceInView {
     const page = pagesOf(view)?.[position.pageIndex];
     if (page && position.rects?.length) head = pageBoxInContainer([position.rects[0]], page, m.viewport) ?? head;
     const target = followTarget({ head, whole: m.extent.whole, part: m.part, viewport: m.viewport,
-      mode, line, entered: entered || changedMode, force, inset: m.inset, ...(lines ? { ...lines, placedLine: entry.placedLine } : {}) });
+      mode, line, entered: entered || changedMode, force, inset: m.inset,
+      ...(lines ? { ...lines, placedLine: entry.placedLine,
+        resized: lines.words === 'word' && lineViewportChanged(entry, m.viewport.clientHeight, m.inset) } : {}) });
     if (target.placedLine) entry.placedLine = target.placedLine;
     const last: LastDecision | undefined = view[LAST];
     const at = now();
