@@ -117,9 +117,10 @@ export interface ParsedSharedPositions {
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
-/** The `at` a stamp takes part in the merge with: its own when it validates (spec 6.2), else `-Infinity`, which loses to every stamp that does (spec 6.7). */
-const stampAt = (stamp: unknown): number =>
-  isRecord(stamp) && validPositionTime(stamp.at) && typeof stamp.device === 'string' && stamp.device !== '' ? (stamp.at as number) : Number.NEGATIVE_INFINITY;
+/** Use the same representable epoch milliseconds for merging and adoption.
+ * An unusable stamp stays in fields but loses the merge (spec 6.7). */
+const validStamp = (stamp: unknown): stamp is SharedStamp =>
+  isRecord(stamp) && validPositionTime(stamp.at) && typeof stamp.device === 'string' && stamp.device !== '';
 
 /** The entry an item of this build's own makes: usable by construction. */
 export function entryOf(item: SharedItem): SharedEntry {
@@ -144,14 +145,14 @@ export function usableItem(id: string, fields: SharedFields): SharedItem | null 
   if (typeof fields.locator !== 'string' || !fields.locator) return null;
   if (!isRecord(fields.anchor) || typeof fields.anchor.exact !== 'string' || !fields.anchor.exact) return null;
   if (typeof fields.anchor.prefix !== 'string' || typeof fields.anchor.suffix !== 'string') return null;
-  if (!isRecord(fields.stamp) || !validPositionTime(fields.stamp.at) || typeof fields.stamp.device !== 'string' || !fields.stamp.device) return null;
+  if (!validStamp(fields.stamp)) return null;
   return {
     id,
     format: fields.format,
     publicationId: fields.publicationId,
     locator: fields.locator,
     anchor: { exact: fields.anchor.exact, prefix: fields.anchor.prefix, suffix: fields.anchor.suffix },
-    stamp: { at: fields.stamp.at as number, device: fields.stamp.device },
+    stamp: { at: fields.stamp.at, device: fields.stamp.device },
   };
 }
 
@@ -195,7 +196,7 @@ export function parseSharedPositions(text: string): ParsedSharedPositions {
       anchor: raw.anchor,
       stamp: raw.stamp,
     };
-    const entry: SharedEntry = { id: raw.id, at: stampAt(raw.stamp), fields, usable: usableItem(raw.id, fields) };
+    const entry: SharedEntry = { id: raw.id, at: validStamp(raw.stamp) ? raw.stamp.at : -Infinity, fields, usable: usableItem(raw.id, fields) };
     // One item per id (spec 6.1): a file that breaks that keeps the newer
     const held = byId.get(entry.id);
     if (!held || entry.at > held.at) byId.set(entry.id, entry);

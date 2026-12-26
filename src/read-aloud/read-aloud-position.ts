@@ -33,9 +33,15 @@ export interface PositionEntry {
   ts: number;
 }
 
-/** Integer epoch milliseconds must survive JSON and still advance by one (#353). */
+/** Date's range of 100 million days keeps epoch milliseconds safely inside
+ * the integer precision limit. Check successors too, including at the edge. */
 export const validPositionTime = (value: unknown): value is number =>
-  typeof value === 'number' && Number.isSafeInteger(value) && value < Number.MAX_SAFE_INTEGER;
+  typeof value === 'number' && Number.isInteger(value) && Math.abs(value) <= 8_640_000_000_000_000;
+
+export function nextPositionTime(now: number, previous = -Infinity): number | null {
+  const next = Math.max(now, previous + 1);
+  return validPositionTime(next) ? next : null;
+}
 
 /** A stored entry's shape — shared with the sync file's validation (position-file.ts). */
 export function isPositionEntry(value: unknown): value is PositionEntry {

@@ -48,6 +48,15 @@ const item = (over: Partial<SharedItem> = {}): SharedItem => ({
 });
 
 describe('the shared fixture', () => {
+  it('carries an out-of-date-range stamp unchanged without letting it win (#490)', () => {
+    const bad = item({ stamp: { at: Number.MAX_SAFE_INTEGER - 1, device: 'peer' } });
+    const text = serializeSharedPositions([entryOf(bad)]);
+    const { entries } = parseSharedPositions(text);
+    expect(entries[0]).toMatchObject({ at: -Infinity, usable: null });
+    expect(serializeSharedPositions(entries)).toBe(text);
+    expect(mergeSharedPositions([entryOf(item())], entries)[0].usable).toEqual(item());
+  });
+
   it('round-trips byte for byte, the pdf item carried through unchanged', () => {
     const parsed = parseSharedPositions(FIXTURE);
     expect(parsed.dropped).toBe(0);

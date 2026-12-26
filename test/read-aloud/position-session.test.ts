@@ -272,6 +272,32 @@ it('keeps an old edition’s desktop row retired across reopening and reloading 
   expect(positions.derived(1, att.key, capture(3), 101)).toBe(true);
 });
 
+it('rejects the last safe predecessor on import and still advances both copies (#490)', async () => {
+  const h = await fixture();
+  const bad = entry(9, Number.MAX_SAFE_INTEGER - 1);
+  expect(parsePositions(serializePositions([bad]))).toEqual([]);
+  expect(h.sync.adopt(bad)).toBe(false);
+  expect(h.documents.adopt(peer(9, bad.ts))).toBe(false);
+  expect(h.sync.lookup(h.reader)).toEqual(at(1));
+  const fast = 1790000000000;
+  h.documents.adopt(peer(8, fast));
+  for (let i = 1; i <= 3; i++) {
+    h.change(i + 1); h.sync.sample();
+    expect(parsePositions(serializePositions(h.sync.list()))).toEqual([entry(i + 1, fast + i)]);
+    expect(h.documents.list()[0].stamp.at).toBe(fast + i);
+  }
+});
+
+it('retains the last usable row when no representable later date exists (#490)', async () => {
+  const maxDate = 8640000000000000;
+  const h = await fixture([entry(1, maxDate - 2)]);
+  for (let i = 2; i <= 4; i++) { h.change(i); h.sync.sample(); }
+  expect(parsePositions(serializePositions(h.sync.list()))).toEqual([entry(3, maxDate)]);
+  expect(h.documents.list()[0]).toMatchObject({ anchor: capture(3).anchor, stamp: { at: maxDate } });
+  h.documents.recorded(1, att.key, capture(4), 2000);
+  expect(h.documents.itemFor(1, att.key)?.anchor).toEqual(capture(3).anchor);
+});
+
 it('discards timestamps which cannot advance without corrupting a later export (#353)', () => {
   const text = serializePositions([entry(1, 222), entry(2, 12)]).replace('"ts":222','"ts":1e309');
   expect(parsePositions(text)).toEqual([entry(2, 12)]);

@@ -1,4 +1,4 @@
-import { normalizePosition, samePosition, validPositionTime, type PdfCapture, type PositionEntry } from './read-aloud-position';
+import { nextPositionTime, normalizePosition, samePosition, validPositionTime, type PdfCapture, type PositionEntry } from './read-aloud-position';
 import type { ProtoPatchDeps } from './proto-patches';
 import type { StoredPosition } from './position-store';
 import type { SharedItem } from './xujialiu-positions-file';
@@ -188,17 +188,17 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   // gone, and the map must not put it back (#51)
   const erased = new Set<string>();
 
+  function report(e: unknown): void {
+    try { deps.error(e); } catch { /* A failing reporter must not stop the sampler. */ }
+  }
+
   // One broken reader must not stop the pass: a reader torn down mid-tick
   // throws on any property read.
   function guard<T>(fn: () => T, fallback: T): T {
     try {
       return fn();
     } catch (e) {
-      try {
-        deps.error(e);
-      } catch {
-        // Reporting must never be the thing that throws
-      }
+      report(e);
       return fallback;
     }
   }
@@ -309,7 +309,12 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     if (same && (!capture || !seen.speaking)) return;
     // Both copies must advance together, even after adopting a faster clock (#350).
     const last = Math.max(entries.get(id)?.ts ?? -Infinity, shared?.stamp.at ?? -Infinity, cutoff(attachment.lib, attachment.key));
-    const entry: PositionEntry = { lib: attachment.lib, key: attachment.key, pos: norm, ts: Math.max(clock(), last + 1) };
+    const ts = nextPositionTime(clock(), last);
+    if (ts === null) {
+      report(new Error('zotero-tts: cannot advance Position timestamp'));
+      return;
+    }
+    const entry: PositionEntry = { lib: attachment.lib, key: attachment.key, pos: norm, ts };
     entries.set(id, entry);
     guard(() => deps.save(entry), undefined);
     if (capture) guard(() => deps.recordedShared?.(attachment, capture, entry.ts, stamp => {

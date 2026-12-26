@@ -1,5 +1,5 @@
 import type { DocumentRow } from './position-store';
-import type { PositionEntry } from './read-aloud-position';
+import { nextPositionTime, validPositionTime, type PositionEntry } from './read-aloud-position';
 import type { SharedCapture } from './sdt-anchor';
 import { locatorPath, type SharedItem } from './xujialiu-positions-file';
 
@@ -183,12 +183,16 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     return promise;
   }
 
-  function write(id: string, capture: SharedCapture, at: number, confirm?: (stamp: number) => boolean): void {
+  function write(id: string, capture: SharedCapture, at: number, confirm?: (stamp: number) => boolean): boolean {
     const held = byId.get(id);
-    const stamp = Math.max(at, (held?.stamp.at ?? Number.NEGATIVE_INFINITY) + 1);
+    const stamp = nextPositionTime(at, held?.stamp.at);
+    if (stamp === null) {
+      report(new Error('zotero-tts: cannot advance shared Position timestamp'));
+      return false;
+    }
     // Only now do we know which edition's clock the waiting capture must
     // outrank. Check the exact native row before publishing either change.
-    if (confirm && !confirm(stamp)) return;
+    if (confirm && !confirm(stamp)) return false;
     const item: SharedItem = {
       id,
       format: 'epub',
@@ -207,6 +211,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     } catch (e) {
       report(e);
     }
+    return true;
   }
 
   return {
@@ -261,11 +266,11 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       const previous = known.previousDocumentId && byId.get(known.previousDocumentId);
       if (previous && previous.stamp.at === at && previous.locator === capture.locator
         && previous.anchor.exact === capture.anchor.exact) return false;
-      write(known.documentId, capture, at);
-      return true;
+      return write(known.documentId, capture, at);
     },
     list: () => [...byId.values()],
     adopt: (item) => {
+      if (!validPositionTime(item.stamp.at)) return false;
       const set = holders.get(item.id);
       if (!set || set.size === 0) return false;
       const held = byId.get(item.id);

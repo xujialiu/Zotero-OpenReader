@@ -445,6 +445,7 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
     },
     save: (entry, incoming = false) => {
       if (state === 'closed') return; // the tick that lost the race with shutdown
+      if (!validPositionTime(entry.ts)) return report(new Error('zotero-tts: invalid Position timestamp'));
       queue.set(opKey(entry.lib, entry.key), { kind: 'put', entry, incoming });
       void pump();
     },
@@ -455,6 +456,7 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
     },
     saveSharedPosition: (item) => {
       if (state === 'closed') return;
+      if (!validPositionTime(item.stamp.at)) return report(new Error('zotero-tts: invalid shared Position timestamp'));
       queue.set('shared:' + item.id, { kind: 'shared', item });
       void pump();
     },

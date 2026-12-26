@@ -9,7 +9,7 @@ import {
 } from '../../src/read-aloud/position-store';
 import type { PositionEntry } from '../../src/read-aloud/read-aloud-position';
 import { createPositionSync } from '../../src/read-aloud/position-sync';
-import { serializePositions } from '../../src/read-aloud/position-file';
+import { parsePositions, serializePositions } from '../../src/read-aloud/position-file';
 
 // The tests run the store's real SQL against real SQLite — Node's built-in
 // engine behind the same interface Zotero.DBConnection presents — so the
@@ -114,6 +114,35 @@ function harness(over: Partial<PositionStoreDeps> = {}) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 describe('createPositionStore', () => {
+  it('keeps the last sound row through an invalid import and repeated saves (#490)', async () => {
+    const h = harness();
+    const reader = {};
+    let pos = PDF_POINT;
+    const sync = createPositionSync({
+      initial: await h.store.open(), readers: () => [reader], attachmentOf: () => entry(),
+      managerOf: () => ({ active: true, paused: false, activeSegment: {} }), savedPositionOf: () => pos,
+      save: h.store.save, retryWrites: h.store.retry, now: () => 200,
+      setTimeout() {}, clearTimeout() {}, error(e) { throw e; },
+    });
+    const original = entry({ ts: 1790000000000 });
+    sync.adopt(original);
+    const bad = entry({ pos: CFI, ts: Number.MAX_SAFE_INTEGER - 1 });
+    for (const row of parsePositions(serializePositions([bad]))) sync.adopt(row);
+    h.store.save(bad);
+    await h.store.drain();
+    expect(h.errors).toHaveLength(1);
+    expect(h.fake.rows()[0].ts).toBe(original.ts);
+    expect(sync.list()).toEqual([original]);
+    for (let i = 1; i <= 3; i++) {
+      pos = { ...PDF_POINT, pageIndex: i };
+      sync.sample();
+      await h.store.drain();
+      const expected = [entry({ pos, ts: original.ts + i })];
+      expect(parsePositions(serializePositions(sync.list()))).toEqual(expected);
+      expect(await harness({ db: fakeDB(h.fake.raw).db }).store.open()).toEqual(expected);
+    }
+  });
+
   it('open() creates the schema and stamps user_version on a fresh database', async () => {
     const h = harness();
     await h.store.open();
