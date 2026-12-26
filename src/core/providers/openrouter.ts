@@ -243,7 +243,7 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
           selected = { ...base, ...base.fishRoute, only: base.fishRoute.only, voice: target.voice };
         }
       }
-      if (!selected || (config.model && config.model !== selected.model)) throw new SynthesisError('unknown', 'OpenRouter no longer lists the selected voice');
+      if (!selected || (config.model && config.model !== selected.model)) throw new SynthesisError('unavailable-choice', 'OpenRouter no longer lists the selected voice');
       const body = { model: selected.model, input: text, response_format: selected.format,
         ...(selected.voice !== null && { voice: selected.voice }), ...(selected.only && { provider: { only: selected.only } }) };
       const receive = async () => {

@@ -38,7 +38,7 @@ export function listedModelVoice(fetch: typeof globalThis.fetch, provider: Provi
   const catalog = sessions.get(fetch)?.get(provider);
   if (!catalog?.targets || catalog.settings !== JSON.stringify(config)) return;
   const target = catalog.targets.get(voice);
-  if (!target) throw new Error('Choose an available Model and voice.');
+  if (!target) throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
   return target;
 }
 
@@ -85,7 +85,7 @@ export function withModelVoices(
           // A compatible server can itself use arbitrary voice IDs, even one
           // with a similar prefix. Only a genuinely published raw ID is valid.
           const voices = await base.listVoices({ signal: options.signal });
-          if (!voices.some(v => v.id === options.voice)) throw new SynthesisError('unknown', 'Choose a voice for the selected Model.');
+          if (!voices.some(v => v.id === options.voice)) throw new SynthesisError('unavailable-choice', 'Choose a voice for the selected Model.');
         }
         return base.synthesize(text, options);
       },
@@ -98,7 +98,7 @@ export function withModelVoices(
       models ? models(options.signal) : base.listModelOptions!(options.signal).then(list => list.filter(m => m.speech).map(m => m.id)),
       base.listVoices(options),
     ]);
-    if (!ids.length) throw new SynthesisError('unknown', 'No speech Models were listed. Choose a specific Model in Settings.');
+    if (!ids.length) throw new SynthesisError('unavailable-choice', 'No speech Models were listed. Choose a specific Model in Settings.');
     const voices: VoiceInfo[] = [];
     const targets = new Map<string, Target>();
     const literals = serverPrefix ? new Set(speakers.map(speakerName)) : undefined;
@@ -125,12 +125,14 @@ export function withModelVoices(
     ...base,
     async listVoices(options) { return (await loadCatalog(options)).voices; },
     async synthesize(text, options) {
-      if (!options.voice.startsWith(serverPrefix + '@model/') || options.signal?.aborted) {
-        throw new SynthesisError('unknown', 'Choose an available Model and voice.');
+      if (options.signal?.aborted) throw new SynthesisError('network', 'Speech request cancelled');
+      if (!options.voice.startsWith(serverPrefix + '@model/')) {
+        throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
       }
       const targets = catalog.targets ?? (await loadCatalog({ signal: options.signal })).targets;
       const target = targets.get(options.voice);
-      if (!target || options.signal?.aborted) throw new SynthesisError('unknown', 'Choose an available Model and voice.');
+      if (options.signal?.aborted) throw new SynthesisError('network', 'Speech request cancelled');
+      if (!target) throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
       return make(target.model).synthesize(text, { ...options, voice: target.voice });
     },
     // All models does not authorize a billable probe on an arbitrary Model.

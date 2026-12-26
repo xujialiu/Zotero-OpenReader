@@ -6,6 +6,8 @@ export type SynthesisErrorKind =
   | 'local-server-down'
   | 'rate-limit'
   | 'quota'
+  /** The configured catalog cannot supply the selected Model and speaker. */
+  | 'unavailable-choice'
   | 'decode-failed'
   | 'unknown';
 
