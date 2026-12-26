@@ -9,7 +9,7 @@ import type { ProviderId, TTSProvider } from '../core/providers/types';
 import { openRouterModels } from '../core/providers/openrouter';
 import { LOCAL_ENGINES } from '../core/providers/local/registry';
 import { createProvider, fishModelList, type ProviderDeps } from '../core/providers/factory';
-import { audioSetup, createZoteroPrefs, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
+import { audioIdentity, createZoteroPrefs, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
 import { machineId, renameMachineId } from '../core/machine-id';
 import { getChromeWebSocket, newRequestId } from '../core/providers/azure';
 import { SynthesisError } from '../core/providers/errors';
@@ -608,7 +608,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       );
     },
     synthesizeSample: (id, voiceId, text, shouldSubmit) => synthesizeSample(win, prefs, id, voiceId, text, providerDeps(), shouldSubmit),
-    sampleSetup: provider => audioSetup(loadSettings(prefs), provider),
+    audioIdentity: (id, voice) => audioIdentity(loadSettings(prefs), id, voice, providerDeps().fetch),
     // The first column: every enabled provider, whether or not it lists
     // anything right now, and Zotero's two (issue #110)
     tierColumns: () => providerTierColumns(loadSettings(prefs)),

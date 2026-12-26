@@ -1,4 +1,5 @@
 import { effectiveCompatibleModel } from './providers/model-list';
+import { listedModelVoice } from './providers/model-voices';
 import { normalizeBaseURL } from './providers/base-url';
 import { DEFAULT_FISH_MODEL, PAID_FISH_MODEL } from './providers/fish';
 import type { ProviderId } from './providers/types';
@@ -550,13 +551,13 @@ export function prefetchOf(readAloud: Settings['readAloud']): PrefetchSettings {
  * browser's samples (issue #190) are keyed with it; a field added here
  * reaches both.
  */
-export function audioSetup(s: Settings, provider: ProviderId): string {
+export function audioSetup(s: Settings, provider: ProviderId, model?: string): string {
   switch (provider) {
     case 'mimo':
     case 'fish':
-      return s[provider].model;
+      return model ?? s[provider].model;
     case 'compatible':
-      return JSON.stringify([normalizeBaseURL(s.compatible.baseURL), effectiveCompatibleModel(s.compatible.model)]);
+      return JSON.stringify([normalizeBaseURL(s.compatible.baseURL), model ?? effectiveCompatibleModel(s.compatible.model)]);
     case 'azure':
       return s.azure.region;
     case 'fishspeech':
@@ -569,6 +570,21 @@ export function audioSetup(s: Settings, provider: ProviderId): string {
     case 'cloudflare':
       return '';
   }
+}
+
+/** Reading and previews share an identity for the same speech parameters.
+ * The catalog ID used for selection and synthesis stays untouched. */
+export function audioIdentity(s: Settings, provider: ProviderId, voice: string, fetch: typeof globalThis.fetch): string {
+  if (provider === 'compatible' || provider === 'mimo' || provider === 'fish') {
+    const config = provider === 'compatible'
+      ? { ...s.compatible, model: effectiveCompatibleModel(s.compatible.model) } : s[provider];
+    const target = listedModelVoice(fetch, provider, config, voice);
+    // A cold reader can reach synthesis before discovery (#302). Preserve
+    // sharing between cold readers without admitting a cross-mode cache hit.
+    if (!target) return JSON.stringify([provider, audioSetup(s, provider), voice, 'unlisted']);
+    return JSON.stringify([provider, audioSetup(s, provider, target.model), target.voice]);
+  }
+  return JSON.stringify([provider, audioSetup(s, provider), voice]);
 }
 
 /** The providers whose voices are published, in catalog order. */

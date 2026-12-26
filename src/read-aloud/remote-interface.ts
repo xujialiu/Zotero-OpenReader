@@ -102,6 +102,7 @@ export type RemoteInterfaceDeps = {
   signedIn?(): boolean;
   getProvider(provider: ProviderId): TTSProvider;
   cacheVersion(provider: ProviderId): string;
+  audioIdentity?(provider: ProviderId, voice: string): string;
   /** Fixed for the active reading session; refreshed at the next activation. */
   getStripAngleBrackets?(): boolean;
   getBracketPairs?(): string;
@@ -416,8 +417,10 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
   const creditTimeout = () => new Error('Zotero credit request timed out');
   const hintFor = (providerId: ProviderId, text: string, locale?: string) =>
     providerId === 'fish' ? fishLanguageHint(text, locale) : '';
-  const cacheKeyFor = (providerId: ProviderId, voiceId: string, text: string, languageHint: string) =>
-    JSON.stringify([deps.cacheVersion(providerId), providerId, voiceId, text, ...(languageHint ? [languageHint] : [])]);
+  const cacheKeyFor = (providerId: ProviderId, voiceId: string, text: string, languageHint: string) => {
+    const identity = deps.audioIdentity?.(providerId, voiceId) ?? [deps.cacheVersion(providerId), providerId, voiceId];
+    return JSON.stringify([identity, text, languageHint]);
+  };
 
   /**
    * One synthesis per cache key, however many callers ask: two tabs reading

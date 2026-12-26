@@ -136,6 +136,7 @@ export interface VoiceBrowserDeps {
    * again (issue #190). Omitted, samples are kept by voice and text alone.
    */
   sampleSetup?(provider: ProviderId): string;
+  audioIdentity?(provider: ProviderId, voice: string): string;
   /** Zotero's own Standard and Premium voices; omitted where there is no Zotero to ask. */
   listZoteroVoices?(): Promise<ZoteroVoice[]>;
   /** One sample of Zotero's own, in the server's own words; required for Zotero's voices to be playable. */
@@ -574,7 +575,8 @@ export function initVoiceBrowserRows(
       const text = sampleTextForLocale(voice.locale);
       // Under the setup too: the same voice and text under another Model
       // is another sample (issue #190)
-      return { key: (deps.sampleSetup?.(voice.provider) ?? '') + '\n' + voice.encoded + '\n' + text, fetch: shouldSubmit => deps.synthesizeSample(voice.provider!, voice.id, text, shouldSubmit) };
+      const identity = deps.audioIdentity?.(voice.provider, voice.id) ?? [deps.sampleSetup?.(voice.provider), voice.encoded];
+      return { key: JSON.stringify([identity, text]), fetch: shouldSubmit => deps.synthesizeSample(voice.provider!, voice.id, text, shouldSubmit) };
     }
     const sample = deps.sampleZoteroVoice;
     return {

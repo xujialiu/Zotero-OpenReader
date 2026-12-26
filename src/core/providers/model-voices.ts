@@ -8,6 +8,16 @@ type Setup = { model: string; baseURL?: string };
 type Catalog = { settings: string; targets?: Map<string, Target>; revision: number };
 const sessions = new WeakMap<typeof fetch, Map<ProviderId, Catalog>>();
 
+/** Resolve only catalog IDs offered by the current setup. Parsing a stored
+ * @model/ ID alone would allow a removed pair to get a cache hit. */
+export function listedModelVoice(fetch: typeof globalThis.fetch, provider: ProviderId, config: Setup, voice: string): Target | undefined {
+  const catalog = sessions.get(fetch)?.get(provider);
+  if (!catalog?.targets || catalog.settings !== JSON.stringify(config)) return;
+  const target = catalog.targets.get(voice);
+  if (!target) throw new Error('Choose an available Model and voice.');
+  return target;
+}
+
 /** These Providers publish one shared speaker library. Only All models
  * expands it. Concrete selections retain their existing voice identities. */
 export function withModelVoices(
@@ -15,9 +25,24 @@ export function withModelVoices(
   models?: (signal?: AbortSignal) => Promise<string[]>,
 ): TTSProvider {
   const base = make(config.model);
+  const settings = JSON.stringify(config);
+  const byProvider = sessions.get(fetch) ?? new Map<ProviderId, Catalog>();
+  sessions.set(fetch, byProvider);
+  const previous = byProvider.get(base.id);
+  const catalog: Catalog = previous?.settings === settings ? previous : { settings, revision: 0 };
+  byProvider.set(base.id, catalog);
+
   if (config.model !== ALL_MODELS) {
     return {
       ...base,
+      async listVoices(options) {
+        const revision = ++catalog.revision;
+        const voices = await base.listVoices(options);
+        if (revision === catalog.revision && !options?.signal?.aborted) {
+          catalog.targets = new Map(voices.map(v => [v.id, { model: config.model, voice: v.id }]));
+        }
+        return voices;
+      },
       async synthesize(text, options) {
         // A pending preview may still carry an All models voice after a filter change.
         const scoped = /^(?:@[a-f0-9]{24}:)?@model\//.test(options.voice);
@@ -31,13 +56,7 @@ export function withModelVoices(
       },
     };
   }
-  const settings = JSON.stringify(config);
   const serverPrefix = base.id === 'compatible' ? compatibleVoicePrefix(config.baseURL ?? '') : '';
-  const byProvider = sessions.get(fetch) ?? new Map<ProviderId, Catalog>();
-  sessions.set(fetch, byProvider);
-  const previous = byProvider.get(base.id);
-  const catalog: Catalog = previous?.settings === settings ? previous : { settings, revision: 0 };
-  byProvider.set(base.id, catalog);
 
   async function loadCatalog(options: ListVoicesOptions = {}) {
     const revision = ++catalog.revision;

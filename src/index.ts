@@ -35,7 +35,7 @@ import { installOwnSource, OWN_SOURCE_NAME, unregisterOwnSource } from './core/l
 import { createMemoryCache } from './core/memory-cache';
 import type { ProviderId } from './core/providers/types';
 import { migrateCompatible, type MigrationReport } from './core/compatible-migration';
-import { COMPATIBLE_MIGRATION, audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, replacementSwitches, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
+import { COMPATIBLE_MIGRATION, audioIdentity, audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, replacementSwitches, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
 import { createBackup, flattenSettings, machineSettingsFilename, serializeBackup, SETTINGS_FILE_PATTERN } from './core/settings-backup';
 import { createSettingsAutoUpload, type SettingsAutoUpload } from './core/settings-autoupload';
 import { machineId } from './core/machine-id';
@@ -759,6 +759,7 @@ function buildReaderInterface(reader: any, targetWindow: any, native: () => unkn
     // must still play.
     getProvider: (id) => createProvider(id, loadSettings(prefs), providerDeps()),
     cacheVersion,
+    audioIdentity: (id, voice) => pluginVersion + '|' + audioIdentity(loadSettings(prefs), id, voice, fetch),
     pendingAudio,
     // Read per call, so the pane applies to a reader that is already open
     cache: () => (loadSettings(prefs).cacheAudio ? audioCache : undefined),
