@@ -1933,7 +1933,9 @@ function startAtNativePosition(reader: any, entry: PositionEntry): void {
   }
   // A sandbox-built object reads as empty inside the reader
   const win = reader?._iframeWindow;
-  reader._internalReader.startReadAloudAtPosition(win ? Components.utils.cloneInto(target, win) : target);
+  const stored = win ? Components.utils.cloneInto(target, win) : target;
+  selectionStart?.markStoredTarget(stored);
+  reader._internalReader.startReadAloudAtPosition(stored);
 }
 
 /**
@@ -2134,6 +2136,7 @@ async function startPositionTracking(): Promise<void> {
     },
     managerOf: (reader: any) => liveReaderValue(reader, value => Components.utils.isDeadWrapper(value), '_internalReader', '_readAloudManager'),
     savedPositionOf: (reader: any) => liveReaderValue(reader, value => Components.utils.isDeadWrapper(value), '_internalReader', '_state', 'readAloudState', 'savedPosition'),
+    pdfCaptureOf: reader => selectionStart?.pdfCapture(reader) ?? null,
     // The Positions File's half of every sentence (spec 6.4, 6.5), and the
     // pause that sends both files up at once (spec 6.8)
     sharedCaptureOf: readSharedCapture,
@@ -2679,6 +2682,7 @@ function stopSentenceInView(): void {
 function startSelectionStart(): void {
   selectionStart?.dispose();
   selectionStart = createSelectionStart({
+    cloneInto: (value, target) => Components.utils.cloneInto(value, target),
     exportFunction: (fn, target) => Components.utils.exportFunction(fn, target),
     waiveXrays: (value) => ((value && typeof value === 'object') || typeof value === 'function' ? Components.utils.waiveXrays(value) : value),
     isDead: (value) => Components.utils.isDeadWrapper(value),

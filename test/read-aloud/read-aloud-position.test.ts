@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   describePosition,
+  type PdfCapture,
   normalizePosition,
   samePosition,
   resumeTarget,
@@ -129,6 +130,42 @@ describe('normalizePosition', () => {
     const nan = { pageIndex: 1, rects: [[1, 2, 3, Number.NaN]] };
     expect(normalizePosition(nan)).toBe(nan);
     expect(normalizePosition(null)).toBe(null);
+  });
+});
+
+describe('capturing a PDF Position inside a glyph (#431)', () => {
+  it.each([4, 0])('rejects a rounded point in a gap of width %i or on a glyph edge', gap => {
+    const source = { pageIndex: 1, rects: [[10, 70, 40 + gap, 80], [10, 50, 55, 60]] };
+    const capture: PdfCapture = {
+      text: 'You go.',
+      matches: p => {
+        const [x, y] = p.rects[0];
+        return y === 75 && ((x > 10 && x < 25) || (x > 25 + gap && x < 40 + gap));
+      },
+      glyph: from => ({ pageIndex: 1, rects: [[10 + from * 5, 70, 15 + from * 5, 80]] }),
+    };
+    const point = normalizePosition(source, capture) as typeof source;
+    expect(capture.matches(point)).toBe(true);
+    expect(point.rects).toHaveLength(1);
+    expect(resumeTarget(point)).toEqual(point);
+    expect(source.rects).toHaveLength(2);
+  });
+
+  it('preserves an already verified center and leaves DOM selectors alone', () => {
+    const capture = { text: 'Text.', matches: vi.fn(() => true), glyph: vi.fn() };
+    expect(normalizePosition(PDF_POS, capture)).toEqual({ pageIndex: 12, rects: [[20, 30, 20, 30]] });
+    for (const selector of [EPUB_POS, { type: 'CssSelector', value: 'p' }]) {
+      expect(normalizePosition(selector, capture)).toBe(selector);
+    }
+    expect(capture.matches).toHaveBeenCalledOnce();
+    expect(capture.glyph).not.toHaveBeenCalled();
+  });
+
+  it('bounds attempts and keeps the original point when no glyph maps to this Segment', () => {
+    const capture = { text: 'word '.repeat(1000), matches: () => false, glyph: vi.fn(() => PDF_POS) };
+    expect(normalizePosition(PDF_POS, capture)).toEqual(normalizePosition(PDF_POS));
+    expect(capture.glyph.mock.calls.length).toBeGreaterThan(0);
+    expect(capture.glyph.mock.calls.length).toBeLessThanOrEqual(8);
   });
 });
 

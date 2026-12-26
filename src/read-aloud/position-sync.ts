@@ -1,4 +1,4 @@
-import { normalizePosition, samePosition, validPositionTime, type PositionEntry } from './read-aloud-position';
+import { normalizePosition, samePosition, validPositionTime, type PdfCapture, type PositionEntry } from './read-aloud-position';
 import type { ProtoPatchDeps } from './proto-patches';
 import type { SharedItem } from './xujialiu-positions-file';
 import type { SharedCapture } from './sdt-anchor';
@@ -76,6 +76,8 @@ export interface PositionSyncDeps {
   managerOf(reader: unknown): { active?: boolean; paused?: boolean; activeSegment?: unknown } | null;
   /** `reader._internalReader._state.readAloudState.savedPosition`. */
   savedPositionOf(reader: unknown): unknown;
+  /** Check a new PDF point against the live Segment before comparing or saving it. */
+  pdfCaptureOf?(reader: unknown): PdfCapture | null;
   /**
    * The shared half of the sentence just recorded — the active segment's
    * block locator and text anchor, read off the reader and copied
@@ -267,6 +269,10 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     return seen;
   }
 
+  function capturedPosition(reader: unknown, pos: unknown): unknown {
+    return guard(() => normalizePosition(pos, deps.pdfCaptureOf?.(reader)), null) ?? normalizePosition(pos);
+  }
+
   function record(seen: Seen): void {
     const { attachment, id, text } = seen;
     if (text === null) return;
@@ -275,7 +281,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     // Normalized before the comparison, so the store's point and the
     // reader's raw rect list for the same sentence read as equal — compared
     // raw, every restart would re-write every open document once
-    const norm = normalizePosition(pos);
+    const norm = capturedPosition(seen.reader, pos);
     const previous = entryOf(attachment.lib, attachment.key);
     const shared = guard(() => deps.sharedItemOf?.(attachment), null);
     const same = samePosition(previous?.pos, norm);
@@ -430,7 +436,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
       const entry = a && entryOf(a.lib, a.key);
       if (!entry || !incoming.has(entry)) return null;
       const paused = guard(() => JSON.parse(JSON.stringify(deps.savedPositionOf(reader))), null);
-      return samePosition(normalizePosition(paused), entry.pos) ? null : entry;
+      return samePosition(capturedPosition(reader, paused), entry.pos) ? null : entry;
     },
   };
 }

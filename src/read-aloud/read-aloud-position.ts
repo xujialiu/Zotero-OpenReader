@@ -52,17 +52,41 @@ export function isPositionEntry(value: unknown): value is PositionEntry {
   );
 }
 
+interface PdfPoint {
+  pageIndex: number;
+  rects: number[][];
+}
+
+/** Synchronous access to the active Segment. No reader object enters the store. */
+export interface PdfCapture {
+  text: string;
+  matches(point: PdfPoint): boolean;
+  glyph(from: number, to: number): unknown;
+}
+
+/** Round before checking the point. Rounding can land exactly on a glyph edge. */
+export function pdfCenter(pos: unknown): PdfPoint | null {
+  const p = pos as { pageIndex?: unknown; rects?: unknown } | null;
+  if (!p || typeof p.pageIndex !== 'number' || !Array.isArray(p.rects)) return null;
+  const first = p.rects[0];
+  if (!Array.isArray(first) || first.length !== 4) return null;
+  // Glyph rectangles and the original list at resume can be reader arrays.
+  for (let i = 0; i < 4; i++) if (!Number.isFinite(first[i])) return null;
+  const cx = Math.round(((first[0] + first[2]) / 2) * 10) / 10;
+  const cy = Math.round(((first[1] + first[3]) / 2) * 10) / 10;
+  return { pageIndex: p.pageIndex, rects: [[cx, cy, cx, cy]] };
+}
+
 /**
- * The stored normal form of a position, and the target resume hands to
- * `startReadAloudAtPosition`: for a PDF, the center of the first rect as a
- * zero-area point rect.
+ * The stored normal form of a PDF Position is a zero-area point rect.
  *
  * Why a point at all: a whole-sentence rect position lands one segment
  * early — Zotero's rect→segment mapping resolves the leading boundary into
  * the *previous* segment (verified deterministically 2026-08-27,
  * notes/NOTES.md). The context menu's "Read Aloud from Here" passes
  * `{pageIndex, rects: [[x, y, x, y]]}` (reader bundle ~79159) and lands
- * exactly, so resume passes the center of the sentence's first line.
+ * exactly when it intersects a glyph. The center of the first line can
+ * fall in whitespace or on a glyph edge (#431).
  *
  * Why the *store* keeps the point (#14): of the merged-line rect list only
  * `rects[0]` is read by anything, and the list is unbounded when Zotero's
@@ -79,15 +103,19 @@ export function isPositionEntry(value: unknown): value is PositionEntry {
  * EPUB and snapshot selectors are strings to Zotero and to us — they pass
  * through unchanged, as does any shape not recognized as a PDF position.
  */
-export function normalizePosition(pos: unknown): unknown {
-  const p = pos as { pageIndex?: unknown; rects?: unknown } | null;
-  if (!p || typeof p !== 'object' || typeof p.pageIndex !== 'number' || !Array.isArray(p.rects)) return pos;
-  const first = p.rects[0] as unknown;
-  if (!Array.isArray(first) || first.length !== 4 || !first.every((n) => typeof n === 'number' && Number.isFinite(n))) return pos;
-  const [x1, y1, x2, y2] = first as number[];
-  const cx = Math.round(((x1 + x2) / 2) * 10) / 10;
-  const cy = Math.round(((y1 + y2) / 2) * 10) / 10;
-  return { pageIndex: p.pageIndex, rects: [[cx, cy, cx, cy]] };
+export function normalizePosition(pos: unknown, capture?: PdfCapture | null): unknown {
+  const center = pdfCenter(pos);
+  if (!center) return pos;
+  if (!capture || capture.matches(center)) return center;
+  // A probe maps a whole page. Limit work even for very long Segments.
+  for (let i = 0; i < capture.text.length && i < 8;) {
+    const from = i;
+    i += capture.text.codePointAt(i)! > 0xffff ? 2 : 1;
+    if (/\s/u.test(capture.text[from])) continue;
+    const point = pdfCenter(capture.glyph(from, i));
+    if (point && point.pageIndex === center.pageIndex && capture.matches(point)) return point;
+  }
+  return center;
 }
 
 /** What resume hands to Zotero — the store's normal form, unchanged. */

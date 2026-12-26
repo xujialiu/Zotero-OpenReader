@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createPositionSync, watchPositionChanges } from '../../src/read-aloud/position-sync';
+import { createSelectionStart } from '../../src/read-aloud/selection-start';
+import { resumeTarget } from '../../src/read-aloud/read-aloud-position';
 import { createDocumentPositions } from '../../src/read-aloud/document-positions';
 import { parsePositions, serializePositions } from '../../src/read-aloud/position-file';
 import { entryOf, parseSharedPositions, serializeSharedPositions } from '../../src/read-aloud/xujialiu-positions-file';
@@ -155,4 +157,106 @@ it('samples the final frozen sentence once when a Player closes before the fallb
   h.sync.adopt(entry(12, 9000));
   h.sync.captureClose(h.reader);
   expect(h.sync.lookup(h.reader)).toEqual(at(12));
+});
+
+describe('PDF Position round trip (#431)', () => {
+  // Adjacent Segments share an SDT boundary. The first line of the second
+  // contains two words and continues on a separate line.
+  function open(gap: number, lastWidth = 5) {
+    const at = (n: number) => [1, 0, n];
+    const edges = [10, 15, 20, 25, 25 + gap, 30 + gap, 35 + gap, 35 + gap + lastWidth];
+    const source = { pageIndex: 1, rects: [[10, 70, edges[7], 80], [10, 50, 48, 60]] };
+    const active = { text: 'You go. More', position: { start: at(8), end: at(20) }, sourcePosition: source };
+    const list = [
+      { text: 'Earlier.', position: { start: at(0), end: at(8) }, sourcePosition: { pageIndex: 1, rects: [[0, 70, 10, 80]] } },
+      active,
+    ];
+    const mapper = {
+      sourceToSDTPosition(p: typeof source) {
+        const [left, bottom, right, top] = p.rects[0];
+        const hits = edges.slice(0, 7).flatMap((x, i) =>
+          i !== 3 && x < right && edges[i + 1] > left && bottom < 80 && top > 70 ? [8 + i] : []);
+        return hits.length ? { start: at(hits[0]), end: at(hits[hits.length - 1] + 1) } : null;
+      },
+      textNodeSpansToSourcePosition: ([i]: number[]) => ({ pageIndex: 1, rects: [[edges[i], 70, edges[i + 1], 80]] }),
+    };
+    class Internal {
+      _type = 'pdf';
+      _sdt = { mapper };
+      _readAloudManager = { active: true, paused: false, activeSegment: active };
+      _readAloudSegments = { getWordTextSpans: (_seg: unknown, i: number) => [i] };
+      _findReadAloudStartIndex(segments: typeof list, target: typeof source) {
+        const p = mapper.sourceToSDTPosition(target);
+        return p ? segments.findIndex(s => s.position.end[2] >= p.start[2]) : null;
+      }
+    }
+    const ir = new Internal();
+    const reader = { _internalReader: ir };
+    const patch = createSelectionStart({ error: e => { throw e; } });
+    patch.attach(reader);
+    const save = vi.fn();
+    const sync = createPositionSync({
+      initial: [], readers: () => [reader], attachmentOf: () => att, save,
+      managerOf: () => ir._readAloudManager, savedPositionOf: () => source,
+      pdfCaptureOf: r => patch.pdfCapture(r),
+      now: () => 1000, retryWrites() {}, setTimeout() {}, clearTimeout() {}, error: e => { throw e; },
+    });
+    return { patch, ir, list, source, sync, save, reader, mapper };
+  }
+
+  it.each([[4, 5], [0, 5], [4, 10]])('resumes the same Segment after saving (gap %i, last width %i)', (gap, last) => {
+    const first = open(gap, last);
+    first.sync.sample();
+    first.sync.sample();
+    first.ir._readAloudManager.paused = true;
+    first.sync.sample();
+    first.ir._readAloudManager.paused = false;
+    first.sync.sample();
+    first.sync.captureClose(first.reader);
+    expect(first.save).toHaveBeenCalledOnce();
+    const [entry] = parsePositions(serializePositions(first.sync.list()));
+    const next = open(gap, last);
+    const target = resumeTarget(entry.pos) as typeof next.source;
+    expect(next.mapper.sourceToSDTPosition(target)).not.toBeNull();
+    expect(next.ir._findReadAloudStartIndex(next.list, target)).toBe(1);
+    expect(next.sync.adopt(entry)).toBe(true);
+    expect(next.sync.incoming(next.reader)).toBeNull();
+  });
+
+  it('discards a glyph that maps into the preceding sentence', () => {
+    const { mapper, sync, ir, list, reader } = open(4);
+    const original = mapper.sourceToSDTPosition;
+    mapper.sourceToSDTPosition = p => p.rects[0][0] === 12.5 ? list[0].position : original(p);
+    sync.sample();
+    const point = sync.lookup(reader) as typeof list[1]['sourcePosition'];
+    expect(ir._findReadAloudStartIndex(list, point)).toBe(1);
+  });
+
+  it.each([4, 0])('recovers only the stored point in a gap of width %i', gap => {
+    const { patch, ir, list, source } = open(gap);
+    const target = resumeTarget(source) as typeof source;
+    expect(ir._findReadAloudStartIndex(list, target)).toBeNull();
+    patch.markStoredTarget(target);
+    expect(ir._findReadAloudStartIndex(list, target)).toBe(1);
+    expect(ir._findReadAloudStartIndex(list, structuredClone(target))).toBeNull();
+  });
+
+  it('refuses a legacy point when the nearby glyph range spans both sentences', () => {
+    const { patch, ir, list, source, mapper } = open(4);
+    const target = resumeTarget(source) as typeof source;
+    patch.markStoredTarget(target);
+    mapper.sourceToSDTPosition = p => p.rects[0][0] === p.rects[0][2] ? null
+      : { start: list[0].position.start, end: list[1].position.end };
+    expect(ir._findReadAloudStartIndex(list, target)).toBeNull();
+  });
+
+  it('keeps the native miss for a column gap or two possible sentences', () => {
+    for (const gap of [60, 4]) {
+      const { patch, ir, list, source } = open(gap);
+      if (gap === 4) list.push({ ...list[1] });
+      const target = resumeTarget(source) as typeof source;
+      patch.markStoredTarget(target);
+      expect(ir._findReadAloudStartIndex(list, target)).toBeNull();
+    }
+  });
 });
