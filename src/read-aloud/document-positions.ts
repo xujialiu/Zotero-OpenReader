@@ -74,7 +74,7 @@ export interface DocumentPositions {
   retiredThrough(lib: number, key: string): number | undefined;
   incomingEdition(entry: PositionEntry): 'current' | 'retired' | 'unknown';
   /** The sampler recorded a new sentence: the shared half, stamped and written, once the attachment's id is known. */
-  recorded(lib: number, key: string, capture: SharedCapture, at: number): void;
+  recorded(lib: number, key: string, capture: SharedCapture, at: number, confirm?: (stamp: number) => boolean): void;
   /** A native row's place, derived when its reader opened: written at the row's own time, only for a named attachment and only when newer than the item held now; true when written. */
   derived(lib: number, key: string, capture: SharedCapture, at: number): boolean;
   /** Every item this machine holds — the transport's `local()`. */
@@ -101,7 +101,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
   const identifying = new Map<string, Promise<string | null>>();
   const unnamed = new Set<string>();
   /** The latest capture of an attachment whose id is still on its way. */
-  const waiting = new Map<string, { capture: SharedCapture; at: number }>();
+  const waiting = new Map<string, { capture: SharedCapture; at: number; confirm?: (stamp: number) => boolean }>();
   let adopted = 0;
   let lastError: string | null = null;
 
@@ -176,15 +176,19 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       }
       const latest = waiting.get(k);
       waiting.delete(k);
-      if (id && latest) write(id, latest.capture, latest.at);
+      if (id && latest) write(id, latest.capture, latest.at, latest.confirm);
       return id;
     })().finally(() => identifying.delete(k));
     identifying.set(k, promise);
     return promise;
   }
 
-  function write(id: string, capture: SharedCapture, at: number): void {
+  function write(id: string, capture: SharedCapture, at: number, confirm?: (stamp: number) => boolean): void {
     const held = byId.get(id);
+    const stamp = Math.max(at, (held?.stamp.at ?? Number.NEGATIVE_INFINITY) + 1);
+    // Only now do we know which edition's clock the waiting capture must
+    // outrank. Check the exact native row before publishing either change.
+    if (confirm && !confirm(stamp)) return;
     const item: SharedItem = {
       id,
       format: 'epub',
@@ -195,7 +199,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       // sampler, the native row's own time for a derived row, which
       // `derived` has found newer — and never below the item it replaces
       // (spec 6.6)
-      stamp: { at: Math.max(at, (held?.stamp.at ?? Number.NEGATIVE_INFINITY) + 1), device: deps.device() },
+      stamp: { at: stamp, device: deps.device() },
     };
     byId.set(id, item);
     try {
@@ -236,7 +240,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
         !(path === block || path.startsWith(block + '/') || path.startsWith(block + ','))) return 'unknown';
       return old ? 'retired' : 'current';
     },
-    recorded: (lib, key, capture, at) => {
+    recorded: (lib, key, capture, at, confirm) => {
       const k = keyOf(lib, key);
       const known = byAttachment.get(k);
       if (known && verified.has(k)) {
@@ -244,7 +248,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
         return;
       }
       if (unnamed.has(k)) return;
-      waiting.set(k, { capture, at });
+      waiting.set(k, { capture, at, confirm });
       void ensureId(lib, key);
     },
     derived: (lib, key, capture, at) => {

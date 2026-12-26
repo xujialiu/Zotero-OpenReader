@@ -31,7 +31,8 @@ async function fixture(initial: (ReturnType<typeof entry> & { incoming?: boolean
     save() {}, retryWrites() {}, error: e => { throw e; }, setTimeout() {}, clearTimeout() {},
     sharedCaptureOf: () => manager.activeSegment && capture(manager.activeSegment.n),
     sharedItemOf: () => documents.itemFor(1, att.key),
-    recordedShared: (_, value, ts) => documents.recorded(1, att.key, value, ts),
+    checking: documents.checking,
+    recordedShared: (_, value, ts, confirm) => documents.recorded(1, att.key, value, ts, confirm),
   });
   const change = (n: number | null, paused = false, active = true) => {
     Object.assign(manager, { active, paused, activeSegment: n === null ? null : { n } });
@@ -41,6 +42,48 @@ async function fixture(initial: (ReturnType<typeof entry> & { incoming?: boolean
 }
 
 describe('sampling a Reading session', () => {
+  it.each([true, false])('remembers an explicit return during identity verification: pending %s (#488)', async pending => {
+    const h = await fixture();
+    h.documents.adopt(peer(8, 300));
+    const opening = h.documents.name(1, att.key, true);
+    if (!pending) await opening;
+    h.change(1); h.sync.sample();
+    h.change(1, true); h.sync.sample();
+    await opening;
+    await h.documents.name(1, att.key, true);
+    expect(h.documents.itemFor(1, att.key)).toMatchObject({ anchor: capture(1).anchor, stamp: { at: 1000 } });
+    expect(h.sync.entryOf(1, att.key)).toEqual(entry(1, 1000));
+  });
+
+  it.each([true, false])('preserves the paused offset after a fast peer, identity pending %s (#488)', async pending => {
+    const h = await fixture();
+    h.documents.adopt(peer(8, 5000));
+    const opening = h.documents.name(1, att.key, true);
+    if (!pending) await opening;
+    h.change(2); h.sync.sample();
+    h.change(2, true); h.sync.sample();
+    await opening;
+    expect(h.sync.entryOf(1, att.key)).toEqual(entry(2, 5001));
+    expect(h.documents.itemFor(1, att.key)).toMatchObject({ anchor: capture(2).anchor, stamp: { at: 5001 } });
+    expect(h.sync.incoming(h.reader)).toBeNull();
+  });
+
+  it('publishes only the last still-current capture after identification (#488)', async () => {
+    const h = await fixture();
+    const opening = h.documents.name(1, att.key, true);
+    h.change(2); h.sync.sample();
+    h.change(3); h.sync.sample();
+    h.change(3, true); h.sync.sample();
+    await opening;
+    expect(h.documents.itemFor(1, att.key)?.anchor).toEqual(capture(3).anchor);
+    const recheck = h.documents.name(1, att.key, true);
+    h.change(4); h.sync.sample();
+    h.sync.adopt(entry(7, 6000));
+    await recheck;
+    expect(h.sync.entryOf(1, att.key)).toEqual(entry(7, 6000));
+    expect(h.documents.itemFor(1, att.key)?.anchor).toEqual(capture(3).anchor);
+  });
+
   it.each([true, false])('only jumps to an unconsumed incoming desktop row after reload: %s (#486)', async incoming => {
     const remote = entry(8, 200);
     const h = await fixture([{ ...remote, incoming }]);
@@ -167,7 +210,8 @@ it.each(['before', 'during', 'after'])('keeps B when A arrives %s the identity c
   sync = createPositionSync({ initial: [entry(1, 100)], save() {}, retryWrites() {}, now: () => 500,
     readers: () => [reader], attachmentOf: () => att, managerOf: () => ({ active, paused: false, activeSegment: {} }),
     savedPositionOf: () => at(5), sharedCaptureOf: () => capture(5), sharedItemOf: () => positions.itemFor(1, att.key),
-    recordedShared: (_, value, ts) => positions.recorded(1, att.key, value, ts),
+    checking: positions.checking,
+    recordedShared: (_, value, ts, confirm) => positions.recorded(1, att.key, value, ts, confirm),
     retiredThrough: positions.retiredThrough, incomingEdition: positions.incomingEdition,
     error: vi.fn(), setTimeout() {}, clearTimeout() {} });
   if (timing === 'before') sync.adopt(oldRow);

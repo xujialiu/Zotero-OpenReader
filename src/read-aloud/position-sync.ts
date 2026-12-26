@@ -92,7 +92,8 @@ export interface PositionSyncDeps {
   incomingEdition?(entry: PositionEntry): 'current' | 'retired' | 'unknown';
   sharedItemOf?(attachment: Attachment): SharedItem | null;
   /** The capture above, for the attachment, at the entry's `ts`; document-positions.ts names the document and writes it. */
-  recordedShared?(attachment: Attachment, capture: SharedCapture, ts: number): void;
+  recordedShared?(attachment: Attachment, capture: SharedCapture, ts: number, confirm: (stamp: number) => boolean): void;
+  checking?(lib: number, key: string): boolean;
   /**
    * A Read Aloud session on some reader went from speaking to paused, or
    * from open to closed (spec 6.8: the desktop syncs at once on a pause,
@@ -296,7 +297,10 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     const previous = entryOf(attachment.lib, attachment.key);
     const shared = guard(() => deps.sharedItemOf?.(attachment), null);
     const same = samePosition(previous?.pos, norm);
-    if (same && (!shared || shared.stamp.at <= (previous?.ts ?? -Infinity))) {
+    // During reidentification the shared item is hidden. A real return to
+    // the same native sentence still has to compete with that item (#488).
+    const checking = seen.speaking && deps.checking?.(attachment.lib, attachment.key);
+    if (same && !checking && (!shared || shared.stamp.at <= (previous?.ts ?? -Infinity))) {
       // Arrival consumes the pending Jump without changing the synced time.
       if (previous && seen.active && incoming.delete(previous)) guard(() => deps.save(previous), undefined);
       return;
@@ -308,7 +312,15 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     const entry: PositionEntry = { lib: attachment.lib, key: attachment.key, pos: norm, ts: Math.max(clock(), last + 1) };
     entries.set(id, entry);
     guard(() => deps.save(entry), undefined);
-    if (capture) guard(() => deps.recordedShared?.(attachment, capture, entry.ts), undefined);
+    if (capture) guard(() => deps.recordedShared?.(attachment, capture, entry.ts, stamp => {
+      if (entries.get(id) !== entry || stamp <= cutoff(entry.lib, entry.key)) return false;
+      if (stamp !== entry.ts) {
+        const confirmed = { ...entry, ts: stamp };
+        entries.set(id, confirmed);
+        guard(() => deps.save(confirmed), undefined);
+      }
+      return true;
+    }), undefined);
   }
 
   /** Observe all readers before recording once per attachment, at most. */

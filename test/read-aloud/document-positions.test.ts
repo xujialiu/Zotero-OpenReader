@@ -46,6 +46,39 @@ describe('createDocumentPositions', () => {
     expect(h.positions.incomingEdition(remote)).toBe('current');
   });
 
+  it('does not confirm or publish an unidentified capture on a later open (#488)', async () => {
+    const h = harness();
+    await h.positions.name(1, 'EPUB0001');
+    h.positions.recorded(1, 'EPUB0001', capture('original'), 10);
+    h.ids.delete('1/EPUB0001');
+    const opening = h.positions.name(1, 'EPUB0001', true);
+    let confirmed = false;
+    h.positions.recorded(1, 'EPUB0001', capture('unidentified'), 50, () => (confirmed = true));
+    await opening;
+    h.ids.set('1/EPUB0001', ID);
+    await h.positions.name(1, 'EPUB0001', true);
+    expect(confirmed).toBe(false);
+    expect(h.positions.itemFor(1, 'EPUB0001')?.anchor.exact).toBe('original');
+  });
+  it('confirms a waiting capture against the verified edition and its clock (#488)', async () => {
+    const h = harness();
+    await h.positions.name(1, 'EPUB0001');
+    h.positions.recorded(1, 'EPUB0001', capture('old edition'), 9000);
+    h.ids.set('1/EPUB0001', OTHER);
+    h.positions.load({ documents: [], positions: [{ ...capture('different edition'), id: OTHER,
+      format: 'epub', publicationId: null, stamp: { at: 5000, device: 'peer' } }] });
+    const opening = h.positions.name(1, 'EPUB0001', true);
+    const stamps: number[] = [];
+    h.positions.recorded(1, 'EPUB0001', capture('new reading'), 1000, stamp => {
+      stamps.push(stamp);
+      return true;
+    });
+    await opening;
+    expect(stamps).toEqual([5001]);
+    expect(h.positions.itemFor(1, 'EPUB0001')?.stamp.at).toBe(5001);
+    expect(h.positions.list().find(x => x.id === ID)?.anchor.exact).toBe('old edition');
+  });
+
   it('separates old, current and unpaired desktop Positions after a replacement (#487)', async () => {
     const h = harness();
     const original = { ...capture('Old words.'), id: OTHER, format: 'epub', publicationId: null, stamp: { at: 200, device: 'A' } };
