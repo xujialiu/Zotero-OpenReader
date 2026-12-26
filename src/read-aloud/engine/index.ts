@@ -87,6 +87,8 @@ export interface SegmentAudioSource {
 
 export interface EngineDeps {
   followSkip?(reader: unknown): void;
+  /** Whether an unfinished start still matches the saved Document voice on update. */
+  canAdoptStart?(reader: unknown, id: string, language: string): boolean;
   pdfChoices?(): NoteChoices;
   exportFunction(fn: AnyFn, target: object): AnyFn;
   waiveXrays<T>(value: T): T;
@@ -652,10 +654,20 @@ export function createEngine(deps: EngineDeps): Engine {
   function adopt(tab: Tab): void {
     const manager = tab.manager;
     const controller = manager._controller;
-    if (!manager.active || !controller || controllers.has(waive(controller))) return;
+    if (!manager.active || (controller && controllers.has(waive(controller)))) return;
+    if (!manager.paused) manager.pause();
+    if (!controller) {
+      // Segmentation can finish on either side of the update. Older builds
+      // also left a live Voice with no controller if its factory threw.
+      const voice = manager._voice;
+      if (!voice || deps.canAdoptStart?.(tab.reader, voice.id, voice.language) === false) {
+        manager._voice = manager._voiceID = manager._selectedTier = null;
+        manager.deactivate();
+        return;
+      }
+    }
     const segments = manager.segments;
     if (!segments || !Number(segments.length)) return;
-    if (!manager.paused) manager.pause();
     const index = activeIndex(manager);
     const start = index >= 0 ? index : typeof manager._backwardStopIndex === 'number' ? manager._backwardStopIndex : 0;
     manager.setSegments(segments, start, null);
@@ -675,6 +687,10 @@ export function createEngine(deps: EngineDeps): Engine {
         tab = createTab(reader, manager, window);
         tabs.set(manager, tab);
         all.add(tab);
+      }
+      if (first && manager._openReaderPendingVoice) {
+        if (manager.active && !manager._voice) manager._voice = manager._openReaderPendingVoice;
+        delete manager._openReaderPendingVoice;
       }
       patchManager(tab);
       patchVoices(tab);
@@ -845,7 +861,15 @@ export function createEngine(deps: EngineDeps): Engine {
       const paused: Tab[] = [];
       for (const tab of all) {
         try {
-          if (tab.controller?.live && tab.manager.active && !tab.manager.paused) tab.manager.pause();
+          const manager = tab.manager;
+          if (manager.active && !manager.paused) manager.pause();
+          // setSegments stores the target index before asking the Voice for
+          // a controller. Park that reader-realm Voice while its Engine is
+          // absent so delivery can finish safely even during teardown (#519).
+          if (!options.handBack && manager.active && !manager._controller && manager._voice) {
+            manager._openReaderPendingVoice = manager._voice;
+            manager._voice = null;
+          }
           if (tab.controller?.live) paused.push(tab);
         } catch (e) {
           deps.error(e);

@@ -133,3 +133,22 @@ and 5.9, added after the split.
    Zotero's source — until a restart or an in-place install, which ends
    the run as before and reads `{shared: "present", own: "present",
    bundles: 2}` again.
+
+### 5.10
+
+10. **Update during initial Document analysis** (#519). In the isolated
+    profile use a fixture reader and a controlled Voice with synthetic
+    audio. Keep WebDAV off and intercept all speech locally. Hold the
+    reader's first Document analysis result, start from a selection away
+    from the first sentence and verify an active manager with a target,
+    no controller and zero submissions. Reinstall in place. Release the
+    result during the gap between instances and, in a separate run, after
+    startup. Confirm the actual delivery order in each run.
+    - The retained reader accepts the result across compartments. There
+      is no controller factory error, no audio submission and no change to
+      the stored Position before Play.
+    - After delivery and startup, the manager is paused and
+      `diagnostics.engine()` shows a live plugin controller. With Prefetch
+      off, one explicit Play starts the selected sentence once.
+    - Restore the delayed function, speech double and preferences. Close
+      and remove the fixture and its local records.

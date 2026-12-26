@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fakeAudio, loadZoteroReadAloud, readerWindow, voicesResponse } from './read-aloud/engine/zotero';
+import { flush, VirtualClock } from './core/engine/harness';
 import AdmZip from 'adm-zip';
 import { documentIdOf } from '../src/core/document-id/identity';
 import { bytesAsArchive } from '../src/core/document-id/zip';
@@ -1106,6 +1108,111 @@ it('prefills a full selection across a supplementary character at unit 200 (#367
     await vi.waitFor(() => expect(open).toHaveBeenCalled());
     expect(open.mock.calls[0][2].prefill).toBe(text);
   } finally { open.mockRestore(); }
+});
+
+/** Keep the native manager alive when the plugin bundle is replaced. */
+function retainedReader(itemID = 1) {
+  const { ReadAloudManager } = loadZoteroReadAloud();
+  const getAudio = vi.fn(async (_segment: { text: string }, _voice: { id: string }) => ({ audio: fakeAudio(2) }));
+  const getVoices = vi.fn(async () => ({
+    voices: voicesResponse(['fixture-a', 'fixture-b'], 'premium'), premiumCreditsRemaining: 50,
+  }));
+  const native = { getAudio, getVoices, getCreditsRemaining: async () => ({ premiumCreditsRemaining: 50 }) };
+  const state = { loggedIn: true, readAloudState: { popupOpen: false, savedPosition: { pageIndex: 0 } } };
+  const requested = vi.fn();
+  const manager = new ReadAloudManager({
+    onStateChange() {
+      if (state.readAloudState.popupOpen && manager.selectedVoiceID && !manager.active) manager.activate();
+    },
+    onRequestSegments: requested, onSetVoice() {},
+  });
+  const closed = vi.fn();
+  const internal = {
+    _state: state, _readAloudManager: manager,
+    _syncPersistedVoicesToManager() {},
+    _captureReadAloudStart() { return manager.consumeTargetPosition(); },
+    startReadAloudAtPosition(position = { pageIndex: 1 }) {
+      manager.setTargetPosition(position);
+      state.readAloudState.popupOpen = true;
+      void manager.loadVoices(state.loggedIn);
+      this._syncPersistedVoicesToManager();
+    },
+    toggleReadAloudPaused() { manager.togglePaused(); },
+    toggleReadAloudPopup(open: boolean) {
+      state.readAloudState.popupOpen = open;
+      if (!open) { closed(); manager.deactivate(); }
+    },
+  };
+  const win = { ...readerWindow(new VirtualClock()), addEventListener() {}, removeEventListener() {} };
+  const reader = readerInstance({ _item: { id: itemID }, _iframeWindow: win, _internalReader: internal });
+  Object.getPrototypeOf(reader)._getReadAloudRemoteInterface = () => native;
+  function deliver() {
+    if (!manager.active) return;
+    const position = internal._captureReadAloudStart();
+    manager.setSegments([{ text: 'Earlier.' }, { text: 'Target.' }], position?.pageIndex ?? 0, null);
+  }
+  return { reader, internal, manager, state, requested, closed, native, deliver, getAudio, getVoices };
+}
+
+function readerSetup() {
+  return {
+    prefs: {
+      'extensions.zotero.zotero-tts.zotero-premium.enabled': true,
+      'extensions.zotero.zotero-tts.readAloud.defaultVoice': JSON.stringify({ id: 'fixture-a', lang: 'en' }),
+    },
+    zotero: {
+      Items: stub({ get: (id: number) => ({ id, key: 'READER0' + id, libraryID: 1, isFileAttachment: () => true }) }),
+      Libraries: stub({ userLibraryID: 1 }),
+    },
+  };
+}
+
+describe('initial Segmentation during replacement of the plugin (#519)', () => {
+  it.each(['shutdown', 'gap', 'successor', 'changed', 'disable'])('keeps the first start silent until Play: %s', async phase => {
+    const t = retainedReader();
+    const setup = readerSetup();
+    const first = await start([t.reader], setup);
+    t.internal.startReadAloudAtPosition();
+    await flush();
+    expect(t.requested).toHaveBeenCalledOnce();
+    expect(t.manager.active).toBe(true);
+    expect(t.manager._controller).toBeNull();
+    const stopping = running.shutdown(phase === 'disable' ? 4 : ADDON_UPGRADE);
+    running = null;
+    if (phase === 'shutdown') t.deliver();
+    await stopping;
+    if (phase === 'disable') {
+      expect(t.manager.active).toBe(false);
+      expect(t.closed).toHaveBeenCalledOnce();
+      expect(t.manager._options.remoteInterface).toBe(t.native);
+      t.deliver();
+      expect(t.getAudio).not.toHaveBeenCalled();
+      return;
+    }
+    if (phase === 'gap') t.deliver();
+    if (phase === 'changed') first.prefs.set('extensions.zotero.zotero-tts.documentVoices.user/READER01',
+      JSON.stringify({ voice: { id: 'fixture-b', lang: 'en' }, manual: true, ts: 10 }));
+    const second = await start([t.reader], { ...setup, prefs: Object.fromEntries(first.prefs) });
+    if (phase === 'successor' || phase === 'changed') t.deliver();
+    await flush();
+    expect(t.getAudio).not.toHaveBeenCalled();
+    expect(t.manager.paused).toBe(true);
+    expect(t.state.readAloudState.savedPosition).toEqual({ pageIndex: 0 });
+    if (phase === 'changed') {
+      expect(t.manager.active).toBe(false);
+      t.internal.startReadAloudAtPosition();
+      await flush();
+      t.deliver();
+    } else {
+      expect(t.manager._controller).toBeTruthy();
+      t.internal.toggleReadAloudPaused();
+    }
+    await flush();
+    expect(t.getAudio.mock.calls.map(([segment, voice]) => [segment.text, voice.id]))
+      .toEqual([['Target.', phase === 'changed' ? 'fixture-b' : 'fixture-a']]);
+    expect([...first.errors, ...second.errors]).toEqual([]);
+    t.manager.deactivate();
+  });
 });
 
 it('uses a stable native audio target across reader closure and resets sharing on account change (#439)', async () => {

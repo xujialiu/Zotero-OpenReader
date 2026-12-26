@@ -567,6 +567,26 @@ describe('a voice switch while reading, through Zotero 10.0.7’s manager (issue
 });
 
 describe('the Engine across a plugin update', () => {
+  it.each([true, false])('recovers an older build with no controller, segments delivered: %s (#519)', async delivered => {
+    const t = await setup();
+    t.manager.activate();
+    if (delivered) {
+      t.manager.setSegments(t.segments, 2, null);
+      t.manager._destroyController();
+    }
+    t.engine.attach(t.reader);
+    if (!delivered) t.manager.setSegments(t.segments, 2, null);
+    await t.clock.advance(0);
+    expect(t.manager.paused).toBe(true);
+    expect(t.source.getAudio).not.toHaveBeenCalled();
+    expect(t.engine.owns(t.manager._controller)).toBe(true);
+    t.manager.play();
+    await t.clock.advance(0);
+    expect(t.manager.activeSegment).toBe(t.segments[2]);
+    t.manager.deactivate();
+    t.engine.dispose();
+  });
+
   it('takes over a reading Read Aloud’s own controller holds: paused at its segment, Play carries on there', async () => {
     const t = await setup();
     t.open(0);

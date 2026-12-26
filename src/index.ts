@@ -97,7 +97,7 @@ import { parseFavoriteVoices } from './read-aloud/favorites';
 import { emptyCatalogReason } from './read-aloud/voice-availability';
 import { askPaneQuestion } from './ui/reading-guard';
 import { languageNames, voiceLanguages } from './read-aloud/language-dropdown';
-import { decodeVoiceId, pluginVoiceTier, providerTierLabel, zoteroTierLabel, type CatalogSource } from './read-aloud/voice-catalog';
+import { decodeVoiceId, matchesVoiceChoice, pluginVoiceTier, providerTierLabel, zoteroTierLabel, type CatalogSource } from './read-aloud/voice-catalog';
 import { createProviderTiers, type ProviderTiers } from './read-aloud/provider-tiers';
 import { createWindowWrapper } from './read-aloud/window-interface';
 import { ZOTERO_READ_ALOUD_URL, ZOTERO_TIERS, type ZoteroVoice } from './read-aloud/zotero-voices';
@@ -2840,6 +2840,10 @@ function startEngine(): void {
     Zotero.logError(e);
   }
   engine = createEngine({
+    canAdoptStart: (reader, id, language) => {
+      const choice = readAloudMemory?.choice(reader);
+      return !!choice && matchesVoiceChoice(choice, id, language);
+    },
     followSkip: reader => {
       if (followIntents.mode(reader) !== 'M') locateReadingPosition(reader, false);
     },
