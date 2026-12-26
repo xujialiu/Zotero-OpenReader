@@ -46,6 +46,10 @@ function chapterPath(canonical?: string, href = '') {
   } catch { return; }
 }
 
+// aria-details can show that a passage is shared, but alone cannot make it a figure caption.
+const referenceAttributes = ['aria-describedby', 'aria-labelledby', 'aria-details', 'href', 'longdesc'];
+const candidateSelector = ['img', 'svg', 'image', ...referenceAttributes.map(name => '[' + name + ']')].join(', ');
+
 /** Index source ownership without consulting mounted pages or rewritten image labels. */
 export function epubFigurePaths(book?: SourceBook): Set<string> {
   const result = new Set<string>();
@@ -58,7 +62,7 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
   let complete = true;
 
   function inspect(el: Element, canonical?: string) {
-    for (const attr of ['aria-describedby', 'aria-labelledby', 'href', 'longdesc']) {
+    for (const attr of referenceAttributes) {
       const value = el.getAttribute(attr)?.trim();
       if (!value) continue;
       const aria = attr.startsWith('aria-');
@@ -100,7 +104,7 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
   for (let i = 0; i < (sections?.length ?? 0); i++) {
     const { document: doc, cfiBase, canonical } = sections![i];
     if (!doc?.documentElement || !cfiBase) continue;
-    const candidates = doc.querySelectorAll?.('img, svg, image, [aria-describedby], [aria-labelledby], [href], [longdesc]')
+    const candidates = doc.querySelectorAll?.(candidateSelector)
       ?? doc.getElementsByTagName('*');
     for (let j = 0; j < candidates.length; j++) inspect(candidates[j], canonical);
   }

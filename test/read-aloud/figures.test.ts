@@ -129,3 +129,21 @@ it('preserves a description with a second public target inside it', () => {
     '<p><a href="#sentence">Read the explanation.</a></p></body></html>', 'application/xhtml+xml');
   expect(epubFigurePaths({ spine: { spineItems: [{ document: doc, cfiBase: '/6/2' }] } })).not.toContain('/6/2!/2/4');
 });
+
+it.each([false, true])('keeps text shared through aria-details with querySelectorAll=%s (#437)', query => {
+  const doc = new DOMParser().parseFromString(
+    '<html><head/><body><img aria-describedby="shared group legend" aria-details="more"/>' +
+    '<p id="shared">The trees survived.</p><aside id="group"><p id="detail">Additional details.</p></aside>' +
+    '<p id="legend">Legend.</p><p id="more">More text.</p>' +
+    '<p aria-details="shared detail unrelated">The next winter was colder.</p><p id="unrelated">Other text.</p>' +
+    '</body></html>', 'application/xhtml+xml',
+  );
+  if (query) {
+    // Exercise the browser candidate selector as well as the XML traversal fallback.
+    Object.defineProperty(doc, 'querySelectorAll', { value: (selector: string) =>
+      Array.from(doc.getElementsByTagName('*')).filter(el => el.localName === 'img'
+        || (selector.includes('[aria-details]') && el.hasAttribute('aria-details'))) });
+  }
+  const paths = epubFigurePaths({ spine: { spineItems: [{ document: doc, cfiBase: '/6/2' }] } });
+  expect(paths).toEqual(new Set(['/6/2!/4/2', '/6/2!/4/8']));
+});
