@@ -6,4 +6,8 @@ export declare const SITE: {
 };
 
 /** Build the public docs site into `outDir` (default: site/); returns the files written, site-relative. */
-export declare function buildSite(options?: { outDir?: string; verification?: string }): string[];
+export declare function buildSite(options?: {
+  outDir?: string;
+  verification?: string;
+  modifiedAt?: (src: string) => string;
+}): string[];

@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
@@ -31,7 +32,11 @@ const head = (page: string) => read(page).split('</head>')[0];
 
 beforeAll(() => {
   out = mkdtempSync(join(tmpdir(), 'zotero-tts-site-'));
-  buildSite({ outDir: out, verification: 'test-token' });
+  buildSite({
+    outDir: out,
+    verification: 'test-token',
+    modifiedAt: (src: string) => src === 'README.md' ? '2026-09-06T10:20:30+08:00' : '',
+  });
   // A build is a dozen pandoc and git runs; ~6 s here under load (2026-09-06).
 }, 60_000);
 
@@ -147,14 +152,20 @@ describe('build-site', () => {
     expect(sitemap).toContain(`<loc>${SITE.base}tutorials/kokoro-fastapi.html</loc>`);
     expect(sitemap).not.toContain('index.html</loc>');
     expect(sitemap).toContain(`<xhtml:link rel="alternate" hreflang="zh-CN" href="${SITE.base}index.zh.html"/>`);
-    expect(sitemap).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}/);
+    expect(sitemap).toContain(`<loc>${SITE.base}</loc>\n<lastmod>2026-09-06T10:20:30+08:00</lastmod>`);
+    expect(sitemap.match(/<lastmod>/g)).toHaveLength(1);
     expect(read('robots.txt')).toContain(`Sitemap: ${SITE.base}sitemap.xml`);
   });
 
-  it('omits the verification tag when there is no token', () => {
+  it('omits verification when disabled and uses the available Git history', () => {
     const plain = mkdtempSync(join(tmpdir(), 'zotero-tts-site-'));
     try {
-      buildSite({ outDir: plain });
+      buildSite({ outDir: plain, verification: '' });
+      const history = spawnSync('git', ['log', '-1', '--format=%cI', '--', 'README.md'], { cwd: root, encoding: 'utf8' });
+      const date = history.status === 0 ? history.stdout.trim() : '';
+      const firstPage = readFileSync(join(plain, 'sitemap.xml'), 'utf8').split('</url>')[0];
+      if (date) expect(firstPage).toContain(`<lastmod>${date}</lastmod>`);
+      else expect(firstPage).not.toContain('<lastmod>');
       expect(readFileSync(join(plain, 'index.html'), 'utf8')).not.toContain('google-site-verification');
     } finally {
       rmSync(plain, { recursive: true, force: true });

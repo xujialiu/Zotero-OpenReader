@@ -169,10 +169,10 @@ function lastmod(src) {
   }
 }
 
-function sitemap(all) {
+function sitemap(all, modifiedAt) {
   const urls = [...all].map(([src, outPath]) => {
     const lines = [`<loc>${urlOf(outPath)}</loc>`];
-    const modified = lastmod(src);
+    const modified = modifiedAt(src);
     if (modified) lines.push(`<lastmod>${modified}</lastmod>`);
     for (const [hreflang, href] of alternates(src, all)) {
       lines.push(`<xhtml:link rel="alternate" hreflang="${hreflang}" href="${href}"/>`);
@@ -193,7 +193,11 @@ Sitemap: ${SITE.base}sitemap.xml
 `;
 
 /** Build the site into `outDir`; returns the files written, site-relative. */
-export function buildSite({ outDir = join(ROOT, 'site'), verification = process.env.GOOGLE_SITE_VERIFICATION ?? '' } = {}) {
+export function buildSite({
+  outDir = join(ROOT, 'site'),
+  verification = process.env.GOOGLE_SITE_VERIFICATION ?? '',
+  modifiedAt = lastmod,
+} = {}) {
   const all = pages();
   const images = new Map();
   const written = [];
@@ -212,7 +216,7 @@ export function buildSite({ outDir = join(ROOT, 'site'), verification = process.
     copyFileSync(from, to);
     written.push(rel);
   }
-  write('sitemap.xml', sitemap(all));
+  write('sitemap.xml', sitemap(all, modifiedAt));
   write('robots.txt', robots());
   return written;
 }
