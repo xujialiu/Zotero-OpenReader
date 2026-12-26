@@ -56,6 +56,45 @@ describe('EPUB figure ownership in source XHTML', () => {
   });
 });
 
+describe('EPUB figure descriptions with repeated IDs across chapters (#436)', () => {
+  const legend = '<img aria-describedby="legend"/><p id="legend"><span id="detail">Key</span></p>';
+  const first = '/6/2!/4/4', second = '/6/4!/4/4';
+  function chapter(cfiBase: string, canonical: string, extra = '') {
+    const document = new DOMParser().parseFromString(
+      '<html><head/><body>' + legend + extra + '</body></html>', 'application/xhtml+xml',
+    );
+    return { document, cfiBase, canonical };
+  }
+  function paths(extra: string) {
+    const spineItems = [chapter('/6/2', '/text/one.xhtml', extra), chapter('/6/4', '/text/two.xhtml')];
+    return epubFigurePaths({ spine: { spineItems } });
+  }
+
+  it('skips both local legends until a passage in the same chapter refers to one', () => {
+    expect(paths('')).toEqual(new Set(['/6/2!/4/2', first, '/6/4!/4/2', second]));
+    for (const extra of ['<p aria-labelledby="legend">Body</p>', '<a href="#%6cegend">Details</a>']) {
+      expect(paths(extra)).not.toContain(first);
+      expect(paths(extra)).toContain(second);
+    }
+  });
+
+  it.each(['two.xhtml#%6cegend', '../text/two.xhtml#detail'])('keeps only the legend reached by %s', href => {
+    const result = paths('<a href="' + href + '">See explanation</a>');
+    expect(result).toContain(first);
+    expect(result).not.toContain(second);
+  });
+
+  it('keeps potentially shared text for unresolved paths and incomplete chapters', () => {
+    const missing = paths('<a href="unknown.xhtml#detail">Explanation</a>');
+    expect(missing).not.toContain(first);
+    expect(missing).not.toContain(second);
+    const duplicate = [chapter('/6/2', '/one.xhtml', '<a href="one.xhtml#legend">Key</a>'), chapter('/6/4', '/one.xhtml')];
+    expect(epubFigurePaths({ spine: { spineItems: duplicate } })).toEqual(new Set(['/6/2!/4/2', '/6/4!/4/2']));
+    const spineItems = [chapter('/6/2', '/one.xhtml'), { cfiBase: '/6/4' }];
+    expect(epubFigurePaths({ spine: { spineItems } })).toEqual(new Set(['/6/2!/4/2']));
+  });
+});
+
 it('recognizes explicitly labeled auxiliary figure titles and keeps a sentence starting with a reference', () => {
   for (const [title, mention] of [['图 2. 尺度', '图 2A 所示的变化一直持续。'],
     ['Figure 2: Recovery', 'Figure 2 shows the recovery.']]) {

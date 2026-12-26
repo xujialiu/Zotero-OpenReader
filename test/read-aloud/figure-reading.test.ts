@@ -12,10 +12,28 @@ interface Segment {
   sourcePosition?: Point; paragraphSourcePosition?: Point;
 }
 
-function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false, crossPage = false) {
+// Simple chapters of alternating block images and paragraphs, in native source order.
+function chapters(...bodies: string[]) {
+  const spineItems = bodies.map((body, i) => ({
+    cfiBase: '/6/' + (2 * (i + 1)),
+    document: new DOMParser().parseFromString('<html><head/><body>' + body + '</body></html>', 'application/xhtml+xml'),
+  }));
+  const blocks = spineItems.flatMap(({ cfiBase, document }) =>
+    Array.from(document.getElementsByTagName('body')[0].childNodes)
+      .filter((child): child is Element => child.nodeType === 1)
+      .map((child, i) => ({
+        text: child.getAttribute('alt') ?? child.textContent ?? '',
+        path: cfiBase + '!/4/' + (2 * (i + 1)), type: child.localName === 'img' ? 'image' : 'paragraph',
+      })));
+  return { spineItems, blocks };
+}
+
+function prepare(input: 'pdf' | 'epub' | ReturnType<typeof chapters>, enabled = true, badRange = false, crossPage = false) {
+  const format = typeof input === 'string' ? input : 'epub';
+  const book = typeof input === 'object' ? input : null;
   const epub = format === 'epub';
-  const labels = epub ? ['As Figure 2A shows.', 'Photo.', 'Before Panel X after.', 'Final prose.', 'Last photo.']
-    : ['As Figure 2A shows.', 'AB Time', '图 2. 治疗效果', '注：误差线表示标准误', 'Final prose.', 'Last photo.'];
+  const labels = book?.blocks.map(b => b.text) ?? (epub ? ['As Figure 2A shows.', 'Photo.', 'Before Panel X after.', 'Final prose.', 'Last photo.']
+    : ['As Figure 2A shows.', 'AB Time', '图 2. 治疗效果', '注：误差线表示标准误', 'Final prose.', 'Last photo.']);
   const markup = '<html><head/><body><p>As Figure 2A shows.</p><img alt="Photo."/>' +
     '<p>Before <span role="figure"><svg><text>Panel X</text></svg></span> after.</p>' +
     '<p>Final prose.</p><img alt="Last photo."/></body></html>';
@@ -24,9 +42,9 @@ function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false, cross
     : ['paragraph', 'image', 'caption', 'paragraph', 'paragraph', 'image'];
   const ys = [740, 510, 491, 471, 400, 250];
   const content = labels.map((text, i) => ({
-    type: types[i], flowClass: 'auxiliary',
-    anchor: { selectorMap: '/6/2!/4/' + (2 * (i + 1)), pageRects: [[0, 50, ys[i], 300, ys[i] + 10]] },
-    content: [{ text, anchor: { selectorMap: epub && i === 2 ? '7 /1\n7 /2/2/2/1\n7 /3' : '/1' } }],
+    type: book?.blocks[i].type ?? types[i], flowClass: 'auxiliary',
+    anchor: { selectorMap: book?.blocks[i].path ?? '/6/2!/4/' + (2 * (i + 1)), pageRects: [[0, 50, ys[i], 300, ys[i] + 10]] },
+    content: [{ text, anchor: { selectorMap: !book && epub && i === 2 ? '7 /1\n7 /2/2/2/1\n7 /3' : '/1' } }],
   }));
   function chain(i: number) {
     const b = content[i], node = b.content[0], end = node.text.length;
@@ -64,7 +82,7 @@ function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false, cross
   class Reader {
     _type = format;
     _readAloudManager = new Manager();
-    _primaryView = { book: { spine: { spineItems: [{ cfiBase: '/6/2', document }] } } };
+    _primaryView = { book: { spine: { spineItems: book?.spineItems ?? [{ cfiBase: '/6/2', document }] } } };
     _sdt = { structure: { content, catalog: { pages: [{ viewRect: [0, 0, 612, 792] }] } }, mapper: {
       textNodeSpansToSourcePosition: (spans: Array<{ position: Point }>) => spans[0].position,
       sourceToSDTPosition: (pos: Point) => badRange ? { start: [99], end: [99] } : pos,
@@ -92,6 +110,16 @@ function prepare(format: 'pdf' | 'epub', enabled = true, badRange = false, cross
 }
 
 describe('figure boundaries at the reader and Engine entry points', () => {
+  it('starts and jumps past each chapter’s own legend when the IDs repeat (#436)', () => {
+    const chapter = (n: number) => '<img alt="Chart." aria-describedby="legend"/>' +
+      '<p id="legend">Legend ' + n + '.</p><p>Prose ' + n + '.</p>';
+    const f = prepare(chapters(chapter(1), chapter(2)));
+    f.publish(0);
+    expect(f.list[f.manager.start!]).toBe(f.original[2]);
+    expect(f.list[f.locate(4)]).toBe(f.original[5]);
+    expect(f.list.map(s => s.text)).toEqual(['Prose 1.', 'Prose 2.']);
+  });
+
   it.each(['pdf', 'epub'] as const)('maps a bounded %s start, a Jump and an omitted tail', format => {
     const f = prepare(format), after = format === 'pdf' ? 'Final prose.' : 'Before';
     f.publish(1);

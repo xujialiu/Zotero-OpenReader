@@ -1,6 +1,6 @@
 import { createEpubSourcePaths } from './epub-source-paths';
 
-interface SourceBook { spine?: { spineItems?: ArrayLike<{ document?: Document; cfiBase?: string }> } }
+interface SourceBook { spine?: { spineItems?: ArrayLike<{ document?: Document; cfiBase?: string; canonical?: string }> } }
 
 function isGroup(el: Element) {
   return el.localName === 'figure' || el.getAttribute('role') === 'figure';
@@ -38,21 +38,42 @@ function fragment(value: string) {
   catch { return []; }
 }
 
+function chapterPath(canonical?: string, href = '') {
+  if (!canonical) return;
+  try {
+    const url = new URL(href, new URL(canonical, 'https://epub.invalid/'));
+    return url.origin + decodeURI(url.pathname);
+  } catch { return; }
+}
+
 /** Index source ownership without consulting mounted pages or rewritten image labels. */
 export function epubFigurePaths(book?: SourceBook): Set<string> {
   const result = new Set<string>();
   const sections = book?.spine?.spineItems;
-  const references = new Map<string, number>();
+  const references = new Map<Element, number>();
+  const documents = new Map<string, Document | null>();
+  const unresolved = new Set<string>();
   const { register, pathOf } = createEpubSourcePaths();
   const owners = new Set<Element>();
   let complete = true;
 
-  function inspect(el: Element) {
+  function inspect(el: Element, canonical?: string) {
     for (const attr of ['aria-describedby', 'aria-labelledby', 'href', 'longdesc']) {
-      const value = el.getAttribute(attr);
+      const value = el.getAttribute(attr)?.trim();
       if (!value) continue;
-      const ids = attr.startsWith('aria-') ? value.trim().split(/\s+/) : fragment(value);
-      for (const id of ids) references.set(id, (references.get(id) ?? 0) + 1);
+      const aria = attr.startsWith('aria-');
+      const ids = aria ? value.split(/\s+/) : fragment(value);
+      if (!ids.length) continue;
+      // ID references belong to one chapter. A link to an unknown chapter
+      // still protects every matching ID from being treated as exclusive.
+      const local = aria || value.startsWith('#');
+      const doc = local ? el.ownerDocument : documents.get(chapterPath(canonical, value) ?? '');
+      for (const id of ids) {
+        if (!id) continue;
+        if (!doc) { unresolved.add(id); continue; }
+        const target = doc.getElementById(id);
+        if (target) references.set(target, (references.get(target) ?? 0) + 1);
+      }
     }
 
     if (['img', 'svg', 'image'].includes(el.localName)) {
@@ -70,12 +91,18 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
   }
 
   for (let i = 0; i < (sections?.length ?? 0); i++) {
-    const { document: doc, cfiBase } = sections![i];
+    const { document: doc, cfiBase, canonical } = sections![i];
     if (!doc?.documentElement || !cfiBase) { complete = false; continue; }
     register(doc.documentElement, cfiBase);
+    const path = chapterPath(canonical);
+    if (path) documents.set(path, documents.has(path) ? null : doc);
+  }
+  for (let i = 0; i < (sections?.length ?? 0); i++) {
+    const { document: doc, cfiBase, canonical } = sections![i];
+    if (!doc?.documentElement || !cfiBase) continue;
     const candidates = doc.querySelectorAll?.('img, svg, image, [aria-describedby], [aria-labelledby], [href], [longdesc]')
       ?? doc.getElementsByTagName('*');
-    for (let j = 0; j < candidates.length; j++) inspect(candidates[j]);
+    for (let j = 0; j < candidates.length; j++) inspect(candidates[j], canonical);
   }
 
   for (const el of owners) {
@@ -92,15 +119,15 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
       const value = owner.getAttribute(attr)?.trim();
       if (!value || (attr === 'longdesc' && !value.startsWith('#'))) continue;
       for (const id of (attr === 'longdesc' ? fragment(value) : value.split(/\s+/))) {
-        if (!id || references.get(id) !== 1) continue;
+        if (!id || unresolved.has(id)) continue;
         const target = owner.ownerDocument.getElementById(id);
-        if (!target || !['p', 'figcaption', 'aside', 'span'].includes(target.localName)) continue;
+        if (!target || references.get(target) !== 1 || !['p', 'figcaption', 'aside', 'span'].includes(target.localName)) continue;
         if (target.contains(owner) || target.getElementsByTagName('table').length
           || target.getElementsByTagName('pre').length || target.getElementsByTagName('figure').length) continue;
         const descendants = target.getElementsByTagName('*');
         let safe = true;
         for (let i = 0; i < descendants.length; i++) {
-          if (references.has(descendants[i].getAttribute('id') ?? '')) safe = false;
+          if (references.has(descendants[i]) || unresolved.has(descendants[i].getAttribute('id') ?? '')) safe = false;
         }
         for (let p: Element | null = target; p; p = p.parentElement) {
           if (protectedContent(p) || (isGroup(p) && !owners.has(p))) safe = false;
