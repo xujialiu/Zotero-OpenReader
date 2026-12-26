@@ -59,6 +59,8 @@ export interface PlayerControllerDeps {
   hasSavedVoice?(reader: any): boolean;
   waitingForVoice?(reader: any): string | null;
   catalogLoading?(reader: any): boolean | undefined;
+  /** A failed Play still applies until a new choice, Play or close (#415). */
+  hasFailedStart?(reader: any): boolean;
   retryCatalog?(reader: any): Promise<void> | void;
   catalogProblem?(reader: any): string | null;
   /** The voice a pending switch is to, shown in place of the one reading (issue #225). */
@@ -281,9 +283,9 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         return;
       }
       case 'retry':
-        if (!m.active) deps.start(reader);
-        else if (m.error && typeof m.retry === 'function') await m.retry();
-        else if (deps.catalogProblem?.(reader)) await deps.retryCatalog?.(reader);
+        if (m.active && m.error && typeof m.retry === 'function') await m.retry();
+        else if (!m.active && deps.hasFailedStart?.(reader)) deps.start(reader);
+        else await deps.retryCatalog?.(reader);
         return;
       default: throw new Error(deps.message('ztts-player-invalid-value'));
     }

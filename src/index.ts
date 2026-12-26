@@ -346,6 +346,7 @@ const playerController = createPlayerController({
   catalogLoading: reader => ownsCatalog(reader)
     ? Object.values(liveVoiceList?.catalog(reader)?.sources ?? {}).includes('loading')
     : undefined,
+  hasFailedStart: reader => !!readingStart?.error(reader),
   retryCatalog: reader => liveVoiceList?.refresh(reader),
   catalogProblem: reader => {
     const problem = catalogProblem(reader);
