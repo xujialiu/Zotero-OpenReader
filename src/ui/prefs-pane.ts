@@ -251,7 +251,7 @@ function backupFileIO(win: any): BackupFileIO {
  * sandbox's whitelist has none — and without one the timeout still fires,
  * only the request is not cancelled.
  */
-async function synthesizeSample(win: any, prefs: PrefsBackend, id: ProviderId, voiceId: string, text: string, deps: ProviderDeps): Promise<Blob> {
+async function synthesizeSample(win: any, prefs: PrefsBackend, id: ProviderId, voiceId: string, text: string, deps: ProviderDeps, shouldSubmit: () => boolean): Promise<Blob> {
   const provider = createProvider(id, loadSettings(prefs), deps);
   let controller: { signal: AbortSignal; abort(): void } | null = null;
   try {
@@ -261,7 +261,7 @@ async function synthesizeSample(win: any, prefs: PrefsBackend, id: ProviderId, v
   }
   const signal = controller?.signal ?? ({ aborted: false, addEventListener() {}, removeEventListener() {} } as unknown as AbortSignal);
   const result = await withTimeout(
-    provider.synthesize(text, { voice: voiceId, signal }),
+    provider.synthesize(text, { voice: voiceId, signal, shouldSubmit }),
     TEST_CONNECTION_TIMEOUT_MS,
     () => new SynthesisError('network', t('ztts-no-audio', { seconds: Math.round(TEST_CONNECTION_TIMEOUT_MS / 1000) })),
     () => controller?.abort(),
@@ -607,7 +607,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
         () => new SynthesisError('network', t('ztts-no-voice-list', { seconds: Math.round(CATALOG_CAP_MS / 1000) })),
       );
     },
-    synthesizeSample: (id, voiceId, text) => synthesizeSample(win, prefs, id, voiceId, text, providerDeps()),
+    synthesizeSample: (id, voiceId, text, shouldSubmit) => synthesizeSample(win, prefs, id, voiceId, text, providerDeps(), shouldSubmit),
     sampleSetup: provider => audioSetup(loadSettings(prefs), provider),
     // The first column: every enabled provider, whether or not it lists
     // anything right now, and Zotero's two (issue #110)

@@ -577,7 +577,7 @@ describe('playing a sample', () => {
     await t.rows.load();
     await t.pickLocale('Chinese');
     await t.play(0).fire('click');
-    expect(t.deps.synthesizeSample).toHaveBeenCalledWith('azure', 'zh-CN-XiaoxiaoNeural', sampleTextForLocale('zh-CN'));
+    expect(t.deps.synthesizeSample).toHaveBeenCalledWith('azure', 'zh-CN-XiaoxiaoNeural', sampleTextForLocale('zh-CN'), expect.any(Function));
     expect(t.player.play).toHaveBeenCalledOnce();
     expect(t.play(0).textContent).toBe(GLYPHS.stop);
   });

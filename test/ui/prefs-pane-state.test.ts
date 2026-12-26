@@ -9,6 +9,9 @@ import { FISH_SOURCE_IDS } from '../../src/ui/fish-voice-sources';
 import { FISH_MODEL_MENU_ID, FISH_MODEL_PREF } from '../../src/ui/fish-model-rows';
 
 class Element {
+  children: Element[] = [];
+  appendChild(child: Element) { this.children.push(child); return child; }
+  replaceChildren(...children: Element[]) { this.children = children; }
   disabled = false;
   checked = false;
   hidden = false;
@@ -111,8 +114,16 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   for (const key of ['library','include-official','include-own','include-manual','model-ids']) {
     elements.set('ztts-openrouter-fish-' + key, new Element());
   }
-  const win = new Element();
+  elements.set('ztts-voices-list', new Element());
+  const played: string[] = [];
+  const win = Object.assign(new Element(), { AbortController });
   const doc = {
+    createElementNS: (_ns: string, tag: string) => {
+      if (tag !== 'audio') return new Element();
+      return Object.assign(new Element(), {
+        src: '', pause() {}, async play() { played.push(atob(this.src.split(',')[1])); },
+      });
+    },
     defaultView: win,
     getElementById: (id: string) => elements.get(id) ?? null,
     querySelector: () => null, querySelectorAll: () => [],
@@ -125,7 +136,8 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
     return { toggle: elements.get(ids.toggle)!, test: elements.get(ids.test)!, result: elements.get(ids.result)! };
   };
   return {
-    prefs, store, observers, errors, win, row, baseURL, elements, reached,
+    prefs, store, observers, errors, win, row, baseURL, elements, reached, played,
+    voices: () => elements.get('ztts-voices-list')!.children,
     hold: () => { holdSynthesis = true; }, started: started.promise, finish: finish.resolve,
     accountChanged: () => { for (const observer of accountObservers.values()) observer.notify(); },
     typeURL: (value: string) => { if (!baseURL.disabled) prefs.set(PREF_PREFIX + 'compatible.baseURL', value); },
@@ -411,4 +423,84 @@ it('shows Fish sources only for a specific OpenRouter Fish Model and remembers m
   expect(el('model-ids').value).toBe('1'.repeat(32));
   p.prefs.set(PREF_PREFIX+'fish.apiKey','fixture');
   expect(el('include-own').disabled).toBe(false);
+});
+
+const settlePane = () => new Promise<void>(resolve => setImmediate(resolve));
+const providerHooks = (fetch: typeof globalThis.fetch): PaneHooks => ({
+  providerDeps: () => ({ fetch, getWebSocket: () => { throw Error('Unexpected socket'); }, newRequestId: () => 'unused' }),
+});
+const speechModel = (id: string, voices: string[] = []) => ({
+  id, output_modalities: [{ type: 'speech', supported_parameters: { voice: { values: voices }, response_format: { values: ['mp3'] } } }],
+});
+
+describe('preview cancellation before the first speech POST (#428)', () => {
+  it.each(['cancel', 'supersede', 'close', 'keep'])('OpenRouter resolving a Fish voice: %s', async action => {
+    const id = '3'.repeat(32), model = 'fish-audio/s3-pro';
+    const pending = deferred(), release = deferred();
+    const posts: string[] = [];
+    let lookups = 0;
+    const p = pane({
+      'openrouter.enabled': true, 'openrouter.apiKey': 'fixture', 'openrouter.model': model,
+      'openrouter.includeOfficial': false, 'openrouter.includeManual': true, 'openrouter.voices': id,
+    }, providerHooks(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/audio/speech/models')) return Response.json({ data: [speechModel(model)] });
+      if (url.endsWith('/model/' + id)) {
+        if (++lookups === 1) return new Response('', { status: 403 });
+        pending.resolve();
+        await release.promise;
+        return Response.json({ _id: id, title: 'Recovered', languages: ['en'] });
+      }
+      if (init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)).voice ?? 'default');
+        return new Response('audio', { headers: { 'content-type': 'audio/mpeg' } });
+      }
+      return Response.json({ data: [] });
+    }));
+    await settlePane();
+    const button = p.voices().find(row => row.children[2].textContent === id)!.children[0];
+    await button.fire('click');
+    await pending.promise;
+    expect(posts).toEqual([]);
+    if (action === 'cancel') await button.fire('click');
+    if (action === 'supersede') await p.voices().find(row => row.children[2].textContent === 'Default voice')!.children[0].fire('click');
+    if (action === 'close') await p.win.fire('unload');
+    release.resolve();
+    await settlePane();
+    expect(posts).toEqual(action === 'keep' ? [id] : action === 'supersede' ? ['default'] : []);
+    if (action === 'cancel') {
+      await button.fire('click');
+      await settlePane();
+      expect(posts).toEqual([id]);
+      expect(p.played).toEqual(['audio']);
+    }
+  });
+
+  it.each(['cancel', 'close', 'reselect'])('Speechify preview waiting behind another voice: %s', async action => {
+    const release = deferred(), started = deferred();
+    const posts: string[] = [];
+    const p = pane({ 'speechify.enabled': true, 'speechify.apiKey': 'fixture' }, providerHooks(async (input, init) => {
+      if (String(input).includes('/v1/voices?')) {
+        return Response.json({ voices: ['alice', 'bella'].map(id => ({ id, display_name: id, locale: 'en-US' })) });
+      }
+      if (init?.method !== 'POST') return Response.json({ data: [] });
+      const voice = JSON.parse(String(init.body)).voice_id;
+      posts.push(voice);
+      if (voice === 'alice') { started.resolve(); await release.promise; }
+      return Response.json({ audio_data: btoa(voice), audio_format: 'mp3' });
+    }));
+    await settlePane();
+    const [a, b] = p.voices().map(row => row.children[0]);
+    await a.fire('click');
+    await started.promise;
+    await b.fire('click');
+    if (action === 'close') await p.win.fire('unload');
+    else await b.fire('click');
+    if (action === 'reselect') await b.fire('click');
+    expect(posts).toEqual(['alice']);
+    release.resolve();
+    await settlePane();
+    expect(posts).toEqual(action === 'reselect' ? ['alice', 'bella'] : ['alice']);
+    expect(p.played).toEqual(action === 'reselect' ? ['bella'] : []);
+  });
 });

@@ -129,7 +129,7 @@ export interface VoiceBrowserDeps {
   /** The same catalog the Read Aloud interface publishes (read-aloud/catalog.ts listNamedCatalog). */
   listCatalog(): Promise<CatalogEntry[]>;
   /** One bounded synthesis of the sample text; rejects with a readable message. */
-  synthesizeSample(provider: ProviderId, voiceId: string, text: string): Promise<Blob>;
+  synthesizeSample(provider: ProviderId, voiceId: string, text: string, shouldSubmit: () => boolean): Promise<Blob>;
   /**
    * The setup a sample is made with (core/settings.ts audioSetup), read at
    * every play: a sample kept from another Model or server is not found
@@ -519,6 +519,7 @@ export function initVoiceBrowserRows(
   let disposed = false;
   /** The encoded id being fetched / being played; at most one of each, ever. */
   let busy: string | null = null;
+  let wantedSample: string | null = null;
   let playing: string | null = null;
   /**
    * Bumped by every stop and cancel: a fetch or a playback start that comes
@@ -559,6 +560,7 @@ export function initVoiceBrowserRows(
 
   /** The sample being fetched is no longer wanted: its row goes back to ▶, and its arrival is cached but not played. */
   const cancelLoading = () => {
+    wantedSample = null;
     request++;
     if (busy) {
       setPlayGlyph(busy, GLYPHS.play);
@@ -567,12 +569,12 @@ export function initVoiceBrowserRows(
   };
 
   /** Where this voice's sample comes from, and the key it is kept under: the plugin synthesizes ours, Zotero serves its own. */
-  function sampleSource(voice: BrowserVoice): { key: string; fetch(): Promise<Blob> } {
+  function sampleSource(voice: BrowserVoice): { key: string; fetch(shouldSubmit: () => boolean): Promise<Blob> } {
     if (voice.provider) {
       const text = sampleTextForLocale(voice.locale);
       // Under the setup too: the same voice and text under another Model
       // is another sample (issue #190)
-      return { key: (deps.sampleSetup?.(voice.provider) ?? '') + '\n' + voice.encoded + '\n' + text, fetch: () => deps.synthesizeSample(voice.provider!, voice.id, text) };
+      return { key: (deps.sampleSetup?.(voice.provider) ?? '') + '\n' + voice.encoded + '\n' + text, fetch: shouldSubmit => deps.synthesizeSample(voice.provider!, voice.id, text, shouldSubmit) };
     }
     const sample = deps.sampleZoteroVoice;
     return {
@@ -601,17 +603,25 @@ export function initVoiceBrowserRows(
     setPlayGlyph(voice.encoded, GLYPHS.loading);
     try {
       const source = sampleSource(voice);
+      wantedSample = source.key;
       let sample = samples.get(source.key);
       const discard = () => {
         if (samples.get(source.key) === sample) samples.delete(source.key);
       };
       if (!sample) {
-        sample = source.fetch();
+        // A reselected sample can rejoin while it waits for metadata or
+        // a queue slot. Once submitted, keep the result for replay (#290).
+        sample = source.fetch(() => {
+          if (wantedSample === source.key) return true;
+          discard();
+          return false;
+        });
         samples.set(source.key, sample);
         void sample.catch(discard);
       }
       const audio = await sample;
       if (request !== mine) return;
+      wantedSample = null;
       busy = null;
       // An old server may answer while its rows are being replaced (#362).
       if (deps.tierColumns && !deps.tierColumns().some(column => column.tier === voice.tier)) {
@@ -637,6 +647,7 @@ export function initVoiceBrowserRows(
       // failure is the click's own doing (a pause aborts the element's
       // play()) or nobody's news any more
       if (request !== mine) return;
+      wantedSample = null;
       busy = null;
       if (playing === voice.encoded) playing = null;
       setPlayGlyph(voice.encoded, GLYPHS.play);

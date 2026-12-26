@@ -253,8 +253,9 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
    * RETRY_DELAY_MS. The note says what happened, for the debug line — the
    * only place a live run can see a retry.
    */
-  function exchange(path: string, init: RequestInit, what: string, signal?: AbortSignal): Promise<{ response: Response; note: string }> {
+  function exchange(path: string, init: RequestInit, what: string, signal?: AbortSignal, shouldSubmit?: () => boolean): Promise<{ response: Response; note: string }> {
     return queue.run(async () => {
+      if (shouldSubmit?.() === false) throw new SynthesisError('network', 'Speechify request cancelled');
       let waits = 0;
       let retried = '';
       for (;;) {
@@ -298,9 +299,9 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
     }
   }
 
-  async function synthesizeOnce(body: Record<string, unknown>, what: string, signal?: AbortSignal): Promise<{ reply: SpeechReply; note: string }> {
+  async function synthesizeOnce(body: Record<string, unknown>, what: string, signal?: AbortSignal, shouldSubmit?: () => boolean): Promise<{ reply: SpeechReply; note: string }> {
     const init: RequestInit = { method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal };
-    const { response, note } = await exchange('/v1/audio/speech', init, what, signal);
+    const { response, note } = await exchange('/v1/audio/speech', init, what, signal, shouldSubmit);
     return { reply: await readReply<SpeechReply>(response, what), note };
   }
 
@@ -310,7 +311,7 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
     return timestamps.length ? { audio, timestamps, note } : { audio, note: `${note}: no word timings in the reply` };
   }
 
-  async function speak(text: string, voice: string, signal?: AbortSignal): Promise<SynthesisResult> {
+  async function speak(text: string, voice: string, signal?: AbortSignal, shouldSubmit?: () => boolean): Promise<SynthesisResult> {
     requireKey();
     const decoded = decodeSpeechifyVoice(voice);
     if (!decoded) throw new SynthesisError('unknown', `Unknown Speechify voice: ${voice}`);
@@ -322,7 +323,7 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
     const pieces = splitForSpeechify(text);
 
     if (pieces.length === 1) {
-      const { reply, note } = await synthesizeOnce({ input: text, ...base, audio_format: 'mp3', output_format: OUTPUT_FORMAT }, what, signal);
+      const { reply, note } = await synthesizeOnce({ input: text, ...base, audio_format: 'mp3', output_format: OUTPUT_FORMAT }, what, signal, shouldSubmit);
       const bytes = audioBytes(reply, what);
       const format = str(reply.audio_format);
       const audio = format === 'pcm' ? pcm16ToWav(bytes, PCM_SAMPLE_RATE) : new Blob([bytes], { type: MIME[format] ?? 'audio/mpeg' });
@@ -336,7 +337,8 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
     let seconds = 0;
     let notes = '';
     for (const piece of pieces) {
-      const { reply, note } = await synthesizeOnce({ input: piece.text, ...base, audio_format: 'pcm', output_format: SPLIT_OUTPUT_FORMAT }, what, signal);
+      const { reply, note } = await synthesizeOnce({ input: piece.text, ...base, audio_format: 'pcm', output_format: SPLIT_OUTPUT_FORMAT }, what, signal, shouldSubmit);
+      shouldSubmit = undefined; // The first piece has already been submitted.
       const format = str(reply.audio_format);
       if (format !== 'pcm') throw new SynthesisError('unknown', `${what}: asked for PCM for a piece of a long segment, got ${format || 'no format'}`);
       const bytes = audioBytes(reply, what);
@@ -384,7 +386,7 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
     },
 
     synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {
-      return speak(text, o.voice, o.signal);
+      return speak(text, o.voice, o.signal, o.shouldSubmit);
     },
   };
   return provider;
