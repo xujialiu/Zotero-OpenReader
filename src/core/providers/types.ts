@@ -63,6 +63,8 @@ export type SynthesisOptions = {
  */
 export type ListVoicesOptions = {
   signal?: AbortSignal;
+  /** Model options already fetched by this connection check. */
+  modelOptions?: readonly ListedModel[];
   /** Ask a provider to replace its in-memory voice-list snapshot. */
   refresh?: boolean;
 };

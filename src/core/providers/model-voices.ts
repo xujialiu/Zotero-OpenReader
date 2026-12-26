@@ -95,7 +95,8 @@ export function withModelVoices(
   async function loadCatalog(options: ListVoicesOptions = {}) {
     const revision = ++catalog.revision;
     const [ids, speakers] = await Promise.all([
-      models ? models(options.signal) : base.listModelOptions!(options.signal).then(list => list.filter(m => m.speech).map(m => m.id)),
+      models ? models(options.signal) : Promise.resolve(options.modelOptions ?? base.listModelOptions!(options.signal))
+        .then(list => list.filter(m => m.speech).map(m => m.id)),
       base.listVoices(options),
     ]);
     if (!ids.length) throw new SynthesisError('unavailable-choice', 'No speech Models were listed. Choose a specific Model in Settings.');

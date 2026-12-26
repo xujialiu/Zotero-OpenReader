@@ -100,7 +100,8 @@ export async function testConnection(
         else await provider.checkConnection?.(signal);
         if (signal?.aborted) throw timeout();
         if (options.keyOnly) return { voices: [] };
-        return { voices: await provider.listVoices({ signal, ...(provider.id === 'fish' && { refresh: true }) }) };
+        return { voices: await provider.listVoices({ signal, ...(provider.id === 'fish' && { refresh: true }),
+          ...(provider.id === 'compatible' && { modelOptions }) }) };
       })(),
       timeoutMs,
       timeout, abort,
