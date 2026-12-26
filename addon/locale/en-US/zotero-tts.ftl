@@ -49,7 +49,6 @@ ztts-help-cloudflare =
     .help = The Account ID and an API token are on the Workers AI page of your Cloudflare dashboard (Use REST API). Sentences are highlighted, not words; 10,000 free Neurons a day, a few pages with an Aura voice, hours with MeloTTS.
 ztts-key-valid = API key verified.
 ztts-all-models = All models
-ztts-model-unknown-price = { $model } (price unknown)
 ztts-models-loading = Loading models…
 ztts-models-failed = Could not load models.
 ztts-models-empty = No supported speech models available.

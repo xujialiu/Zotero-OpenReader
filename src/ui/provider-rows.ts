@@ -266,7 +266,7 @@ export function initProviderRows(
   function setupMenu(id: ModelSection) {
     return initModelMenu(doc, id, {
       prefs: deps.prefs,
-      initial: id === 'fish' ? fishModelOptions('', null, t) : [],
+      initial: id === 'fish' ? fishModelOptions('', null) : [],
       checking: () => disposed || busy.has(id),
       refuse: changes => refuseWhileReading(deps, changes),
       changed: () => { if (enabled(id)) deps.onExternalSwitch?.(id); },
@@ -275,7 +275,7 @@ export function initProviderRows(
         if (id === 'fish') {
           const list = await deps.loadFishModels(force);
           if (!list.ok) throw new Error(list.reason);
-          return fishModelOptions('', list, t);
+          return fishModelOptions('', list);
         }
         return deps.loadModels(id);
       },

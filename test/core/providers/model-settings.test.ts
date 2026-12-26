@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DEFAULTS, loadSettings, PREF_PREFIX } from '../../../src/core/settings';
 import { createProvider } from '../../../src/core/providers/factory';
+import { modelOption } from '../../../src/ui/model-menu';
 import { openRouterModels } from '../../../src/core/providers/openrouter';
 import { runConnectionCheck } from '../../../src/ui/prefs-pane';
 
@@ -17,14 +18,34 @@ describe('Model selection in Settings', () => {
       { id: ids[2], pricing: { prompt: '', completion: 0 } },
       { id: 'not/speech', pricing: { prompt: 0, completion: 0 } }];
     const fetch = vi.fn(async (url: RequestInfo | URL) => Response.json({ data: String(url).includes('?') ? prices : speech }));
-    expect((await openRouterModels(fetch)).map(m => [m.id, m.cost])).toEqual([
-      [ids[1], 'free'], [ids[0], 'paid'], [ids[2], 'unknown'], [ids[3], 'unknown'],
+    expect((await openRouterModels(fetch)).map(m => [m.id, m.free])).toEqual([
+      [ids[1], true], [ids[0], false], [ids[2], undefined], [ids[3], undefined],
     ]);
   });
-  it('retains the eligible choices when pricing is down', async () => {
+  it('keeps the exact free variant identifiable when the pricing request fails (#413)', async () => {
+    const models = [
+      { ...speech[0], id: 'fish-audio/s3-pro', name: 'Fish Audio: S3 Pro' },
+      { ...speech[1], id: 'fish-audio/s3-pro:free', name: 'Fish Audio: S3 Pro (free)' },
+      { ...speech[2], id: 'demo/freestyle', name: 'A Freestyle Model' },
+    ];
     const fetch = vi.fn(async (url: RequestInfo | URL) => String(url).includes('?')
-      ? new Response(null, {status: 503}) : Response.json({data: speech}));
-    expect((await openRouterModels(fetch)).map(m => m.cost)).toEqual(ids.map(() => 'unknown'));
+      ? new Response(null, {status: 503}) : Response.json({data: models}));
+    const choices = await openRouterModels(fetch);
+    expect(choices.map(m => modelOption(m))).toEqual([
+      {id: 'fish-audio/s3-pro:free', label: 'Fish Audio: S3 Pro (free)'},
+      {id: 'demo/freestyle', label: 'A Freestyle Model'},
+      {id: 'fish-audio/s3-pro', label: 'Fish Audio: S3 Pro'},
+    ]);
+  });
+  it('uses explicit nonzero rates before falling back to an OpenRouter variant ID', async () => {
+    const fetch = vi.fn(async (url: RequestInfo | URL) => Response.json({
+      data: String(url).includes('?') ? [{ id: ids[1], pricing: { prompt: '0.01', completion: '0' } }] : speech,
+    }));
+    expect((await openRouterModels(fetch)).find(m => m.id === ids[1])?.free).toBe(false);
+  });
+  it('shows just the Model name when a provider gives no price', () => {
+    expect(modelOption({ id: 'mimo-v2.5-tts' })).toEqual({ id: 'mimo-v2.5-tts', label: 'mimo-v2.5-tts' });
+    expect(modelOption({ id: 'tts', name: 'Hosted Voice' }).label).toBe('Hosted Voice');
   });
   it('limits discovery and rejects a saved voice on a different Model before any speech request', async () => {
     const settings = loadSettings({get: k => k === PREF_PREFIX + 'openrouter.model' ? ids[1] : k.endsWith('.apiKey') ? 'fixture' : undefined, set: vi.fn()});

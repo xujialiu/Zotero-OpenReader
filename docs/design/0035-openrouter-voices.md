@@ -35,9 +35,9 @@ Choosing one Model offers only its voices. A paper that remembers a
 different Model waits for a new voice pick before reading and keeps
 its saved choice in the meantime.
 
-Free Models appear first. Each Model name carries its cost in
-parentheses in the reader's language. When a price cannot be confirmed,
-the menu says so. The Model menu stays editable after Enable.
+Free Models appear first. Known free and paid Models carry a localized
+suffix. A Model with unknown pricing shows its name alone. OpenRouter's
+explicit free variants keep their free label when prices cannot load. The Model menu stays editable after Enable.
 
 Enable and Test connection only check the key. If OpenRouter verifies
 it while the Model list is unavailable, you can still enable the service.

@@ -1,4 +1,4 @@
-import { compareModels, freePricing } from './model-list';
+import { compareModels, freePricing, type ListedModel } from './model-list';
 import { t } from '../l10n';
 import { withTimeout } from '../timeout';
 import { pcm16ToWav } from '../wav';
@@ -121,21 +121,18 @@ async function loadCatalog(fetch: typeof globalThis.fetch, signal?: AbortSignal)
   return catalog;
 }
 
-type Cost = 'free' | 'paid' | 'unknown';
-function modelCost(pricing?: Record<string, unknown>): Cost {
-  const free = freePricing(pricing);
-  return free === undefined ? 'unknown' : free ? 'free' : 'paid';
-}
-
-export async function openRouterModels(fetch: typeof globalThis.fetch) {
+export async function openRouterModels(fetch: typeof globalThis.fetch): Promise<ListedModel[]> {
   const [catalog, prices] = await Promise.all([loadCatalog(fetch),
     publicData(fetch, '/models?output_modalities=speech').catch(() => [])]);
-  const costs = new Map<string, Cost>(prices.map(item => [item?.id, modelCost(item?.pricing)]));
+  const costs = new Map(prices.map(item => [item?.id, freePricing(item?.pricing)]));
   const names = new Map<string, string>();
   for (const choice of catalog.values()) names.set(choice.model, choice.modelName);
-  return Array.from(names, ([id, name]) => ({
-    id, name: name.replace(/ +\(free\)$/i, ''), cost: costs.get(id) ?? 'unknown',
-  })).sort((a, b) => compareModels({ ...a, free: a.cost === 'free' }, { ...b, free: b.cost === 'free' }));
+  return Array.from(names, ([id, name]) => {
+    // OpenRouter reserves :free for zero-cost variants. Human-readable
+    // names containing “Free” do not carry the same guarantee.
+    const free = costs.get(id) ?? (id.endsWith(':free') ? true : undefined);
+    return { id, name: free === undefined ? name : name.replace(/ +\(free\)$/i, ''), free };
+  }).sort(compareModels);
 }
 
 export function createOpenRouterProvider(config: { apiKey: string; model?: string; voices?: string; includeManual?: boolean }, deps: { fetch: typeof fetch; libraries?: FishVoiceLibrary[] }): TTSProvider {

@@ -969,3 +969,4 @@ then) and is in the git history before that day.
 - Provider key checks and speech Model prices (issue #412)
 - A macOS text field paints inside its layout box (issue #412)
 - An OpenRouter Fish Model accepts a public Fish voice ID
+- OpenRouter pricing can fail independently of discovery (issue #413)

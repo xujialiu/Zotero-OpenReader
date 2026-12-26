@@ -40,6 +40,7 @@ source/profile paths and test-server discovery rule. The core's
 
 - **Model menus.** Apply [the shared ordering and voice labels](../docs/design/0036-all-models.md)
   to every Model list, including discovered choices in editable fields.
+  Show the name alone when the price is unknown.
 - **Field alignment.** Size Provider dropdowns to the neighboring text and
   API key inputs. Their visible left and right edges and heights line up.
   Long Model names, disabled controls, loading messages and retry buttons

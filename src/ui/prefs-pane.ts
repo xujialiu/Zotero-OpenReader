@@ -726,10 +726,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     loadModels: async id => {
       const deps = providerDeps();
       if (id === 'openrouter') {
-        return (await openRouterModels(deps.fetch)).map(({ id, name, cost }) => ({
-          id, label: cost === 'unknown' ? t('ztts-model-unknown-price', { model: name })
-            : cost === 'free' ? t('ztts-fish-model-free', { model: name }) : t('ztts-fish-model-paid', { model: name }),
-        }));
+        return (await openRouterModels(deps.fetch)).map(model => modelOption(model));
       }
       const result = await runConnectionCheck(prefs, id, deps);
       if (!result.ok || !result.models) throw new Error(result.message);

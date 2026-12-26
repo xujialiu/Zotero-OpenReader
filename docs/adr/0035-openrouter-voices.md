@@ -48,8 +48,11 @@ All models is the default. A specific Model limits availability for
 selection and synthesis. The scoped Model and voice ID remains the
 identity for favorites, the Global default voice and Document voices.
 A filter change cannot migrate those records or authorize a fallback.
-Retrieve pricing for the exact Model variant. An unknown price has its
-own label. Labels are localized separately from Model IDs.
+Retrieve pricing for the exact Model variant. When no usable price is
+available, OpenRouter's documented `:free` ID suffix identifies a free
+variant. Other unpriced Models display their name alone. The pricing
+fallback changes only the label and ordering (#413).
+See [OpenRouter's free variants](https://openrouter.ai/collections/free-models).
 
 For Fish Audio, Xiaomi MiMo and OpenRouter, enabling a Provider with
 automatic discovery of usable speech Models validates the account key

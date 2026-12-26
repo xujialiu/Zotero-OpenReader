@@ -5,10 +5,10 @@ import { DEFAULTS, PREF_PREFIX, type PrefsBackend } from '../core/settings';
 export type ModelSection = 'fish' | 'mimo' | 'openrouter';
 export type ModelOption = { id: string; label: string };
 
-export function modelOption(model: ListedModel, translate: (id: string, args: {model: string}) => string = t): ModelOption {
+export function modelOption(model: ListedModel): ModelOption {
   const args = { model: model.name ?? model.id };
-  const label = model.free === true ? translate('ztts-fish-model-free', args)
-    : model.free === false ? translate('ztts-fish-model-paid', args) : translate('ztts-model-unknown-price', args);
+  const label = model.free === true ? t('ztts-fish-model-free', args)
+    : model.free === false ? t('ztts-fish-model-paid', args) : args.model;
   return { id: model.id, label };
 }
 

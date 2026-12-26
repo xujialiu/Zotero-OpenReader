@@ -4,7 +4,8 @@
 
 Model lists begin with **All models**. Confirmed free Models follow,
 alphabetically by displayed name. Paid Models and Models with unknown
-pricing share the next alphabetical group.
+pricing share the next alphabetical group. Only known prices receive a
+localized free or paid suffix. An unpriced Model displays its name alone.
 
 Choose All models to see each available speaker with its Model, for
 example **s3-pro-free · Sarah**. Choosing that row tells OpenReader which

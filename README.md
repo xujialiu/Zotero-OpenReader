@@ -145,7 +145,8 @@ while their switches are on, sorted by name.
 - **Enable** keeps a tier off while its time is 0: add more time first.
 - **Test connection** probes without switching anything on.
 - **Model lists** start with **All models**, then confirmed free Models,
-  then paid and unpriced Models. Each group is alphabetical. In All
+  then paid and unpriced Models. Each group is alphabetical. A Model
+  with unknown pricing shows its name alone. In All
   models, choose **Model · voice** to use that pair for the document.
   With a specific Model selected, the voice column shows the speaker name.
 - **Fish Audio, Xiaomi MiMo and OpenRouter** let you change Model while
@@ -162,7 +163,8 @@ while their switches are on, sorted by name.
 
 Enter your API key in **Settings → OpenReader → OpenRouter** and click
 **Enable**. The Model menu loads the public speech catalog and lists free
-choices first. Each Model shows its cost status. Use **Retry** if the list
+choices first. Free variants keep their **(free)** label even if the
+price list is unavailable. Use **Retry** if the Model list
 fails to load. A verified key can still enable OpenRouter. Previewing a
 voice or reading text can incur the selected Model's charges.
 

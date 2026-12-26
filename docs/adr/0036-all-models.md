@@ -24,4 +24,6 @@ Model in both views under [ADR 0035](0035-openrouter-voices.md).
 
 Use current published billing metadata when available. Sort confirmed
 zero-cost Models first, then compare names within each group. Missing or
-ambiguous pricing belongs with the remaining Models.
+ambiguous pricing belongs with the remaining Models and receives no
+cost suffix. A documented free variant ID is also a source of confirmed
+free status for OpenRouter.

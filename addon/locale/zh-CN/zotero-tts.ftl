@@ -42,7 +42,6 @@ ztts-help-cloudflare =
     .help = Account ID 和 API token 都在 Cloudflare 控制台的 Workers AI 页面（Use REST API）。按句高亮，不逐词；每天 10,000 个免费 Neurons，Aura 语音够读几页，MeloTTS 够读几个小时。
 ztts-key-valid = API 密钥有效。
 ztts-all-models = 全部模型
-ztts-model-unknown-price = { $model } (价格待确认)
 ztts-models-loading = 正在获取模型…
 ztts-models-failed = 模型列表加载失败。
 ztts-models-empty = 当前没有可用的朗读模型。
