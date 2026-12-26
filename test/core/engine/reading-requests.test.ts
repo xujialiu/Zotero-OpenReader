@@ -54,8 +54,8 @@ it.each([
     clock, audio, emit() {}, prefetch: () => ({ sentences: Math.max(10, distance), requests: 3 }),
     pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
     fetch: async (seg, v, _, onRequest, hooks) => {
-      const result = await remote.getAudio(seg, v, { onRequest, ...hooks });
-      return result.audio ? { audio: result.audio } : { error: result.error };
+      const result = await remote.getAudio(seg, v, { onRequest, ...hooks, withDiscard: true });
+      return result.audio ? { audio: result.audio, discard: result.discard } : { error: result.error };
     },
     discard: (seg, v) => { void remote.forget(seg, v); },
   });
@@ -103,7 +103,8 @@ function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps
   audio.decode = async data => ({ name: responses.get(data as Blob) ?? 'silence', duration: responses.has(data as Blob) ? 4 : 0.4 });
   const current = voice(native ? 'premium' : 'compatible::A');
   const s = new EngineSession<FakeClip>({ clock, audio, emit() {}, prefetch: () => ({ sentences: 5, requests: 2 }),
-    fetch: (seg, v, signal, onRequest, hooks) => remote.getAudio(seg, v, { signal: signal as AbortSignal, onRequest, ...hooks }) as any,
+    fetch: (seg, v, signal, onRequest, hooks) => remote.getAudio(seg, v, { signal: signal as AbortSignal, onRequest, ...hooks, withDiscard: true }) as any,
+    discard: (seg, v) => { void remote.forget(seg, v); },
     adoptPreparation: signal => remote.adoptPreparation?.(signal as AbortSignal),
     pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
   });
@@ -115,6 +116,55 @@ function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps
     report: { pending: 'B', stage: 'preparing', prepared: [], last: null, wordDecision: null, audioReady: [] } });
   return { s, clock, audio, calls, delays, preparing, edit, rule, pick, play: () => s.setPaused(false) };
 }
+
+it.each([true, false])('keeps the corrected cache entry across a late reply (corrupt %s, #426)', async corrupt => {
+  const cache = createMemoryCache({ maxBytes: 1024 });
+  const f = setup(['Opening.', 'One IL here.'], false, { cache: () => cache });
+  const first = gate(), decode = f.audio.decode;
+  f.delays.set('A:One IL here.', first.wait);
+  let rejectOld = corrupt;
+  f.audio.decode = async data => {
+    const clip = await decode(data);
+    if (rejectOld && clip.name === 'A:One IL here.') throw new Error('EncodingError');
+    return clip;
+  };
+  f.play(); await f.clock.advance(250);
+  await f.edit('IL', 'NEW'); await f.clock.advance(200);
+  expect(f.s.store?.cached(1)?.name).toBe('A:One NEW here.');
+  first.release(); await f.clock.advance(50);
+  const reopen = async () => {
+    f.s.end();
+    f.s.bind({ segments: segments('One IL here.'), voice: voice('compatible::A'), backwardStopIndex: 0, forwardStopIndex: null });
+    f.play(); await f.clock.advance(10);
+  };
+  await reopen();
+  expect(f.audio.current?.clip.name).toBe('A:One NEW here.');
+  expect(f.calls.filter(c => c === 'A:One NEW here.')).toHaveLength(1);
+  rejectOld = false;
+  f.rule();
+  await reopen();
+  expect(f.calls.filter(c => c === 'A:One IL here.')).toHaveLength(corrupt ? 2 : 1);
+  expect(f.audio.current?.clip.name).toBe('A:One IL here.');
+});
+
+it('keeps newer valid bytes at the same key when the first decode fails late (#426)', async () => {
+  const cache = createMemoryCache({ maxBytes: 1024 });
+  const f = setup(['First.'], false, { cache: () => cache });
+  const pending = gate(), decode = f.audio.decode;
+  f.audio.decode = async () => { await pending.wait; throw new Error('EncodingError'); };
+  f.play(); await f.clock.advance(10);
+  cache.clear();
+  const other = setup(['First.'], false, { cache: () => cache });
+  other.play(); await other.clock.advance(10);
+  expect(other.calls).toEqual(['A:First.']);
+  pending.release(); await f.clock.advance(10);
+  expect(f.s.error).toBe('unknown');
+  f.audio.decode = decode;
+  f.s.retry(); await f.clock.advance(10);
+  expect(f.calls).toEqual(['A:First.']);
+  expect(f.s.error).toBeNull();
+  expect(f.s.isPlaying).toBe(true);
+});
 
 it('uses the latest speech when a failed Prefetch reaches playback after an edit (#421)', async () => {
   const f = setup(['Opening.', 'Middle.', 'Final IL.']), failed = gate();

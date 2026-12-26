@@ -361,7 +361,7 @@ export function createEngine(deps: EngineDeps): Engine {
     // A held lookup asks nobody; otherwise a Zotero voice with nothing left is not asked for: the answer would be a refusal (issue #140)
     const result = !held && zoteroTierOf(voice.reader) && usedUp(voice.reader)
       ? { audio: null, error: 'quota-exceeded' }
-      : await source.getAudio(segment, voice.reader.impl, options);
+      : await source.getAudio(segment, voice.reader.impl, { ...options, withDiscard: true });
     // A voice being switched to, not the reading's own: its switch fails, so the refusal counts at once
     if (!held && result?.error && switching?.pending && switching.target === voice
       && voice.id !== tab.session.voice?.id && tab.session.currentSegment === segment) {
@@ -376,6 +376,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const timestamps = result?.timestamps;
     return {
       audio: result?.audio ?? null,
+      discard: result?.discard,
       // The manager reads them in its own window (activeTimestamp): cloned in once, here
       timestamps: timestamps ? deps.cloneInto(timestamps, tab.window) : null,
       error: result?.error ?? null,

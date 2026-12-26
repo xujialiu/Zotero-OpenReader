@@ -1302,6 +1302,26 @@ describe('the fallback note of a provider reaches the debug output', () => {
 });
 
 describe('forget (issue #133)', () => {
+  it('shares a decode rejection across readers without exposing functions to the reader window (#426)', async () => {
+    const cache = createMemoryCache({ maxBytes: 1024 });
+    const synthesize = vi.fn(async () => ({ audio: new Blob(['audio']) }));
+    const shared = { ...deps(fakeProvider({ synthesize })), cache: () => cache };
+    const a = createRemoteInterface(shared), b = createRemoteInterface(shared);
+    const sentence = { text: 'A sentence shared by two readers.' };
+    const initial = await a.getAudio(sentence, voice);
+    expect(initial).not.toHaveProperty('discard');
+    const held = await b.getAudio(sentence, voice, { held: true, withDiscard: true });
+    expect(held.audio).toBe(initial.audio);
+    held.discard!();
+    expect((await a.getAudio(sentence, voice, { held: true })).error).toBe('not-held');
+    expect(synthesize).toHaveBeenCalledOnce();
+    const fresh = await a.getAudio(sentence, voice);
+    expect(fresh.audio).not.toBe(initial.audio);
+    held.discard!();
+    expect((await b.getAudio(sentence, voice)).audio).toBe(fresh.audio);
+    expect(synthesize).toHaveBeenCalledTimes(2);
+  });
+
   it('drops the cached answer of a segment, so the next request reaches the provider again', async () => {
     const synthesize = vi.fn(async () => ({ audio: new Blob(['garbage']) }));
     const { createMemoryCache } = await import('../../src/core/memory-cache');

@@ -315,7 +315,8 @@ export class ClipStore<Clip extends EngineClip> {
     } catch (e) {
       // Retry must not be answered with the same bytes again
       try {
-        this.deps.discard?.(segment, this.deps.voice);
+        if (result.discard) result.discard();
+        else this.deps.discard?.(segment, this.deps.voice);
       } catch {
         // The error below is what matters
       }

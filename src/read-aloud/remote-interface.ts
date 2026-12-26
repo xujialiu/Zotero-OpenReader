@@ -45,6 +45,11 @@ export interface AudioCache {
 }
 
 type AudioAnswer = { result: SynthesisResult; cached: boolean };
+
+// Readers share the encoded cache. Invalidate the exact answer synchronously
+// so a late decoder can never delete a newer entry under the same key (#426).
+// A subsequent put or normal eviction releases the bad answer.
+const undecodable = new WeakSet<SynthesisResult>();
 /** Ordinary requests shared by the readers of one plugin instance, only until they settle. */
 export type PendingAudio = Map<string, { answer: Promise<AudioAnswer>; submitted: Promise<void>; consumers: Array<() => boolean> }>;
 
@@ -236,6 +241,8 @@ function wholeSegmentTimestamp(text: string): Timestamp[] {
 }
 
 export interface AudioRequestOptions extends Partial<SpeechRequest> {
+  /** Only the Engine can receive a callback. Reader-window results must be cloneable. */
+  withDiscard?: boolean;
   signal?: AbortSignal;
   held?: boolean;
   /** Called after the first audio request is submitted, including when joining a pending synthesis. */
@@ -267,7 +274,7 @@ export interface RemoteInterface {
     segment: ZoteroSegment,
     voice: ZoteroVoice,
     options?: AudioRequestOptions,
-  ): Promise<{ audio: Blob | null; timestamps?: unknown; error?: string; noStore?: boolean; speechText?: string }>;
+  ): Promise<{ audio: Blob | null; timestamps?: unknown; error?: string; noStore?: boolean; speechText?: string; discard?: () => void }>;
   getCreditsRemaining(): Promise<{ standardCreditsRemaining: number | null; premiumCreditsRemaining: number | null }>;
   resetCredits(): Promise<{ standardCreditsRemaining: number | null; premiumCreditsRemaining: number | null }>;
   /**
@@ -452,7 +459,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       const answer = (async () => {
         const hit = await deps.cache?.()?.match(key);
         if (signal?.aborted) throw cancelled();
-        if (hit) return { result: hit, cached: true };
+        if (hit && !undecodable.has(hit)) return { result: hit, cached: true };
         // Readers share the cache lookup. A closed reader must not cancel a live one.
         if (!stillNeeded()) throw cancelled();
         if (languageHint) deps.debug?.(`fish: language hint ${languageHint.trim()} for short speech`);
@@ -478,7 +485,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     const existing = pending.get(key);
     if (existing) return existing.answer;
     const hit = await deps.cache?.()?.match(key);
-    if (hit) return { result: hit, cached: true };
+    if (hit && !undecodable.has(hit)) return { result: hit, cached: true };
     throw new NotHeld();
   }
 
@@ -760,7 +767,15 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
             ? `${decoded.provider}: ${words} word timestamp${words === 1 ? '' : 's'} for ${text.length} chars${result.note ? ` (${result.note})` : ''}${cached ? ' (cached)' : ''}`
             : `${decoded.provider}: no word timestamps for ${text.length} chars${why}, highlighting the sentence${cached ? ' (cached)' : ''}`,
         );
-        return { audio: result.audio, timestamps: words ? mapTimestampsToDocument(result.timestamps!, prepared.pieces) : wholeSegmentTimestamp(text), speechText: prepared.text };
+        return {
+          audio: result.audio,
+          timestamps: words ? mapTimestampsToDocument(result.timestamps!, prepared.pieces) : wholeSegmentTimestamp(text),
+          speechText: prepared.text,
+          ...(options?.withDiscard ? { discard: () => {
+            undecodable.add(result);
+            deps.debug?.(`${decoded.provider}: forgot the cached audio of ${prepared.text.length} chars, which would not decode`);
+          } } : {}),
+        };
       } catch (e) {
         if (signal?.aborted) return { audio: null, error: 'network' };
         if (e instanceof NotHeld) return { audio: null, error: 'not-held' };
