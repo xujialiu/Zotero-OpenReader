@@ -70,21 +70,26 @@ export interface RefusalRecord {
 }
 
 export function createZoteroRefusals<R>(deps: ZoteroRefusalsDeps<R>) {
-  const busy = new Map<Tier, object>();
+  const busy = new Map<Tier, { checkingCredits: boolean }>();
   let last: RefusalRecord | null = null;
 
   async function refused(reader: R, refusal: ZoteroRefusal): Promise<void> {
     const { code, tier, minutes } = refusal;
-    if (!deps.isOn(tier) || busy.has(tier)) return;
-    const token = {};
+    if (!deps.isOn(tier)) return;
+    // A Daily limit is conclusive even if a pending balance lookup later
+    // reports positive Credits. Replace only that unresolved check (#443).
+    const pending = busy.get(tier);
+    if (pending && !(pending.checkingCredits && code === 'daily-limit-exceeded')) return;
+    const token = { checkingCredits: code === 'quota-exceeded' };
     busy.set(tier, token);
     try {
-      const credits = code === 'quota-exceeded' ? await deps.credits(tier).catch((e: unknown) => {
+      const credits = token.checkingCredits ? await deps.credits(tier).catch((e: unknown) => {
         if (busy.get(tier) === token) deps.log(e);
         return null;
       }) : null;
       // The switch can already be back on for a different activation (#442).
       if (busy.get(tier) !== token || !deps.isOn(tier)) return;
+      token.checkingCredits = false;
       const action = refusalAction(code, credits, minutes);
       let closed = 0;
       let others = 0;

@@ -31,23 +31,23 @@ function harness(over: { credits?: number | null; on?: boolean } = {}) {
     { name: 'other fish', tier: 'fish', open: true },
     { name: 'closed premium', tier: 'premium', open: false },
   ];
-  let on = over.on ?? true;
+  const disabled = new Set<string>(over.on === false ? ['standard', 'premium'] : []);
   const closed: string[] = [];
   const reminders: Array<{ reader: string } & Reminder> = [];
-  const switchOff = vi.fn(() => { on = false; });
+  const switchOff = vi.fn((tier: string) => { disabled.add(tier); });
   const credits = vi.fn(async () => (over.credits === undefined ? 0 : over.credits));
   const refusals = createZoteroRefusals<Reader>({
     readers: () => readers,
     usesTier: (reader, tier) => reader.open && reader.tier === tier,
     close: (reader) => { reader.open = false; closed.push(reader.name); },
-    isOn: () => on,
+    isOn: tier => !disabled.has(tier),
     switchOff,
     credits,
     remind: (reader, reminder) => reminders.push({ reader: reader.name, ...reminder }),
     label: (tier) => (tier === 'premium' ? 'Zotero Premium' : 'Zotero Standard'),
     log: () => {},
   });
-  return { readers, closed, reminders, switchOff, credits, refusals, isOn: () => on };
+  return { readers, closed, reminders, switchOff, credits, refusals, isOn: () => !disabled.has('premium') };
 }
 
 describe('createZoteroRefusals (issue #140)', () => {
@@ -168,5 +168,42 @@ describe('refusal lifetime (#442)', () => {
     expect(h.closed).toEqual(['this', 'other premium']);
     expect(h.switchOff).toHaveBeenCalledOnce();
     expect(h.reminders).toMatchObject([{ reader: 'other premium', action: 'used-up' }]);
+  });
+});
+
+describe('Daily limit during a Credits check (#443)', () => {
+  const quota = { tier: 'premium', code: 'quota-exceeded', minutes: 1 } as const;
+  const daily = { tier: 'premium', code: 'daily-limit-exceeded', minutes: 1 } as const;
+
+  it.each([20, 0, 'reject'] as const)('immediately handles the Daily limit and ignores a later %s result', async outcome => {
+    const h = harness();
+    let release!: () => void;
+    h.credits.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      release = () => outcome === 'reject' ? reject(new Error('offline')) : resolve(outcome);
+    }));
+    const waiting = h.refusals.refused(h.readers[0], quota);
+    await h.refusals.refused(h.readers[1], quota);
+    await h.refusals.refused(h.readers[1], daily);
+    const wasOn = h.isOn();
+    release();
+    await waiting;
+    expect(wasOn).toBe(false);
+    expect(h.credits).toHaveBeenCalledOnce();
+    expect(h.switchOff).toHaveBeenCalledExactlyOnceWith('premium');
+    expect(h.closed).toEqual(['this', 'other premium']);
+    expect(h.reminders).toMatchObject([{ reader: 'other premium', action: 'daily-limit', buy: false }]);
+    expect(h.refusals.last()).toMatchObject({ code: 'daily-limit-exceeded', action: 'daily-limit' });
+  });
+
+  it('leaves a Credits check for the other tier in progress', async () => {
+    const h = harness({ credits: 20 });
+    const checking = h.refusals.refused(h.readers[0], { ...quota, tier: 'standard' });
+    await h.refusals.refused(h.readers[1], daily);
+    await checking;
+    expect(h.reminders).toMatchObject([
+      { tier: 'premium', action: 'daily-limit', buy: false },
+      { tier: 'standard', action: 'short', buy: true },
+    ]);
+    expect(h.switchOff).toHaveBeenCalledExactlyOnceWith('premium');
   });
 });
