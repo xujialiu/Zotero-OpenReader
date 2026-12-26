@@ -1,4 +1,4 @@
-[Checklist](../README.md) · [Baseline](../baseline.md) · [Cleanup](../cleanup.md)
+[Checklist](../README.md) · [Kit](../scripts/openrouter/README.md) · [Baseline](../baseline.md) · [Cleanup](../cleanup.md)
 
 # Choosing an OpenRouter Model and voice
 
