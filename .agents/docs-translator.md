@@ -38,11 +38,12 @@ file rather than assuming this checkout is Windows or uses CRLF.
    `<p align="center"><a href="README.md">English</a> · <b>简体中文</b></p>`;
    tutorials/docs use `[English](<name>.md) · **简体中文**` under the title.
    Report a missing English switcher instead of editing that page.
-4. **Validate in order:** only once translation is current, run
-   `npm run docs:pin`, then
-   `npx vitest run test/docs-translation.test.ts` (green),
-   `npm run docs`, and `git diff --stat`. These dedicated checks apply
-   even though ordinary documentation skips the plugin test pipeline.
+4. **Validate in order.** For a named brief, pass the reviewed English
+   paths to `npm run docs:pin -- <files...>`. Reserve `npm run docs:pin`
+   without arguments for a full review. Run
+   `npx vitest run test/docs-translation.test.ts` across all pages, then
+   `npm run docs` and `git diff --stat`. Report unrelated failures
+   separately and leave those translations and markers untouched.
 
 Done means all in-scope deltas are translated, untouched text is preserved,
 hashes match, the translation check is green, and previews are rendered.

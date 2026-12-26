@@ -5,7 +5,7 @@
 // after the translation is brought up to date, never before.
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join, sep } from 'node:path';
 
 const SUFFIX = '.zh.md';
 const MARKER = /^<!-- translated-from: \S+ sha256:[0-9a-f]{12} -->\r?\n?/;
@@ -17,19 +17,30 @@ function pin(source) {
   return createHash('sha256').update(text).digest('hex').slice(0, 12);
 }
 
+const pairs = new Map();
 for (const dir of ['.', 'docs', 'tutorials']) {
-  for (const name of readdirSync(dir).sort()) {
-    if (!name.endsWith(SUFFIX)) continue;
-    const translated = dir === '.' ? name : join(dir, name);
-    const sourceName = `${name.slice(0, -SUFFIX.length)}.md`;
-    const source = dir === '.' ? sourceName : join(dir, sourceName);
-    const original = readFileSync(translated, 'utf8');
-    // The page's own line ending: a checkout with core.autocrlf holds CRLF, and
-    // a marker line ending in a bare LF left every page mixed (2026-09-10)
-    const eol = original.includes('\r\n') ? '\r\n' : '\n';
-    const line = `<!-- translated-from: ${sourceName} sha256:${pin(source)} -->${eol}`;
-    const body = original.replace(MARKER, '');
-    writeFileSync(translated, line + body, 'utf8');
-    console.log(`${translated} → ${sourceName}`);
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(SUFFIX)) continue;
+    if (dir === '.' && entry.name !== 'README.zh.md') continue;
+    const source = join(dir, entry.name.slice(0, -SUFFIX.length) + '.md');
+    pairs.set(source, join(dir, entry.name));
   }
+}
+
+// Read the whole selection first so a missing page cannot partially refresh it.
+const args = process.argv.slice(2);
+const selected = args.length ? new Set(args) : pairs.keys();
+const writes = [];
+for (const page of selected) {
+  const source = page.replace(/^\.[\\/]/, '').replaceAll(/[\\/]/g, sep);
+  const translated = pairs.get(source);
+  if (!translated) throw new Error('Missing translation or unknown English page: ' + page);
+  const original = readFileSync(translated, 'utf8');
+  const eol = original.includes('\r\n') ? '\r\n' : '\n';
+  const line = `<!-- translated-from: ${basename(source)} sha256:${pin(source)} -->${eol}`;
+  writes.push({ translated, source, text: line + original.replace(MARKER, '') });
+}
+for (const { translated, source, text } of writes) {
+  writeFileSync(translated, text, 'utf8');
+  console.log(`${translated} → ${source}`);
 }

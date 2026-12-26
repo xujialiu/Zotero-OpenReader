@@ -120,10 +120,12 @@ Delegation ownership is defined in `MEMORY/agents.md`.
   against 160px on one line). Drop a space next to `**`, `*` or `[` when
   both sides are CJK; keep spaces around inline code and Latin.
 - **Pin after translating:** the first line is
-  `<!-- translated-from: X.md sha256:… -->`. `npm run docs:pin` writes
-  it only once the translation is current. The translation ships in the
-  same commit as its English change; `test/docs-translation.test.ts`
-  detects stale or missing pages, preventing a stale build or release.
+  `<!-- translated-from: X.md sha256:… -->`. Pin only reviewed pages with
+  `npm run docs:pin -- README.md tutorials/kokoro-fastapi.md`, substituting
+  the English paths from the brief. Use `npm run docs:pin` without arguments
+  only after reviewing the full set. Ship the translation in the same commit
+  as its English change. Run `test/docs-translation.test.ts` across all pages
+  and report any stale or missing pages outside the brief separately.
 
 ## Finish a Markdown change
 
