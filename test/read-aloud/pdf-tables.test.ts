@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EngineSession } from '../../src/core/engine/session';
 import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
+import { createSelectionStart } from '../../src/read-aloud/selection-start';
 import { FakeAudio, FakeFetch, VirtualClock, voice } from '../core/engine/harness';
 
 interface Block {
@@ -13,6 +14,7 @@ interface Block {
 interface Item {
   text: string; index: number; anchor: string;
   spans: { block?: Block; blockRef?: number[] }[];
+  position?: { start: number[]; end: number[] };
 }
 
 function legacySegments(): Item[] {
@@ -34,7 +36,7 @@ function legacySegments(): Item[] {
   }));
 }
 
-function setup(enabled = true, type = 'pdf', original = legacySegments(), content?: Block[]) {
+function setup(enabled = true, type = 'pdf', original = legacySegments(), content?: Block[], figures = false) {
   const list = original.slice();
   const getSegmentTextSpans = vi.fn((s: Item) => Object.assign(s.spans, { every: () => false }));
   const sources = { get: vi.fn() };
@@ -54,15 +56,22 @@ function setup(enabled = true, type = 'pdf', original = legacySegments(), conten
     _type = type;
     _readAloudManager = new Manager();
     _readAloudSegments = { segments: list, getSegmentTextSpans, _sources: sources, addSegment: vi.fn() };
-    _sdt = { structure: { content }, mapper: {} };
+    _sdt = { structure: { content }, mapper: { sourceToSDTPosition: (target: Item) => target.position } };
+    _activePrimaryView = { getVisibleBlockIndex: () => 2 };
     _requestReadAloudSegments() {}
     _materializeSourcePositions(_items: Item[]) {}
-    _findReadAloudStartIndex(items: Item[], target: Item) { return items.indexOf(target); }
+    _findReadAloudStartIndex(items: Item[], target: Item) {
+      if (!target?.position) return items.indexOf(target);
+      const [block, offset] = target.position.start;
+      return items.findIndex(({ position: p }) => p!.end[0] > block || (p!.end[0] === block && p!.end[1] >= offset));
+    }
+    _findFirstVisibleSegmentIndex(items: Item[]) { return items.findIndex(s => s.position!.end[0] >= 2); }
     toggleReadAloudPopup(open: boolean) { this._readAloudManager.active = open; }
   }
   const ir = new Reader();
-  const patch = createSegmentPreparation({ skipPdfTables: () => enabled, error: e => { throw e; } });
+  const patch = createSegmentPreparation({ skipPdfTables: () => enabled, skipPdfFigures: () => figures, error: e => { throw e; } });
   const reader = { _internalReader: ir };
+  createSelectionStart({ error: e => { throw e; } }).attach(reader);
   patch.attach(reader);
   const manager = ir._readAloudManager;
   const locate = (index: number) => ir._findReadAloudStartIndex(list, original[index]);
@@ -70,7 +79,8 @@ function setup(enabled = true, type = 'pdf', original = legacySegments(), conten
     ir._materializeSourcePositions(list);
     manager.setSegments(list, locate(index), end);
   }
-  return { original, list, manager, start, locate, getSegmentTextSpans, sources, inspect: () => patch.inspect(reader) };
+  return { original, list, manager, start, locate, getSegmentTextSpans, sources, inspect: () => patch.inspect(reader),
+    visible() { ir._materializeSourcePositions(list); return ir._findFirstVisibleSegmentIndex(list); } };
 }
 
 describe('Skip PDF tables (#307)', () => {
@@ -177,6 +187,55 @@ function fromBlocks(content: Block[]) {
     spans: [{ block, blockRef: [index] }],
   })), content);
 }
+
+describe('PDF table inside a continuing sentence (#417)', () => {
+  function crossing(variant = 'normal', enabled = true, figures = false) {
+    const blocks = detached().slice(0, 4);
+    blocks[3] = { type: 'paragraph', content: [{ text: 'continued. Discussion.' }] };
+    const original: Item[] = blocks.map((block, index) => ({
+      text: block.content![0].text, index, anchor: 'paragraphStart', spans: [{ block, blockRef: [index] }],
+      position: { start: [index, 1], end: [index, 20] },
+    }));
+    // The first Segment ends on the next page, after both the title and table.
+    original[0].position!.end = [3, 10];
+    original[0].spans.push({ block: blocks[3], blockRef: [3] });
+    original[3].position!.start = [3, 11];
+    if (variant === 'tail') original.pop();
+    if (variant === 'mixed') original[0].spans.push({ block: blocks[2], blockRef: [2] });
+    if (variant === 'unmapped') original[0].spans.push({ block: blocks[2] });
+    if (variant === 'stale') original[2].spans[0].blockRef = [0];
+    if (variant === 'ambiguous') original.push({ ...original[2], text: 'More rows' });
+    return setup(enabled, 'pdf', original, blocks, figures);
+  }
+
+  it.each([false, true])('maps selection, visible start and Jump past a title and rows with figures %s', figures => {
+    const f = crossing('normal', true, figures);
+    expect(crossing('normal', true, figures).visible()).toBe(2);
+    f.start(1);
+    expect(f.list).toEqual([f.original[0], f.original[3]]);
+    expect(f.list[f.manager.start]).toBe(f.original[3]);
+    expect(f.locate(2)).toBe(1);
+    expect(f.locate(0)).toBe(0);
+  });
+
+  it('ends when no readable Segment follows the selected table or Jump', () => {
+    const selected = crossing('tail');
+    selected.start(2);
+    expect(selected.manager.active).toBe(false);
+    const jumped = crossing('tail');
+    jumped.start(0);
+    expect(jumped.locate(1)).toBeNull();
+    expect(jumped.manager.active).toBe(false);
+  });
+
+  it.each(['off', 'mixed', 'unmapped', 'stale', 'ambiguous'])('preserves native lookup for %s evidence', variant => {
+    const f = crossing(variant, variant !== 'off');
+    expect(crossing(variant, variant !== 'off').visible()).toBe(0);
+    f.start(2);
+    expect(f.manager.start).toBe(0);
+    expect(f.locate(2)).toBe(0);
+  });
+});
 
 describe('PDF table labels (#409)', () => {
   it('maps every omitted start and Jump through the continuation and note', () => {
