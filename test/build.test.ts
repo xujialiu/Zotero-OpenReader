@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
@@ -21,6 +22,47 @@ describe('build', () => {
     expect(names).toContain('content/zotero-tts.js');
     expect(names).toContain('content/replacements-worker.js');
   });
+
+  it('ships only the runtime files and refuses a missing resource', () => {
+    const fixture = mkdtempSync(join(tmpdir(), 'openreader-build-'));
+    try {
+      const addon = join(fixture, 'addon');
+      const files = [
+        'bootstrap.js', 'manifest.json', 'prefs.js',
+        'content/player.html', 'content/player.js', 'content/player-controls.js', 'content/player.css',
+        'content/preferences.xhtml', 'content/preferences.css',
+        'content/replacement-row.xhtml', 'content/replacements.xhtml', 'content/replacements.css',
+        'content/icons/LICENSE.lucide', 'content/icons/chevron.svg', 'content/icons/eye.svg',
+        'content/icons/eye-off.svg', 'content/icons/favicon.png', 'content/icons/favicon@0.5x.png',
+        'locale/en-US/zotero-tts.ftl', 'locale/zh-CN/zotero-tts.ftl',
+      ];
+      for (const file of files) cpSync(join(root, 'addon', file), join(addon, file));
+      for (const name of ['src', 'scripts', 'tsconfig.json', 'package.json']) {
+        cpSync(join(root, name), join(fixture, name), { recursive: true });
+      }
+      symlinkSync(join(root, 'node_modules'), join(fixture, 'node_modules'), 'junction');
+      const run = () => execFileSync(process.execPath, ['scripts/build.mjs'], { cwd: fixture, stdio: 'pipe' });
+      const build = () => {
+        run();
+        const zip = new AdmZip(join(fixture, 'build', 'Zotero-OpenReader.xpi'));
+        const names = zip.getEntries().filter(e => !e.isDirectory).map(e => e.entryName).sort();
+        expect(names).toEqual([...files, 'content/zotero-tts.js', 'content/replacements-worker.js'].sort());
+        for (const name of names) {
+          expect(zip.readFile(name)?.equals(readFileSync(join(addon, name))), name).toBe(true);
+        }
+      };
+      build();
+      for (const name of ['.DS_Store', 'content/.tmp/probe.txt', '.secrets/local-note.txt', 'content/draft.js']) {
+        mkdirSync(dirname(join(addon, name)), { recursive: true });
+        writeFileSync(join(addon, name), 'local only');
+      }
+      build();
+      rmSync(join(addon, 'content/player.html'));
+      expect(run).toThrow(/player\.html/);
+    } finally {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   it('declares the plugin id', () => {
     execFileSync('node', ['scripts/build.mjs'], { cwd: root, stdio: 'pipe' });

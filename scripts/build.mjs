@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
@@ -41,8 +41,26 @@ rmSync(buildDir, { recursive: true, force: true });
 mkdirSync(buildDir, { recursive: true });
 
 const zip = new AdmZip();
-// Package the contents of addon/, not the addon/ directory itself — the xpi root must be manifest.json directly
-zip.addLocalFolder(addonDir);
+// Keep the XPI independent of local scratch files and of Git metadata.
+// Include directory entries as before, with manifest.json at the archive root.
+const runtimeFiles = [
+  'manifest.json', 'bootstrap.js', 'prefs.js',
+  'content/zotero-tts.js', 'content/replacements-worker.js',
+  'content/player.html', 'content/player.css', 'content/player.js', 'content/player-controls.js',
+  'content/preferences.xhtml', 'content/preferences.css',
+  'content/replacements.xhtml', 'content/replacements.css', 'content/replacement-row.xhtml',
+  'content/icons/chevron.svg', 'content/icons/eye.svg', 'content/icons/eye-off.svg',
+  'content/icons/favicon.png', 'content/icons/favicon@0.5x.png', 'content/icons/LICENSE.lucide',
+  'locale/en-US/zotero-tts.ftl', 'locale/zh-CN/zotero-tts.ftl',
+];
+for (const name of runtimeFiles) {
+  let folder = '';
+  for (const dir of name.split('/').slice(0, -1)) {
+    folder += dir + '/';
+    if (!zip.getEntry(folder)) zip.addFile(folder, Buffer.alloc(0), '', statSync(join(addonDir, folder)));
+  }
+  zip.addLocalFile(join(addonDir, name), folder);
+}
 zip.writeZip(join(buildDir, 'Zotero-OpenReader.xpi'));
 
 console.log('built build/Zotero-OpenReader.xpi');
