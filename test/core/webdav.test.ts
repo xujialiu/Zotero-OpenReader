@@ -295,6 +295,13 @@ describe('createWebDAVClient', () => {
 });
 
 describe('parseMultistatus', () => {
+  it('takes the last path component before decoding DAV hrefs (#451)', () => {
+    const links = ['/books/?tenant=a', '/books/one.json?tenant=a/b', 'https://dav.example/books/two.json#where',
+      '/books/what%3F.json?tenant=b', '/books/literal%.json', '/books/plain.json'];
+    const xml = '<multistatus xmlns="DAV:">' + links.map(href => '<response><href>' + href + '</href></response>').join('') + '</multistatus>';
+    expect(parseMultistatus(xml).map(file => file.name)).toEqual(['one.json', 'two.json', 'what?.json', 'literal%.json', 'plain.json']);
+  });
+
   it('reads a Nextcloud reply: d: prefixes, the folder itself skipped by its collection type', () => {
     const xml = `<?xml version="1.0"?>
 <d:multistatus xmlns:d="DAV:" xmlns:s="http://sabredav.org/ns">

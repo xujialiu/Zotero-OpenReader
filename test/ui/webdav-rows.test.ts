@@ -205,6 +205,21 @@ describe('Upload settings now', () => {
 });
 
 describe('Restore settings from server', () => {
+  it('offers a queried backup and downloads it with the configured folder query once (#451)', async () => {
+    const select = vi.fn(() => 0);
+    const t = setup({ url: FOLDER + '?tenant=study', select, confirm: false });
+    const requests: string[] = [];
+    const xml = '<multistatus xmlns="DAV:"><response><href>/zotero-tts/' + MACHINE_FILE +
+      '?tenant=study</href></response><response><href>/zotero-tts/' + BACKUP_FILENAME + '</href></response></multistatus>';
+    t.deps.createClient.mockImplementation(cfg => createWebDAVClient(cfg, { fetch: async (target, init) => {
+      requests.push(String(target));
+      return init?.method === 'PROPFIND' ? new Response(xml, { status: 207 }) : new Response(serializeBackup(createBackup(t.prefs)));
+    } }));
+    await t.el(WEBDAV_IDS.download).fire('command');
+    expect(select).toHaveBeenCalledWith(expect.any(String), [expect.stringContaining('this-mac'), expect.any(String)]);
+    expect(requests).toEqual([FOLDER + '?tenant=study', FOLDER + MACHINE_FILE + '?tenant=study']);
+  });
+
   const file = serializeBackup(
     createBackup(fakePrefs({ [PREF_PREFIX + 'azure.region']: 'westeurope', [PREF_PREFIX + 'shortcuts.speedUp']: 'Ctrl+K' }), {
       exportedAt: '2026-08-20T08:00:00.000Z',

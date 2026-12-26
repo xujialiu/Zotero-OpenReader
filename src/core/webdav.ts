@@ -151,9 +151,10 @@ function describesFolder(response: Element, folder: URL): boolean {
 export function parseMultistatus(xml: string): WebDAVFile[] {
   const out: WebDAVFile[] = [];
   for (const response of davResponses(xml)) {
-    const href = davText(response, 'href');
-    if (!href || href.endsWith('/') || isCollection(response)) continue;
-    let name = href.slice(href.lastIndexOf('/') + 1);
+    // Split before decoding so a literal %3F or %23 stays part of the name.
+    const path = davText(response, 'href').split(/[?#]/, 1)[0];
+    if (!path || path.endsWith('/') || isCollection(response)) continue;
+    let name = path.slice(path.lastIndexOf('/') + 1);
     try {
       name = decodeURIComponent(name);
     } catch {
