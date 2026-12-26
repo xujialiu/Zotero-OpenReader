@@ -16,6 +16,10 @@ When discovery fails or a selected pair disappears, a new pick is
 required before the plugin can use another pair. A Compatible connection
 check in All models must never choose a Model to generate a paid sample.
 
+For OpenAI Compatible, resolve a blank or whitespace-only Model to All
+models for discovery, connection checks, synthesis and audio cache keys.
+Existing empty preferences and backups use this behavior on read.
+
 Concrete configurations retain their existing IDs and defaults. Importing
 an old, unscoped speaker into an aggregate catalog would require guessing
 which Model the document used. Preserve the original choice for when

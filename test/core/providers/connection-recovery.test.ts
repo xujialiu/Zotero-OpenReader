@@ -18,7 +18,7 @@ it.each(['fishspeech', 'local'] as const)('reports short and long %s rate limits
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-const compatible = { ...DEFAULTS, compatible: { ...DEFAULTS.compatible, baseURL: 'https://example.invalid' } };
+const compatible = { ...DEFAULTS, compatible: { ...DEFAULTS.compatible, baseURL: 'https://example.invalid', model: 'tts-1' } };
 it.each([204, 200, 201])('requires a nonempty speech probe with HTTP %s (#312)', async status => {
   const provider = createProvider('compatible', compatible, deps(async url => String(url).endsWith('speech')
     ? new Response(status === 201 ? new Blob(['audio']) : null, { status })

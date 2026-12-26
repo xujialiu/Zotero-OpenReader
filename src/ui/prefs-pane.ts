@@ -1,4 +1,4 @@
-import { ALL_MODELS, compareModels, type ListedModel } from '../core/providers/model-list';
+import { ALL_MODELS, compareModels, effectiveCompatibleModel, type ListedModel } from '../core/providers/model-list';
 import { modelOption } from './model-menu';
 import { displayVoiceId } from '../core/providers/compatible-voice';
 import { initFollowChoice } from './follow-choice';
@@ -391,16 +391,17 @@ export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps
   if (id === 'system') deps.system?.backend?.reset();
   try {
     const provider = createProvider(id, settings, deps);
+    const specificCompatibleModel = id === 'compatible' && effectiveCompatibleModel(settings.compatible.model) !== ALL_MODELS;
     outcome = await testConnection(provider, {
       newAbortController: deps.newAbortController,
       keyOnly: id === 'fish' || id === 'mimo' || id === 'openrouter',
-      model: id === 'compatible' && settings.compatible.model !== ALL_MODELS ? settings.compatible.model : undefined,
+      model: specificCompatibleModel ? settings.compatible.model : undefined,
       synthesisVoice: id === 'azure' ? settings.azure.voice : undefined,
       // The System provider defines checkSynthesis only where it has no
       // word marks to probe (macOS): one real `say`, caught here not mid-sentence
       // Cloudflare's first listed voice is a MeloTTS one, the cheapest probe it has;
       // Speechify's two characters go through its queue, never beside a reading tab's request;
-      probeSynthesis: id === 'compatible' || id === 'system' || id === 'cloudflare' || id === 'speechify',
+      probeSynthesis: specificCompatibleModel || id === 'system' || id === 'cloudflare' || id === 'speechify',
     });
   } catch (e) {
     outcome = { ok: false, message: t('ztts-connection-failed', { detail: String(e) }) };
@@ -484,10 +485,12 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   const compatibleAll = doc.getElementById('ztts-compatible-all-models') as HTMLOptionElement | null;
   const allLabel = t('ztts-all-models');
   if (compatibleAll) compatibleAll.value = allLabel;
+  if (compatibleModel) compatibleModel.placeholder = allLabel;
   const modelPref = PREF_PREFIX + 'compatible.model';
   const showCompatibleModel = () => {
     if (!compatibleModel) return;
-    const value = String(prefs.get(modelPref) ?? '');
+    const raw = String(prefs.get(modelPref) ?? '');
+    const value = raw.trim() ? raw : '';
     compatibleModel.value = value === ALL_MODELS ? allLabel : value;
   };
   const saveCompatibleModel = () => {

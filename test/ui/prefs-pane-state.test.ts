@@ -13,6 +13,7 @@ class Element {
   checked = false;
   hidden = false;
   value = '';
+  placeholder = '';
   textContent = '';
   attrs = new Map<string, string>();
   listeners = new Map<string, Set<() => unknown>>();
@@ -102,6 +103,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   for (const id of ['compatible', 'fish', 'system', 'zotero-standard', 'zotero-premium'] as const) {
     for (const key of Object.values(providerRowIds(id))) elements.set(key, new Element());
   }
+  elements.set('ztts-compatible-model', new Element());
   const baseURL = new Element();
   elements.get(providerRowIds('compatible').section)!.fields = [baseURL];
   for (const id of [...Object.values(FISH_SOURCE_IDS), FISH_MODEL_MENU_ID]) elements.set(id, new Element());
@@ -132,7 +134,20 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
 
 const URL_PREF = PREF_PREFIX + 'compatible.baseURL';
 const ENABLED_PREF = PREF_PREFIX + 'compatible.enabled';
-const compatible = { 'compatible.baseURL': 'https://good.example', 'compatible.voices': 'alloy' };
+const compatible = { 'compatible.baseURL': 'https://good.example', 'compatible.model': 'tts-1', 'compatible.voices': 'alloy' };
+
+it('shows All models as the hint when the Compatible Model is cleared', async () => {
+  const p = pane(compatible);
+  const field = p.elements.get('ztts-compatible-model')!;
+  expect(field.value).toBe('tts-1');
+  field.value = '';
+  await field.fire('input');
+  expect(p.store.get(PREF_PREFIX + 'compatible.model')).toBe('');
+  expect(field.placeholder).toBe('All models');
+  await p.row('compatible').test.fire();
+  expect(p.row('compatible').result.textContent).toContain('1 voices available');
+  expect(p.reached).not.toContain('https://good.example/v1/audio/speech');
+});
 
 it('passes the Position export and import titles to the file picker (#405)', async () => {
   const init = vi.fn();

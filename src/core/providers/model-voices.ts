@@ -65,6 +65,9 @@ export function withModelVoices(
     ...base,
     async listVoices(options) { return (await loadCatalog(options)).voices; },
     async synthesize(text, options) {
+      if (!options.voice.startsWith(serverPrefix + '@model/') || options.signal?.aborted) {
+        throw new SynthesisError('unknown', 'Choose an available Model and voice.');
+      }
       const targets = catalog.targets ?? (await loadCatalog({ signal: options.signal })).targets;
       const target = targets.get(options.voice);
       if (!target || options.signal?.aborted) throw new SynthesisError('unknown', 'Choose an available Model and voice.');

@@ -1,3 +1,4 @@
+import { effectiveCompatibleModel } from './model-list';
 import { withModelVoices } from './model-voices';
 import type { Settings } from '../settings';
 import { createAzureProvider } from './azure';
@@ -72,7 +73,7 @@ export function createProvider(id: ProviderId, settings: Settings, deps: Provide
     }
 
     case 'compatible':
-      return withModelVoices(settings.compatible,
+      return withModelVoices({ ...settings.compatible, model: effectiveCompatibleModel(settings.compatible.model) },
         model => createCompatibleCatalogProvider({ ...settings.compatible, model, headers: parseHeaderList(settings.compatible.headers) }, deps),
         deps.fetch);
 

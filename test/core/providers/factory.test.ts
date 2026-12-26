@@ -101,7 +101,7 @@ describe('the Xiaomi MiMo and OpenAI Compatible sections', () => {
     );
     const settings = {
       ...DEFAULTS,
-      compatible: { ...DEFAULTS.compatible, baseURL: 'http://localhost:8004', headers: 'X-Token: abc; CF-Access-Client-Id: id' },
+      compatible: { ...DEFAULTS.compatible, baseURL: 'http://localhost:8004', model: 'tts-1', headers: 'X-Token: abc; CF-Access-Client-Id: id' },
     };
     const p = createProvider('compatible', settings, { ...deps, fetch: fetchImpl as unknown as typeof fetch });
     const [voice] = await p.listVoices();

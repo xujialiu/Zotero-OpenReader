@@ -15,6 +15,7 @@ with speaker names alone. Each Provider keeps its existing initial Model.
 Fish Audio, Xiaomi MiMo and OpenAI Compatible previously remembered a
 speaker separately from the Model in Settings. Switching between a
 specific Model and All models can require choosing the voice again.
+A blank OpenAI Compatible Model field selects All models.
 OpenAI Compatible still accepts a typed Model name for servers that
 cannot identify their speech Models. Azure Speech exposes a voice
 directory, so its readers choose a voice directly.

@@ -39,7 +39,9 @@ describe.each(['installed', 'fallback'] as const)('first-install catalog (%s def
   it('preserves an explicit enabled choice and its unavailable-provider feedback', async () => {
     const { groups, fetch } = await list(true);
     expect(groups.find((group) => group.label === 'OpenAI Compatible')?.count).toBe(0);
-    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls.map(([url]) => url).sort()).toEqual([
+      'https://fixture.example/v1/audio/voices', 'https://fixture.example/v1/models',
+    ]);
   });
 
   it('preserves an explicit disabled choice', async () => {

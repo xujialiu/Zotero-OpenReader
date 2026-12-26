@@ -33,12 +33,12 @@ describe('one Compatible setup (#306)', () => {
   it.each([
     [true, true, other], [true, false, official], [false, true, other], [false, false, other],
   ] as const)('official %s, compatible %s keeps %s and only its own voices', async (a, b, address) => {
-    const { prefs, read, values } = profile({ ...account, 'openai-official.enabled': a, 'compatible.enabled': b });
+    const { prefs, read, values } = profile({ ...account, 'compatible.model': 'tts-1', 'openai-official.enabled': a, 'compatible.enabled': b });
     expect(migrateCompatible(prefs)?.conflict).toBe(true);
     const settings = loadSettings(prefs);
     expect(PROVIDER_IDS).not.toContain('openai-official');
     expect(settings.compatible).toMatchObject({ enabled: a || b, baseURL: address, apiKey: address === other ? 'other' : 'fixture',
-      headers: address === other ? 'X-Test: gateway' : '', model: address === other ? '' : 'gpt-4o-mini-tts', officialKey: address === official });
+      headers: address === other ? 'X-Test: gateway' : '', model: address === other ? 'tts-1' : 'gpt-4o-mini-tts', officialKey: address === official });
     expect([...values.keys()].some(k => k.includes('openai-official.'))).toBe(false);
     const fetch = vi.fn(async () => new Response(new Blob(['audio'])));
     const provider = createProvider('compatible', settings, { fetch, newRequestId: () => '', getWebSocket: vi.fn() });
@@ -57,6 +57,19 @@ describe('one Compatible setup (#306)', () => {
     const before = [...values];
     expect(migrateCompatible(prefs)).toBeNull();
     expect([...values]).toEqual(before);
+  });
+
+  it('preserves an unscoped document choice without guessing its Model after migrating an empty Model', async () => {
+    const { prefs, read } = profile({ ...account, 'compatible.enabled': true });
+    migrateCompatible(prefs);
+    const settings = loadSettings(prefs);
+    expect(settings.compatible.model).toBe('');
+    const record = read(doc);
+    expect(record).toMatchObject({ manual: true, ts: 12 });
+    const fetch = vi.fn();
+    const provider = createProvider('compatible', settings, { fetch, newRequestId: () => '', getWebSocket: vi.fn() });
+    await expect(provider.synthesize('Hello', { voice: record.voice.id.slice('compatible::'.length), signal })).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('retains a disabled official account over an empty address and ignores stale defaults', () => {

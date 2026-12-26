@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:7349dde2f7b2 -->
+<!-- translated-from: README.md sha256:c3558924a2cc -->
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader 图标"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
@@ -116,7 +116,7 @@ Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都
 <details>
 <summary><b>OpenAI Compatible 和 Xiaomi MiMo</b></summary>
 
-- **OpenAI Compatible**一次可接一台服务器，比如自建的 [Chatterbox](tutorials/chatterbox-tts-server.zh.md)、托管服务或代理。**地址**带不带 `/v1` 都可以。按服务器要求填写**API 密钥**和**模型**，不需要密钥时可以留空。**测试连接**会列出服务器公布的模型，并试读一小段文字，可能产生费用。选**全部模型**时只列出可用的朗读选项。如果服务器没有标明哪些模型支持语音合成，可以手填你使用的模型名。
+- **OpenAI Compatible**一次可接一台服务器，比如自建的 [Chatterbox](tutorials/chatterbox-tts-server.zh.md)、托管服务或代理。**地址**带不带 `/v1` 都可以。按服务器要求填写**API 密钥**和**模型**，不需要密钥时可以留空。**测试连接**会列出服务器公布的模型，并试读一小段文字，可能产生费用。**模型**留空等同于选择**全部模型**，此时测试连接只列出可用的朗读选项。如果服务器没有标明哪些模型支持语音合成，可以手填你使用的模型名。
 - **OpenAI 官方服务**的地址是 `https://api.openai.com`。如果升级时保留了这套设置，模型也会保留。如果这个模型不再可用，请自行选择支持语音合成的模型。更换服务器前，请先清空迁移过来的 OpenAI 密钥。
 - **更换服务器**后，原服务器的语音会变为不可用，即使新服务器有同名语音也一样。请为受影响的文档重新选择语音。继续使用原服务器时，默认语音、各文档的语音和收藏都会保留。在同一台服务器上只改模型或密钥也会保留这些选择。
 - **恢复备份**时，如果备份里有两套设置，就按升级时的顺序选择。所有电脑都升级后，相关设置和语音就能重新同步。本地服务器的设置仍留在各自的电脑上。

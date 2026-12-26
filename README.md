@@ -200,7 +200,8 @@ the selected OpenRouter Model and its price.
   a proxy. Enter its **Address** with or without `/v1`, the **API key**
   if required and the **Model** the server expects. **Test connection**
   lists the Models the server publishes and tries a short sample that
-  may be billed. In **All models** it lists the available speech choices
+  may be billed. Leaving **Model** blank selects **All models**. In this
+  mode it lists the available speech choices
   without generating a sample. If the server does not identify its
   speech Models, enter the specific Model you use.
 - **OpenAI's own service** uses `https://api.openai.com`. The upgrade

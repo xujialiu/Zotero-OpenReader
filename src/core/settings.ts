@@ -1,3 +1,4 @@
+import { effectiveCompatibleModel } from './providers/model-list';
 import { normalizeBaseURL } from './providers/base-url';
 import { DEFAULT_FISH_MODEL, PAID_FISH_MODEL } from './providers/fish';
 import type { ProviderId } from './providers/types';
@@ -555,7 +556,7 @@ export function audioSetup(s: Settings, provider: ProviderId): string {
     case 'fish':
       return s[provider].model;
     case 'compatible':
-      return JSON.stringify([normalizeBaseURL(s.compatible.baseURL), s.compatible.model]);
+      return JSON.stringify([normalizeBaseURL(s.compatible.baseURL), effectiveCompatibleModel(s.compatible.model)]);
     case 'azure':
       return s.azure.region;
     case 'fishspeech':

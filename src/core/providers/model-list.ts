@@ -1,6 +1,11 @@
 /** A settings value only. Provider requests always carry a concrete Model ID. */
 export const ALL_MODELS = 'All models';
 
+/** An empty Model field is the editable spelling of All models for Compatible. */
+export function effectiveCompatibleModel(value: string): string {
+  return value.trim() ? value : ALL_MODELS;
+}
+
 export interface ListedModel {
   id: string;
   name?: string;
