@@ -1135,6 +1135,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.generation++;
     this.resetRemainingTime();
     this.clearGap();
+    // Retry belongs to the failed sentence. Leave the halt in place until
+    // Play, and keep Retry if navigation was clamped to that sentence (#475).
+    if (this.error && position !== this.position) {
+      this.clearFailures();
+      this.settleNotice();
+    }
     this.position = position;
     this.awaitingHandoff = null;
     this.landed = true;

@@ -4,6 +4,7 @@ import { createDocumentVoices, writeDefaultVoice, readDefaultVoice } from '../..
 import type { PrefsBackend } from '../../../src/core/settings';
 import { createVoicePick } from '../../../src/read-aloud/engine/voice-pick';
 import { createEngine } from '../../../src/read-aloud/engine';
+import { createPlayerController } from '../../../src/read-aloud/player-controller';
 import { VirtualClock } from '../../core/engine/harness';
 import { fakeAudio, FakeAudioContext, loadZoteroReadAloud, NativeController, readerWindow, voicesResponse } from './zotero';
 
@@ -818,6 +819,56 @@ it('plays the paused Skip target once when Play precedes the debounce', async ()
   expect(t.sources().map(source => source.at)).toEqual([0, 0.1]);
   await t.clock.advance(600);
   expect(t.sources().map(source => source.at)).toEqual([0, 0.1]);
+  t.engine.dispose();
+});
+
+it.each(['next', 'deferred', 'return', 'clamped'])('clears the Player error only on leaving the failed Segment (%s, #475)', async action => {
+  let fail = true, release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const t = await setup({
+    attachFirst: true, texts: ['First.', 'Second.'],
+    fail: () => fail ? 'network' : null,
+    pdfPage: action === 'deferred' ? async page => {
+      if (page === 2) await wait;
+      return { getAnnotations: async () => [] };
+    } : undefined,
+  });
+  const player = createPlayerController({
+    labels: () => ({}), prefs: { get() {} }, followMode: () => 'M', message: () => 'failure',
+    navigate: (_: unknown, direction: string) => direction === 'nextSentence'
+      ? t.manager.skipAhead('sentence') : t.manager.skipBack('sentence'),
+    togglePaused: () => t.manager.togglePaused(),
+  } as any);
+  t.open();
+  await t.clock.advance(1);
+  expect(player.snapshot(t.reader)).toMatchObject({ playing: false, error: 'failure' });
+  fail = false;
+  await player.command(t.reader, 'navigate', action === 'clamped' ? 'previousSentence' : 'nextSentence');
+  if (action === 'deferred') {
+    expect(t.manager.error).toBe('network');
+    release();
+  }
+  await t.clock.advance(650);
+  expect(t.engine.session(t.reader)?.waitsForPlay).toBe(true);
+  expect(t.sources()).toHaveLength(0);
+  expect(t.source.getAudio).toHaveBeenCalledTimes(1);
+  if (action === 'clamped') {
+    expect(t.manager.error).toBe('network');
+    await player.command(t.reader, 'retry');
+  } else {
+    expect(player.snapshot(t.reader)).toMatchObject({ playing: false, error: null });
+    expect(t.notices.at(-1)).toBe('idle');
+    await player.command(t.reader, 'retry');
+    expect(t.manager.paused).toBe(true);
+    if (action === 'return') await player.command(t.reader, 'navigate', 'previousSentence');
+    await player.command(t.reader, 'play');
+  }
+  await t.clock.advance(1);
+  const target = action === 'return' || action === 'clamped' ? 0 : 1;
+  expect(t.source.getAudio.mock.calls[1][0]).toBe(t.segments[target]);
+  expect(t.manager.activeSegment).toBe(t.segments[target]);
+  expect(t.sources()).toHaveLength(1);
+  expect(player.snapshot(t.reader)).toMatchObject({ playing: true, error: null });
   t.engine.dispose();
 });
 
