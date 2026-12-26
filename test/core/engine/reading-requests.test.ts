@@ -213,6 +213,37 @@ it.each(['early', 'late', 'reversed', 'failed'])('uses the active rule at an unt
   expect(f.calls.filter(c => c === 'A:Last.')).toHaveLength(1);
 });
 
+it.each(['speed', 'reselect', 'failure', 'takeover'])('revisits edited speech after a pending Voice pick ends by %s (#479)', async action => {
+  const f = setup(['One IL here.', 'Next IL again.', 'Last.'], false, {}, false);
+  f.play(); await f.clock.advance(200);
+  const pick = f.pick()!;
+  await f.clock.advance(250);
+  const source = f.audio.current;
+  const failed = gate();
+  if (action === 'failure') f.delays.set('B:One NEW here.', failed.wait.then(() => { throw new Error('offline'); }));
+  await f.edit('IL', 'NEW');
+  expect(f.audio.current).toBe(source);
+  if (action === 'speed') {
+    f.s.setSpeed(1.1);
+    expect(f.audio.current?.offset).toBeCloseTo(0.45);
+  } else if (action === 'reselect') pick.cancel();
+  else if (action === 'failure') {
+    await f.clock.advance(100);
+    failed.release();
+    await f.clock.advance(1);
+    expect(f.s.handoff).toBeNull();
+  }
+  expect(f.audio.current?.clip.name).toBe('A:One IL here.');
+  await f.clock.advance(3800);
+  const reading = action === 'takeover' ? 'B' : 'A';
+  expect(f.audio.current?.clip.name).toBe(reading + ':Next NEW again.');
+  f.s.skipBack('sentence');
+  await f.clock.advance(601);
+  expect(f.audio.current).toMatchObject({ offset: 0, clip: { name: reading + ':One NEW here.' } });
+  expect(f.calls.filter(name => name === reading + ':One NEW here.')).toHaveLength(1);
+  expect(f.calls.filter(name => name === reading + ':Last.')).toHaveLength(1);
+});
+
 it('keeps the original audio when a pending edit is reversed (#317)', async () => {
   const f = setup(['One IL two.', 'Three IL.']);
   f.play(); await f.clock.advance(100);

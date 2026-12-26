@@ -305,6 +305,24 @@ describe('voice pick', () => {
     expect(t.manager.selectedVoiceID).toBe('a');
   });
 
+  it('keeps the current word on reselecting A but fetches the edit on a fresh visit (#479)', async () => {
+    const t = setup();
+    await t.clock.advance(100);
+    t.manager.selectVoice('b');
+    t.session.refreshText(new Set([0]), { pending: null, stage: 'none', prepared: [], last: null, wordDecision: null, audioReady: [] });
+    t.manager.selectVoice('a');
+    await t.clock.advance(180);
+    expect(t.session.activeTimestampIndex).toBe(1);
+    expect(t.playing()).toEqual(['a@0']);
+    const answer = t.fetch.answer;
+    t.fetch.answer = (seg, v) => seg.text === TEXT ? { audio: { name: 'a:revised', duration: 2 } } : answer(seg, v);
+    t.manager.skipAhead('sentence');
+    t.manager.skipBack('sentence');
+    await t.clock.advance(601);
+    expect(t.audio.current?.clip.name).toBe('a:revised');
+    expect(t.fetch.of('a').filter(text => text === TEXT)).toHaveLength(2);
+  });
+
   it('ignores voice shortcuts while the player is inactive', () => {
     const t = setup();
     t.manager.active = false;

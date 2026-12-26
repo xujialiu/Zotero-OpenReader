@@ -191,6 +191,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   handoff: Handoff<Clip> | null = null;
   /** Keep the original clips for a rule reversal, but never start stale speech (#478). */
   private readonly editedSpeech = new WeakMap<Handoff<Clip>, ReadonlySet<number>>();
+  /** Speech changed during a Voice pick. Keep it through pause and resume
+   * of this source, but retire it before a fresh visit (#479). */
+  private readonly editedCurrent = new WeakMap<ClipStore<Clip>, number>();
   private wordTimer: unknown = null;
   private lastWord: number | null = null;
   private lastWordElapsed: number | null = null;
@@ -408,6 +411,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   /** A new run where the manager says, over the store in place. */
   private reset(request: BindRequest): void {
+    this.retireEditedClip();
     this.showWaiting(null);
     this.clearTail();
     this.draftPending = false;
@@ -724,6 +728,15 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   // ---- The handoff ----------------------------------------------------------
 
+  private retireEditedClip(): void {
+    const store = this.store;
+    if (!store) return;
+    const index = this.editedCurrent.get(store);
+    if (index === undefined) return;
+    this.editedCurrent.delete(store);
+    store.forget([index]);
+  }
+
   /** Prepare `options.target` to take the reading over (handoff.ts); a switch already pending is called off. */
   prepareHandoff(options: HandoffOptions): Handoff<Clip> | null {
     if (this.ended || !this.voice || !this.segments) return null;
@@ -759,6 +772,8 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       }
       this.handoff.refreshSpeech(changedTarget);
     }
+    // The refresh compares the entire retained store, including a reversal.
+    if (!changed.has(this.position)) this.editedCurrent.delete(store);
     if (!changed.size) return changedTarget.size ? 'dropped' : 'none';
     // A Provider or Language draft has no Voice to prepare. Even a return
     // to the original Voice starts fresh on Play (#423).
@@ -770,6 +785,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     const ahead = [...changed].filter((index) => index !== position);
     const started = !this.landed && this.currentIndex === position && this.clip !== null;
     if (this.handoff?.pending || !changed.has(position) || !started) {
+      if (started && changed.has(position) && !this.handoff?.textEdit) this.editedCurrent.set(store, position);
       store.forget(started ? ahead : changed);
       if (!started && changed.has(position) && this.buffering && !this.waitsForPlay && !this.skipPending && !this.pageSkips) {
         this.speakInternal();
@@ -1079,6 +1095,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   /** `_handleSegmentEnd` (reader.js 39484-39511). */
   private segmentEnd(segment: EngineSegment, index: number): void {
     if (this.paused || !this.segments) return;
+    this.retireEditedClip();
     this.lastSkipGranularity = null;
     this.afterTail(() => {
       this.deps.emit('ActiveSegmentChanging', null);
@@ -1144,6 +1161,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   /** `_skipTo` (reader.js 39460-39469). */
   private skipTo(position: number, playNow = false): void {
     this.generation++;
+    this.retireEditedClip();
     this.resetRemainingTime();
     this.clearGap();
     // Retry belongs to the failed sentence. Leave the halt in place until
