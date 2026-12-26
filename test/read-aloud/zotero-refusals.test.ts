@@ -137,3 +137,36 @@ it('ends the Settings check and falls back to a known zero when account lookup s
     await Promise.all([check, refusal]);
   } finally { vi.useRealTimers(); }
 });
+
+describe('refusal lifetime (#442)', () => {
+  const quota = { code: 'quota-exceeded', tier: 'premium', minutes: 1 } as const;
+
+  it.each([0, 20])('ignores obsolete Credits (%s) across a new activation of the tier', async credits => {
+    const h = harness({ credits });
+    const old = h.refusals.refused(h.readers[0], quota);
+    h.refusals.invalidate('premium');
+    await old;
+    expect(h.refusals.last()).toBeNull();
+    expect(h.switchOff).not.toHaveBeenCalled();
+    expect(h.reminders).toHaveLength(0);
+    expect(h.closed).toHaveLength(0);
+  });
+
+  it('keeps a new check pending after the old check settles', async () => {
+    const h = harness();
+    let release!: (value: number) => void;
+    h.credits.mockResolvedValueOnce(20).mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const old = h.refusals.refused(h.readers[0], quota);
+    h.refusals.invalidate();
+    const current = h.refusals.refused(h.readers[1], quota);
+    await old;
+    await h.refusals.refused(h.readers[0], quota);
+    expect(h.credits).toHaveBeenCalledTimes(2);
+    expect(h.reminders).toHaveLength(0);
+    release(0);
+    await current;
+    expect(h.closed).toEqual(['this', 'other premium']);
+    expect(h.switchOff).toHaveBeenCalledOnce();
+    expect(h.reminders).toMatchObject([{ reader: 'other premium', action: 'used-up' }]);
+  });
+});

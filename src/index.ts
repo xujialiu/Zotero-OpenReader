@@ -99,7 +99,7 @@ import { languageNames, voiceLanguages } from './read-aloud/language-dropdown';
 import { decodeVoiceId, pluginVoiceTier, providerTierLabel, zoteroTierLabel, type CatalogSource } from './read-aloud/voice-catalog';
 import { createProviderTiers, type ProviderTiers } from './read-aloud/provider-tiers';
 import { createWindowWrapper } from './read-aloud/window-interface';
-import { ZOTERO_READ_ALOUD_URL, type ZoteroVoice } from './read-aloud/zotero-voices';
+import { ZOTERO_READ_ALOUD_URL, ZOTERO_TIERS, type ZoteroVoice } from './read-aloud/zotero-voices';
 import {
   createRemoteInterface,
   type NativeRemoteInterface,
@@ -501,7 +501,10 @@ function startNativeAudioSharing(): void {
   stopNativeAudioSharing();
   try {
     nativeAccountObserver = Zotero.Notifier.registerObserver({
-      notify: () => { if (pendingNativeAudio) pendingNativeAudio = new Map(); },
+      notify: () => {
+        zoteroRefusals.invalidate();
+        if (pendingNativeAudio) pendingNativeAudio = new Map();
+      },
     }, ['api-key'], 'zotero-tts-native-audio');
     if (nativeAccountObserver != null) pendingNativeAudio = new Map();
   } catch (e) {
@@ -2967,6 +2970,9 @@ function startLiveVoiceList(): void {
   requestVoiceListRefresh = changed;
   for (const key of Object.keys(flattenSettings(loadSettings(prefs))).filter(editsPlayerList)) {
     liveListObservers.push(Zotero.Prefs.registerObserver('zotero-tts.' + key, () => {
+      for (const tier of ZOTERO_TIERS) {
+        if (key === `zotero-${tier}.enabled`) zoteroRefusals.invalidate(tier);
+      }
       const settings = flattenSettings(loadSettings(prefs));
       if (key === 'readAloud.favoriteVoices' && settings['readAloud.favoritesOnly'] !== true) return;
       const section = key.slice(0, key.indexOf('.'));
@@ -3431,6 +3437,7 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
 }
 
 async function shutdown(reason?: number): Promise<void> {
+  zoteroRefusals.invalidate();
   stopNativeAudioSharing();
   const handBack = reason === ADDON_DISABLE || reason === ADDON_UNINSTALL;
   if (handBack) {

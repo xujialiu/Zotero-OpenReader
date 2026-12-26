@@ -70,20 +70,25 @@ export interface RefusalRecord {
 }
 
 export function createZoteroRefusals<R>(deps: ZoteroRefusalsDeps<R>) {
-  const busy = new Set<Tier>();
+  const busy = new Map<Tier, object>();
   let last: RefusalRecord | null = null;
 
   async function refused(reader: R, refusal: ZoteroRefusal): Promise<void> {
     const { code, tier, minutes } = refusal;
     if (!deps.isOn(tier) || busy.has(tier)) return;
-    busy.add(tier);
+    const token = {};
+    busy.set(tier, token);
     try {
-      const credits = code === 'quota-exceeded' ? await deps.credits(tier).catch((e: unknown) => (deps.log(e), null)) : null;
+      const credits = code === 'quota-exceeded' ? await deps.credits(tier).catch((e: unknown) => {
+        if (busy.get(tier) === token) deps.log(e);
+        return null;
+      }) : null;
+      // The switch can already be back on for a different activation (#442).
+      if (busy.get(tier) !== token || !deps.isOn(tier)) return;
       const action = refusalAction(code, credits, minutes);
       let closed = 0;
       let others = 0;
       if (action !== 'short') {
-        if (!deps.isOn(tier)) return;
         for (const each of deps.readers()) {
           try {
             if (!deps.usesTier(each, tier)) continue;
@@ -104,12 +109,17 @@ export function createZoteroRefusals<R>(deps: ZoteroRefusalsDeps<R>) {
       const text = sentences(said, others ? t('ztts-reminder-others', { count: others }) : null);
       deps.remind(reader, { action, tier, text, buy: action !== 'daily-limit', others });
     } finally {
-      busy.delete(tier);
+      if (busy.get(tier) === token) busy.delete(tier);
     }
   }
 
   return {
     refused,
+    /** Retire the affected tier on a switch change, or both on account change or shutdown. */
+    invalidate(tier?: Tier): void {
+      if (tier) busy.delete(tier);
+      else busy.clear();
+    },
     /** The last refusal acted on, for diagnostics. */
     last: (): RefusalRecord | null => last,
   };

@@ -1103,3 +1103,68 @@ it('uses a stable native audio target across reader closure and resets sharing o
   running = null;
   expect(unregisterObserver).toHaveBeenCalledWith('api-key');
 });
+
+it.each(['shutdown', 'off-on', 'account', 'other tier'])('retires pending Premium refusals at the correct boundary: %s (#442)', async change => {
+  type EngineModule = typeof import('../src/read-aloud/engine');
+  type EngineDeps = Parameters<EngineModule['createEngine']>[0];
+  let refused!: NonNullable<EngineDeps['refused']>;
+  vi.doMock('../src/read-aloud/engine', async importOriginal => {
+    const actual = await importOriginal<EngineModule>();
+    return { ...actual, createEngine(deps: EngineDeps) {
+      refused = deps.refused!;
+      return actual.createEngine(deps);
+    } };
+  });
+  const readers: unknown[] = [];
+  const prefix = 'extensions.zotero.zotero-tts.';
+  const switches = new Map<string, unknown>([[prefix + 'zotero-premium.enabled', true]]);
+  const observers = new Map<string, Array<() => void>>();
+  let accountChanged!: () => void;
+  let release!: (credits: { premiumCreditsRemaining: number }) => void;
+  const pending = new Promise<{ premiumCreditsRemaining: number }>(resolve => { release = resolve; });
+  const getReadAloudCreditsRemaining = vi.fn(() => pending);
+  const set = (key: string, value: unknown) => {
+    switches.set(key, value);
+    for (const notify of observers.get(key) ?? []) notify();
+  };
+  try {
+    const { diagnostics } = await start(readers, { zotero: {
+      Prefs: stub({
+        get: (key: string) => switches.get(key), set,
+        prefHasUserValue: (key: string) => switches.has(key),
+        registerObserver(name: string, callback: () => void) {
+          const key = 'extensions.zotero.' + name;
+          observers.set(key, [...observers.get(key) ?? [], callback]);
+          return Symbol();
+        },
+      }),
+      Notifier: stub({ registerObserver(observer: { notify(): void }, types: string[]) {
+        if (types.includes('api-key')) accountChanged = observer.notify;
+        return types[0];
+      } }),
+      Sync: stub({ Runner: stub({ getAPIClient: () => ({ getReadAloudCreditsRemaining }) }) }),
+    } });
+    refused({}, { tier: 'premium', code: 'quota-exceeded', minutes: 1 });
+    await new Promise(resolve => setImmediate(resolve));
+    expect(getReadAloudCreditsRemaining).toHaveBeenCalledOnce();
+    if (change === 'shutdown') {
+      await running.shutdown(4);
+      running = null;
+    } else if (change === 'account') accountChanged();
+    else {
+      const key = prefix + (change === 'other tier' ? 'zotero-standard.enabled' : 'zotero-premium.enabled');
+      set(key, false);
+      set(key, true);
+    }
+    const close = vi.fn();
+    readers.push({ _internalReader: { _readAloudManager: { active: true, selectedTier: 'premium' }, toggleReadAloudPopup: close } });
+    release({ premiumCreditsRemaining: 0 });
+    await new Promise(resolve => setImmediate(resolve));
+    const current = change === 'other tier';
+    expect(close).toHaveBeenCalledTimes(current ? 1 : 0);
+    expect(switches.get(prefix + 'zotero-premium.enabled')).toBe(!current);
+    expect(JSON.parse(diagnostics.zoteroRefusals()).last?.action).toBe(current ? 'used-up' : undefined);
+  } finally {
+    vi.doUnmock('../src/read-aloud/engine');
+  }
+});
