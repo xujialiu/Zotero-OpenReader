@@ -9,7 +9,12 @@
 | commands.js | Enable via prefs and fire menuitem commands | Exact free ID then empty with All models text, changed Fish ID, both keys disabled | root |
 | layout.js | Item 3, after opening fresh Settings, measure Fish, OpenRouter and MiMo key/menu pairs then Voices | All [left,right,width,height] equal [333,593,260,26] including long loading text and retry, [333,567,234,26] at 390px row width | root |
 | paint.js | Item 3, in-memory 2× scans of OpenRouter and MiMo keys and menus plus Voices | [335,591,256,23] followed by top and bottom insets near 1.5px, scroll restored | root |
+| fish-baseline.js | Item 4 before upgrade, extend private snapshot | Seven OpenRouter user flags false, no key, transport idle | root |
+| fish-public.js | Navigate Settings and find Sarah in Fish Official | Public ID and live total, no credentials | root |
+| fish-rows.js | Keyless Model commands, Manual click, link input and change | Two rows after Model, Official checked, Own disabled, link and Manual retained through All and HeyGen | root |
+| fish-browser.js | Enabled dummy fixture, repeat edit and inspect tier and language buttons | Single Model has Sarah and Default voice, All prefixes both with Model | root |
 | cleanup.js | Close Settings and compare values and user flags | Restored flags and values except new default below, idle transport, original bounds and tab | root |
+| fish-audit.js | Item 4 after cleanup, check seven OpenRouter defaults | Each [hasUserValue,matchesDefault] is [false,true] | root |
 | audit.js | Compare new default and count fixture errors | Empty OpenRouter filter without user override | root |
 
 Before starting
@@ -20,9 +25,14 @@ Before starting
 
 - Item 3 starts on beta2 with Settings optionally open. Run startup, baseline and close-pane, install beta3, list, run startup and isolation, open preferences, then run layout, paint and cleanup. Read errors and reset. Use an empty profile, 800×600 Settings at 2× on macOS. Keep Settings rendered. Loading and retry are DOM simulations restored in finally.
 
+- Item 4 only uses startup, baseline and fish-baseline on empty beta3. Install beta4, list, run startup and isolation. Open Settings, run fish-public and fish-rows, then use start/wait for fish-browser. Both editing scripts restore in finally. Run cleanup and fish-audit, read errors and reset. Never click a speaker or play control.
+- In fish-rows each state contains Model, two row visibility flags, Official checked, Own disabled, Manual checked, field disabled, field matches link, pref matches link and Manual pref.
+
 Limits and runs
 
-- 2026-12-26 #412, 8bd8c22, beta2 to 1.17.10-beta3 on Zotero 10.0.11. Item 3 PASS. [Verification table](https://github.com/xujialiu/Zotero-OpenReader/issues/412#issuecomment-8087166363). Last run of startup, baseline, close-pane, isolation, layout, paint and cleanup. All nine preference snapshots matched.
+- 2026-12-26, 743182a, beta3 to 1.17.10-beta4, Zotero 10.0.11. Item 4 PASS, table returned privately. Last run of startup, baseline, isolation, all five fish-* scripts and cleanup. Official total 691. OpenRouter had 692 entries for S3 Pro Free and 7873 for All models. The four new defaults (voices and three source switches) differ from absent beta3 values. All user flags restored and beta4 defaults confirmed.
+
+- 2026-12-26 #412, 8bd8c22, beta2 to 1.17.10-beta3 on Zotero 10.0.11. Item 3 PASS. [Verification table](https://github.com/xujialiu/Zotero-OpenReader/issues/412#issuecomment-8087166363). Last run of close-pane, layout and paint. All nine preference snapshots matched.
 - The initial OpenRouter scan used the first vertical pixel as background and reported 36.5px. Sampling the side gutter and checking the contiguous center span independently verified 23px.
 
 - 2026-12-26 #412, be718fd, 1.17.10-beta to beta2, Zotero 10.0.11. Last run of menus, missing, commands and audit. Items 1 and 2 PASS in the same verification table.
