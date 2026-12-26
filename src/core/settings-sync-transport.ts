@@ -11,6 +11,7 @@ import {
   parseSharedSettings,
   sectionOf,
   seedStamps,
+  SERVER_PAIRS,
   serializeSharedSettings,
   SHARED_SETTINGS_FILENAME,
   SharedSettingsError,
@@ -253,8 +254,9 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         // an adopted item keeps the other computer's stamp, which may be
         // ahead of this clock, and a change made here must still outrank it
         // (the rule of document-voices.ts and SYNC-FORMAT.md 6.6)
-        const previous = section === 'compatible' ? compatibleStamp(state.stamps) : state.stamps[key] ?? 0;
-        state.stamps[key] = Math.max(now, previous + 1);
+        const keys = SERVER_PAIRS.find(([url, headers]) => key === url || key === headers) ?? [key];
+        const previous = section === 'compatible' ? compatibleStamp(state.stamps) : Math.max(...keys.map(k => state.stamps[k] ?? 0));
+        for (const k of keys) state.stamps[k] = Math.max(now, previous + 1);
         // The user switched a provider the sync held off back on (#192):
         // the hold was the sync's, and the Enable that passed its own check ends it
         if (key === `${section}.enabled` && isSwitchId(section, providerIds) && state.held[section] && deps.values()[key] === true) {
@@ -267,6 +269,27 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     if (!deps.enabled()) return;
     pendingChange = true;
     arm(Math.max(SETTINGS_SYNC_DEBOUNCE_MS, lastFailureAt + SETTINGS_SYNC_RETRY_MS - now), 'change');
+  }
+
+  // Observers run inside each write. Neither the forward path nor rollback may
+  // expose one server's headers with the other's address, even transiently.
+  function writeServer(address: SharedItem, headers: SharedItem, before: FlatSettings): void {
+    const url = address.key, extra = headers.key;
+    if (before[url] === address.value) {
+      deps.write(extra, headers.value);
+      return;
+    }
+    if (before[extra]) deps.write(extra, '');
+    let moved = false;
+    try {
+      deps.write(url, address.value);
+      moved = true;
+      if (headers.value) deps.write(extra, headers.value);
+    } catch (error) {
+      if (moved) deps.write(url, before[url]);
+      if (before[extra]) deps.write(extra, before[extra]);
+      throw error;
+    }
   }
 
   async function safeCheck(id: SwitchId): Promise<{ ok: boolean; message: string }> {
@@ -380,10 +403,28 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
           const values = Object.fromEntries(accountItems.map(i => [i.key, i.value]));
           silently(() => writeCompatible(compatibleSetup(values), compatibleSetup(deps.values()), (key, value) => deps.write(key, value)));
         }
+        const written = new Set(compatibleKeys);
+        const failed = new Set<string>();
+        for (const [url, headers] of SERVER_PAIRS) {
+          const section = sectionOf(url);
+          const items = groups.get(section);
+          const address = items?.find(item => item.key === url);
+          const extra = items?.find(item => item.key === headers);
+          if (!address || !extra || blocked.has(url)) continue;
+          try {
+            silently(() => writeServer(address, extra, values));
+            written.add(url);
+            written.add(headers);
+          } catch (error) {
+            failed.add(section);
+            reportGated(error);
+          }
+        }
         for (const item of plan.adopt) {
           if (blocked.has(item.key)) { deferred++; continue; }
+          if (failed.has(sectionOf(item.key))) continue;
           try {
-            if (!compatibleKeys.includes(item.key)) silently(() => deps.write(item.key, item.value));
+            if (!written.has(item.key)) silently(() => deps.write(item.key, item.value));
           } catch (e) {
             // A value the pref refuses: left out, unstamped, said once
             reportGated(e);

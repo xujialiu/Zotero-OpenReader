@@ -355,6 +355,43 @@ export function compatibleStamp(stamps: Record<string, number>): number {
   return Math.max(0, ...compatibleKeys.map(key => stamps[key] ?? 0));
 }
 
+/** Keep the existing wire keys, but publish the two fields with one writer and time (#430). */
+export const SERVER_PAIRS = [
+  ['local.baseURL', 'local.headers'],
+  ['fishspeech.baseURL', 'fishspeech.headers'],
+] as const;
+
+function mergeServerPair(
+  [url, headers]: typeof SERVER_PAIRS[number], local: MergeInput, next: Map<string, SharedItem>,
+  plan: Pick<MergePlan, 'adopt' | 'restamp' | 'pushed' | 'skipped'>,
+): void {
+  const address = next.get(url), extra = next.get(headers);
+  const ts = Math.max(local.stamps[url] ?? 0, local.stamps[headers] ?? 0);
+  const remoteTime = Math.max(address?.ts ?? 0, extra?.ts ?? 0);
+  if (ts > remoteTime) {
+    for (const key of [url, headers]) {
+      next.set(key, { key, value: local.values[key], ts, by: local.machine });
+      plan.pushed.push(key);
+    }
+    return;
+  }
+  if (ts === remoteTime) return;
+  // An old file may have an orphaned header or combine two machines' settings.
+  // Leave an ambiguous pair alone. An address alone has no gateway headers.
+  const paired = address?.by && address.by === extra?.by && address.ts === extra.ts;
+  if (!address || typeof address.value !== 'string' || (extra && (typeof extra.value !== 'string' || (extra.value && !paired)))) {
+    if (address) plan.skipped.push(url);
+    if (extra) plan.skipped.push(headers);
+    return;
+  }
+  const value = extra?.value ?? '';
+  if (address.value === local.values[url] && value === local.values[headers]) {
+    plan.restamp[url] = plan.restamp[headers] = remoteTime;
+  } else {
+    plan.adopt.push({ ...address, ts: remoteTime }, { key: headers, value, ts: remoteTime, by: address.by });
+  }
+}
+
 /** A single shared item prevents the per-field merge from joining different servers' credentials. */
 export function accountValues(item: SharedItem): FlatSettings | null {
   if (typeof item.value !== 'string') return null;
@@ -459,13 +496,18 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
     const theirs = remoteByKey.get(wire);
     const mine = local.values[key];
     const myTs = local.stamps[key] ?? (wire !== key && mentionsServer(mine) ? 1 : 0);
-    if (heldHere.has(section)) {
+    if (heldHere.has(section) || heldThere.has(section)) {
       if (theirs) skipped.push(key);
+      continue;
+    }
+    const pair = SERVER_PAIRS.find(([url, headers]) => key === url || key === headers);
+    if (pair) {
+      if (key === pair[0]) mergeServerPair(pair, local, next, { adopt, restamp, pushed, skipped });
       continue;
     }
     if (theirs) {
       const value = coerceSetting(theirs.value, KNOWN_DEFAULTS[key]);
-      if (value === undefined || heldThere.has(section)) {
+      if (value === undefined) {
         skipped.push(key);
       } else if (theirs.ts > myTs) {
         if (value !== mine) adopt.push({ ...theirs, key, value });

@@ -320,7 +320,8 @@ describe('mergeSharedSettings', () => {
   it('syncs a Fish Speech server at a public address like a hosted provider', () => {
     const publicMine = values({ 'fishspeech.baseURL': 'https://fish.example.org', 'fishspeech.enabled': true });
     const plan = mergeSharedSettings({ values: publicMine, stamps: { 'fishspeech.baseURL': 900, 'fishspeech.enabled': 900 }, machine }, []);
-    expect(plan.pushed.sort()).toEqual(['fishspeech.baseURL', 'fishspeech.enabled']);
+    expect(plan.pushed.sort()).toEqual(['fishspeech.baseURL', 'fishspeech.enabled', 'fishspeech.headers']);
+    expect(plan.items).toContainEqual({ key: 'fishspeech.headers', value: '', ts: 900, by: machine });
   });
 
   it('never applies a section the file itself puts at a local address, and publishes the new setup separately', () => {
@@ -368,6 +369,51 @@ describe('mergeSharedSettings', () => {
     const plan = mergeSharedSettings({ values: values(), stamps: {}, machine }, parsed);
     expect(plan.adopt).toEqual([remote[2]]);
     expect(plan.items).toEqual(expect.arrayContaining(remote));
+  });
+});
+
+describe.each(['local', 'fishspeech'])('%s server and Extra headers (#430)', section => {
+  const url = section + '.baseURL', headers = section + '.headers';
+  const first = 'https://first.example', second = 'https://second.example';
+  const marker = 'X-Test: first';
+
+  it('keeps the winning address and headers together in both directions, including an empty set', () => {
+    const a = { values: values({ [url]: first, [headers]: marker }), stamps: { [url]: 100, [headers]: 110 }, machine: 'a' };
+    const b = { values: values({ [url]: second }), stamps: { [url]: 200 }, machine: 'b' };
+    const original = mergeSharedSettings(a, []).items;
+    const next = mergeSharedSettings(b, original);
+    expect(next.adopt).toEqual([]);
+    expect(next.items).toEqual([
+      { key: url, value: second, ts: 200, by: 'b' },
+      { key: headers, value: '', ts: 200, by: 'b' },
+    ]);
+    expect(mergeSharedSettings(a, next.items).adopt).toEqual(next.items);
+    const rotated = { ...a, stamps: { [url]: 100, [headers]: 300 } };
+    const back = mergeSharedSettings(rotated, next.items);
+    expect(back.adopt).toEqual([]);
+    expect(back.items).toEqual([
+      { key: url, value: first, ts: 300, by: 'a' },
+      { key: headers, value: marker, ts: 300, by: 'a' },
+    ]);
+  });
+
+  it('leaves a legacy LAN section intact even when newer local keys are absent from the file', () => {
+    const enabled = section + '.enabled';
+    const remote = [item({ key: url, value: 'http://box.lan', ts: 100 }), item({ key: headers, value: marker, ts: 101 })];
+    const mine = { values: values({ [url]: second, [enabled]: true, 'readAloud.volume': 75 }),
+      stamps: { [url]: 200, [enabled]: 210, 'readAloud.volume': 220 }, machine: 'here' };
+    const plan = mergeSharedSettings(mine, remote);
+    expect(plan.pushed).toEqual(['readAloud.volume']);
+    expect(plan.items).toEqual(expect.arrayContaining(remote));
+    expect(mergeSharedSettings(mine, plan.items)).toMatchObject({ changed: false, adopt: [] });
+  });
+
+  it('never imports a header without its matching address from an older shared file', () => {
+    const mine = { values: values({ [url]: second }), stamps: { [url]: 100 }, machine: 'here' };
+    const old = item({ key: headers, value: marker, ts: 200, by: 'a' });
+    for (const remote of [[old], [old, item({ key: url, value: second, ts: 300, by: 'b' })]]) {
+      expect(mergeSharedSettings(mine, remote).adopt).not.toContainEqual(expect.objectContaining({ value: marker }));
+    }
   });
 });
 

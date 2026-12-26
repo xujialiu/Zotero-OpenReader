@@ -21,6 +21,7 @@ import {
   type SettingsSyncDeps,
 } from '../../src/core/settings-sync-transport';
 import { createWebDAVClient, WebDAVError } from '../../src/core/webdav';
+import { runConnectionCheck } from '../../src/ui/prefs-pane';
 
 const defaults = flattenSettings(DEFAULTS);
 const item = (over: Partial<SharedItem> & Pick<SharedItem, 'key' | 'value'>): SharedItem => ({ ts: 500, by: 'laptop', ...over });
@@ -641,6 +642,87 @@ describe('a Fish Speech server at a local address under the settings sync', () =
     await h.transport.flush('test');
     expect(h.transport.stats().held).toEqual({ azure: 'Connection failed: 401' });
     expect(h.store['fishspeech.enabled']).toBe(false);
+  });
+});
+
+describe.each(['local', 'fishspeech'] as const)('%s server changes (#430)', section => {
+  const url = section + '.baseURL', headers = section + '.headers', enabled = section + '.enabled';
+  const first = 'https://first.example', second = 'https://second.example';
+  const marker = 'X-Test: first';
+
+  function recordChecks(h: ReturnType<typeof harness>) {
+    const requests: { origin: string; marker: string | null }[] = [];
+    h.deps.checkProvider = id => runConnectionCheck({
+      get: key => h.store[key.slice(PREF_PREFIX.length)], set: () => {},
+    }, id, {
+      fetch: async (target, init) => {
+        requests.push({ origin: new URL(String(target)).origin, marker: new Headers(init?.headers).get('X-Test') });
+        return Response.json({ voices: [], reference_ids: [] });
+      },
+      getWebSocket: () => WebSocket, newRequestId: () => '',
+    });
+    return requests;
+  }
+
+  it('checks only complete pairs across two computers, including a same-address rotation', async () => {
+    const a = harness({ values: { [url]: first, [headers]: marker, [enabled]: true } });
+    await a.transport.flush('startup');
+    const b = harness({ values: { [url]: second, [enabled]: true }, remote: file(...a.remoteItems()),
+      over: { machine: () => 'b', now: () => a.now() + 100 } });
+    const requestsA = recordChecks(a), requestsB = recordChecks(b);
+    await b.transport.flush('startup');
+    a.setRemote(file(...b.remoteItems()));
+    await a.transport.flush('reader-open');
+    expect(requestsB).toEqual([]);
+    const calls = section === 'local' ? 1 : 2;
+    expect(requestsA).toEqual(Array(calls).fill({ origin: second, marker: null }));
+    expect(a.state().stamps).toMatchObject({ [url]: b.deps.now(), [headers]: b.deps.now() });
+
+    a.userSets(headers, 'X-Test: rotated');
+    await a.transport.flush('edit');
+    b.setRemote(file(...a.remoteItems()));
+    await b.transport.flush('reader-open');
+    await b.transport.flush('again');
+    expect(requestsB).toEqual(Array(calls).fill({ origin: second, marker: 'rotated' }));
+    expect(b.state().stamps).toMatchObject({ [url]: b.deps.now() + 1, [headers]: b.deps.now() + 1 });
+    expect(b.transport.stats()).toMatchObject({ uploaded: false, adopted: 0 });
+  });
+
+  it('never checks a public server with headers left in a legacy LAN section', async () => {
+    const h = harness({ values: { [url]: second, [enabled]: true }, remote: file(
+      item({ key: url, value: 'http://localhost:8080' }), item({ key: headers, value: marker }),
+    ) });
+    const requests = recordChecks(h);
+    await h.transport.flush('startup');
+    await h.transport.flush('again');
+    expect(requests).toEqual([]);
+    expect(h.uploads).toEqual([]);
+    expect(h.store[headers]).toBe('');
+  });
+
+  it.each(['baseURL', 'headers'])('leaves no partial configuration when %s is refused', async field => {
+    const remote = file(item({ key: url, value: second }), item({ key: headers, value: 'X-Test: second' }));
+    const h = harness({ values: { [url]: first, [headers]: marker, [enabled]: true },
+      state: { seeded: true, held: {}, stamps: { [url]: 100, [headers]: 100 } }, remote });
+    const write = h.deps.write;
+    const snapshots: SettingValue[][] = [];
+    h.deps.write = (key, value) => {
+      if (key === headers && value === 'X-Test: second' && h.refused.has('new headers')) throw Error('refused new headers');
+      write(key, value);
+      snapshots.push([h.store[url], h.store[headers]]);
+    };
+    h.refused.add(field === 'headers' ? 'new headers' : url);
+    await h.transport.flush('startup');
+    expect(h.store).toMatchObject({ [url]: first, [headers]: marker });
+    expect(h.state().stamps).toEqual({ [url]: 100, [headers]: 100 });
+    expect(h.checks).toEqual([]);
+    expect(h.errors).toHaveLength(1);
+    h.refused.clear();
+    await h.transport.flush('retry');
+    expect(h.store).toMatchObject({ [url]: second, [headers]: 'X-Test: second' });
+    expect(h.checks).toEqual([section]);
+    expect(snapshots).not.toContainEqual([second, marker]);
+    expect(snapshots).not.toContainEqual([first, 'X-Test: second']);
   });
 });
 
