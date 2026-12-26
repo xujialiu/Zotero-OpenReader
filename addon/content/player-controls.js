@@ -294,16 +294,26 @@ function openStatus(button) {
   if (!createPopover(button, 'OpenReader')) return;
   const message = document.createElement('div'); message.className = 'error-message';
   popover.append(message);
-  const retry = document.createElement('button');
-  retry.className = 'retry';
-  retry.onclick = () => { closePopover(); send('retry'); };
+  let retry = null;
   refreshPopover = () => {
     if (button.hidden) { closePopover(); return; }
     message.textContent = state.error || state.warning || text(state.loading ? 'loading' : 'no-voices');
-    retry.textContent = text('retry');
-    if (state.error || (!state.loading && !state.voices.length && !state.locales.length)) {
-      if (!popover.contains(retry)) popover.append(retry);
-    } else retry.remove();
+    const operation = state.retry === undefined ? 'catalog' : state.retry;
+    const show = operation && (state.error || (!state.loading && !state.voices.length && !state.locales.length));
+    // Keep focus across ordinary updates, but never rebind a focused
+    // listing button to an operation that can start speech (#504).
+    if (retry && (!show || retry.dataset.operation !== operation)) {
+      retry.remove();
+      retry = null;
+    }
+    if (show && !retry) {
+      retry = document.createElement('button');
+      retry.className = 'retry';
+      retry.dataset.operation = operation;
+      retry.onclick = () => { closePopover(); send('retry', operation); };
+      popover.append(retry);
+    }
+    if (retry) retry.textContent = text('retry');
   };
   refreshPopover();
   place();

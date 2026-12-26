@@ -25,6 +25,8 @@ export interface PlayerSnapshot {
   openRouterModel?: string;
   providers: PlayerOption[]; locales: PlayerOption[]; voices: PlayerOption[]; favorites: string[];
   error: string | null;
+  /** The operation a Retry in this snapshot would repeat (#504). */
+  retry?: 'playback' | 'start' | 'catalog';
   /** Catalog readiness is not audio buffering. */
   waitingForVoice?: string | null;
   hasSavedVoice?: boolean;
@@ -192,6 +194,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       voices: provider ? voicesOf(draft ? entryVoices(m.allVoices, draft.tier, draft.locale) : m.voicesForLanguage) : [],
       favorites: parseFavoriteVoices(pref('favoriteVoices')),
       error: errorOf(m, labels) ?? deps.catalogProblem?.(reader) ?? null,
+      retry: m?.active && m.error ? 'playback' : !m?.active && deps.hasFailedStart?.(reader) ? 'start' : 'catalog',
       waitingForVoice: deps.waitingForVoice?.(reader),
       hasSavedVoice: deps.hasSavedVoice?.(reader),
       catalogLoading: deps.catalogLoading?.(reader),
@@ -286,8 +289,11 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         return;
       }
       case 'retry':
-        if (m.active && m.error && typeof m.retry === 'function') await m.retry();
-        else if (!m.active && deps.hasFailedStart?.(reader)) deps.start(reader);
+        // A click can race the next snapshot. Never turn an old listing
+        // Retry into permission to start speech (or the reverse).
+        if (value !== undefined && value !== state.retry) return;
+        if (state.retry === 'playback') await m.retry?.();
+        else if (state.retry === 'start') deps.start(reader);
         else await deps.retryCatalog?.(reader);
         return;
       default: throw new Error(deps.message('ztts-player-invalid-value'));

@@ -385,7 +385,10 @@ export function createPluginPlayer(deps: {
       entry.nativeOpened = state.opened;
       if (entry.open !== state.opened) { if (state.opened) entry.expanded = state.expandOnOpen; entry.open = state.opened; entry.openedAt = state.opened ? Date.now() : 0; paint(doc); }
     }
-    const json = JSON.stringify({ ...state, expanded: entry.expanded, error: entry.actionError ?? state.error,
+    // An edit refusal already has a notice. It must not relabel a Retry
+    // for an independent failure or acquire a Retry of its own (#504).
+    const json = JSON.stringify({ ...state, expanded: entry.expanded, error: state.error ?? entry.actionError,
+      retry: !state.error && entry.actionError ? null : state.retry,
       loading: entry.open && !state.voices.length && (state.catalogLoading ?? Date.now() - entry.openedAt < 15000),
       strings: deps.strings() });
     if (json !== entry.lastSnapshot && entry.frame.contentWindow && deps.update(entry.frame.contentWindow, json)) entry.lastSnapshot = json;

@@ -337,6 +337,28 @@ describe('the Player, the only player (#134)', () => {
     player.dispose({ handBack: true });
   });
 
+  it.each([false, true])('keeps a blocked heart separate from playback failure=%s (#504)', async failed => {
+    const { reader, doc } = fakeReader();
+    const { deps } = setup();
+    let send!: (action: string, value?: unknown) => void;
+    let shown: { error: string | null; retry: string | null } | undefined;
+    const player = createPluginPlayer({
+      ...deps,
+      snapshot: () => ({ ...snapshot(true), error: failed ? 'Playback failed' : null, retry: failed ? 'playback' : 'catalog' }),
+      exportCommand: (_, command) => { send = command; },
+      command: async (_, action) => { if (action === 'favorite') throw new Error('Voice in use'); },
+      update: (_, json) => { shown = JSON.parse(json); return true; },
+    });
+    player.attach(reader);
+    toggleOf(doc).click();
+    await vi.advanceTimersByTimeAsync(60);
+    send('favorite', 'azure::ava');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(deps.notice).toHaveBeenCalledWith(reader, 'Voice in use');
+    expect(shown).toMatchObject(failed ? { error: 'Playback failed', retry: 'playback' } : { error: 'Voice in use', retry: null });
+    player.dispose();
+  });
+
   it('starts closed over a reading its predecessor left open, and its button carries the reading on', async () => {
     const { deps, state } = setup();
     state.opened = true;

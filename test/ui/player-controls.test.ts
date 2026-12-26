@@ -326,6 +326,29 @@ it('keeps keyboard focus on the same choice or favorite across Player updates', 
   expect(player.focus.active).toBe(player.body.querySelectorAll('.favorite-heart')[0]);
 });
 
+it('offers Retry only for the operation named by the visible status (#504)', () => {
+  const p = loadPlayer('top');
+  const send = vi.fn();
+  p.sandbox.zttsCommand = send;
+  const voice = { value: 'azure::ava', label: 'Ava' };
+  const state = { provider: 'azure', providers: [], voices: [voice], locales: [], favorites: [voice.value], active: true };
+  p.update(state);
+  p.openVoiceList();
+  (p.body.querySelector('.favorite-heart')!.onclick as () => void)();
+  expect(send).toHaveBeenCalledWith('favorite', voice.value);
+  p.update({ ...state, error: 'Voice in use', retry: null });
+  (p.status.onclick as () => void)();
+  expect(p.body.querySelector('.error-message')?.textContent).toBe('Voice in use');
+  expect(p.body.querySelector('.retry')).toBeNull();
+  for (const retry of ['catalog', 'start', 'playback']) {
+    p.update({ ...state, error: 'Failed ' + retry, retry });
+    if (!p.isOpen()) (p.status.onclick as () => void)();
+    expect(p.body.querySelector('.error-message')?.textContent).toBe('Failed ' + retry);
+    (p.body.querySelector('.retry')!.onclick as () => void)();
+    expect(send).toHaveBeenLastCalledWith('retry', retry);
+  }
+});
+
 it('updates the open status on failure and closes it on recovery (#364)', () => {
   const p = loadPlayer('top');
   const state = { providers: [], voices: [], locales: [], favorites: [] };
@@ -407,4 +430,18 @@ it('lists speakers directly for one OpenRouter Model and keeps the pricing actio
   expect(option.textContent).toBe('Narrator');
   (option.onclick as () => void)();
   expect(send).toHaveBeenCalledWith('voice', voice.value);
+});
+
+it('does not retarget a focused Retry when the visible failure changes (#504)', () => {
+  const p = loadPlayer('top');
+  const state = { providers: [], locales: [], voices: [], favorites: [] };
+  p.update({ ...state, error: 'Listing failed', retry: 'catalog' });
+  (p.status.onclick as () => void)();
+  const previous = p.body.querySelector('.retry')!;
+  previous.focus();
+  p.update({ ...state, error: 'Listing failed', retry: 'catalog', volume: 60 });
+  expect(p.body.querySelector('.retry')).toBe(previous);
+  p.update({ ...state, error: 'Playback failed', retry: 'playback' });
+  expect(p.body.contains(previous)).toBe(false);
+  expect(p.body.querySelector('.retry')).not.toBeNull();
 });

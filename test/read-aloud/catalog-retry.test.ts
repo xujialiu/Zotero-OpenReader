@@ -1,7 +1,9 @@
 import { expect, it, onTestFinished } from 'vitest';
 import { writeDefaultVoice } from '../../src/core/document-voices';
 import type { ProviderId, TTSProvider } from '../../src/core/providers/types';
-import { DEFAULTS, PREF_PREFIX } from '../../src/core/settings';
+import { DEFAULTS, loadSettings, PREF_PREFIX } from '../../src/core/settings';
+import { createReadingImpact } from '../../src/read-aloud/settings-impact';
+import { flattenSettings } from '../../src/core/settings-backup';
 import { collectCatalog } from '../../src/read-aloud/catalog';
 import { createEngine } from '../../src/read-aloud/engine';
 import { createVoicePick } from '../../src/read-aloud/engine/voice-pick';
@@ -18,7 +20,7 @@ const azure = 'azure::ava';
 const router = 'openrouter::fish-audio/s3-pro#';
 
 /** Only favorites, with a failed Azure listing and a ready OpenRouter Model. */
-function fixture(saved: string, { failFirstSpeech = false } = {}) {
+function fixture(saved: string, { failFirstSpeech = false, failListing = true } = {}) {
   const clock = new VirtualClock();
   const favorites = [azure, router];
   const values = new Map<string, unknown>([
@@ -33,7 +35,7 @@ function fixture(saved: string, { failFirstSpeech = false } = {}) {
     id, capabilities: { wordTimestamps: false },
     async listVoices() {
       if (id === 'openrouter') return [{ id: 'fish-audio/s3-pro#', label: 'S3 Pro · Default', locale: 'mul' }];
-      if (++listings === 1) throw new Error('Azure offline');
+      if (++listings === 1 && failListing) throw new Error('Azure offline');
       return [{ id: 'ava', label: 'Ava', locale: 'en-US' }];
     },
     async synthesize(_, { voice }) {
@@ -106,7 +108,11 @@ function fixture(saved: string, { failFirstSpeech = false } = {}) {
     prefs, getBindings: () => DEFAULTS.shortcuts, getManager: () => manager, canReadAloud: () => true,
     needsVoice: pick.needsVoice, prepareStart: start.prepare, startReadAloud: () => internal.startReadAloudAtPosition(),
   });
+  const guard = createReadingImpact({
+    readers, values: () => flattenSettings(loadSettings(prefs)), pending: () => [], listings: lists.catalog, title: () => 'Paper',
+  });
   const player = createPlayerController({
+    affectedTabs: guard.affectedTabs,
     prefs, labels: () => ({}), clone: (_, value) => value, message: key => key,
     start: shortcuts.smartPlay, togglePaused: () => manager.togglePaused(), close() {},
     choose: pick.choose, draft: pick.draft, needsVoice: pick.needsVoice,
@@ -140,7 +146,7 @@ it.each(['voice', 'draft'])('retries a failed favorite without starting Reading 
   expect(f.listings()).toBe(1);
   expect(f.speech).toEqual([]);
 
-  await f.command('retry');
+  await f.command('retry', f.snapshot().retry);
 
   expect(f.speech).toEqual([]);
   expect(f.listings()).toBe(2);
@@ -159,7 +165,7 @@ it.each(['idle', 'paused'])('keeps the selected voice %s when retrying another f
   expect(f.snapshot()).toMatchObject({ ...selected, error: 'Cannot reach Azure' });
   const before = f.speech.length;
 
-  await f.command('retry');
+  await f.command('retry', f.snapshot().retry);
 
   expect(f.speech).toHaveLength(before);
   expect(f.listings()).toBe(2);
@@ -172,7 +178,11 @@ it('still retries a failed Play with the same Document voice (#415)', async () =
   expect(f.snapshot()).toMatchObject({ active: false, error: 'Cannot reach Azure' });
   expect(f.speech).toEqual([]);
 
-  await f.command('retry');
+  await f.command('retry', 'catalog');
+  expect(f.speech).toEqual([]);
+  expect(f.listings()).toBe(1);
+  expect(f.snapshot().retry).toBe('start');
+  await f.command('retry', f.snapshot().retry);
 
   expect(f.listings()).toBe(2);
   expect(f.speech[0]).toBe(azure);
@@ -185,9 +195,27 @@ it('retries failed speech before an unrelated catalog error (#415, #315)', async
   expect(f.snapshot()).toMatchObject({ active: true, playing: false, error: 'ztts-player-playback-error' });
   const before = f.speech.length;
 
-  await f.command('retry');
+  await f.command('retry', f.snapshot().retry);
 
   expect(f.speech[before]).toBe(router);
   expect(f.listings()).toBe(1);
   expect(f.snapshot()).toMatchObject({ playing: true, voice: router, error: 'Cannot reach Azure' });
+});
+
+it('rejects a stale listing Retry when speech has failed beneath a blocked favorite edit (#504)', async () => {
+  const f = fixture(azure, { failFirstSpeech: true, failListing: false });
+  await f.command('play');
+  expect(f.speech).toEqual([azure]);
+  await expect(f.command('favorite', azure)).rejects.toThrow('ztts-player-favorite-guard');
+  await f.command('retry', 'catalog');
+  expect(f.speech).toEqual([azure]);
+  expect(f.listings()).toBe(1);
+  expect(f.snapshot()).toMatchObject({
+    active: true, playing: false, voice: azure, locale: 'en-US', favorites: [azure, router],
+    error: 'ztts-player-playback-error', retry: 'playback',
+  });
+  await f.command('retry', 'playback');
+  expect(f.speech).toEqual([azure, azure, azure, azure]);
+  expect(f.listings()).toBe(1);
+  expect(f.snapshot()).toMatchObject({ playing: true, voice: azure, error: null });
 });
