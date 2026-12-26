@@ -189,6 +189,8 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   timings: ArrayLike<WordTiming> | null = null;
   /** A voice being prepared to take the reading over (handoff.ts). */
   handoff: Handoff<Clip> | null = null;
+  /** Keep the original clips for a rule reversal, but never start stale speech (#478). */
+  private readonly editedSpeech = new WeakMap<Handoff<Clip>, ReadonlySet<number>>();
   private wordTimer: unknown = null;
   private lastWord: number | null = null;
   private lastWordElapsed: number | null = null;
@@ -792,6 +794,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       report,
     });
     if (!handoff) return 'none';
+    this.editedSpeech.set(handoff, changed);
     handoff.store.seed(store, changed);
     return 'handoff';
   }
@@ -999,7 +1002,11 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     };
     if (handoff) {
       // A switch is pending: the old voice reads only the audio it already has (issue #163)
-      void store.held(index).then((clip) => {
+      // An ordinary Voice may finish the sentence already playing. A new
+      // sentence affected by an edit must wait for its revised audio.
+      const edited = (this.landed || this.currentIndex !== index) && this.editedSpeech.get(handoff)?.has(index);
+      const held = edited ? Promise.resolve(null) : store.held(index);
+      void held.then((clip) => {
         if (obsolete()) return;
         if (clip) {
           start(clip);

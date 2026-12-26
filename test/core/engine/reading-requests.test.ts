@@ -76,7 +76,7 @@ it.each([
   expect(audio.current?.clip.name).toBe(target);
 });
 
-function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps, 'cache' | 'pendingAudio'> = {}) {
+function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps, 'cache' | 'pendingAudio'> = {}, timed = true) {
   const clock = new VirtualClock(), audio = new FakeAudio(clock), reader = {};
   let rules: Replacement[] = [];
   const calls: string[] = [];
@@ -90,9 +90,9 @@ function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps
     await delays.get(name);
     const blob = new Blob([name]);
     responses.set(blob, name);
-    return { audio: blob, timestamps: [...text.matchAll(/\w+/g)].map((m, i) => ({
+    return { audio: blob, timestamps: timed ? [...text.matchAll(/\w+/g)].map((m, i) => ({
       start: i * 0.4, end: i * 0.4 + 0.35, charStart: m.index, charEnd: m.index + m[0].length,
-    })) };
+    })) : undefined };
   };
   const remote = createRemoteInterface({
     ...shared,
@@ -177,6 +177,40 @@ it('uses the latest speech when a failed Prefetch reaches playback after an edit
   await f.clock.advance(8000);
   expect(f.calls).toEqual(['A:Opening.', 'A:Middle.', 'A:Final IL.', 'A:Final new.']);
   expect(f.audio.current?.clip.name).toBe('A:Final new.');
+});
+
+it.each(['early', 'late', 'reversed', 'failed'])('uses the active rule at an untimed sentence boundary (%s, #478)', async mode => {
+  const f = setup(['One IL here.', 'Next IL again.', 'Last.'], false, {}, false);
+  const next = gate(), decode = f.audio.decode;
+  f.audio.decode = async data => {
+    const clip = await decode(data);
+    return { ...clip, duration: clip.name.includes('NEW') ? 2.4 : 1.2 };
+  };
+  if (mode !== 'early') f.delays.set('A:Next NEW again.', next.wait.then(() => {
+    if (mode === 'failed') throw new Error('offline');
+  }));
+  f.play(); await f.clock.advance(200);
+  await f.edit('IL', 'NEW');
+  await f.clock.advance(1050);
+  expect(f.audio.started[0].clip.name).toBe('A:One IL here.');
+  if (mode !== 'early') {
+    expect(f.audio.current).toBeUndefined();
+    expect(f.s.buffering).toBe(true);
+    if (mode === 'reversed') await f.edit();
+    next.release(); await f.clock.advance(100);
+  }
+  if (mode === 'failed') {
+    expect(f.s.error).toBeTruthy();
+    const before = f.calls.length;
+    f.delays.clear();
+    f.s.retry(); await f.clock.advance(1);
+    expect(f.calls.slice(before)).toEqual(['A:Next NEW again.']);
+  } else expect(f.calls.filter(c => c === 'A:Next NEW again.')).toHaveLength(1);
+  const original = mode === 'reversed';
+  expect(f.audio.current?.clip).toEqual({
+    name: original ? 'A:Next IL again.' : 'A:Next NEW again.', duration: original ? 1.2 : 2.4,
+  });
+  expect(f.calls.filter(c => c === 'A:Last.')).toHaveLength(1);
 });
 
 it('keeps the original audio when a pending edit is reversed (#317)', async () => {
