@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,14 +26,17 @@ function walk(dir: string, prefix = ''): string[] {
   return out;
 }
 
+let workspace: string;
 let out: string;
 const read = (page: string) => readFileSync(join(out, page), 'utf8');
 const head = (page: string) => read(page).split('</head>')[0];
 
 beforeAll(() => {
-  out = mkdtempSync(join(tmpdir(), 'zotero-tts-site-'));
+  workspace = mkdtempSync(join(tmpdir(), 'zotero-tts-site-'));
+  out = join(workspace, 'output');
   buildSite({
     outDir: out,
+    stateDir: join(workspace, 'records'),
     verification: 'test-token',
     modifiedAt: (src: string) => src === 'README.md' ? '2026-09-06T10:20:30+08:00' : '',
   });
@@ -41,7 +44,7 @@ beforeAll(() => {
 }, 60_000);
 
 afterAll(() => {
-  rmSync(out, { recursive: true, force: true });
+  rmSync(workspace, { recursive: true, force: true });
 });
 
 describe('build-site', () => {
@@ -160,7 +163,7 @@ describe('build-site', () => {
   it('omits verification when disabled and uses the available Git history', () => {
     const plain = mkdtempSync(join(tmpdir(), 'zotero-tts-site-'));
     try {
-      buildSite({ outDir: plain, verification: '' });
+      buildSite({ outDir: plain, stateDir: join(workspace, 'records'), verification: '' });
       const history = spawnSync('git', ['log', '-1', '--format=%cI', '--', 'README.md'], { cwd: root, encoding: 'utf8' });
       const date = history.status === 0 ? history.stdout.trim() : '';
       const firstPage = readFileSync(join(plain, 'sitemap.xml'), 'utf8').split('</url>')[0];
@@ -184,16 +187,15 @@ function withSiteFixture(check: (dir: string) => void) {
       writeFileSync(join(dir, file + '.md'), '# Setup\n\nRead this first.\n');
       writeFileSync(join(dir, file + '.zh.md'), '# Paired page\n');
     }
-    const pin = spawnSync(process.execPath, ['scripts/pin-docs.mjs'], { cwd: dir, encoding: 'utf8' });
-    expect(pin.status, pin.stderr).toBe(0);
+    pinFixture(dir);
     check(dir);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-function runSite(dir: string) {
-  return spawnSync(process.execPath, ['scripts/build-site.mjs'], {
+function runSite(dir: string, ...args: string[]) {
+  return spawnSync(process.execPath, ['scripts/build-site.mjs', ...args], {
     cwd: dir, encoding: 'utf8', env: { ...process.env, GOOGLE_SITE_VERIFICATION: '' },
   });
 }
@@ -220,5 +222,80 @@ it('publishes the same translation after a CRLF checkout', () => {
     const result = runSite(dir);
     expect(result.status, result.stderr).toBe(0);
     expect(readFileSync(join(dir, 'site/index.zh.html'), 'utf8')).toContain('Paired page');
+  });
+}, 30_000);
+
+function pinFixture(dir: string) {
+  const pin = spawnSync(process.execPath, ['scripts/pin-docs.mjs'], { cwd: dir, encoding: 'utf8' });
+  expect(pin.status, pin.stderr).toBe(0);
+}
+
+function removeTutorial(dir: string) {
+  rmSync(join(dir, 'tutorials/setup.md'));
+  rmSync(join(dir, 'tutorials/setup.zh.md'));
+}
+
+it.each(['site', 'custom output'])('prunes only obsolete generated files in %s after a successful rebuild', name => {
+  withSiteFixture(dir => {
+    const dest = join(dir, name);
+    const build = () => runSite(dir, ...(name === 'site' ? [] : [name]));
+    writeFileSync(join(dir, 'tutorials/setup.md'), '![Old](../assets/old.png)\n');
+    cpSync(join(dir, 'assets/icon.png'), join(dir, 'assets/old.png'));
+    pinFixture(dir);
+    expect(build().status).toBe(0);
+    const old = ['tutorials/setup.html', 'tutorials/setup.zh.html', 'assets/old.png'];
+    for (const file of old) expect(existsSync(join(dest, file))).toBe(true);
+    writeFileSync(join(dest, 'tutorials/my notes.html'), 'local');
+    removeTutorial(dir);
+    rmSync(join(dir, 'assets/old.png'));
+
+    // An intervening failed build must not discard the last successful inventory.
+    writeFileSync(join(dir, 'README.md'), '![Missing](assets/missing.png)\n');
+    pinFixture(dir);
+    expect(build().status).toBe(1);
+    for (const file of old) expect(existsSync(join(dest, file))).toBe(true);
+    writeFileSync(join(dir, 'README.md'), 'Updated\n');
+    pinFixture(dir);
+    const result = build();
+    expect(result.status, result.stderr).toBe(0);
+    expect(runSite(dir, 'fresh').status).toBe(0);
+    const fresh = join(dir, 'fresh');
+    expect(walk(dest).sort()).toEqual([...walk(fresh), 'tutorials/my notes.html'].sort());
+    expect(readFileSync(join(dest, 'tutorials/my notes.html'), 'utf8')).toBe('local');
+    for (const file of walk(fresh)) {
+      expect(readFileSync(join(dest, file)).equals(readFileSync(join(fresh, file))), file).toBe(true);
+    }
+  });
+}, 30_000);
+
+it('retains edited retired files and never prunes through a linked directory', () => {
+  withSiteFixture(dir => {
+    expect(runSite(dir).status).toBe(0);
+    expect(runSite(dir, 'other').status).toBe(0);
+    const edited = join(dir, 'site/tutorials/setup.zh.html');
+    writeFileSync(edited, 'manual revision');
+    const outside = join(dir, 'saved');
+    const folder = join(dir, 'other/tutorials');
+    renameSync(folder, outside);
+    symlinkSync(outside, folder, 'junction');
+    removeTutorial(dir);
+    expect(runSite(dir).status).toBe(0);
+    expect(runSite(dir, 'other').status).toBe(0);
+    expect(readFileSync(edited, 'utf8')).toBe('manual revision');
+    expect(existsSync(join(dir, 'site/tutorials/setup.html'))).toBe(false);
+    expect(existsSync(join(outside, 'setup.html'))).toBe(true);
+    expect(existsSync(join(outside, 'setup.zh.html'))).toBe(true);
+  });
+}, 30_000);
+
+it('does not use a linked output root to prune another build', () => {
+  withSiteFixture(dir => {
+    expect(runSite(dir, 'saved').status).toBe(0);
+    symlinkSync(join(dir, 'saved'), join(dir, 'site'), 'junction');
+    removeTutorial(dir);
+    const result = runSite(dir);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('linked output');
+    expect(existsSync(join(dir, 'saved/tutorials/setup.html'))).toBe(true);
   });
 }, 30_000);

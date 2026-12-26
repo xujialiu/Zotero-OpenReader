@@ -13,7 +13,11 @@
 // workflow) becomes the Search Console verification tag.
 // Needs pandoc on PATH.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
+  realpathSync, renameSync, unlinkSync, writeFileSync,
+} from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkTranslations } from './check-translations.mjs';
@@ -193,11 +197,53 @@ Allow: /
 Sitemap: ${SITE.base}sitemap.xml
 `;
 
+// A custom output directory can also hold unrelated files. Never walk it to
+// decide what to remove, and never traverse a link in a recorded path.
+function outputFile(root, rel) {
+  if (lstatSync(root).isSymbolicLink()) return null;
+  let file = root;
+  const parts = rel.split('/');
+  for (const [index, part] of parts.entries()) {
+    if (!part || part === '.' || part === '..' || /[\\:]/.test(part)) return null;
+    file = join(file, part);
+    const stat = lstatSync(file, { throwIfNoEntry: false });
+    if (stat && (index === parts.length - 1 ? !stat.isFile() : !stat.isDirectory())) return null;
+  }
+  return file;
+}
+
+const digest = data => createHash('sha256').update(data).digest('hex');
+
+// A replacement file with identical content must survive too.
+function fingerprint(file) {
+  const stat = lstatSync(file, { throwIfNoEntry: false });
+  if (!stat?.isFile()) return null;
+  return [stat.dev, stat.ino, stat.birthtimeMs, digest(readFileSync(file))].join(':');
+}
+
+function finishBuild(root, current, stateDir) {
+  const record = join(stateDir, digest(root) + '.json');
+  const previous = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : {};
+  // Stage the new inventory outside the site. Until cleanup succeeds the
+  // previous record is still available to a retry.
+  mkdirSync(stateDir, { recursive: true });
+  const next = record + '.' + randomUUID();
+  writeFileSync(next, JSON.stringify(Object.fromEntries(current)), { flag: 'wx' });
+  const retained = new Set(current.values());
+  for (const [rel, id] of Object.entries(previous)) {
+    if (current.has(rel) || typeof id !== 'string' || retained.has(id)) continue;
+    const file = outputFile(root, rel);
+    if (file && fingerprint(file) === id) unlinkSync(file);
+  }
+  renameSync(next, record);
+}
+
 /** Build the site into `outDir`; returns the files written, site-relative. */
 export function buildSite({
   outDir = join(ROOT, 'site'),
   verification = process.env.GOOGLE_SITE_VERIFICATION ?? '',
   modifiedAt = lastmod,
+  stateDir = join(ROOT, '.tmp', 'site-builds'),
 } = {}) {
   const { pairs, orphans } = checkTranslations(ROOT);
   const errors = pairs.map(pair => pair.error).filter(Boolean);
@@ -206,25 +252,31 @@ export function buildSite({
 
   const all = pages();
   const images = new Map();
-  const written = [];
-  const write = (rel, content) => {
-    const file = join(outDir, rel);
+  const output = resolve(outDir);
+  if (lstatSync(output, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Refusing linked output directory');
+  mkdirSync(output, { recursive: true });
+  const root = realpathSync(output);
+  const written = new Map();
+  const emit = (rel, save) => {
+    const file = outputFile(root, rel);
+    if (!file) throw new Error('Invalid or linked output: ' + rel);
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file, content, 'utf8');
-    written.push(rel);
+    save(file);
+    const id = fingerprint(file);
+    if (!id) throw new Error('Missing or linked output: ' + rel);
+    written.set(rel, id);
   };
+  const write = (rel, content) => emit(rel, file => writeFileSync(file, content, 'utf8'));
   for (const [src, outPath] of all) write(outPath, page(src, outPath, all, images, verification));
   for (const [rel, src] of images) {
     const from = join(ROOT, rel);
     if (!existsSync(from)) throw new Error(`${src} shows ${rel}, which does not exist`);
-    const to = join(outDir, rel);
-    mkdirSync(dirname(to), { recursive: true });
-    copyFileSync(from, to);
-    written.push(rel);
+    emit(rel, file => copyFileSync(from, file));
   }
   write('sitemap.xml', sitemap(all, modifiedAt));
   write('robots.txt', robots());
-  return written;
+  finishBuild(root, written, stateDir);
+  return [...written.keys()];
 }
 
 if (isMain(import.meta.url)) {
