@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Replacement } from '../../src/core/replacements';
+import { findReplacements, parseReplacements, type Replacement } from '../../src/core/replacements';
 import { createReplacementsModel } from '../../src/ui/replacements-model';
 
 const row = (text: string, readAs = text.toLowerCase(), extra: Partial<Replacement> = {}): Replacement => ({ text, readAs, mode: 'exact', matchCase: true, ...extra });
@@ -53,6 +53,31 @@ describe('the replacements table (issue #237)', () => {
   it('greys a global row that a document row with the same text, mode and case takes the place of', () => {
     const model = createReplacementsModel({ document: [row('IL', 'I L')], global: [row('IL', 'interleukin'), row('IL', 'x', { matchCase: false }), row('IL-6')] });
     expect(model.rows().map((_, i) => model.overridden(i))).toEqual([false, true, false, false]);
+  });
+
+  it('shows the global reading until an oversized legacy document row is repaired (#433)', () => {
+    const limit = 'a'.repeat(4000);
+    const legacy = row('IL', limit + 'b');
+    const global = row('IL', 'interleukin');
+    const model = createReplacementsModel({ document: parseReplacements(JSON.stringify([legacy])), global: [global] });
+    const winner = () => findReplacements('IL.', model.rows().map(entry => entry.row)).spans[0].row;
+
+    expect(model.result().document).toEqual([legacy]);
+    expect(model.duplicate(global, 'document')).toBe(0);
+    expect(winner()).toBe(1);
+    expect(model.overridden(1)).toBe(false);
+
+    model.update(0, row('IL', limit), 'document');
+    expect(winner()).toBe(0);
+    expect(model.overridden(1)).toBe(true);
+  });
+
+  it('keeps a disabled global row distinct from an overridden row', () => {
+    const model = createReplacementsModel({
+      document: [row('IL', 'I L')], global: [row('IL', 'interleukin')], enabled: { document: true, global: false },
+    });
+    expect(model.disabled(1)).toBe(true);
+    expect(model.overridden(1)).toBe(false);
   });
 
   it('keeps disabled rows editable without letting them override active rules', () => {

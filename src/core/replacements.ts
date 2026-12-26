@@ -93,13 +93,13 @@ function compile(row: Replacement, global = true): RegExp | null {
   }
 }
 
-function oversized(row: Replacement): boolean {
+export function isOversizedReplacement(row: Replacement): boolean {
   return row.text.length > MAX_REPLACEMENT_FIELD || row.readAs.length > MAX_REPLACEMENT_FIELD;
 }
 
 /** Field and syntax checks only. Even matching the empty string belongs in the worker. */
 export function validateReplacement(row: Replacement): ReplacementProblem | null {
-  if (oversized(row)) return { reason: 'too-long' };
+  if (isOversizedReplacement(row)) return { reason: 'too-long' };
   if (!row.text.trim()) return { reason: 'empty' };
   try {
     new RegExp(source(row, false), flags(row, false));
@@ -236,7 +236,7 @@ export function findReplacements(
   for (let k = 0; k < rows.length; k++) {
     if (options.skip?.has(k)) continue;
     const row = rows[k];
-    if (oversized(row)) continue;
+    if (isOversizedReplacement(row)) continue;
     if (row.mode === 'regex') options.onRow?.(k);
     const pattern = compile(row);
     // A restored list can bypass the dialog. Check it under the same worker deadline.

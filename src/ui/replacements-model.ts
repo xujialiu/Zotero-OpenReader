@@ -1,4 +1,4 @@
-import { sameReplacement, serializeReplacements, type Replacement } from '../core/replacements';
+import { isOversizedReplacement, sameReplacement, serializeReplacements, type Replacement } from '../core/replacements';
 
 /**
  * The replacements dialog's table (issue #237), without the window: the
@@ -83,7 +83,7 @@ export function createReplacementsModel(input: {
       const place = locate(index);
       if (place.scope !== 'global') return false;
       const row = lists.global[place.at];
-      return lists.document.some((mine) => sameReplacement(mine, row));
+      return lists.document.some((mine) => !isOversizedReplacement(mine) && sameReplacement(mine, row));
     },
     /** The table row of the same row already in `scope`'s list, other than `except`; null when there is none. */
     duplicate(row: Replacement, scope: ReplacementScope, except?: number): number | null {
