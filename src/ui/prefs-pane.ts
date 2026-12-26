@@ -6,7 +6,7 @@ import { readDefaultVoice, DEFAULT_VOICE_KEY } from '../core/document-voices';
 import type { FlatSettings } from '../core/settings-backup';
 import { initBracketRows } from './bracket-rows';
 import type { ProviderId, TTSProvider } from '../core/providers/types';
-import { openRouterModels } from '../core/providers/openrouter';
+import { openRouterChoice, openRouterModels } from '../core/providers/openrouter';
 import { LOCAL_ENGINES } from '../core/providers/local/registry';
 import { createProvider, fishModelList, type ProviderDeps } from '../core/providers/factory';
 import { audioIdentity, createZoteroPrefs, DEFAULTS, PROVIDER_IDS, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
@@ -606,6 +606,11 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
         CATALOG_CAP_MS,
         () => new SynthesisError('network', t('ztts-no-voice-list', { seconds: Math.round(CATALOG_CAP_MS / 1000) })),
       );
+    },
+    sampleAllowed: voice => {
+      if (voice.provider !== 'openrouter') return true;
+      const model = prefs.get(PREF_PREFIX + 'openrouter.model');
+      return !model || openRouterChoice(voice.id)?.model === model;
     },
     synthesizeSample: (id, voiceId, text, shouldSubmit) => synthesizeSample(win, prefs, id, voiceId, text, providerDeps(), shouldSubmit),
     audioIdentity: (id, voice) => audioIdentity(loadSettings(prefs), id, voice, providerDeps().fetch),

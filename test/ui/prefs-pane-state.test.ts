@@ -116,6 +116,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   for (const key of ['library','include-official','include-own','include-manual','model-ids']) {
     elements.set('ztts-openrouter-fish-' + key, new Element());
   }
+  elements.set('ztts-openrouter-model', new Element());
   elements.set('ztts-voices-list', new Element());
   const played: string[] = [];
   const win = Object.assign(new Element(), { AbortController });
@@ -607,4 +608,119 @@ it('retires old Fish Speech rows before a sync check and survives a failed uploa
   expect(p.voices()[0].children[2].textContent).toBe('new');
   await p.voices()[0].children[0].fire('click');
   expect(speech).toEqual(['new']);
+});
+
+it('retires a removed Compatible pair and replays it only after it returns and is clicked (#461)', async () => {
+  const started = deferred(), release = deferred();
+  const posts: string[] = [];
+  let model = 'tts-1';
+  const p = pane({ ...compatible, 'compatible.enabled': true, 'compatible.model': '' }, providerHooks(async (input, init) => {
+    if (String(input).startsWith('https://good.example/v1/models')) return Response.json({ data: [{ id: model }] });
+    if (init?.method === 'POST') {
+      const chosen = JSON.parse(String(init.body)).model;
+      posts.push(chosen);
+      started.resolve();
+      await release.promise;
+      return new Response(chosen, { headers: { 'content-type': 'audio/mpeg' } });
+    }
+    return Response.json({ data: [] });
+  }));
+  await settlePane();
+  const old = p.voices()[0].children[0];
+  await old.fire('click');
+  await started.promise;
+  model = 'tts-1-hd';
+  try {
+    await p.row('compatible').test.fire();
+    await settlePane();
+    expect(p.voices()[0].children[2].textContent).toBe('tts-1-hd · alloy');
+  } finally {
+    release.resolve();
+  }
+  await settlePane();
+  expect(p.played).toEqual([]);
+  model = 'tts-1';
+  await p.row('compatible').test.fire();
+  await settlePane();
+  await old.fire('click');
+  await settlePane();
+  expect(p.played).toEqual([]);
+  await p.voices()[0].children[0].fire('click');
+  await settlePane();
+  expect(p.played).toEqual(['tts-1']);
+  expect(posts).toEqual(['tts-1']);
+});
+
+it.each([true, false])('restoring All models shares pending audio only on a new click: %s (#461)', async reselect => {
+  const release = deferred(), started = deferred();
+  const posts: string[] = [];
+  const p = pane({ ...compatible, 'compatible.enabled': true }, providerHooks(async (input, init) => {
+    if (String(input).endsWith('/models')) return Response.json({ data: [{ id: 'tts-1' }] });
+    if (init?.method === 'POST') {
+      posts.push(JSON.parse(String(init.body)).model);
+      started.resolve();
+      await release.promise;
+      return new Response('sample', { headers: { 'content-type': 'audio/mpeg' } });
+    }
+    return Response.json({ data: [] });
+  }));
+  await settlePane();
+  const old = p.voices()[0].children[0];
+  await old.fire('click');
+  await started.promise;
+  applyBackup(p.prefs, {
+    settings: { ...compatible, 'compatible.enabled': true, 'compatible.model': '' }, ignored: [],
+  });
+  await settlePane();
+  await old.fire('click');
+  expect(p.voices()[0].children[0].textContent).toBe('▶');
+  if (reselect) await p.voices()[0].children[0].fire('click');
+  release.resolve();
+  await settlePane();
+  expect(p.played).toEqual(reselect ? ['sample'] : []);
+  expect(posts).toEqual(['tts-1']);
+});
+
+it('drops the old OpenRouter preview when its Model is filtered out (#461)', async () => {
+  const release = deferred(), started = deferred();
+  const old = 'vendor/tts', next = 'vendor/tts:free';
+  const posts: string[] = [];
+  const p = pane({
+    'openrouter.enabled': true, 'openrouter.apiKey': 'fixture', 'openrouter.model': old,
+  }, providerHooks(async (input, init) => {
+    if (String(input).endsWith('/audio/speech/models')) {
+      return Response.json({ data: [speechModel(old, ['Sam']), speechModel(next, ['Sam'])] });
+    }
+    if (init?.method === 'POST') {
+      const model = JSON.parse(String(init.body)).model;
+      posts.push(model);
+      if (model === old) { started.resolve(); await release.promise; }
+      return new Response(model, { headers: { 'content-type': 'audio/mpeg' } });
+    }
+    return Response.json({ data: [] });
+  }));
+  await settlePane();
+  const menu = p.elements.get('ztts-openrouter-model')!;
+  const choose = async (model: string) => {
+    menu.value = model;
+    await menu.fire();
+    await settlePane();
+    expect(p.prefs.get(PREF_PREFIX + 'openrouter.model')).toBe(model);
+  };
+  const button = () => p.voices()[0].children[0];
+  await button().fire('click');
+  await started.promise;
+  await choose(next);
+  release.resolve();
+  await settlePane();
+  expect(p.played).toEqual([]);
+  await button().fire('click');
+  await settlePane();
+  expect(p.played).toEqual([next]);
+  expect(button().textContent).toBe('■');
+  await choose(old);
+  await button().fire('click');
+  await settlePane();
+  expect(p.played).toEqual([next, old]);
+  expect(posts).toEqual([old, next]);
 });

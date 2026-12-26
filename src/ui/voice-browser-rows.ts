@@ -128,6 +128,8 @@ export interface VoiceBrowserDeps {
   prefs: PrefsBackend;
   /** The same catalog the Read Aloud interface publishes (read-aloud/catalog.ts listNamedCatalog). */
   listCatalog(): Promise<CatalogEntry[]>;
+  /** A Model filter can exclude a voice even while the replacement list is pending. */
+  sampleAllowed?(voice: BrowserVoice): boolean;
   /** One bounded synthesis of the sample text; rejects with a readable message. */
   synthesizeSample(provider: ProviderId, voiceId: string, text: string, shouldSubmit: () => boolean): Promise<Blob>;
   /**
@@ -518,10 +520,9 @@ export function initVoiceBrowserRows(
   let selectedLanguage: string | null = null;
   let loading = false;
   let disposed = false;
-  /** The encoded id being fetched / being played; at most one of each, ever. */
-  let busy: string | null = null;
-  let wantedSample: string | null = null;
-  let playing: string | null = null;
+  type Preview = { voice: BrowserVoice; key: string };
+  let busy: Preview | null = null;
+  let playing: Preview | null = null;
   /**
    * Bumped by every stop and cancel: a fetch or a playback start that comes
    * back to a different number has been overtaken by a click and is dropped
@@ -554,17 +555,16 @@ export function initVoiceBrowserRows(
     request++;
     deps.player.stop();
     if (playing) {
-      setPlayGlyph(playing, GLYPHS.play);
+      setPlayGlyph(playing.voice.encoded, GLYPHS.play);
       playing = null;
     }
   };
 
   /** The sample being fetched is no longer wanted: its row goes back to ▶, and its arrival is cached but not played. */
   const cancelLoading = () => {
-    wantedSample = null;
     request++;
     if (busy) {
-      setPlayGlyph(busy, GLYPHS.play);
+      setPlayGlyph(busy.voice.encoded, GLYPHS.play);
       busy = null;
     }
   };
@@ -585,13 +585,36 @@ export function initVoiceBrowserRows(
     };
   }
 
+  function matches(preview: Preview | null, voice: BrowserVoice): boolean {
+    if (!preview || preview.voice.encoded !== voice.encoded) return false;
+    try {
+      return preview.key === sampleSource(voice).key;
+    } catch {
+      // A refreshed catalog can already reject the old pair (#429).
+      // Retire that preview without interrupting publication of the new rows.
+      return false;
+    }
+  }
+
+  // Keep the audio cache separate from permission to play an old selection.
+  function retireObsoletePreview(): void {
+    const preview = busy ?? playing;
+    if (!preview) return;
+    const { voice } = preview;
+    if (matches(preview, voice) && deps.sampleAllowed?.(voice) !== false &&
+        (!deps.tierColumns || deps.tierColumns().some(column => column.tier === voice.tier)) &&
+        (!listed || listed.some(row => matches(preview, row)))) return;
+    if (busy) cancelLoading();
+    else stopPlayback();
+  }
+
   async function onPlay(voice: BrowserVoice): Promise<void> {
     if (!listed?.includes(voice)) return;
-    if (playing === voice.encoded) {
+    if (matches(playing, voice)) {
       stopPlayback();
       return;
     }
-    if (busy === voice.encoded) {
+    if (matches(busy, voice)) {
       cancelLoading();
       return;
     }
@@ -601,11 +624,11 @@ export function initVoiceBrowserRows(
     stopPlayback();
     cancelLoading();
     const mine = request;
-    busy = voice.encoded;
     setPlayGlyph(voice.encoded, GLYPHS.loading);
     try {
       const source = sampleSource(voice);
-      wantedSample = source.key;
+      const preview = { voice, key: source.key };
+      busy = preview;
       let sample = samples.get(source.key);
       const discard = () => {
         if (samples.get(source.key) === sample) samples.delete(source.key);
@@ -614,7 +637,7 @@ export function initVoiceBrowserRows(
         // A reselected sample can rejoin while it waits for metadata or
         // a queue slot. Once submitted, keep the result for replay (#290).
         sample = source.fetch(() => {
-          if (wantedSample === source.key) return true;
+          if (busy?.key === source.key) return true;
           discard();
           return false;
         });
@@ -623,19 +646,15 @@ export function initVoiceBrowserRows(
       }
       const audio = await sample;
       if (request !== mine) return;
-      wantedSample = null;
+      retireObsoletePreview();
+      if (busy !== preview) return;
       busy = null;
-      // An old server may answer while its rows are being replaced (#362).
-      if (deps.tierColumns && !deps.tierColumns().some(column => column.tier === voice.tier)) {
-        setPlayGlyph(voice.encoded, GLYPHS.play);
-        return;
-      }
-      playing = voice.encoded;
+      playing = preview;
       setPlayGlyph(voice.encoded, GLYPHS.stop);
       try {
         await deps.player.play(audio, speed, (error) => {
           if (isUnusableSampleError(error)) discard();
-          if (request !== mine || playing !== voice.encoded) return;
+          if (request !== mine || playing !== preview) return;
           playing = null;
           setPlayGlyph(voice.encoded, GLYPHS.play);
           if (error) status(t('ztts-sample-stopped', { detail: error.message }));
@@ -649,9 +668,8 @@ export function initVoiceBrowserRows(
       // failure is the click's own doing (a pause aborts the element's
       // play()) or nobody's news any more
       if (request !== mine) return;
-      wantedSample = null;
       busy = null;
-      if (playing === voice.encoded) playing = null;
+      playing = null;
       setPlayGlyph(voice.encoded, GLYPHS.play);
       status(t('ztts-sample-failed', { detail: describeError(e) }));
     }
@@ -778,7 +796,7 @@ export function initVoiceBrowserRows(
         if (isDefault && !defaultRow) defaultRow = row;
 
         const play = doc.createElementNS(XHTML, 'button');
-        play.textContent = busy === voice.encoded ? GLYPHS.loading : playing === voice.encoded ? GLYPHS.stop : GLYPHS.play;
+        play.textContent = matches(busy, voice) ? GLYPHS.loading : matches(playing, voice) ? GLYPHS.stop : GLYPHS.play;
         play.setAttribute('style', ROW_BUTTON_STYLE);
         play.setAttribute('title', voice.provider ? t('ztts-play-sample') : t('ztts-play-zotero-sample'));
         play.addEventListener('click', () => void onPlay(voice));
@@ -987,6 +1005,7 @@ export function initVoiceBrowserRows(
   let revision = 0;
   function invalidate(): void {
     ++revision;
+    retireObsoletePreview();
     if (!listed) return;
     listed = null;
     tiers = [];
@@ -1008,6 +1027,7 @@ export function initVoiceBrowserRows(
       const listing = await listBrowserVoices(deps);
       if (again || disposed || current !== revision) return;
       listed = listing.voices;
+      retireObsoletePreview();
       problems = listing.problems;
       tiers = groupVoicesByTier(listed, namesOf, listing.columns);
       defaults = defaultVoiceRows(listed, choice);

@@ -2440,3 +2440,40 @@ it('discards a listing invalidated before its coalesced reload starts (#460)', a
   await t.rows.load();
   expect(t.labels()).toContain('Ava Multilingual');
 });
+
+describe('a preview across a Model edit (#461)', () => {
+  it.each(['arrive', 'fail', 'unchanged'])('same Fish Audio speaker after reload: %s', async outcome => {
+    let model = 's2.1-pro-free';
+    const t = setup({
+      catalog: [{ provider: 'fish', voices: [{ id: 'mul/default', label: 'Default', locale: 'mul' }] }],
+      zotero: [], sampleSetup: () => model,
+    });
+    const changed = outcome !== 'unchanged';
+    let finish!: () => void;
+    t.deps.synthesizeSample.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      finish = () => outcome === 'fail' ? reject(Error('obsolete')) : resolve(new Blob(['old']));
+    }));
+    await t.rows.load();
+    await t.play(0).fire('click');
+    if (changed) model = 's3-pro-free';
+    await t.rows.load();
+    const waiting = t.play(0).textContent;
+    finish();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect(waiting).toBe(changed ? GLYPHS.play : GLYPHS.loading);
+    expect(t.player.play).toHaveBeenCalledTimes(changed ? 0 : 1);
+    expect(t.status()).not.toContain('obsolete');
+    if (changed) {
+      await t.play(0).fire('click');
+      expect(t.deps.synthesizeSample).toHaveBeenCalledTimes(2);
+    }
+    expect(t.play(0).textContent).toBe(GLYPHS.stop);
+    const stops = t.player.stop.mock.calls.length;
+    await t.rows.load();
+    expect(t.player.stop).toHaveBeenCalledTimes(stops);
+    model = 'drama-3';
+    await t.rows.load();
+    expect(t.player.stop).toHaveBeenCalledTimes(stops + 1);
+    expect(t.play(0).textContent).toBe(GLYPHS.play);
+  });
+});
