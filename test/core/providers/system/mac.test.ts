@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { runConnectionCheck } from '../../../../src/ui/prefs-pane';
 import { SynthesisError } from '../../../../src/core/providers/errors';
 import {
   createMacBackend,
@@ -268,4 +269,49 @@ describe('createMacBackend', () => {
     t.backend.reset();
     expect(t.backend.state().lastError).toBeNull();
   });
+});
+
+it('retires a stalled launch and kills its late handle without replacing the fresh listing (#441)', async () => {
+  vi.useFakeTimers();
+  const fresh = fakeRunner(listing);
+  let release!: (proc: MacProcess) => void;
+  const wait = new Promise<MacProcess>(resolve => { release = resolve; });
+  const run = fresh.run.mockImplementationOnce(() => wait);
+  const backend = createMacBackend({ run, timeoutMs: 1000 });
+  try {
+    const failed = vi.fn();
+    const first = backend.send({ op: 'voices' }).catch(failed);
+    await vi.advanceTimersByTimeAsync(1001);
+    expect(failed).toHaveBeenCalledWith(expect.objectContaining({ kind: 'network' }));
+    await first;
+    const result = await runConnectionCheck({ get: () => undefined, set: () => {} }, 'system', {
+      fetch: vi.fn(), getWebSocket: vi.fn(), newRequestId: () => '',
+      system: { backend, tempFile: async () => 'probe.wav', readFile: async () => new Uint8Array([1]), removeFile: async () => {} },
+    });
+    expect(result.ok).toBe(true);
+    let fail!: (reason: Error) => void;
+    const output = new Promise<MacExit>((_, reject) => { fail = reject; });
+    const kill = vi.fn(() => fail(new Error('late launch killed')));
+    release({ output, kill });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(kill).toHaveBeenCalledOnce();
+    expect(backend.state()).toMatchObject({ running: 0, voices: 3, lastError: null });
+    expect(fresh.calls.map(c => c.command)).toEqual([MAC_OSASCRIPT, MAC_OSASCRIPT, MAC_SAY]);
+  } finally { backend.stop(); vi.useRealTimers(); }
+});
+
+it('includes launch time when bounding macOS helper output (#441)', async () => {
+  vi.useFakeTimers();
+  const kill = vi.fn();
+  const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+  const backend = createMacBackend({ timeoutMs: 20, run: async () => {
+    await wait(12);
+    return { kill, output: wait(12).then(() => ({ exitCode: 0, stdout: LISTING, stderr: '' })) };
+  } });
+  try {
+    const result = Promise.allSettled([backend.send({ op: 'voices' })]);
+    await vi.advanceTimersByTimeAsync(30);
+    expect((await result)[0].status).toBe('rejected');
+    expect(kill).toHaveBeenCalledOnce();
+  } finally { backend.stop(); vi.useRealTimers(); }
 });

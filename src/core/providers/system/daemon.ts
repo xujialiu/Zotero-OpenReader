@@ -125,47 +125,39 @@ export function createDaemon(deps: DaemonDeps): Daemon {
       throw new SynthesisError('local-server-down', `The Windows speech helper failed to start ${starts} times: ${lastError ?? 'unknown error'}`);
     }
     starts += 1;
+    let starting: DaemonProcess | undefined;
+    let expired = false;
+    // A timeout can release the queue before Subprocess returns a handle.
+    // Only this launch can ever publish or dispose of that handle (#441).
+    const launch = async () => {
+      const proc = await deps.spawn();
+      if (expired) {
+        proc.kill();
+        throw stopped();
+      }
+      starting = proc;
+      if (mine !== generation) throw stopped();
+      // System.Speech is ready only after the unprompted handshake.
+      const hello = await readFrame(proc);
+      if (!hello.ready) throw new Error(`the helper's first message was not its handshake: ${JSON.stringify(hello)}`);
+      return proc;
+    };
     let started: DaemonProcess;
     try {
-      started = await deps.spawn();
-    } catch (e) {
-      lastError = message(e);
-      throw new SynthesisError('local-server-down', `Cannot start the Windows speech helper: ${lastError}`);
-    }
-    /** A start that stop() overtook: the helper goes, not into `process` of a stopped daemon. */
-    const overtaken = (): boolean => {
-      if (mine === generation) return false;
-      try {
-        started.kill();
-      } catch (e) {
-        deps.log?.(e);
-      }
-      deps.debug?.('speech daemon stopped: a start the shutdown overtook');
-      return true;
-    };
-    if (overtaken()) throw stopped();
-    try {
-      // The unprompted ready frame. Until it arrives the helper may still be
-      // loading System.Speech; measured at ~285 ms cold, and a host that
-      // never gets there (no PowerShell, a policy that blocks it) fails here
-      // rather than on the first sentence.
-      const hello = await withTimeout(
-        readFrame(started),
+      started = await withTimeout(
+        launch(),
         deps.timeoutMs,
         () => new SynthesisError('network', `The Windows speech helper did not start within ${Math.round(deps.timeoutMs / 1000)} s`),
-        () => started.kill(),
+        () => { expired = true; },
       );
-      if (!hello.ready) throw new Error(`the helper's first message was not its handshake: ${JSON.stringify(hello)}`);
+      if (mine !== generation) throw stopped();
     } catch (e) {
+      try { starting?.kill(); } catch (error) { deps.log?.(error); }
+      if (mine !== generation) throw stopped();
       lastError = message(e);
-      try {
-        started.kill();
-      } catch {
-        // Already gone; the rejection below is what matters
-      }
-      throw e instanceof SynthesisError ? e : new SynthesisError('local-server-down', `The Windows speech helper failed to start: ${lastError}`);
+      const reason = starting ? 'The Windows speech helper failed to start' : 'Cannot start the Windows speech helper';
+      throw e instanceof SynthesisError ? e : new SynthesisError('local-server-down', `${reason}: ${lastError}`);
     }
-    if (overtaken()) throw stopped();
     process = started;
     deps.debug?.(`speech daemon started (attempt ${starts})`);
     return started;
@@ -173,23 +165,28 @@ export function createDaemon(deps: DaemonDeps): Daemon {
 
   async function exchange(request: SystemRequestBody, mine: number): Promise<SystemResponse> {
     const proc = await ensureProcess(mine);
+    if (mine !== generation) throw stopped();
     const id = nextId++;
     let response: SystemResponse;
     try {
-      await proc.write(encodeFrame({ ...request, id }));
+      // The input pipe can stall too. Keep the whole exchange within the
+      // same bound and never read from a discarded helper after a late write.
+      const reply = proc.write(encodeFrame({ ...request, id })).then(() => {
+        if (mine !== generation || process !== proc) throw stopped();
+        return readFrame(proc);
+      });
       response = await withTimeout(
-        readFrame(proc),
+        reply,
         deps.timeoutMs,
         () => new SynthesisError('network', `The Windows speech helper did not answer within ${Math.round(deps.timeoutMs / 1000)} s`),
-        // Lock-step: a late reply would be read as the next request's, so
-        // the process goes rather than the stream being left out of step
-        () => discard('a request timed out'),
       );
+      if (mine !== generation) throw stopped();
       if (response.id !== id) throw new Error(`the helper answered request ${response.id} while ${id} was in flight`);
     } catch (e) {
       // The pipe or the protocol broke — a dead process, a desynchronized
       // stream, a deadline missed. None of that is recoverable in place, so
       // the helper goes and the next request starts a fresh one.
+      if (mine !== generation || process !== proc) throw stopped();
       lastError = message(e);
       discard(lastError);
       throw e instanceof SynthesisError ? e : new SynthesisError('unknown', `The Windows speech helper failed: ${lastError}`);

@@ -148,31 +148,28 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
   /** Runs one process to its end, bounded; a non-zero exit is an error naming what it wrote. */
   async function runToEnd(command: string, args: string[], name: string): Promise<MacExit> {
     const started = generation;
-    let proc: MacProcess;
+    let proc: MacProcess | undefined;
+    let timedOut = false;
+    const overran = () => new SynthesisError('network', `${name} did not finish within ${Math.round(deps.timeoutMs / 1000)} s`);
+    const launch = async () => {
+      const handle = await deps.run(command, args);
+      spawned += 1;
+      if (timedOut || started !== generation) {
+        // stop() or the deadline ran before we could track the process.
+        void handle.output.catch(() => {});
+        handle.kill();
+        ensureCurrent(started);
+        throw overran();
+      }
+      proc = handle;
+      running.add(handle);
+      return handle.output;
+    };
     try {
-      proc = await deps.run(command, args);
-    } catch (e) {
-      ensureCurrent(started);
-      lastError = message(e);
-      throw new SynthesisError('local-server-down', `Cannot start ${name}: ${lastError}`);
-    }
-    spawned += 1;
-    if (started !== generation) {
-      void proc.output.catch(() => {});
-      proc.kill();
-      ensureCurrent(started);
-    }
-    running.add(proc);
-    try {
-      const overran = () => new SynthesisError('network', `${name} did not finish within ${Math.round(deps.timeoutMs / 1000)} s`);
-      let timedOut = false;
-      const exit = await withTimeout(proc.output, deps.timeoutMs, overran, () => {
+      const exit = await withTimeout(launch(), deps.timeoutMs, overran, () => {
         timedOut = true;
-        proc.kill();
+        proc?.kill();
       });
-      // The kill can end the process before the deadline's own rejection
-      // lands; the reason is the deadline either way, not the signal
-      if (timedOut) throw overran();
       if (exit.exitCode !== 0) {
         const said = exit.stderr.trim();
         throw new SynthesisError('unknown', `${name} exited with ${exit.exitCode}${said ? `: ${said}` : ''}`);
@@ -180,10 +177,13 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
       ensureCurrent(started);
       return exit;
     } catch (e) {
-      if (started === generation) lastError = message(e);
-      throw e instanceof SynthesisError ? e : new SynthesisError('unknown', `${name} failed: ${lastError}`);
+      const reason = message(e);
+      if (started === generation) lastError = reason;
+      if (e instanceof SynthesisError) throw e;
+      if (!proc) throw new SynthesisError('local-server-down', `Cannot start ${name}: ${reason}`);
+      throw new SynthesisError('unknown', `${name} failed: ${reason}`);
     } finally {
-      running.delete(proc);
+      if (proc) running.delete(proc);
     }
   }
 

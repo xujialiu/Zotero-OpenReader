@@ -359,6 +359,80 @@ describe('refreshing the installed Windows voices (#241)', () => {
     t.daemon.stop();
   });
 
+  it.each(['launch', 'write'])('lets a later check recover after a stalled %s (#441)', async stage => {
+    vi.useFakeTimers();
+    const first = voiceProcess([david]), fresh = voiceProcess([andrew]);
+    let release!: () => void;
+    const wait = new Promise<void>(resolve => { release = resolve; });
+    if (stage === 'write') first.process.write = () => wait;
+    let starts = 0;
+    const daemon = createDaemon({ timeoutMs: 1000, spawn: async () => {
+      if (++starts > 1) return fresh.process;
+      if (stage === 'launch') await wait;
+      return first.process;
+    } });
+    try {
+      const failed = vi.fn();
+      const attempt = daemon.send({ op: 'voices' }).catch(failed);
+      await vi.advanceTimersByTimeAsync(1001);
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ kind: 'network' }));
+      await attempt;
+      const result = await runConnectionCheck({ get: () => undefined, set: () => {} }, 'system', {
+        fetch: vi.fn(), getWebSocket: vi.fn(), newRequestId: () => '',
+        system: { backend: daemon, tempFile: async () => 'probe.wav', readFile: async () => new Uint8Array([1]), removeFile: async () => {} },
+      });
+      expect(result.ok).toBe(true);
+      release();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(first.killed()).toBe(1);
+      expect(fresh.killed()).toBe(0);
+      expect(starts).toBe(2);
+      expect(daemon.state()).toMatchObject({ running: true, queued: 0, lastError: null });
+      await expect(daemon.send({ op: 'voices' })).resolves.toMatchObject({ voices: [andrew] });
+    } finally { release(); daemon.stop(); vi.useRealTimers(); }
+  });
+
+  it.each(['handshake', 'reply'])('shares one deadline with the %s (#441)', async stage => {
+    vi.useFakeTimers();
+    const helper = fakeProcess();
+    const delay = () => new Promise<void>(resolve => setTimeout(resolve, 12));
+    const daemon = createDaemon({ timeoutMs: 20, spawn: async () => {
+      if (stage === 'handshake') await delay();
+      return helper.process;
+    } });
+    if (stage === 'handshake') setTimeout(() => helper.reply(HELLO), 24);
+    else {
+      helper.reply(HELLO);
+      helper.process.write = delay;
+      setTimeout(() => helper.reply({ id: 1, ok: true }), 24);
+    }
+    try {
+      const failed = vi.fn();
+      daemon.send({ op: 'ping' }).catch(failed);
+      await vi.advanceTimersByTimeAsync(21);
+      expect(failed).toHaveBeenCalledWith(expect.objectContaining({ kind: 'network' }));
+      expect(helper.killed()).toBe(1);
+    } finally { daemon.stop(); vi.useRealTimers(); }
+  });
+
+  it('does not let a late pipe error discard the helper started after stop (#441)', async () => {
+    vi.useFakeTimers();
+    const first = voiceProcess([david]);
+    let fail!: (error: Error) => void;
+    first.process.write = () => new Promise((_, reject) => { fail = reject; });
+    const t = changingVoices(first);
+    try {
+      const attempt = t.daemon.send({ op: 'ping' }).catch(() => {});
+      await vi.advanceTimersByTimeAsync(10);
+      t.daemon.stop();
+      await expect(t.list()).resolves.toEqual([david, andrew]);
+      fail(new Error('old pipe closed'));
+      await attempt;
+      expect(t.fresh.killed()).toBe(0);
+      expect(t.daemon.state()).toMatchObject({ running: true, lastError: null });
+    } finally { t.daemon.stop(); vi.useRealTimers(); }
+  });
+
   it('finishes in-flight and already queued synthesis before replacing the helper', async () => {
     const first = fakeProcess();
     const t = changingVoices(first);
