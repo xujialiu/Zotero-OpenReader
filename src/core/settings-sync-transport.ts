@@ -153,6 +153,15 @@ export interface SettingsSyncTransport {
 
 const isSwitchId = (section: string, ids: readonly string[]): section is SwitchId => ids.includes(section);
 
+// runConnectionCheck verifies only the account on these Providers (#412).
+// Model and voice edits do not supersede that result. A new Enable always does.
+function changesCheck(id: SwitchId, key: string): boolean {
+  if (id === 'fish' || id === 'mimo' || id === 'openrouter') {
+    return key === id + '.apiKey' || key === id + '.enabled';
+  }
+  return true;
+}
+
 export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyncTransport {
   const tokens: unknown[] = [];
   const providerIds = [...new Set(deps.keys.map(({ key }) => sectionOf(key)).filter((s) => deps.keys.some(({ key }) => key === `${s}.enabled`)))];
@@ -247,7 +256,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     if (applying) return;
     const now = deps.now();
     const section = sectionOf(key);
-    if (isSwitchId(section, providerIds)) edits.set(section, (edits.get(section) ?? 0) + 1);
+    if (isSwitchId(section, providerIds) && changesCheck(section, key)) edits.set(section, (edits.get(section) ?? 0) + 1);
     try {
       updateState((state) => {
         // Later than the stamp it replaces, whatever this clock says (#205):

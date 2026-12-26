@@ -170,6 +170,48 @@ function harness(opts: { values?: Record<string, SettingValue>; state?: SyncStat
 }
 
 describe('createSettingsSyncTransport', () => {
+  it.each(['openrouter', 'fish', 'mimo'] as const)('keeps the pending %s key check through a Model change (#446)', async id => {
+    let finish!: (reply: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const requests: string[] = [];
+    const h = harness({ remote: file(item({ key: id + '.enabled', value: true }), item({ key: id + '.apiKey', value: 'fixture' })) });
+    h.deps.checkProvider = provider => runConnectionCheck({
+      get: key => h.store[key.slice(PREF_PREFIX.length)], set: () => {},
+    }, provider, {
+      fetch: async (_, init) => { requests.push(init?.method ?? 'GET'); return pending; },
+      getWebSocket: () => WebSocket, newRequestId: () => '',
+    });
+    const sync = h.transport.flush('startup');
+    await settle();
+    expect(requests).toEqual(['GET']);
+    h.userSets(id + '.model', 'other');
+    finish(new Response(null, { status: 401 }));
+    await sync;
+    await h.transport.flush('again');
+    expect(h.store[id + '.enabled']).toBe(false);
+    expect(h.transport.stats().held[id]).toBeTruthy();
+    expect(h.remoteItems().find(i => i.key === id + '.enabled')?.value).toBe(true);
+    expect(requests).toEqual(['GET']);
+  });
+
+  it.each(['key', 'switch'])('discards a superseded OpenRouter check after a %s change (#446)', async edit => {
+    let finish!: (value: { ok: boolean; message: string }) => void;
+    const pending = new Promise<{ ok: boolean; message: string }>(resolve => { finish = resolve; });
+    const h = harness({ remote: file(item({ key: 'openrouter.enabled', value: true })),
+      over: { checkProvider: () => pending } });
+    const sync = h.transport.flush('startup');
+    await settle();
+    if (edit === 'key') h.userSets('openrouter.apiKey', 'replaced');
+    else {
+      h.userSets('openrouter.enabled', false);
+      h.userSets('openrouter.enabled', true);
+    }
+    finish({ ok: false, message: 'previous' });
+    await sync;
+    expect(h.store['openrouter.enabled']).toBe(true);
+    expect(h.transport.stats().held).toEqual({});
+  });
+
   it('expires the sync client before MKCOL on a late 409 (#406)', async () => {
     let release!: (reply: Response) => void;
     const methods: string[] = [];

@@ -160,6 +160,25 @@ function setup(
 }
 
 describe('initProviderRows', () => {
+  it('lets an enabled OpenRouter change Model without changing the key or starting a pane check (#446)', async () => {
+    const prefs = fakePrefs({ [enabledPref('openrouter')]: true, [PREF_PREFIX + 'openrouter.apiKey']: 'fixture' });
+    const menu = Object.assign(new FakeElement(), { value: '', appendItem: vi.fn(), removeAllItems: vi.fn() });
+    const check = vi.fn(async () => CONNECTED);
+    const rows = initProviderRows({ getElementById: id => id === 'ztts-openrouter-model' ? menu : null }, {
+      prefs, check, watch: prefs.watch, onVoicesChanged() {}, readingTabs: () => [], warn() {},
+      loadModels: async () => [{ id: 'other', label: 'Other' }],
+      loadFishModels: async () => ({ ok: false, reason: 'unused' }),
+    });
+    await settled();
+    expect(menu.disabled).toBe(false);
+    menu.value = 'other';
+    await menu.fire('command');
+    expect(prefs.get(PREF_PREFIX + 'openrouter.model')).toBe('other');
+    expect(prefs.get(PREF_PREFIX + 'openrouter.apiKey')).toBe('fixture');
+    expect(check).not.toHaveBeenCalled();
+    rows.dispose();
+  });
+
   // The Zotero section reads its credits again after a tier's check (issue #159)
   it('tells after every Test connection and every Enable check, passed or failed, and not on Disable', async () => {
     const t = setup({ check: async (id) => (id === 'zotero-premium' ? REFUSED : CONNECTED) });
