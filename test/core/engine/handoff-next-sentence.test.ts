@@ -120,6 +120,69 @@ function setup(options: Options = {}) {
   };
 }
 
+describe('Handoff during a playing Skip (#425)', () => {
+  async function switching() {
+    const t = setup({ timed: false, oldMs: 0, newMs: 5 });
+    await t.clock.advance(50);
+    t.pick();
+    await t.clock.advance(300);
+    expect(t.novas()).toEqual([0, 1]);
+    return t;
+  }
+
+  it('sends no request for a distant landing when Stop follows 100 ms later', async () => {
+    const t = await switching();
+    t.session.skipAhead('paragraph');
+    await t.clock.advance(100);
+    expect(t.session.skipPending).toBe(true);
+    t.session.end();
+    await t.clock.advance(700);
+    expect(t.novas()).toEqual([0, 1]);
+  });
+
+  it('prepares only the final landing after the last debounce', async () => {
+    const t = await switching();
+    t.session.skipAhead('sentence', true);
+    await t.clock.advance(90);
+    t.session.skipAhead('paragraph');
+    await t.clock.advance(599);
+    expect(t.novas()).toEqual([0, 1]);
+    await t.clock.advance(35);
+    expect(t.novas()).toEqual([0, 1, 9]);
+    expect(t.report.last).toMatchObject({ kind: 'sentence', index: 9, offset: 0 });
+  });
+
+  it('uses audio already prepared for the landing exactly once', async () => {
+    const t = await switching();
+    t.session.skipAhead('sentence');
+    await t.clock.advance(599);
+    expect(t.takenAt()).toBeNull();
+    await t.clock.advance(1);
+    expect(t.takenAt()).toBe(950);
+    expect(t.novas().filter(index => index === 1)).toHaveLength(1);
+  });
+
+  it.each(['paused Skip', 'Jump', 'early Play'])('does not delay a %s', async action => {
+    const t = await switching();
+    if (action === 'Jump') {
+      t.session.bind({ voice: alloy, segments: t.session.segments!, backwardStopIndex: 9, forwardStopIndex: null, jump: true });
+      t.session.setPaused(false);
+    } else {
+      if (action === 'paused Skip') t.session.setPaused(true);
+      t.session.skipAhead('paragraph');
+      if (action === 'early Play') t.session.setPaused(false);
+    }
+    await t.clock.advance(35);
+    expect(t.novas()).toEqual([0, 1, 9]);
+    if (action === 'paused Skip') {
+      expect(t.takenAt()).toBeNull();
+      t.session.setPaused(false);
+      await t.clock.advance(0);
+    }
+    expect(t.report.last).toMatchObject({ kind: 'sentence', index: 9, offset: 0 });
+  });
+});
+
 describe('Handoff: the preparation asks for as many sentences at once as the prefetch (issue #226)', () => {
   it.each([
     [1, [1]],

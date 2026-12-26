@@ -774,6 +774,36 @@ it('locates a paused Skip after the new Segment is published to the views', asyn
   t.engine.dispose();
 });
 
+it('allows a foreground Retry after the debounced switch and fallback both fail (#425)', async () => {
+  const texts = Array.from({ length: 10 }, (_, i) => `A sentence for the pending switch, number ${i}.`);
+  const target = texts[9];
+  let failing = true;
+  const t = await setup({ attachFirst: true, texts, fail: text => failing && text === target ? 'network' : null });
+  const pick = createVoicePick({ engine: t.engine, notice() {}, error: e => t.errors.push(e) });
+  pick.attach(t.reader);
+  t.open();
+  await t.clock.advance(50);
+  t.manager.selectVoice(NOVA);
+  await t.clock.advance(300);
+  t.manager.skipAhead('paragraph');
+  const requested = () => t.source.getAudio.mock.calls.filter(([s, , options]) => s.text === target && !options?.held)
+    .map(([, v]) => v.id);
+  await t.clock.advance(599);
+  expect(requested()).toEqual([]);
+  await t.clock.advance(35);
+  expect(requested()).toEqual([NOVA, ALLOY]);
+  expect(t.manager.error).toBe('network');
+  failing = false;
+  t.manager.retry();
+  await t.clock.advance(1);
+  expect(requested()).toEqual([NOVA, ALLOY, ALLOY]);
+  expect(t.manager.error).toBeNull();
+  expect(t.manager.activeSegment.text).toBe(target);
+  t.manager.deactivate();
+  pick.dispose();
+  t.engine.dispose();
+});
+
 it('plays the paused Skip target once when Play precedes the debounce', async () => {
   const target = 'Second sentence is plenty long.';
   const t = await setup({ attachFirst: true, texts: ['First.', target] });

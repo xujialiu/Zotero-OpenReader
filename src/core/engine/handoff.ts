@@ -236,7 +236,9 @@ export class Handoff<Clip extends EngineClip> {
         return;
       }
       if (this.waitingAt !== null && this.waitingAt !== this.session.position) this.waitingAt = null;
-      const free = this.loads.size < this.width();
+      // Playing Skips may move again before the debounce ends. Keep the pick
+      // and any prepared audio, but ask only for the final landing (#425).
+      const free = !this.session.skipPending && this.loads.size < this.width();
       if (!this.loadedFirst) {
         // After a skip or a jump too: the sentence where the reading is, once a request is free
         if (free) {
