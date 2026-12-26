@@ -120,38 +120,45 @@ const seconds = (ms: number) => `${Math.round(ms / 1000)} s`;
 
 export function createZoteroVoiceService(deps: ZoteroVoiceServiceDeps): ZoteroVoiceService {
   const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-  const bounded = <T>(promise: Promise<T>, what: string) =>
-    withTimeout(promise, timeoutMs, () => new Error(`Zotero's ${what} did not answer within ${seconds(timeoutMs)}`));
+  // Acquiring the client can wait on the OS key store. A caller that has
+  // timed out must not start a request when the key finally arrives (#440).
+  function bounded<T>(what: string, call: (client: ZoteroTTSClient | null) => Promise<T>): Promise<T> {
+    let expired = false;
+    const timeout = () => new Error(`Zotero's ${what} did not answer within ${seconds(timeoutMs)}`);
+    const run = async () => {
+      const client = await deps.client();
+      if (expired) throw timeout();
+      return call(client);
+    };
+    return withTimeout(run(), timeoutMs, timeout, () => { expired = true; });
+  }
 
   return {
-    async listVoices() {
-      const client = await deps.client();
+    listVoices: () => bounded('own voices', async client => {
       if (!client) return [];
-      const result = await bounded(client.getReadAloudVoices(), 'own voices');
+      const result = await client.getReadAloudVoices();
       // The client never rejects: every failure comes back as one of its
       // own short error strings ('network', 'unknown'), which is all the
       // detail there is to report.
       if (result?.error) throw new Error(`Zotero's own voices are unavailable (${result.error})`);
       return parseZoteroVoices(result?.voices);
-    },
+    }),
 
-    async credits() {
+    credits: () => bounded('credits', async client => {
       const none: ZoteroCredits = { standard: null, premium: null };
-      const client = await deps.client();
       if (!client?.getReadAloudCreditsRemaining) return none;
-      const result = await bounded(client.getReadAloudCreditsRemaining(), 'credits');
+      const result = await client.getReadAloudCreditsRemaining();
       const figure = (value: unknown): number | null => (typeof value === 'number' && Number.isFinite(value) ? value : null);
       return { standard: figure(result?.standardCreditsRemaining), premium: figure(result?.premiumCreditsRemaining) };
-    },
+    }),
 
-    async sample(voiceId) {
-      const client = await deps.client();
+    sample: voiceId => bounded('sample', async client => {
       if (!client) throw new Error('Zotero has no API client to play its own voices with');
-      const result = await bounded(client.getReadAloudAudio('sample', voiceId), 'sample');
+      const result = await client.getReadAloudAudio('sample', voiceId);
       if (result?.error) throw new Error(`Zotero's sample failed (${result.error})`);
       const audio = result?.audio;
       if (!audio) throw new Error('Zotero returned no audio for this voice');
       return deps.adoptAudio ? await deps.adoptAudio(audio) : (audio as Blob);
-    },
+    }),
   };
 }

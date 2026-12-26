@@ -172,3 +172,45 @@ describe('createZoteroVoiceService', () => {
     await expect(service.sample('std-ava')).rejects.toThrow(/Zotero/);
   });
 });
+
+describe('Zotero account deadlines (#440)', () => {
+  it('times out all three lookups and sends nothing when the client finally arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = fakeClient({ getReadAloudCreditsRemaining: vi.fn() });
+      let release!: (value: ZoteroTTSClient) => void;
+      const pending = new Promise<ZoteroTTSClient>(resolve => { release = resolve; });
+      const service = createZoteroVoiceService({ client: () => pending, timeoutMs: 20 });
+      const errors: string[] = [];
+      const results = Promise.all([service.listVoices(), service.credits(), service.sample('std-ava')]
+        .map(call => call.catch(error => { errors.push(error.message); })));
+      await vi.advanceTimersByTimeAsync(21);
+      const failed = errors.length;
+      release(client);
+      await results;
+      expect(failed).toBe(3);
+      expect(errors.every(message => message.includes('did not answer'))).toBe(true);
+      expect(client.getReadAloudVoices).not.toHaveBeenCalled();
+      expect(client.getReadAloudCreditsRemaining).not.toHaveBeenCalled();
+      expect(client.getReadAloudAudio).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('uses one deadline for acquisition, native reply and sample conversion', async () => {
+    vi.useFakeTimers();
+    try {
+      const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+      const client = fakeClient({ getReadAloudVoices: async () => { await wait(12); return { voices: RESPONSE }; } });
+      const service = createZoteroVoiceService({
+        timeoutMs: 20, client: async () => { await wait(12); return client; },
+        adoptAudio: async () => { await wait(12); return new Blob(['sample']); },
+      });
+      const calls = Promise.allSettled([service.listVoices(), service.sample('std-ava'), service.credits()]);
+      await vi.advanceTimersByTimeAsync(30);
+      const [list, sample, credits] = await calls;
+      expect(list.status).toBe('rejected');
+      expect(sample.status).toBe('rejected');
+      expect(credits).toEqual({ status: 'fulfilled', value: { standard: null, premium: null } });
+    } finally { vi.useRealTimers(); }
+  });
+});

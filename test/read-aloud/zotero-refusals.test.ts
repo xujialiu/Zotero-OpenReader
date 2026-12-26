@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { checkZoteroTier } from '../../src/ui/zotero-tier-check';
+import { createZoteroVoiceService } from '../../src/read-aloud/zotero-voices';
 import { createZoteroRefusals, refusalAction, type Reminder } from '../../src/read-aloud/zotero-refusals';
 
 describe('refusalAction (issue #140)', () => {
@@ -117,4 +119,21 @@ describe('createZoteroRefusals (issue #140)', () => {
     expect(g.switchOff).toHaveBeenCalledTimes(1);
     expect(g.reminders).toHaveLength(1);
   });
+});
+
+it('ends the Settings check and falls back to a known zero when account lookup stalls (#440)', async () => {
+  vi.useFakeTimers();
+  try {
+    const service = createZoteroVoiceService({ client: () => new Promise(() => {}), timeoutMs: 20 });
+    const h = harness();
+    h.credits.mockImplementation(async () => (await service.credits()).premium);
+    let failed = false;
+    const check = checkZoteroTier('premium', { signedIn: () => true, service }).catch(() => { failed = true; });
+    const refusal = h.refusals.refused(h.readers[0], { code: 'quota-exceeded', tier: 'premium', minutes: 0 });
+    await vi.advanceTimersByTimeAsync(21);
+    expect(failed).toBe(true);
+    expect(h.isOn()).toBe(false);
+    expect(h.reminders[0].action).toBe('used-up');
+    await Promise.all([check, refusal]);
+  } finally { vi.useRealTimers(); }
 });
