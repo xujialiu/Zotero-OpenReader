@@ -156,8 +156,12 @@ function imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayL
     const b = content[i];
     if (b.flowClass !== 'auxiliary' || (b.type !== 'caption' && b.type !== 'paragraph')) continue;
     const text = label(b);
-    if (b.type === 'paragraph' && !/^(?:fig(?:ure)?\.?|图|圖)\s*[0-9一二三四五六七八九十]+[a-z]?\s*[.:：．、]/iu.test(text)) continue;
-    if (/^(?:as\s+(?:shown\s+in\s+)?fig(?:ure)?\.?\s*\d|fig(?:ure)?\.?\s*\d+[a-z]?\s+(?:shows?|illustrates?|depicts?)\b|(?:如|见|見)[图圖]|[图圖]\s*\d+[a-z]?\s*(?:所示|显示|顯示))/iu.test(text)) continue;
+    // Parse the number first so a title delimiter cannot match the dot in 2.1.
+    const number = /^(?:fig(?:ure)?\.?|[图圖])\s*[0-9一二三四五六七八九十]+(?:[.．]\d+)*[a-z]?/iu.exec(text);
+    const rest = number ? text.slice(number[0].length).trimStart() : '';
+    if (b.type === 'paragraph' && !/^[.:：．、]/u.test(rest)) continue;
+    if (/^(?:(?:shows?|illustrates?|depicts?)\b|所示|显示|顯示)/iu.test(rest)) continue;
+    if (/^(?:as\s+(?:shown\s+in\s+)?fig(?:ure)?\.?\s*\d|(?:如|见|見)[图圖])/iu.test(text)) continue;
     if (!text || /^(?:tab(?:le)?\.?\s*\d|表\s*[\d一二三四五六七八九十]|listing\b|algorithm\b)/iu.test(text)) continue;
     // A generic caption can sit above or below its picture. Competing
     // adjacent objects give no unique owner.
