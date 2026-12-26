@@ -31,12 +31,13 @@ type Catalog = Map<string, Choice>;
 
 // A provider instance is built per operation. Keep only public speech metadata
 // here so generation can resolve the chosen voice without listing every Segment.
-const catalogs = new WeakMap<typeof fetch, Catalog>();
+const catalogs = new WeakMap<typeof fetch, { revision: number; routes: Catalog }>();
+let nextRevision = 0;
 const publicSpeakers = new WeakMap<typeof fetch, Set<string>>();
 
 /** A published speaker or a public Fish reference needs no personal key. */
 export function openRouterPublicReference(fetch: typeof globalThis.fetch, id: string): boolean {
-  return !!catalogs.get(fetch)?.has(id) || !!publicSpeakers.get(fetch)?.has(openRouterChoice(id)?.voice ?? '');
+  return !!catalogs.get(fetch)?.routes.has(id) || !!publicSpeakers.get(fetch)?.has(openRouterChoice(id)?.voice ?? '');
 }
 
 export function openRouterChoice(id: string) {
@@ -120,15 +121,26 @@ async function publicData(fetch: typeof globalThis.fetch, path: string, signal?:
   return withTimeout(read(), 15000, timeout);
 }
 
-async function loadCatalog(fetch: typeof globalThis.fetch, signal?: AbortSignal): Promise<Catalog> {
+async function readCatalog(fetch: typeof globalThis.fetch, signal?: AbortSignal): Promise<Catalog> {
   const catalog = catalogOf(await publicData(fetch, '/audio/speech/models', signal));
   if (!catalog.size) throw new SynthesisError('unknown', 'OpenRouter returned no selectable speech voices');
-  if (!signal?.aborted) catalogs.set(fetch, catalog);
   return catalog;
 }
 
+/** Only voice discovery and cold synthesis publish routes. A later failure
+ * leaves an earlier successful discovery eligible to publish. */
+async function loadCatalog(fetch: typeof globalThis.fetch, signal?: AbortSignal): Promise<Catalog> {
+  const revision = ++nextRevision;
+  const routes = await readCatalog(fetch, signal);
+  if (signal?.aborted) throw new SynthesisError('network', 'OpenRouter voice listing cancelled');
+  const current = catalogs.get(fetch);
+  if (current && current.revision > revision) return current.routes;
+  catalogs.set(fetch, { revision, routes });
+  return routes;
+}
+
 export async function openRouterModels(fetch: typeof globalThis.fetch): Promise<ListedModel[]> {
-  const [catalog, prices] = await Promise.all([loadCatalog(fetch),
+  const [catalog, prices] = await Promise.all([readCatalog(fetch),
     publicData(fetch, '/models?output_modalities=speech').catch(() => [])]);
   const costs = new Map(prices.map(item => [item?.id, freePricing(item?.pricing)]));
   const names = new Map<string, string>();
@@ -221,7 +233,7 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
     voiceListNotices: () => [...notices],
     async synthesize(text, { voice, signal, shouldSubmit }) {
       const headers = { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' };
-      const catalog = catalogs.get(deps.fetch) ?? await loadCatalog(deps.fetch, signal);
+      const catalog = catalogs.get(deps.fetch)?.routes ?? await loadCatalog(deps.fetch, signal);
       let selected = catalog.get(voice);
       if (!selected) {
         const target = openRouterChoice(voice);

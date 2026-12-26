@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createProvider } from '../../../src/core/providers/factory';
+import { openRouterModels } from '../../../src/core/providers/openrouter';
 import { DEFAULTS } from '../../../src/core/settings';
 import { testConnection } from '../../../src/ui/prefs-pane';
 
@@ -32,6 +33,45 @@ function fixture(models = data, key = 'test') {
 const signal = new AbortController().signal;
 
 describe('OpenRouter', () => {
+  it.each(['menu first', 'menu late', 'listing late', 'listing aborted', 'newer failed'])('keeps the newest successful speech route: %s (#469)', async order => {
+    const f = fixture(), id = 'demo/speech', old = model(id, ['old'], ['mp3']);
+    const fresh = { id, endpoints: [
+      { ...model(id, ['new'], ['wav']), provider_slug: 'demo/one' },
+      { ...old, provider_slug: 'demo/two' },
+    ] };
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const delayed = order === 'newer failed' || order === 'listing aborted' ? fresh : old;
+    f.fetch.mockImplementationOnce(async () => { await gate; return Response.json({ data: [delayed] }); });
+    const earlier = order.startsWith('menu') ? openRouterModels(f.fetch) : f.provider().listVoices();
+    if (order === 'menu first') { release(); await earlier; }
+    if (order === 'newer failed') {
+      f.fetch.mockResolvedValueOnce(new Response(null, { status: 503 }));
+      await expect(f.provider().listVoices()).rejects.toThrow();
+    } else {
+      f.fetch.mockResolvedValueOnce(Response.json({ data: [fresh] }));
+      expect((await f.provider().listVoices()).some(v => v.id === id + '#new')).toBe(true);
+    }
+    release();
+    await earlier;
+    if (order === 'listing aborted') {
+      const abort = new AbortController();
+      f.fetch.mockResolvedValueOnce(Response.json({ data: [old] }));
+      const obsolete = f.provider().listVoices({ signal: abort.signal });
+      abort.abort();
+      await expect(obsolete).rejects.toThrow();
+    }
+    await f.provider().synthesize('Current.', { voice: id + '#new', signal });
+    const posted = f.fetch.mock.calls.filter(([, init]) => init?.method === 'POST');
+    expect(posted).toHaveLength(1);
+    expect(JSON.parse(String(posted[0][1]?.body))).toMatchObject({
+      model: id, voice: 'new', response_format: 'wav', provider: { only: ['demo/one'] },
+    });
+    f.fetch.mockResolvedValueOnce(Response.json({ data: [old] }));
+    await f.provider().listVoices();
+    await expect(f.provider().synthesize('Removed.', { voice: id + '#new', signal })).rejects.toThrow();
+    expect(f.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
+  });
   it('checks the key and public catalog without requesting speech', async () => {
     const f = fixture();
     expect(await testConnection(f.provider())).toMatchObject({ ok: true });
