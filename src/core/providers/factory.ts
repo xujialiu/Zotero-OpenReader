@@ -69,7 +69,10 @@ export function createProvider(id: ProviderId, settings: Settings, deps: Provide
       if (cfg.includeOwn && settings.fish.apiKey.trim()) {
         libraries.push(createFishProvider({ ...settings.fish, voices: '', includeOfficial: false, includeOwn: true, includeManual: false }, fishDeps));
       }
-      return createOpenRouterProvider(cfg, { fetch: deps.fetch, libraries });
+      return createOpenRouterProvider(cfg, {
+        fetch: deps.fetch, libraries,
+        refreshPublicManual: ids => { fishDeps.cache.publicManualRefresh = new Set(ids); },
+      });
     }
 
     case 'compatible':

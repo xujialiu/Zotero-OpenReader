@@ -105,7 +105,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   vi.stubGlobal('fetch', fetch);
   const elements = new Map<string, Element>();
   for (const id of Object.values(POSITIONS_IDS)) elements.set(id, new Element());
-  for (const id of ['compatible', 'fish', 'system', 'zotero-standard', 'zotero-premium'] as const) {
+  for (const id of ['compatible', 'fish', 'openrouter', 'system', 'zotero-standard', 'zotero-premium'] as const) {
     for (const key of Object.values(providerRowIds(id))) elements.set(key, new Element());
   }
   elements.set('ztts-compatible-model', new Element());
@@ -123,6 +123,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
     }
   }
   elements.set('ztts-voices-status', new Element());
+  elements.set('ztts-voices-locales', new Element());
   elements.set('ztts-voices-list', new Element());
   const played: string[] = [];
   const win = Object.assign(new Element(), { AbortController });
@@ -140,7 +141,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   } as unknown as Document;
   onPaneLoad(doc, hooks);
   cleanups.push(() => win.fire('unload'));
-  const row = (id: 'compatible' | 'fish' | 'system' | 'zotero-standard' | 'zotero-premium') => {
+  const row = (id: (typeof SWITCH_IDS)[number]) => {
     const ids = providerRowIds(id);
     return { toggle: elements.get(ids.toggle)!, test: elements.get(ids.test)!, result: elements.get(ids.result)! };
   };
@@ -791,4 +792,38 @@ describe('Model discovery recovery (#462)', () => {
     await settlePane();
     expect(voicesChanged).toHaveBeenCalledTimes(mode === 'superseded' ? 1 : 0);
   });
+});
+
+it.each(['test', 'enable'])('recovers a missing OpenRouter manual Fish voice after %s (#463)', async action => {
+  let lookups = 0, posts = 0;
+  const model = 'fish-audio/s3-pro:free', id = '2'.repeat(32);
+  const p = pane({
+    'openrouter.enabled': true, 'openrouter.apiKey': 'fixture', 'openrouter.model': model,
+    'openrouter.includeOfficial': false, 'openrouter.includeManual': true, 'openrouter.voices': id,
+  }, providerHooks(async (input, init) => {
+    const url = String(input);
+    if (init?.method === 'POST') posts++;
+    if (url.endsWith('/key')) return Response.json({ data: { label: 'fixture' } });
+    if (url.endsWith('/audio/speech/models')) return Response.json({ data: [speechModel(model)] });
+    if (url.endsWith('/model/' + id)) {
+      if (++lookups === 1) return new Response('', { status: 404 });
+      return Response.json({ _id: id, title: 'Recovered', languages: ['en'] });
+    }
+    return Response.json({ data: [] });
+  }));
+  await settlePane();
+  const labels = () => p.voices().map(row => row.children[2].textContent);
+  expect(labels()).toContain(id + ' (not found)');
+  const row = p.row('openrouter');
+  if (action === 'test') await row.test.fire();
+  else { await row.toggle.fire(); await settlePane(); await row.toggle.fire(); }
+  await settlePane();
+  expect(row.result.textContent).toBe('API key verified.');
+  expect(lookups).toBe(2);
+  const english = p.elements.get('ztts-voices-locales')!.children.find(el => el.textContent.startsWith('English'));
+  await english!.fire('click');
+  expect(labels()).toEqual(['Recovered']);
+  expect(p.prefs.get(PREF_PREFIX + 'openrouter.model')).toBe(model);
+  expect(p.prefs.get(PREF_PREFIX + 'openrouter.voices')).toBe(id);
+  expect(posts).toBe(0);
 });

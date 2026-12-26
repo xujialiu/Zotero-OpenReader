@@ -107,6 +107,8 @@ export class FishVoiceCache {
   readonly models: { value?: FishModelList; expires: number; inFlight?: Promise<FishModelList> } = { expires: 0 };
   readonly official = new Map<string, CacheSlot<FishListSnapshot>>();
   readonly refreshOnNextList = new Set<string>();
+  /** OpenRouter verifies its own key separately from anonymous Fish metadata. */
+  publicManualRefresh = new Set<string>();
   readonly own = new Map<string, CacheSlot<FishListSnapshot>>();
   readonly pasted = new Map<string, Map<string, VoiceInfo>>();
   readonly pastedInFlight = new Map<string, Map<string, Promise<VoiceInfo>>>();
@@ -850,7 +852,10 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       cache.pasted.set(account, values);
     }
     const existing = values.get(id);
-    if (existing && (!refresh || deadline <= Date.now())) {
+    // Concurrent browser and Player listings must both see the refreshed
+    // metadata. Join an ongoing public lookup before reusing its old 404.
+    const refreshPublic = publicListing && (cache.publicManualRefresh.delete(id) || cache.pastedInFlight.get(account)?.has(id));
+    if (existing && ((!refresh && !refreshPublic) || deadline <= Date.now())) {
       cache.hit();
       return existing;
     }

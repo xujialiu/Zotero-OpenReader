@@ -76,3 +76,44 @@ it('routes an added voice only to Fish even when another endpoint accepts the de
   const request = f.fetch.mock.calls.find(([,init]) => init?.method === 'POST')!;
   expect(JSON.parse(String(request[1]?.body))).toMatchObject({model, voice:officialID, response_format:'wav', provider:{only:['fish-audio']}});
 });
+
+it('refreshes only configured public manual metadata on a verified key (#463)', async () => {
+  const f = fixture();
+  const config = { includeManual: true, includeOfficial: false, voices: manualID };
+  const make = () => f.provider(model, config);
+  let lookup = 0;
+  f.fetch.mockImplementation(async input => {
+    const url = String(input);
+    if (url.endsWith('/key')) return Response.json({ data: { label: 'fixture' } });
+    if (url.endsWith('/audio/speech/models')) return Response.json({ data: [speech(model, [])] });
+    if (url.endsWith('/model/' + manualID)) {
+      if (++lookup === 1) return new Response('', { status: 404 });
+      return lookup === 2 ? Response.json(fishVoice(manualID, 'Recovered')) : new Response('', { status: 503 });
+    }
+    throw Error('Unexpected request');
+  });
+  const manual = async (p = make()) => (await p.listVoices()).find(v => v.id === model + '#' + manualID);
+  expect((await manual())?.label).toContain('not found');
+  await manual();
+  await f.provider(model, { ...config, includeManual: false }).checkConnection!();
+  await manual();
+  expect(lookup).toBe(1);
+  await make().checkConnection!();
+  expect(lookup).toBe(1);
+  const recovered = { id: model + '#' + manualID, label: 'Recovered', locale: 'zh' };
+  expect(await Promise.all([manual(), manual()])).toEqual([recovered, recovered]);
+  expect(await manual()).toEqual(recovered);
+  expect(lookup).toBe(2);
+  await make().checkConnection!();
+  const retry = make();
+  expect(await manual(retry)).toEqual(recovered);
+  expect(lookup).toBe(3);
+  expect(retry.voiceListNotices?.()).toContainEqual(expect.objectContaining({ kind: 'stale' }));
+  for (const [url, init] of f.fetch.mock.calls) {
+    expect(init?.method).not.toBe('POST');
+    if (String(url).endsWith('/model/' + manualID)) {
+      expect(init?.credentials).toBe('omit');
+      expect(new Headers(init?.headers).has('authorization')).toBe(false);
+    }
+  }
+});

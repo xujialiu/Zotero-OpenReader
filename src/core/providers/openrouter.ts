@@ -153,7 +153,11 @@ export async function openRouterModels(fetch: typeof globalThis.fetch): Promise<
   }).sort(compareModels);
 }
 
-export function createOpenRouterProvider(config: { apiKey: string; model?: string; voices?: string; includeManual?: boolean; includeOfficial?: boolean }, deps: { fetch: typeof fetch; libraries?: FishVoiceLibrary[] }): TTSProvider {
+export function createOpenRouterProvider(config: { apiKey: string; model?: string; voices?: string; includeManual?: boolean; includeOfficial?: boolean }, deps: {
+  fetch: typeof fetch;
+  libraries?: FishVoiceLibrary[];
+  refreshPublicManual?(ids: string[]): void;
+}): TTSProvider {
   function key(): string {
     const value = config.apiKey.trim();
     if (!value) throw new SynthesisError('no-key', 'OpenRouter API key is required');
@@ -212,6 +216,9 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
       const headers = { Authorization: 'Bearer ' + key() };
       const data = await withTimeout(request('/key', { signal, headers }).then(r => r.json()), 15000, timeout);
       if (typeof data?.data?.label !== 'string') throw new SynthesisError('auth', 'OpenRouter could not verify the key');
+      if (!signal?.aborted && config.includeManual && (!config.model || isOpenRouterFishModel(config.model))) {
+        deps.refreshPublicManual?.(fishVoiceIds(config.voices ?? ''));
+      }
     },
     async listVoices(options = {}) {
       key();
