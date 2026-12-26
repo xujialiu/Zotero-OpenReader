@@ -1,3 +1,4 @@
+import { freePricing, type ListedModel } from './model-list';
 import { normalizeBaseURL } from './base-url';
 import { SynthesisError } from './errors';
 import { joinMp3, splitText } from './split-text';
@@ -89,7 +90,7 @@ export function parseVoiceList(body: unknown): { id: string; label: string }[] {
 }
 
 /** `{ data: [{ id }] }` as OpenAI answers, or `{ models: [...] }`, or a bare array. */
-export function parseModelList(body: unknown): string[] {
+export function compatibleModels(body: unknown): ListedModel[] {
   const container = body as { data?: unknown; models?: unknown } | unknown[] | null;
   const items = Array.isArray(container)
     ? container
@@ -98,12 +99,23 @@ export function parseModelList(body: unknown): string[] {
       : Array.isArray(container?.models)
         ? container.models
         : [];
-  const out: string[] = [];
+  const out = new Map<string, ListedModel>();
   for (const item of items) {
     const id = typeof item === 'string' ? item : (item as { id?: unknown } | null)?.id;
-    if (typeof id === 'string' && id && !out.includes(id)) out.push(id);
+    if (typeof id !== 'string' || !id || out.has(id)) continue;
+    const meta = item as { pricing?: unknown; output_modalities?: unknown; architecture?: { modality?: string; output_modalities?: unknown } };
+    const modalities = meta?.output_modalities ?? meta?.architecture?.output_modalities;
+    const speechName = /tts|text.to.speech|kokoro|chatterbox|fish.speech/i.test(id);
+    const outputs = Array.isArray(modalities) ? modalities.map(m => typeof m === 'string' ? m : m?.type)
+      : meta?.architecture?.modality?.split('->')[1]?.split('+');
+    const speech = outputs ? outputs.includes('speech') || (speechName && outputs.includes('audio')) : speechName;
+    out.set(id, { id, speech, free: freePricing(meta?.pricing) });
   }
-  return out;
+  return [...out.values()];
+}
+
+export function parseModelList(body: unknown): string[] {
+  return compatibleModels(body).map(m => m.id);
 }
 
 /** The longest `input` OpenAI's speech route takes, in characters (issue #201). */
@@ -302,7 +314,7 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
     },
 
     /** The model ids the server offers; the cheapest authenticated request the API has, so also the connection probe. */
-    async listModels(signal?: AbortSignal): Promise<string[]> {
+    async listModelOptions(signal?: AbortSignal): Promise<ListedModel[]> {
       if (missingKey()) throw noKey();
       const url = `${base()}/v1/models`;
       const response = await get('/v1/models', signal);
@@ -316,13 +328,17 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
         if (!Array.isArray(reply?.data)) throw new SynthesisError('unknown', 'MiMo returned an invalid Model list');
         // The plain TTS series accepts preset voices. Design and clone Models
         // need additional input that a document and a preset voice cannot supply.
-        return parseModelList(reply).filter(id => /^mimo-v[0-9]+(?:\.[0-9]+)*-tts$/.test(id));
+        return compatibleModels(reply).filter(m => /^mimo-v[0-9]+(?:\.[0-9]+)*-tts$/.test(m.id));
       }
       try {
-        return parseModelList(await response.json());
+        return compatibleModels(await response.json());
       } catch {
         return [];
       }
+    },
+
+    async listModels(signal?: AbortSignal) {
+      return (await provider.listModelOptions!(signal)).map(m => m.id);
     },
 
     async checkConnection(signal?: AbortSignal): Promise<void> {

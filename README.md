@@ -144,6 +144,10 @@ while their switches are on, sorted by name.
   under 3 minutes.
 - **Enable** keeps a tier off while its time is 0: add more time first.
 - **Test connection** probes without switching anything on.
+- **Model lists** start with **All models**, then confirmed free Models,
+  then paid and unpriced Models. Each group is alphabetical. In All
+  models, choose **Model · voice** to use that pair for the document.
+  With a specific Model selected, the voice column shows the speaker name.
 - **Fish Audio, Xiaomi MiMo and OpenRouter** let you change Model while
   enabled. Enable and Test connection verify the key without generating
   speech. Disable the Provider to edit its credentials.
@@ -194,7 +198,9 @@ the selected OpenRouter Model and its price.
   a proxy. Enter its **Address** with or without `/v1`, the **API key**
   if required and the **Model** the server expects. **Test connection**
   lists the Models the server publishes and tries a short sample that
-  may be billed.
+  may be billed. In **All models** it lists the available speech choices
+  without generating a sample. If the server does not identify its
+  speech Models, enter the specific Model you use.
 - **OpenAI's own service** uses `https://api.openai.com`. The upgrade
   keeps your Model if this setup wins. If that Model stops working,
   choose a supported speech Model yourself. Clear a transferred OpenAI

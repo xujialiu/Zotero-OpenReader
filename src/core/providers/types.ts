@@ -1,3 +1,5 @@
+import type { ListedModel } from './model-list';
+
 export type ProviderId = 'mimo' | 'openrouter' | 'compatible' | 'azure' | 'cloudflare' | 'speechify' | 'fish' | 'fishspeech' | 'local' | 'system';
 
 /**
@@ -86,6 +88,7 @@ export interface TTSProvider {
   checkConnection?(signal?: AbortSignal): Promise<void>;
   /** The model ids the server offers, for servers that have a model list (OpenAI and its look-alikes). Rejects like checkConnection. */
   listModels?(signal?: AbortSignal): Promise<string[]>;
+  listModelOptions?(signal?: AbortSignal): Promise<ListedModel[]>;
   /**
    * Prove the account can actually synthesize — quota not exhausted, voice
    * accepted — with the smallest possible request (a couple of characters).

@@ -1,3 +1,4 @@
+import { compareModels, freePricing } from './model-list';
 import { t } from '../l10n';
 import { withTimeout } from '../timeout';
 import { pcm16ToWav } from '../wav';
@@ -122,11 +123,8 @@ async function loadCatalog(fetch: typeof globalThis.fetch, signal?: AbortSignal)
 
 type Cost = 'free' | 'paid' | 'unknown';
 function modelCost(pricing?: Record<string, unknown>): Cost {
-  if (!pricing || pricing.prompt == null || pricing.completion == null) return 'unknown';
-  const rates = Object.entries(pricing).filter(([key]) => key !== 'discount').map(([, value]) =>
-    typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN);
-  if (rates.some(rate => !Number.isFinite(rate) || rate < 0)) return 'unknown';
-  return rates.every(rate => rate === 0) ? 'free' : 'paid';
+  const free = freePricing(pricing);
+  return free === undefined ? 'unknown' : free ? 'free' : 'paid';
 }
 
 export async function openRouterModels(fetch: typeof globalThis.fetch) {
@@ -137,7 +135,7 @@ export async function openRouterModels(fetch: typeof globalThis.fetch) {
   for (const choice of catalog.values()) names.set(choice.model, choice.modelName);
   return Array.from(names, ([id, name]) => ({
     id, name: name.replace(/ +\(free\)$/i, ''), cost: costs.get(id) ?? 'unknown',
-  })).sort((a, b) => Number(b.cost === 'free') - Number(a.cost === 'free') || a.name.localeCompare(b.name));
+  })).sort((a, b) => compareModels({ ...a, free: a.cost === 'free' }, { ...b, free: b.cost === 'free' }));
 }
 
 export function createOpenRouterProvider(config: { apiKey: string; model?: string; voices?: string; includeManual?: boolean }, deps: { fetch: typeof fetch; libraries?: FishVoiceLibrary[] }): TTSProvider {

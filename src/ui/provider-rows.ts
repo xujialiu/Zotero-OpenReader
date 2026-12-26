@@ -1,3 +1,4 @@
+import type { ListedModel } from '../core/providers/model-list';
 import { sentences, t } from '../core/l10n';
 import type { FishModelList } from '../core/providers/fish';
 import { loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from '../core/settings';
@@ -6,7 +7,7 @@ import { switchLabel } from '../read-aloud/voice-catalog';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
 import { isSecretField, setSecretLocked } from './secret-rows';
 import { initFishVoiceSources } from './fish-voice-sources';
-import { initModelMenu, type ModelSection, type ModelOption } from './model-menu';
+import { initModelMenu, modelOption, type ModelSection, type ModelOption } from './model-menu';
 import { fishModelOptions } from './fish-model-rows';
 
 /**
@@ -44,6 +45,7 @@ export interface CheckOutcome {
   ok: boolean;
   message: string;
   models?: string[];
+  modelOptions?: ListedModel[];
 }
 
 export interface ProviderRowsDeps extends ReadingGuardDeps {
@@ -197,7 +199,7 @@ export function initProviderRows(
       busy.delete(id);
       if (current()) {
         if (!disposed && id === 'mimo' && outcome.ok && outcome.models) {
-          modelMenus.mimo.listed(outcome.models.map(id => ({ id, label: id })));
+          modelMenus.mimo.listed((outcome.modelOptions ?? outcome.models.map(id => ({ id }))).map(m => modelOption(m)));
         }
         return outcome;
       }
@@ -261,11 +263,10 @@ export function initProviderRows(
     changed: () => { if (enabled('openrouter')) deps.onExternalSwitch?.('openrouter'); },
     watch: deps.watch,
   }, 'openrouter');
-  const allModels = { id: '', label: t('ztts-all-models') };
   function setupMenu(id: ModelSection) {
     return initModelMenu(doc, id, {
       prefs: deps.prefs,
-      initial: id === 'fish' ? fishModelOptions('', null, t) : id === 'openrouter' ? [allModels] : [],
+      initial: id === 'fish' ? fishModelOptions('', null, t) : [],
       checking: () => disposed || busy.has(id),
       refuse: changes => refuseWhileReading(deps, changes),
       changed: () => { if (enabled(id)) deps.onExternalSwitch?.(id); },
@@ -276,8 +277,7 @@ export function initProviderRows(
           if (!list.ok) throw new Error(list.reason);
           return fishModelOptions('', list, t);
         }
-        const options = await deps.loadModels(id);
-        return id === 'openrouter' ? [allModels, ...options] : options;
+        return deps.loadModels(id);
       },
     });
   }

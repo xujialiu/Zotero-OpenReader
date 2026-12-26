@@ -1,3 +1,5 @@
+import { ALL_MODELS, compareModels, type ListedModel } from '../core/providers/model-list';
+import { modelOption } from './model-menu';
 import { displayVoiceId } from '../core/providers/compatible-voice';
 import { initFollowChoice } from './follow-choice';
 import { readDefaultVoice, DEFAULT_VOICE_KEY } from '../core/document-voices';
@@ -61,18 +63,8 @@ export type ConnectionResult = {
   message: string;
   /** The server's model ids, when it has a model list. */
   models?: string[];
+  modelOptions?: ListedModel[];
 };
-
-/**
- * Model ids with the speech-related ones first. OpenAI's /v1/models lists
- * everything the account can use — chat, embeddings, whisper — and the
- * handful of TTS models would otherwise drown in it.
- */
-export function rankModelsForSpeech(ids: string[]): string[] {
-  const speech = /tts|speech|kokoro|voice|audio/i;
-  const by = (a: string, b: string) => a.localeCompare(b);
-  return [...ids.filter((id) => speech.test(id)).sort(by), ...ids.filter((id) => !speech.test(id)).sort(by)];
-}
 
 /**
  * Prove the provider's configuration works: its probe first (for OpenAI,
@@ -97,10 +89,14 @@ export async function testConnection(
   const signal = controller?.signal;
   const abort = () => controller?.abort();
   let models: string[] | undefined;
+  let modelOptions: ListedModel[] | undefined;
   try {
     const listed = await withTimeout(
       (async () => {
-        if (provider.listModels) models = await provider.listModels(signal);
+        if (provider.listModelOptions) {
+          modelOptions = [...await provider.listModelOptions(signal)].sort(compareModels);
+          models = modelOptions.map(model => model.id);
+        } else if (provider.listModels) models = await provider.listModels(signal);
         else await provider.checkConnection?.(signal);
         if (signal?.aborted) throw timeout();
         if (options.keyOnly) return { voices: [] };
@@ -109,7 +105,7 @@ export async function testConnection(
       timeoutMs,
       timeout, abort,
     );
-    if (options.keyOnly) return { ok: true, models, message: t('ztts-key-valid') };
+    if (options.keyOnly) return { ok: true, models, modelOptions, message: t('ztts-key-valid') };
     let synthesisPart = '';
     // Probe with the configured voice, else the first voice the server just
     // listed — a fixed name like "alloy" is wrong on servers with their own
@@ -123,7 +119,7 @@ export async function testConnection(
         // The server answered; what failed is spending, not connecting —
         // say so instead of the generic "Connection failed".
         const detail = e instanceof Error ? e.message : String(e);
-        return { ok: false, models, message: t('ztts-synthesis-failed', { detail }) };
+        return { ok: false, models, modelOptions, message: t('ztts-synthesis-failed', { detail }) };
       }
     }
     // A provider that can prove word timestamps (Kokoro) does so here: any
@@ -137,7 +133,7 @@ export async function testConnection(
         timestampsPart = probed.ok ? t('ztts-word-timestamps') : t('ztts-no-word-timestamps', { detail: probed.detail ?? t('ztts-no-word-timestamps-detail') });
       } catch (e) {
         const detail = e instanceof Error ? e.message : String(e);
-        return { ok: false, models, message: t('ztts-timestamp-check-failed', { detail }) };
+        return { ok: false, models, modelOptions, message: t('ztts-timestamp-check-failed', { detail }) };
       }
     }
     // The count as text: a number would come back with a grouping separator (1,914)
@@ -148,7 +144,7 @@ export async function testConnection(
           ? t('ztts-connected-model', { model: options.model })
           : t('ztts-connected-model-missing', { model: options.model })
         : t('ztts-connected');
-    return { ok: true, models, message: sentences(opening, voicesPart, synthesisPart, timestampsPart) };
+    return { ok: true, models, modelOptions, message: sentences(opening, voicesPart, synthesisPart, timestampsPart) };
   } catch (e) {
     const kind = (e as { kind?: string })?.kind;
     const detail = e instanceof Error ? e.message : String(e);
@@ -398,7 +394,7 @@ export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps
     outcome = await testConnection(provider, {
       newAbortController: deps.newAbortController,
       keyOnly: id === 'fish' || id === 'mimo' || id === 'openrouter',
-      model: id === 'compatible' ? settings.compatible.model : undefined,
+      model: id === 'compatible' && settings.compatible.model !== ALL_MODELS ? settings.compatible.model : undefined,
       synthesisVoice: id === 'azure' ? settings.azure.voice : undefined,
       // The System provider defines checkSynthesis only where it has no
       // word marks to probe (macOS): one real `say`, caught here not mid-sentence
@@ -422,9 +418,11 @@ async function checkProvider(doc: Document, prefs: PrefsBackend, id: SwitchId, d
   const suggestions = doc.getElementById(`ztts-${id}-models`);
   if (suggestions) {
     suggestions.replaceChildren(
-      ...rankModelsForSpeech(outcome.models).map((model) => {
+      ...[{ id: ALL_MODELS, label: t('ztts-all-models') },
+        ...(outcome.modelOptions ?? outcome.models.map(id => ({ id }))).map(m => modelOption(m))].map((model) => {
         const option = doc.createElementNS(XHTML, 'option') as HTMLOptionElement;
-        option.value = model;
+        option.value = model.id === ALL_MODELS ? model.label : model.id;
+        option.label = model.label;
         return option;
       }),
     );
@@ -480,6 +478,26 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   };
   const providerDeps = (): ProviderDeps =>
     hooks.providerDeps?.() ?? { fetch, getWebSocket: getChromeWebSocket, newRequestId, newAbortController: newPaneAbortController };
+  // Compatible also accepts arbitrary server-specific IDs. Localize the
+  // reserved menu choice while keeping the persisted value locale-independent.
+  const compatibleModel = doc.getElementById('ztts-compatible-model') as HTMLInputElement | null;
+  const compatibleAll = doc.getElementById('ztts-compatible-all-models') as HTMLOptionElement | null;
+  const allLabel = t('ztts-all-models');
+  if (compatibleAll) compatibleAll.value = allLabel;
+  const modelPref = PREF_PREFIX + 'compatible.model';
+  const showCompatibleModel = () => {
+    if (!compatibleModel) return;
+    const value = String(prefs.get(modelPref) ?? '');
+    compatibleModel.value = value === ALL_MODELS ? allLabel : value;
+  };
+  const saveCompatibleModel = () => {
+    if (!compatibleModel || compatibleModel.disabled) return;
+    const value = compatibleModel.value;
+    prefs.set(modelPref, value === allLabel ? ALL_MODELS : value);
+  };
+  showCompatibleModel();
+  compatibleModel?.addEventListener('input', saveCompatibleModel);
+  const modelObserver = compatibleModel && Zotero.Prefs.registerObserver('zotero-tts.compatible.model', showCompatibleModel);
   const followChoice = initFollowChoice(doc as unknown as Parameters<typeof initFollowChoice>[0], prefs, (name, changed) => {
     const token = Zotero.Prefs.registerObserver(name, changed);
     return () => Zotero.Prefs.unregisterObserver(token);
@@ -645,6 +663,8 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     'unload',
     () => {
       paneClosed = true;
+      compatibleModel?.removeEventListener('input', saveCompatibleModel);
+      if (modelObserver != null) Zotero.Prefs.unregisterObserver(modelObserver);
       providerRows?.dispose();
       followChoice.dispose();
       shortcutRows.dispose();
@@ -713,7 +733,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       }
       const result = await runConnectionCheck(prefs, id, deps);
       if (!result.ok || !result.models) throw new Error(result.message);
-      return result.models.map(id => ({ id, label: id }));
+      return (result.modelOptions ?? result.models.map(id => ({ id }))).map(m => modelOption(m));
     },
     onVoicesChanged: () => {
       void voiceBrowserRows.load();

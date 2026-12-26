@@ -1,8 +1,16 @@
+import { ALL_MODELS, type ListedModel } from '../core/providers/model-list';
 import { t } from '../core/l10n';
 import { DEFAULTS, PREF_PREFIX, type PrefsBackend } from '../core/settings';
 
 export type ModelSection = 'fish' | 'mimo' | 'openrouter';
 export type ModelOption = { id: string; label: string };
+
+export function modelOption(model: ListedModel, translate: (id: string, args: {model: string}) => string = t): ModelOption {
+  const args = { model: model.name ?? model.id };
+  const label = model.free === true ? translate('ztts-fish-model-free', args)
+    : model.free === false ? translate('ztts-fish-model-paid', args) : translate('ztts-model-unknown-price', args);
+  return { id: model.id, label };
+}
 
 export function initModelMenu(doc: { getElementById(id: string): any }, id: ModelSection, deps: {
   prefs: PrefsBackend;
@@ -19,7 +27,8 @@ export function initModelMenu(doc: { getElementById(id: string): any }, id: Mode
   const pref = PREF_PREFIX + id + '.model';
   const selected = () => String(deps.prefs.get(pref) ?? DEFAULTS[id].model);
   const key = () => deps.prefs.get(PREF_PREFIX + id + '.apiKey');
-  let options = deps.initial;
+  const allModels = { id: id === 'openrouter' ? '' : ALL_MODELS, label: t('ztts-all-models') };
+  let options = [allModels, ...deps.initial];
   let disposed = false;
   let revision = 0;
   let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -43,7 +52,7 @@ export function initModelMenu(doc: { getElementById(id: string): any }, id: Mode
   function listed(next: ModelOption[]) {
     ++revision;
     clearTimeout(debounce);
-    options = next;
+    options = next.length ? [allModels, ...next] : [];
     if (id === 'mimo' && next.length === 1 && deps.prefs.has?.(pref) === false &&
         !deps.prefs.get(PREF_PREFIX + 'mimo.enabled') && selected() !== next[0].id) {
       deps.prefs.set(pref, next[0].id);

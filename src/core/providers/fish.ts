@@ -1,3 +1,4 @@
+import { freePricing, type ListedModel, compareModels } from './model-list';
 import { alignWords, describeAlignment, type TimedWord } from '../align';
 import { withTimeout } from '../timeout';
 import { SynthesisError } from './errors';
@@ -165,7 +166,7 @@ export const FISH_MODEL_LIST_TTL_MS = 30 * 60_000;
 export const FISH_MODEL_LIST_RETRY_MS = 5 * 60_000;
 
 /** Fish's list as read: each text-to-speech model by its `model` header id, with whether it is listed free; or why it could not be read. */
-export type FishModelList = { ok: true; models: ReadonlyMap<string, { free: boolean }> } | { ok: false; reason: string };
+export type FishModelList = { ok: true; models: ReadonlyMap<string, { free?: boolean }> } | { ok: false; reason: string };
 
 /**
  * The text-to-speech entries of the compat catalog (measured 2026-10-16):
@@ -175,17 +176,23 @@ export type FishModelList = { ok: true; models: ReadonlyMap<string, { free: bool
  * the `model` header takes (the five agree with openapi.json's enum); the
  * price is read only as free or not. Throws on a reply of another shape.
  */
-export function parseFishModelList(json: unknown): Map<string, { free: boolean }> {
+export function parseFishModelList(json: unknown): Map<string, { free?: boolean }> {
   const data = (json as { data?: unknown } | null)?.data;
   if (!Array.isArray(data)) throw new Error('the reply is not a model list');
-  const models = new Map<string, { free: boolean }>();
+  const models = new Map<string, { free?: boolean }>();
   for (const entry of data as Array<{ id?: unknown; architecture?: { modality?: unknown }; pricing?: { prompt?: unknown } } | null>) {
     const id = /^fish-audio\/([a-z0-9][a-z0-9.-]*)$/i.exec(str(entry?.id));
     if (!id || !str(entry?.architecture?.modality).endsWith('->speech')) continue;
-    const price = entry?.pricing?.prompt;
-    models.set(id[1], { free: (typeof price === 'string' ? price.trim() !== '' && Number(price) === 0 : price === 0) });
+    models.set(id[1], { free: freePricing(entry?.pricing, ['prompt']) });
   }
   return models;
+}
+
+/** Fresh discovery takes precedence over the built-in introductory prices. */
+export function fishModels(list: FishModelList | null): ListedModel[] {
+  const entries = new Map<string, ListedModel>(FISH_MODELS.map(m => [m.id, m]));
+  if (list?.ok) for (const [id, cost] of list.models) entries.set(id, { id, ...cost });
+  return [...entries.values()].sort(compareModels);
 }
 
 /**

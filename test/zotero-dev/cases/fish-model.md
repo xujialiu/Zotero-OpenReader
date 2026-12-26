@@ -17,10 +17,9 @@ Save every pref named above first and restore it at the end.
 1. **The entries.** Fish Audio off. Open the settings window: the Model
    dropdown `menulist#ztts-fish-model` lists, once Fish's own list has
    arrived (a keyless `GET https://api.fish.audio/compat/v1/models`, about
-   a second), `s2.1-pro-free (free)`, `s2.1-pro (paid)`, `drama-3 (paid)`, `s2-pro (paid)`, then `s1 (paid)` while Fish still lists it —
-   free or paid, never a price (the owner, 2026-10-16: the user looks the
-   price up); in a zh-CN Zotero, `s2.1-pro-free (免费)`,
-   `s2.1-pro (付费)` and so on. The
+   a second), All models, then the confirmed free Models in alphabetical
+   order, followed by the remaining Models alphabetically. The labels use
+   localized parentheses, e.g. `s3-pro-free (free)` in English. The
    selected entry is `fish.model`. A pick writes the pref. Enable keeps the Model menu editable
    while locking credentials. See the [Model menus case](provider-models.md)
    for the current checks.

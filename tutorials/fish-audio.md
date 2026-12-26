@@ -24,9 +24,9 @@ player.
 
 ## The model
 
-The block's **Model** dropdown chooses the model every Fish Audio voice
-reads with. It starts on the free one, and each entry says whether it is
-free; what a paid one costs is on Fish Audio's
+The **Model** dropdown starts with **All models**, which offers a separate
+voice choice for each published speech Model. The initial selection is
+the existing free Model. For rates, see Fish Audio's
 [pricing page](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits).
 Choose a Model while Fish Audio is enabled. Enable and Test connection
 validate the key. To hear the selected Model, preview a voice.
@@ -41,8 +41,8 @@ validate the key. To hear the selected Model, preview a voice.
 - **drama-3** — Fish Audio's newest model, from October 2026, which gets
   names and technical terms right more often; paid.
 - **s2-pro** — the model before S2.1 Pro; paid.
-- **Any other model** Fish Audio's own list carries comes after these,
-  marked free or paid.
+- Newly published Models enter the same alphabetical groups as existing
+  ones, with confirmed free Models first.
 
 The paid models are billed to your **API credit**, the **Balance** under
 **Developer → API Billing**, filled with **Top Up**. It is separate from

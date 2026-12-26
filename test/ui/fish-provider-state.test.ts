@@ -171,13 +171,13 @@ describe('Fish controls share the provider check lock (#214, #216)', () => {
     const f = setup(false, { modelList: list.promise, storedModel });
     const model = f.el(FISH_MODEL_MENU_ID);
     const unlisted = storedModel === 'unlisted-model' ? ['unlisted-model'] : [];
-    expect(model.entries.map(entry => entry.value)).toEqual(['s2.1-pro-free', 's2.1-pro', 'drama-3', 's2-pro', ...unlisted]);
+    expect(model.entries.map(entry => entry.value)).toEqual(['All models', 's2.1-pro-free', 'drama-3', 's2-pro', 's2.1-pro', ...unlisted]);
     expect(model.value).toBe(storedModel);
     const checking = f.el(f.ids.toggle).fire();
     list.resolve({ ok: true, models: new Map([['s1', { free: false }]]) });
     await list.promise;
     await Promise.resolve();
-    expect(model.entries.map(entry => entry.value)).toEqual(['s2.1-pro-free', 's2.1-pro', 'drama-3', 's2-pro', 's1', ...unlisted]);
+    expect(model.entries.map(entry => entry.value)).toEqual(['All models', 's2.1-pro-free', 'drama-3', 's1', 's2-pro', 's2.1-pro', ...unlisted]);
     expect(model.value).toBe(storedModel);
     expect(f.fields()).toEqual([true, true, true, true, true]);
     f.rows.refresh();

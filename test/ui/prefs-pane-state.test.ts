@@ -253,7 +253,7 @@ describe('Fish source restrictions across pane refreshes (#216)', () => {
     const model = p.elements.get(FISH_MODEL_MENU_ID)!;
     const manual = p.elements.get(FISH_SOURCE_IDS.manual)!;
     const ids = p.elements.get(FISH_SOURCE_IDS.modelIds)!;
-    expect(model.entries.map(entry => entry.value)).toEqual(['s2.1-pro-free', 's2.1-pro', 'drama-3', 's2-pro']);
+    expect(model.entries.map(entry => entry.value)).toEqual(['All models', 's2.1-pro-free', 'drama-3', 's2-pro', 's2.1-pro']);
     expect(ids.disabled).toBe(true);
     model.value = 's2-pro';
     await model.fire();
@@ -333,12 +333,12 @@ it('retries a failed public Model list with a valid enabled OpenRouter key and r
   const items = new Map([['ztts-openrouter-model', menu], ['ztts-openrouter-model-status', status], ['ztts-openrouter-model-retry', retry]]);
   const values = new Map<string, string | boolean>([[PREF_PREFIX + 'openrouter.model', 'fish-audio/s3-pro:free'], [PREF_PREFIX + 'openrouter.enabled', true]]);
   const load = vi.fn().mockRejectedValueOnce(Error('offline')).mockResolvedValueOnce([
-    {id:'', label:'All models'}, {id:'fish-audio/s3-pro:free', label:'S3 Pro (free)'}, {id:'fish-audio/s3-pro', label:'S3 Pro (paid)'},
+    {id:'fish-audio/s3-pro:free', label:'S3 Pro (free)'}, {id:'fish-audio/s3-pro', label:'S3 Pro (paid)'},
   ]);
   const refuse = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
   const picker = initModelMenu({getElementById: id => items.get(id)}, 'openrouter', {
     prefs: { get:key => values.get(key), set:(key,value) => values.set(key, String(value)) },
-    initial:[{id:'', label:'All models'}], load, refuse, changed: vi.fn(), checking: () => false,
+    initial:[], load, refuse, changed: vi.fn(), checking: () => false,
   });
   await new Promise<void>(resolve => setImmediate(resolve));
   expect(menu.value).toBe('fish-audio/s3-pro:free');
@@ -370,7 +370,7 @@ it('ignores an older MiMo listing after an authenticated check publishes the cur
   first.resolve();
   await new Promise<void>(resolve => setImmediate(resolve));
   expect(menu.disabled).toBe(false);
-  expect(menu.entries).toEqual([{ value: entries[0].id, label: entries[0].label }]);
+  expect(menu.entries).toEqual([{value:'All models',label:'All models'}, { value: entries[0].id, label: entries[0].label }]);
   picker.dispose();
 });
 

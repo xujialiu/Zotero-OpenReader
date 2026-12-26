@@ -45,3 +45,15 @@ Settings voice browser, confirm that the concrete Model shows only the
 speaker name and that All models includes the Model name. No speech or
 personal credentials are needed. Snapshot and restore all touched prefs
 and their user-value flags.
+
+### 5. Uniform Model ordering and labeled voices
+
+Upgrade from beta4 with no keys or readers. In Settings, check that Fish
+Audio's Model menu begins with All models, followed by free Models and
+the remaining Models, each group alphabetical. Select All models with
+a native command and read back the preference. Verify the existing
+specific selection can be restored. Confirm the OpenAI Compatible input
+offers All models and can still accept a custom ID. With the MiMo key
+absent, verify the existing key hint and disabled menu. Local fixtures
+cover authenticated MiMo discovery, per-Model routing, and restoration
+of an aggregate selection without an account or a billable request.

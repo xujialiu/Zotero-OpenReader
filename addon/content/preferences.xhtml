@@ -192,8 +192,8 @@
          likes. Test connection fills the datalist with the server's list. -->
     <hbox align="center">
       <label data-l10n-id="ztts-field-model" class="ztts-field-label"/>
-      <html:input type="text" list="ztts-compatible-models" preference="extensions.zotero.zotero-tts.compatible.model"/>
-      <html:datalist id="ztts-compatible-models"/>
+      <html:input type="text" id="ztts-compatible-model" list="ztts-compatible-models"/>
+      <html:datalist id="ztts-compatible-models"><html:option id="ztts-compatible-all-models" value="All models" data-l10n-id="ztts-all-models"/></html:datalist>
     </hbox>
     <hbox align="center">
       <label data-l10n-id="ztts-field-voices" class="ztts-field-label"/>

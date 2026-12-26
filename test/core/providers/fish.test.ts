@@ -846,7 +846,7 @@ describe('the model (issue #182)', () => {
     expect(models.get('s2.1-pro-free')).toEqual({ free: true });
     expect(models.get('s2.1-pro')).toEqual({ free: false });
     // No price at all is not free
-    expect(parseFishModelList({ data: [{ id: 'fish-audio/x-1', architecture: { modality: 'text->speech' } }] }).get('x-1')).toEqual({ free: false });
+    expect(parseFishModelList({ data: [{ id: 'fish-audio/x-1', architecture: { modality: 'text->speech' } }] }).get('x-1')).toEqual({ free: undefined });
     expect(parseFishModelList({ data: [{ id: 'other/x', architecture: { modality: 'text->speech' }, pricing: { prompt: '0' } }] }).size).toBe(0);
     expect(() => parseFishModelList({ error: 'nope' })).toThrow();
   });

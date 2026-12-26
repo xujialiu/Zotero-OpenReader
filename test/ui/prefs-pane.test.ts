@@ -1,25 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SynthesisError } from '../../src/core/providers/errors';
 import type { TTSProvider } from '../../src/core/providers/types';
-import { engineLabel, rankModelsForSpeech, registerPrefsPane, testConnection, unregisterPrefsPane } from '../../src/ui/prefs-pane';
+import { engineLabel, registerPrefsPane, testConnection, unregisterPrefsPane } from '../../src/ui/prefs-pane';
 
 describe('engineLabel', () => {
   it('names the configured engine from the registry, falling back to the id', () => {
     expect(engineLabel('kokoro')).toBe('Kokoro FastAPI');
     expect(engineLabel('piper')).toBe('piper');
-  });
-});
-
-describe('rankModelsForSpeech', () => {
-  it('puts speech-related models first, each group alphabetical', () => {
-    expect(rankModelsForSpeech(['gpt-4o', 'whisper-1', 'tts-1-hd', 'gpt-4o-mini-tts', 'kokoro', 'babbage'])).toEqual([
-      'gpt-4o-mini-tts',
-      'kokoro',
-      'tts-1-hd',
-      'babbage',
-      'gpt-4o',
-      'whisper-1',
-    ]);
   });
 });
 

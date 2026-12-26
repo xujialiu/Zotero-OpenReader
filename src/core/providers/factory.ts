@@ -1,3 +1,4 @@
+import { withModelVoices } from './model-voices';
 import type { Settings } from '../settings';
 import { createAzureProvider } from './azure';
 import { createCloudflareProvider } from './cloudflare';
@@ -57,7 +58,8 @@ export function getFishVoiceCacheStats(fetchImpl: typeof fetch): FishVoiceCacheS
 export function createProvider(id: ProviderId, settings: Settings, deps: ProviderDeps): TTSProvider {
   switch (id) {
     case 'mimo':
-      return createMiMoProvider(settings.mimo, { fetch: deps.fetch });
+      return withModelVoices(settings.mimo, model => createMiMoProvider({ ...settings.mimo, model }, deps),
+        deps.fetch);
 
     case 'openrouter': {
       const cfg = settings.openrouter;
@@ -70,7 +72,9 @@ export function createProvider(id: ProviderId, settings: Settings, deps: Provide
     }
 
     case 'compatible':
-      return createCompatibleCatalogProvider({ ...settings.compatible, headers: parseHeaderList(settings.compatible.headers) }, { fetch: deps.fetch });
+      return withModelVoices(settings.compatible,
+        model => createCompatibleCatalogProvider({ ...settings.compatible, model, headers: parseHeaderList(settings.compatible.headers) }, deps),
+        deps.fetch);
 
     case 'azure':
       return createAzureProvider(settings.azure, deps);
@@ -82,7 +86,13 @@ export function createProvider(id: ProviderId, settings: Settings, deps: Provide
       return createSpeechifyProvider(settings.speechify, { fetch: deps.fetch });
 
     case 'fish':
-      return createFishProvider(settings.fish, { fetch: deps.fetch, cache: fishCache(deps.fetch), newAbortController: deps.newAbortController });
+      return withModelVoices(settings.fish,
+        model => createFishProvider({ ...settings.fish, model }, { ...deps, cache: fishCache(deps.fetch) }),
+        deps.fetch, async () => {
+          const list = await fishModelList(deps.fetch);
+          if (!list.ok) throw new SynthesisError('network', list.reason);
+          return [...list.models.keys()];
+        });
 
     case 'fishspeech':
       return createFishSpeechProvider({ baseURL: settings.fishspeech.baseURL, headers: parseHeaderList(settings.fishspeech.headers) }, { fetch: deps.fetch });

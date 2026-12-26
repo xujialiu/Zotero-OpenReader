@@ -59,14 +59,14 @@ export function createCompatibleProvider(cfg: CompatibleConfig, deps: { fetch: t
   if (cfg.baseURL.trim()) return provider;
   // No address yet: every call says so instead of fetching a bare path
   const noAddress = () => Promise.reject(new SynthesisError('network', `${COMPATIBLE_LABEL}: no server address`));
-  return { ...provider, listVoices: noAddress, listModels: noAddress, checkConnection: noAddress, checkSynthesis: noAddress, synthesize: noAddress };
+  return { ...provider, listVoices: noAddress, listModels: noAddress, listModelOptions: noAddress, checkConnection: noAddress, checkSynthesis: noAddress, synthesize: noAddress };
 }
 
 /** A stale catalog (including an open preview) cannot speak on a new server. */
 export function createCompatibleCatalogProvider(cfg: CompatibleConfig & { officialKey: boolean }, deps: { fetch: typeof fetch }): TTSProvider {
   if (cfg.officialKey && cfg.apiKey && !officialAddress(cfg.baseURL)) {
     const blocked = () => Promise.reject(new SynthesisError('auth', 'Clear the transferred OpenAI key before changing servers.'));
-    return { id: 'compatible', capabilities: { wordTimestamps: false }, listVoices: blocked, listModels: blocked,
+    return { id: 'compatible', capabilities: { wordTimestamps: false }, listVoices: blocked, listModels: blocked, listModelOptions: blocked,
       checkConnection: blocked, checkSynthesis: blocked, synthesize: blocked };
   }
   const server = createCompatibleProvider(cfg, deps);
