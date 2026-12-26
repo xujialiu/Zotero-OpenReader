@@ -238,6 +238,29 @@ describe('PDF table inside a continuing sentence (#417)', () => {
 });
 
 describe('PDF table labels (#409)', () => {
+  it.each([
+    { lang: 'en', refs: [[], [[1]]], omit: true },
+    { lang: 'en', refs: [[[1]], [[1]]], omit: true },
+    { lang: 'en', refs: [[], []], omit: false },
+    { lang: 'en', refs: [[[1]], [[0]]], omit: false },
+    { lang: 'zh', refs: [[], []], omit: true },
+    { lang: 'zh', refs: [[], [[0]]], omit: false },
+    { lang: 'zh', refs: [[], [[1, 0]]], omit: false },
+    { lang: 'zh', refs: [[[1]], [[0]]], omit: false },
+    { lang: 'zh', refs: [[], [[1], [1]]], omit: true },
+  ])('checks every source link on a split $lang continuation with $refs (#419)', ({ lang, refs, omit }) => {
+    const blocks = lang === 'zh' ? chinese() : detached();
+    const text = lang === 'zh' ? ['表 ', '2', '（续）'] : ['Table ', '2', ' continued'];
+    blocks[3].content = text.map((part, i) => ({ text: part, refs: refs[i] }));
+    const f = fromBlocks(blocks);
+    f.start(3);
+    expect(f.list.includes(f.original[3])).toBe(!omit);
+    expect(f.list.includes(f.original[4])).toBe(!omit);
+    expect(f.list[f.manager.start]).toBe(f.original[omit ? 7 : 3]);
+    expect(f.list[f.locate(4)]).toBe(f.original[omit ? 7 : 4]);
+    expect(f.list).not.toContain(f.original[5]);
+  });
+
   it('maps every omitted start and Jump through the continuation and note', () => {
     for (let at = 0; at < 10; at++) {
       const f = fromBlocks(detached());

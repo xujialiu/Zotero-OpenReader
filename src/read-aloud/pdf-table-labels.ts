@@ -96,12 +96,26 @@ function repeatedHeading(blocks: ArrayLike<PdfBlock>, index: number, numbered: M
       || !['caption', 'paragraph', 'heading'].includes(String(heading.type))
       || heading.previousPart || heading.nextPart || heading.reference || heading.backRefs?.length
       || !borders(continued, heading, true) || !borders(heading, table, true)) return;
-  const refs = continued.content?.[0]?.refs;
+  // The table number can be a separate linked text node. Only an entirely
+  // unlinked continuation can rely on the adjacent-page fallback.
+  let destination: number | undefined;
+  const nodes = continued.content;
+  for (let i = 0; nodes && i < nodes.length; i++) {
+    const node = nodes[i];
+    if (!node) return;
+    const refs = node.refs;
+    for (let j = 0; refs && j < refs.length; j++) {
+      const ref = refs[j];
+      if (ref?.length !== 1 || !Number.isInteger(ref[0]) || ref[0] < 0) return;
+      if (destination !== undefined && destination !== ref[0]) return;
+      destination = ref[0];
+    }
+  }
   let prior: NumberedTable | undefined;
-  if (refs?.length === 1 && refs[0]?.length === 1) {
-    const target = blocks[refs[0][0]];
+  if (destination !== undefined) {
+    const target = blocks[destination];
     if (target?.type === 'caption') prior = numbered.get(target);
-  } else if (!refs?.length && label.chinese) {
+  } else if (label.chinese) {
     const previous = blocks[index - 3];
     if (previous?.type !== 'table') return;
     const a = pageRectsOf(previous), b = pageRectsOf(table);
