@@ -619,6 +619,40 @@ describe('EngineSession: errors and Retry', () => {
     expect(t.log.of('Error')).toEqual([]);
   });
 
+  it('keeps a failed startup Prefetch out of the first full window until playback (#421)', async () => {
+    const t = setup({ texts: ['One.', 'Two.', 'Three.'] });
+    t.fetch.hold = true;
+    t.open();
+    await t.clock.advance(50);
+    t.fetch.respond('Two.', { error: 'network' });
+    await flush();
+    t.fetch.hold = false;
+    t.fetch.respond('One.');
+    await t.clock.advance(1);
+    expect(t.fetch.texts()).toEqual(['One.', 'Two.', 'Three.']);
+    await t.clock.advance(200);
+    expect(t.fetch.texts()).toEqual(['One.', 'Two.', 'Three.', 'Two.']);
+    expect(t.audio.current?.clip.name).toBe('compatible::alloy:Two.');
+  });
+
+  it.each(['edit', 'new reading'])('allows fresh Prefetch after failure followed by %s (#421)', async change => {
+    const t = setup({ texts: ['One.', 'Two.', 'Three.'] });
+    const answer = t.fetch.answer;
+    t.fetch.answer = (segment, v) => segment.text === 'Three.' ? { error: 'network' } : answer(segment, v);
+    t.open();
+    await flush();
+    t.fetch.answer = answer;
+    if (change === 'edit') {
+      t.session.refreshText(new Set([2]), { pending: null, stage: 'none', prepared: [], last: null, wordDecision: null, audioReady: [] });
+    } else {
+      t.session.end();
+      t.open();
+    }
+    await flush();
+    expect(t.fetch.texts().filter(text => text === 'Three.')).toHaveLength(2);
+    expect(t.session.store?.cached(2)?.name).toBe('compatible::alloy:Three.');
+  });
+
   it('fails a segment whose read-ahead playback was waiting on', async () => {
     const t = setup({ settings: pauses(0, 0) });
     t.fetch.hold = true;

@@ -5,12 +5,73 @@ import { findReplacements, type Replacement } from '../../../src/core/replacemen
 import { prepareSegmentSpeech } from '../../../src/core/text-cleaning';
 import { createRemoteInterface } from '../../../src/read-aloud/remote-interface';
 import { createReplacementRefresh } from '../../../src/read-aloud/replacement-refresh';
+import { createMemoryCache } from '../../../src/core/memory-cache';
+import { createOpenAICompatibleProvider } from '../../../src/core/providers/openai-compatible';
 
 function gate() {
   let release!: () => void;
   const wait = new Promise<void>(resolve => { release = resolve; });
   return { wait, release };
 }
+
+it.each([
+  { distance: 1, failure: 'decode' },
+  { distance: 10, failure: 'decode' },
+  { distance: 20, failure: 'decode' },
+  { distance: 10, failure: 'network' },
+])('retries a failed Prefetch only at playback ($failure, $distance ahead, #421)', async ({ distance, failure }) => {
+  const clock = new VirtualClock(), audio = new FakeAudio(clock);
+  const cache = createMemoryCache({ maxBytes: 64 * 1024 * 1024 });
+  const list = segments(...Array.from({ length: distance + 1 }, (_, i) => `Sentence number ${i}.`));
+  const target = list[distance].text;
+  const posts: number[] = [];
+  let corrupt = failure === 'decode';
+  const provider = createOpenAICompatibleProvider({
+    id: 'compatible', label: 'Test', baseURL: 'https://speech.invalid', model: 'tts-1',
+    apiKey: '', keyRequired: false, route: 'speech',
+  }, {
+    fetch: async (_, init) => {
+      const { input } = JSON.parse(String(init?.body));
+      if (input === target) {
+        posts.push(clock.now());
+        if (failure === 'network' && posts.length === 1) throw new Error('offline');
+      }
+      return new Response(input === target && corrupt ? 'corrupt' : input, { headers: { 'Content-Type': 'audio/mpeg' } });
+    },
+  });
+  const remote = createRemoteInterface({
+    cache: () => cache, cacheVersion: () => 'v1', getProvider: () => provider, listCatalog: async () => [],
+  });
+  audio.decode = async data => {
+    const name = await (data as Blob).text();
+    if (name === 'corrupt') throw new Error('EncodingError');
+    return { name, duration: 1.2 };
+  };
+  const session = new EngineSession<FakeClip>({
+    clock, audio, emit() {}, prefetch: () => ({ sentences: Math.max(10, distance), requests: 3 }),
+    pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+    fetch: async (seg, v, _, onRequest, hooks) => {
+      const result = await remote.getAudio(seg, v, { onRequest, ...hooks });
+      return result.audio ? { audio: result.audio } : { error: result.error };
+    },
+    discard: (seg, v) => { void remote.forget(seg, v); },
+  });
+  session.bind({ segments: list, voice: voice(), backwardStopIndex: 0, forwardStopIndex: null });
+  session.setPaused(false);
+  const due = distance * 1200;
+  await clock.advance(due + 10);
+  expect(posts.map(Math.round)).toEqual([0, due]);
+  if (corrupt) {
+    expect(session.error).toBe('unknown');
+    expect(audio.current).toBeUndefined();
+    corrupt = false;
+    session.retry();
+    await clock.advance(1);
+    expect(posts.map(Math.round)).toEqual([0, due, due + 10]);
+  }
+  expect(session.error).toBeNull();
+  expect(audio.current?.clip.name).toBe(target);
+});
 
 function setup(texts: string[], native = false) {
   const clock = new VirtualClock(), audio = new FakeAudio(clock), reader = {};
@@ -50,6 +111,19 @@ function setup(texts: string[], native = false) {
     report: { pending: 'B', stage: 'preparing', prepared: [], last: null, wordDecision: null, audioReady: [] } });
   return { s, clock, audio, calls, delays, preparing, edit, rule, pick, play: () => s.setPaused(false) };
 }
+
+it('uses the latest speech when a failed Prefetch reaches playback after an edit (#421)', async () => {
+  const f = setup(['Opening.', 'Middle.', 'Final IL.']), failed = gate();
+  f.delays.set('A:Final IL.', failed.wait.then(() => { throw new Error('offline'); }));
+  f.play();
+  await f.clock.advance(100);
+  failed.release();
+  await f.clock.advance(100);
+  await f.edit('IL', 'new');
+  await f.clock.advance(8000);
+  expect(f.calls).toEqual(['A:Opening.', 'A:Middle.', 'A:Final IL.', 'A:Final new.']);
+  expect(f.audio.current?.clip.name).toBe('A:Final new.');
+});
 
 it('keeps the original audio when a pending edit is reversed (#317)', async () => {
   const f = setup(['One IL two.', 'Three IL.']);

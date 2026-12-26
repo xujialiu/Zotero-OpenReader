@@ -8,9 +8,8 @@
  * Two of Read Aloud's faults are left behind here (issue #133). A clip that
  * arrives but will not decode fails as `unknown`, where Read Aloud's engine
  * set no error at all, so the reading stopped without a word and Retry did
- * nothing (40177-40184, issue #42). And a failure is the caller's to keep:
- * this store remembers none, so a segment whose prefetch failed is asked
- * for once more when playback reaches it (40359-40361).
+ * nothing (40177-40184, issue #42). A failed Prefetch holds off later
+ * windows for that speech until playback asks again (issue #421).
  *
  * While a voice switch is pending, the old voice asks for nothing new
  * (issue #163): `held` answers only what it already has — a decoded clip,
@@ -62,6 +61,8 @@ export class ClipStore<Clip extends EngineClip> {
   readonly clips = new LruMap<number, Clip>(CLIP_CACHE_CAPACITY);
   readonly timings = new LruMap<number, ArrayLike<WordTiming>>(CLIP_CACHE_CAPACITY);
   readonly inflight = new Map<number, Promise<Clip>>();
+  /** One speculative attempt per speech revision, cleared on success or foreground use. */
+  private readonly prefetchAttempts = new Set<number>();
   /** The text each kept clip was made from, replacements applied (issue #237): an edit asks again only where it differs. */
   readonly speech = new Map<number, string>();
   /** Bumped per segment by `forget`: an answer asked for before it is handed to its caller but not kept. */
@@ -100,8 +101,24 @@ export class ClipStore<Clip extends EngineClip> {
     return this.deps.segments;
   }
 
-  /** The clip of segment `index`: cached, on its way, or fetched now. */
+  needsPrefetch(index: number): boolean {
+    return !this.clips.has(index) && !this.inflight.has(index) && !this.prefetchAttempts.has(index);
+  }
+
+  prefetch(index: number): Promise<Clip> | undefined {
+    // A page check can outlast another window's attempt. Recheck at submission.
+    if (!this.needsPrefetch(index)) return;
+    this.prefetchAttempts.add(index);
+    return this.load(index);
+  }
+
+  /** Playback can retry a failed Prefetch or join a pending one. */
   get(index: number): Promise<Clip> {
+    this.prefetchAttempts.delete(index);
+    return this.load(index);
+  }
+
+  private load(index: number): Promise<Clip> {
     const cached = this.clips.get(index);
     if (cached) return Promise.resolve(cached);
     const inflight = this.inflight.get(index);
@@ -184,6 +201,7 @@ export class ClipStore<Clip extends EngineClip> {
       this.speech.delete(index);
       this.durations.delete(index);
       this.inflight.delete(index);
+      this.prefetchAttempts.delete(index);
       this.epochs.set(index, (this.epochs.get(index) ?? 0) + 1);
     }
     this.timeModel = null;
@@ -212,6 +230,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.clips.clear();
     this.timings.clear();
     this.inflight.clear();
+    this.prefetchAttempts.clear();
     this.speech.clear();
     this.rawTimings.clear();
     this.remapping.clear();
@@ -280,6 +299,7 @@ export class ClipStore<Clip extends EngineClip> {
     if (this.closed) throw new ClipError('unknown', 'closed');
     // Asked for before an edit changed its text: its caller has it, the store does not keep it
     if ((this.epochs.get(index) ?? 0) !== epoch) return clip;
+    this.prefetchAttempts.delete(index);
     this.clips.set(index, clip);
     this.durations.set(index, clip.duration);
     this.timeModel?.record(index, clip.duration, this.silent.has(index));

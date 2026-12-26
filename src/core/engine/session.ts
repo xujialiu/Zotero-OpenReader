@@ -1201,7 +1201,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
           const wait = this.notePages?.prepare(index, false);
           if (wait) await wait;
           if (stopped()) return;
-          if (!this.notePages?.omitted(index)) return store.get(index);
+          if (!this.notePages?.omitted(index)) return store.prefetch(index);
           // Recompute the readable window after inspection. Other slots may
           // already have filled some of it, so keep their in-flight work.
           if (!startup && this.lastPrefetch?.order === order) {
@@ -1213,7 +1213,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
           index++;
         } while (startup && index < end);
       },
-      needed: (index) => !this.notePages?.omitted(index) && !store.clips.has(index) && !store.inflight.has(index),
+      needed: (index) => !this.notePages?.omitted(index) && store.needsPrefetch(index),
       stopped,
       requests,
     });
