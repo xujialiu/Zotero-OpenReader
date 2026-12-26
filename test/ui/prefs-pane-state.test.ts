@@ -1,7 +1,10 @@
 import { refusedSpeech } from '../core/providers/refused-speech';
 import { deferredAzure } from '../core/providers/deferred-azure';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULTS, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type ZoteroTier } from '../../src/core/settings';
+import { createProvider } from '../../src/core/providers/factory';
+import { collectCatalog } from '../../src/read-aloud/catalog';
+import { createRemoteInterface } from '../../src/read-aloud/remote-interface';
+import { audioIdentity, DEFAULTS, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type ZoteroTier } from '../../src/core/settings';
 import { applyBackup, flattenSettings } from '../../src/core/settings-backup';
 import { createZoteroRefusals } from '../../src/read-aloud/zotero-refusals';
 import { createSettingsSyncTransport, type SettingsSyncApplied } from '../../src/core/settings-sync-transport';
@@ -959,5 +962,60 @@ for (const id of ['speechify', 'cloudflare', 'fish'] as const) {
         expect(p.played).toEqual(['a']);
       }
     } finally { vi.useRealTimers(); }
+  });
+}
+
+for (const mode of ['s3-pro', 'All models']) {
+  it.each(['manual', 'official', 'own'])('publishes the refreshed %s Fish voice to the Player and browser in ' + mode + ' (#510)', async source => {
+    const old = '1'.repeat(32), fresh = '2'.repeat(32), hold = deferred();
+    let calls = 0, player: string[] = [];
+    const posts: string[] = [];
+    const fetch: typeof globalThis.fetch = async (input, init) => {
+      const url = String(input);
+      if (init?.method === 'POST') {
+        posts.push(JSON.parse(String(init.body)).reference_id);
+        return new Response('data: {"audio_base64":"YQ=="}\n\n');
+      }
+      if (url.endsWith('/model?self=true&page_size=1')) return Response.json({ items: [] });
+      if (url.endsWith('/compat/v1/models')) return Response.json({ data: [{ id: 'fish-audio/s3-pro', architecture: { modality: 'text->speech' } }] });
+      if (!url.includes('api.fish.audio/model')) return Response.json({ data: [] });
+      const initial = ++calls === 1;
+      if (!initial) await hold.promise;
+      const entry = { _id: initial ? old : fresh, languages: ['en'], title: initial ? 'Original' : 'Recovered' };
+      if (source === 'manual') return initial ? new Response(null, { status: 404 }) : Response.json(entry);
+      return Response.json({ items: [entry] });
+    };
+    const hooks = providerHooks(fetch);
+    const make = () => createProvider('fish', loadSettings(p.prefs), hooks.providerDeps!());
+    const reader = createRemoteInterface({
+      getProvider: make, cacheVersion: () => '', listCatalog: async onListed => collectCatalog(['fish'], make, undefined, { onListed }),
+      audioIdentity: (id, speaker) => audioIdentity(loadSettings(p.prefs), id, speaker, fetch),
+    });
+    // The pane starts its listing immediately and schedules the open Player's refresh on the next microtask.
+    const p = pane({
+      'fish.enabled': true, 'fish.apiKey': 'fixture', 'fish.model': mode, 'fish.voices': fresh,
+      'fish.includeOfficial': source === 'official', 'fish.includeManual': source === 'manual', 'fish.includeOwn': source === 'own',
+    }, { ...hooks, voicesChanged: () => {
+      void Promise.resolve().then(() => reader.discoverVoices(catalog => { player = catalog.offered.map(v => v.id); }));
+    } });
+    await settlePane();
+    expect(calls).toBe(1);
+    await p.row('fish').test.fire();
+    await settlePane();
+    expect(calls).toBe(2);
+    hold.resolve();
+    await settlePane();
+    const english = p.elements.get('ztts-voices-locales')!.children.find(el => el.textContent.startsWith('English'));
+    await english!.fire('click');
+    const row = p.voices().find(r => r.children[2].textContent.includes('Recovered'))!;
+    await row.children[0].fire('click');
+    await settlePane();
+    const id = 'fish::' + (mode === 'All models' ? '@model/s3-pro/' : '') + 'en/' + fresh;
+    const result = await reader.getAudio({ text: 'Reading one sentence.' }, { id, locale: 'en' });
+    expect(posts).toEqual([fresh, fresh]);
+    expect(player).toContain(id);
+    expect(p.played).toEqual(['a']);
+    expect(result.audio?.size).toBe(1);
+    expect(calls).toBe(2);
   });
 }

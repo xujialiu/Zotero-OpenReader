@@ -109,6 +109,8 @@ export class FishVoiceCache {
   readonly refreshOnNextList = new Set<string>();
   /** OpenRouter verifies its own key separately from anonymous Fish metadata. */
   publicManualRefresh = new Set<string>();
+  /** IDs still due for refresh after the shared official and personal lists settle. */
+  readonly manualRefresh = new Map<string, Set<string>>();
   readonly own = new Map<string, CacheSlot<FishListSnapshot>>();
   readonly pasted = new Map<string, Map<string, VoiceInfo>>();
   readonly pastedInFlight = new Map<string, Map<string, Promise<VoiceInfo>>>();
@@ -632,13 +634,13 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       slot = { generation: 0 };
       map.set(key, slot);
     }
-    if (!refresh && slot.value !== undefined) {
-      cache.hit();
-      return Promise.resolve(slot.value);
-    }
     if (!refresh && slot.inFlight) {
       cache.hit();
       return slot.inFlight.promise;
+    }
+    if (!refresh && slot.value !== undefined) {
+      cache.hit();
+      return Promise.resolve(slot.value);
     }
     if (refresh) slot.inFlight?.abort?.();
     cache.load();
@@ -844,7 +846,7 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
     next.push(notice);
   }
 
-  async function sharedPastedRequest(id: string, signal: AbortSignal | undefined, deadline: number, refresh: boolean): Promise<VoiceInfo> {
+  async function sharedPastedRequest(id: string, signal: AbortSignal | undefined, deadline: number): Promise<VoiceInfo> {
     const account = apiKey();
     cache.touchAccount(account);
     let values = cache.pasted.get(account);
@@ -853,10 +855,14 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       cache.pasted.set(account, values);
     }
     const existing = values.get(id);
-    // Concurrent browser and Player listings must both see the refreshed
-    // metadata. Join an ongoing public lookup before reusing its old 404.
-    const refreshPublic = publicListing && (cache.publicManualRefresh.delete(id) || cache.pastedInFlight.get(account)?.has(id));
-    if (existing && ((!refresh && !refreshPublic) || deadline <= Date.now())) {
+    // A second listing joins the refresh even while a previous snapshot exists.
+    const refresh = publicListing ? cache.publicManualRefresh.delete(id) : cache.manualRefresh.get(account)?.delete(id);
+    const active = cache.pastedInFlight.get(account)?.get(id);
+    if (active && deadline > Date.now()) {
+      cache.hit();
+      return forCaller(active, signal, `Fish Audio voice ${id}`);
+    }
+    if (existing && (!refresh || deadline <= Date.now())) {
       cache.hit();
       return existing;
     }
@@ -868,11 +874,6 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
     if (!pending) {
       pending = new Map<string, Promise<VoiceInfo>>();
       cache.pastedInFlight.set(account, pending);
-    }
-    const active = pending.get(id);
-    if (active) {
-      cache.hit();
-      return forCaller(active, signal, `Fish Audio voice ${id}`);
     }
     cache.load();
     const controller = newController();
@@ -912,6 +913,13 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       const includeOfficial = cfg.includeOfficial !== false;
       const includeOwn = cfg.includeOwn !== false;
       const includeManual = cfg.includeManual !== false;
+      // Register before the first await. Either caller can reach manual discovery
+      // first, and the caller that requested the refresh can leave early.
+      const manual = includeManual ? fishVoiceIds(cfg.voices) : [];
+      if (refresh && includeManual) {
+        if (publicListing) cache.publicManualRefresh = new Set(manual);
+        else cache.manualRefresh.set(account, new Set(manual));
+      }
       const officialSlot = cache.official;
       const ownSlot = cache.own;
 
@@ -958,10 +966,10 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       const official = officialResult.value?.voices ?? [];
       const own = ownResult.value?.voices ?? [];
       const known = new Set([...official, ...own].map(modelId));
-      const pasted = includeManual ? fishVoiceIds(cfg.voices).filter((id) => !known.has(id)) : [];
+      const pasted = manual.filter((id) => !known.has(id));
       const pastedResults = await Promise.all(
         pasted.map(async (id): Promise<Attempt<VoiceInfo>> => {
-          return attemptShared(sharedPastedRequest(id, undefined, deadline, refresh), cache.pasted.get(account)?.get(id), signal, `Fish Audio voice ${id}`);
+          return attemptShared(sharedPastedRequest(id, undefined, deadline), cache.pasted.get(account)?.get(id), signal, `Fish Audio voice ${id}`);
         }),
       );
       const pastedVoices: VoiceInfo[] = [];

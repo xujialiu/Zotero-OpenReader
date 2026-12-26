@@ -912,3 +912,52 @@ it('keeps a good manual Voice with a warning on a failed reload (#397)', async (
   expect(await p.listVoices({ refresh: true })).toEqual(initial);
   expect(p.voiceListNotices?.()).toContainEqual(expect.objectContaining({ kind: 'stale' }));
 });
+
+it.each(['normal', 'canceled waiter', 'canceled initiator'])('shares the Fish refresh through manual discovery (%s, #510)', async action => {
+  const cache = new FishVoiceCache(), release = deferred<void>();
+  const fetchImpl = vi.fn(async (url: string) => {
+    const fresh = fetchImpl.mock.calls.length > 3;
+    if (fresh) await release.promise;
+    const title = fresh ? 'New' : 'Old';
+    if (url.includes('author_id=')) return publicPage([model(ID_A, title + ' Official')]);
+    if (url.includes('self=true')) return page([model(ID_B, title + ' Own')]);
+    return Response.json(model(ID_C, title + ' Manual'));
+  });
+  const make = () => provider(fetchImpl, { voices: ID_C }, { cache });
+  await make().listVoices();
+  expect(fetchImpl).toHaveBeenCalledTimes(3);
+  const first = new AbortController(), second = new AbortController();
+  const a = make().listVoices({ refresh: true, signal: first.signal });
+  const b = make().listVoices({ signal: second.signal });
+  if (action === 'canceled waiter') second.abort();
+  if (action === 'canceled initiator') first.abort();
+  release.resolve();
+  const results = await Promise.allSettled([a, b]);
+  for (const [index, result] of results.entries()) {
+    if ([first, second][index].signal.aborted) expect(result).toMatchObject({ status: 'rejected', reason: { kind: 'network' } });
+    else {
+      if (result.status === 'rejected') throw result.reason;
+      expect(result.value.map(v => v.label)).toEqual(['New Official', 'New Own', 'New Manual', 'Default']);
+    }
+  }
+  expect(fetchImpl).toHaveBeenCalledTimes(6);
+});
+
+it.each([401, 503])('shares Fish manual refresh failure HTTP %s with a concurrent listing (#510)', async status => {
+  const cache = new FishVoiceCache(), release = deferred<Response>();
+  const fetchImpl = vi.fn().mockResolvedValueOnce(Response.json(model(ID_C, 'Saved'))).mockReturnValueOnce(release.promise);
+  const make = () => provider(fetchImpl, { includeOfficial: false, includeOwn: false, voices: ID_C }, { cache });
+  const initial = await make().listVoices();
+  const a = make(), b = make();
+  const pending = Promise.allSettled([a.listVoices({ refresh: true }), b.listVoices()]);
+  release.resolve(refusal(status, 'refused'));
+  const results = await pending;
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+  for (const [index, result] of results.entries()) {
+    if (status === 401) expect(result).toMatchObject({ status: 'rejected', reason: { kind: 'auth' } });
+    else {
+      expect(result).toEqual({ status: 'fulfilled', value: initial });
+      expect([a, b][index].voiceListNotices?.()).toContainEqual(expect.objectContaining({ kind: 'stale' }));
+    }
+  }
+});
