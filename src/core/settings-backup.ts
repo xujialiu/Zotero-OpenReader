@@ -2,9 +2,9 @@ import { convertCompatibleBackup, type MigrationReport } from './compatible-migr
 import { compatibleKeys, compatibleSetup, validSetup, writeCompatible } from './compatible-settings';
 import { readSyncState, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
 import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, nextSettingTime, type FlatSettings } from './settings-values';
-import { documentReplacementSettings, isDocumentReplacementsKey } from './document-replacements';
+import { documentReplacementSettings, GLOBAL_REPLACEMENTS_KEY, isDocumentReplacementsKey } from './document-replacements';
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
-import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
+import { isSerializedReplacements, parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
 import { DEFAULTS, fishModelOfFreeOnly, loadSettings, PREF_PREFIX, WEBDAV_ENABLED_PREF, type PrefsBackend } from './settings';
 import { WEBDAV_MAX_REPLY_BYTES } from './webdav';
 
@@ -103,6 +103,10 @@ export function parseBackup(text: string): ParsedBackup {
       const record = parseDocumentReplacements(raw);
       if (record) settings[key] = serializeDocumentReplacements(record);
       else ignored.push(key);
+      continue;
+    }
+    if (key === GLOBAL_REPLACEMENTS_KEY && !isSerializedReplacements(raw)) {
+      ignored.push(key);
       continue;
     }
     const like = KNOWN[key];

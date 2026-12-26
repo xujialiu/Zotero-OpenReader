@@ -1,7 +1,7 @@
 import { compatibleKeys, compatibleSetup, validSetup } from './compatible-settings';
-import { compareDocumentReplacements, isDocumentReplacementsKey } from './document-replacements';
+import { compareDocumentReplacements, GLOBAL_REPLACEMENTS_KEY, isDocumentReplacementsKey } from './document-replacements';
 import { compareDocumentVoices, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
-import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
+import { isSerializedReplacements, parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
 import { DEFAULTS, fishModelOfFreeOnly, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from './settings';
 import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, nextSettingTime, validSettingTime, type FlatSettings, type SettingValue } from './settings-values';
 import { parseShortcut, sameShortcut, type Shortcut } from './shortcuts';
@@ -529,7 +529,8 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
       continue;
     }
     if (theirs) {
-      const value = coerceSetting(theirs.value, KNOWN_DEFAULTS[key]);
+      const value = key === GLOBAL_REPLACEMENTS_KEY && !isSerializedReplacements(theirs.value)
+        ? undefined : coerceSetting(theirs.value, KNOWN_DEFAULTS[key]);
       if (value === undefined) {
         skipped.push(key);
       } else if (theirs.ts > myTs) {

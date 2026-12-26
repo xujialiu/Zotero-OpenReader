@@ -143,6 +143,11 @@ function json(value: unknown): unknown {
   }
 }
 
+/** Validate the container at import without interpreting patterns or rewriting legacy rows. */
+export function isSerializedReplacements(value: unknown): value is string {
+  return typeof value === 'string' && Array.isArray(json(value));
+}
+
 /** A stored list, from its JSON or the array itself; rows that cannot be read or used are dropped. */
 export function parseReplacements(value: unknown): Replacement[] {
   const list = json(value);

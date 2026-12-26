@@ -35,6 +35,46 @@ it('backs up and syncs the two default-on switches independently of the lists', 
 });
 
 describe('global replacements', () => {
+  const key = 'readAloud.replacements';
+  const prior = [row('IL', 'interleukin')];
+  const volume = 'readAloud.volume';
+
+  it.each(['[', '{}', 'null', false, 42])('skips a damaged list %j during restore without losing other settings (#492)', raw => {
+    const p = prefs();
+    writeGlobalReplacements(p, prior);
+    const parsed = parseBackup(JSON.stringify({ format: 'zotero-tts-settings', settings: { [key]: raw, [volume]: 75 } }));
+    expect(parsed.ignored).toEqual([key]);
+    expect(applyBackup(p, parsed)).toBe(1);
+    expect(readGlobalReplacements(p)).toEqual(prior);
+    expect(p.get(PREF_PREFIX + volume)).toBe(75);
+  });
+
+  it.each(['[', '{}', 'null', false, 42])('skips a newer invalid shared list %j without restamping it (#492)', value => {
+    const p = prefs();
+    writeGlobalReplacements(p, prior);
+    const neighbor = { key: volume, value: 70, ts: 20, by: 'other' };
+    const plan = mergeSharedSettings({ values: createBackup(p).settings, stamps: { [key]: 10 }, machine: 'here' },
+      [{ key, value, ts: 20, by: 'other' }, neighbor]);
+    expect(plan.adopt).toEqual([neighbor]);
+    expect(plan.skipped).toEqual([key]);
+    expect(plan.restamp[key]).toBeUndefined();
+  });
+
+  it.each(['[]', JSON.stringify([row('Dr', 'Doctor')], null, 2), '[{"mode":"legacy"}]'])(
+    'keeps the original serialized array even when disabled or empty: %s (#492)', value => {
+      const p = prefs();
+      p.set(PREF_PREFIX + 'readAloud.globalReplacementsEnabled', false);
+      writeGlobalReplacements(p, prior);
+      const local = createBackup(p).settings;
+      const parsed = parseBackup(JSON.stringify({ format: 'zotero-tts-settings', settings: { [key]: value } }));
+      expect(parsed.ignored).toEqual([]);
+      expect(applyBackup(p, parsed)).toBe(1);
+      expect(p.get(PREF_PREFIX + key)).toBe(value);
+      if (value === '[]') expect(readGlobalReplacements(p)).toEqual([]);
+      const item = { key, value, ts: 20, by: 'other' };
+      expect(mergeSharedSettings({ values: local, stamps: {}, machine: 'here' }, [item]).adopt).toEqual([item]);
+    });
+
   it('are one setting, empty by default, that the backup and the sync carry whole', () => {
     expect(DEFAULTS.readAloud.replacements).toBe('[]');
     expect(SYNCABLE_KEYS).toContain('readAloud.replacements');
