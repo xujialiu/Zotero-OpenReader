@@ -855,4 +855,45 @@ describe('Compatible accounts across upgrades (#306)', () => {
     expect(h.uploads).toHaveLength(0);
     expect(h.state().held.compatible?.reason).toBe('offline');
   });
+
+  it.each(['model', 'apiKey'])('keeps a local hold private when editing Compatible %s (#445)', async field => {
+    const a = harness({ values: setup });
+    await a.transport.flush('startup');
+    const b = harness({ remote: file(...a.remoteItems()) });
+    b.checkOutcomes.compatible = { ok: false, message: 'offline' };
+    await b.transport.flush('startup');
+    b.userSets('readAloud.volume', 70);
+    b.userSets('compatible.' + field, 'updated');
+    await b.transport.flush('edit');
+    const account = b.remoteItems().find(i => i.key === 'compatible.accountWithApiKey')!;
+    expect(JSON.parse(String(account.value))).toMatchObject({ 'compatible.enabled': true, ['compatible.' + field]: 'updated' });
+    expect(b.store['compatible.enabled']).toBe(false);
+    expect(b.transport.stats().held.compatible).toBe('offline');
+    a.setRemote(file(...b.remoteItems()));
+    await a.transport.flush('return');
+    expect(a.store).toMatchObject({ 'compatible.enabled': true, 'readAloud.volume': 70 });
+    a.userSets('compatible.voices', 'nova');
+    await a.transport.flush('edit');
+    b.setRemote(file(...a.remoteItems()));
+    delete b.checkOutcomes.compatible;
+    await b.transport.flush('retry');
+    expect(b.store['compatible.enabled']).toBe(true);
+    expect(b.transport.stats().held).toEqual({});
+    b.userSets('compatible.enabled', false);
+    await b.transport.flush('disable');
+    a.setRemote(file(...b.remoteItems()));
+    await a.transport.flush('receive');
+    expect(a.store['compatible.enabled']).toBe(false);
+  });
+
+  it('ends a Compatible hold on a later shared Disable even when already off here (#445)', async () => {
+    const h = harness({ remote });
+    h.checkOutcomes.compatible = { ok: false, message: 'offline' };
+    await h.transport.flush('startup');
+    h.setRemote(file(item({ key: 'compatible.accountWithApiKey', ts: 3_000_000,
+      value: JSON.stringify({ ...setup, 'compatible.enabled': false }) })));
+    await h.transport.flush('disable');
+    expect(h.transport.stats().held).toEqual({});
+    expect(h.checks).toEqual(['compatible']);
+  });
 });

@@ -366,7 +366,9 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         });
       }
 
-      const plan = mergeSharedSettings({ values, stamps: state.stamps, machine: deps.machine() }, remote);
+      const plan = mergeSharedSettings({
+        values, stamps: state.stamps, machine: deps.machine(), compatibleHeld: !!state.held.compatible,
+      }, remote);
 
       // A section the address rule keeps here takes nothing from the file,
       // so a hold on it (a sync from before issue #184 checked one) is moot
@@ -438,6 +440,10 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       if (Object.keys(stamps).length) {
         state = updateState((s) => {
           Object.assign(s.stamps, stamps);
+          // An explicit shared Disable can match the local hold without a pref write.
+          if (stamps['compatible.enabled'] !== undefined && incoming?.['compatible.enabled'] === false) {
+            delete s.held.compatible;
+          }
         });
       }
 

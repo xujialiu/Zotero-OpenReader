@@ -322,6 +322,8 @@ export function seedStamps(values: FlatSettings, stamps: Record<string, number>,
 // ---- The merge --------------------------------------------------------------
 
 export interface MergeInput {
+  /** A failed check left the local switch off without changing the shared choice. */
+  compatibleHeld?: boolean;
   /** This machine's settings, every key (flattenSettings(loadSettings(prefs))). */
   values: FlatSettings;
   /** When this machine last changed each; absent is never. */
@@ -423,7 +425,13 @@ function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Om
       for (const key of compatibleKeys) plan.restamp[key] = theirs.ts;
     }
   } else if (ts && (!theirs || ts > theirs.ts)) {
-    const value = JSON.stringify(Object.fromEntries(compatibleKeys.map(key => [key, local.values[key]])));
+    const fields = Object.fromEntries(compatibleKeys.map(key => [key, local.values[key]]));
+    // A Model or key edit publishes the entire account, including its switch.
+    // A local hold is not a request to disable the other computers (#445).
+    if (local.compatibleHeld && (!theirs || (local.stamps['compatible.enabled'] ?? 0) <= theirs.ts)) {
+      fields['compatible.enabled'] = incoming?.['compatible.enabled'] ?? true;
+    }
+    const value = JSON.stringify(fields);
     next.set(COMPATIBLE_ACCOUNT, { key: COMPATIBLE_ACCOUNT, value, ts, by: local.machine });
     plan.pushed.push(COMPATIBLE_ACCOUNT);
   }
