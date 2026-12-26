@@ -8,6 +8,7 @@ import { BACKUP_FILENAME, BACKUP_FORMAT, createBackup, parseBackup, serializeBac
 import { POSITIONS_FILENAME, serializePositions } from '../../src/read-aloud/position-file';
 import type { PositionEntry } from '../../src/read-aloud/read-aloud-position';
 import { initBackupRows, POSITIONS_IDS, type BackupRowsDeps } from '../../src/ui/backup-rows';
+import { initWebDAVRows, WEBDAV_IDS } from '../../src/ui/webdav-rows';
 
 function fakePrefs(initial: Record<string, unknown> = {}): PrefsBackend & { store: Record<string, unknown> } {
   const store = { ...initial };
@@ -125,6 +126,33 @@ describe('Backup settings', () => {
 });
 
 describe('Restore settings', () => {
+  it.each([false, true])('drops a late server backup after a file restore, folder On=%s (#450)', async on => {
+    const folder = PREF_PREFIX + 'webdav.enabled';
+    const volume = PREF_PREFIX + 'readAloud.volume';
+    const file = JSON.stringify({ format: BACKUP_FORMAT, version: 1, settings: { 'webdav.enabled': on, 'readAloud.volume': 75 } });
+    const t = setup({ file, prefs: { [folder]: true }, verify: async () => '' });
+    const button = new FakeElement(), confirm = vi.fn(() => true);
+    let finish!: (body: string) => void;
+    const pending = new Promise<string>(resolve => { finish = resolve; });
+    const client = {
+      url: 'https://dav.example/', check: async () => {}, upload: async () => {},
+      list: async () => [{ name: BACKUP_FILENAME, lastModified: null }], download: vi.fn(() => pending),
+    };
+    const rows = initWebDAVRows({ getElementById: id => id === WEBDAV_IDS.download ? button : t.el(id) }, {
+      prefs: t.prefs, confirm, createClient: () => client, machineId: { get: () => 'desktop', set: v => v },
+    });
+    t.deps.verifyProviders = settings => rows.verifyEnabled(settings['webdav.enabled'] as boolean);
+    const earlier = button.fire('command');
+    await vi.waitFor(() => expect(client.download).toHaveBeenCalledOnce());
+    await t.el('ztts-restore').fire('command');
+    const status = t.message();
+    finish(JSON.stringify({ format: BACKUP_FORMAT, settings: { 'readAloud.volume': 55 } }));
+    await earlier;
+    expect(confirm).not.toHaveBeenCalled();
+    expect(t.prefs.get(volume)).toBe(75);
+    expect(t.message()).toBe(status);
+  });
+
   it('keeps the requested folder choice separate from the gate during file restore (#448)', async () => {
     const key = PREF_PREFIX + 'webdav.enabled';
     const verify = vi.fn(async () => '');

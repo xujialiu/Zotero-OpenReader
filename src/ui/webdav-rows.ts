@@ -132,7 +132,7 @@ export interface WebDAVRows {
    * on the WebDAV line, and the returned sentence, for the restore's line,
    * says so. A prior Enable for this same folder can supply the check.
    */
-  verifyEnabled(wanted: boolean | undefined): Promise<string>;
+  verifyEnabled(wanted: boolean | undefined, source?: 'file' | 'server'): Promise<string>;
 }
 
 export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVRows {
@@ -244,8 +244,9 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
       try {
         message(progress());
         const folder = loadSettings(deps.prefs).webdav;
-        const client = deps.createClient(folder, () => current() && enabled() && sameFolder(folder, loadSettings(deps.prefs).webdav));
-        const result = await action(client, current);
+        const active = () => current() && enabled() && sameFolder(folder, loadSettings(deps.prefs).webdav);
+        const client = deps.createClient(folder, active);
+        const result = await action(client, active);
         if (current()) message(result);
       } catch (e) {
         if (current()) message(failure(describe(e)));
@@ -349,7 +350,10 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
       if (!busy && !checking) paint();
     },
     // Not held back by `busy`: a restore from the server runs this from inside its own button
-    verifyEnabled: async (wanted) => {
+    verifyEnabled: async (wanted, source = 'file') => {
+      // File restore replaces any outstanding server operation, even if the
+      // same folder is immediately re-enabled. A server restore owns its result.
+      if (source === 'file') disabledRevision++;
       if (!(wanted ?? enabled())) {
         checkRevision++;
         checking = null;

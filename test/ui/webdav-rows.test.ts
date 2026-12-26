@@ -630,7 +630,7 @@ describe('verifyEnabled, after a restore', () => {
     let pass!: () => void;
     t.client.check.mockImplementationOnce(() => new Promise<void>((resolve) => (pass = resolve)));
     // The pane's restore check: the providers' and the folder's together
-    t.deps.verifyProviders = async (settings: FlatSettings) => t.rows.verifyEnabled(settings['webdav.enabled'] as boolean | undefined);
+    t.deps.verifyProviders = async (settings: FlatSettings) => t.rows.verifyEnabled(settings['webdav.enabled'] as boolean | undefined, 'server');
     const restore = t.el(WEBDAV_IDS.download).fire('command');
     await vi.waitFor(() => expect(t.client.check).toHaveBeenCalledOnce());
     // Nothing may use the restored address while it is being checked
@@ -647,7 +647,7 @@ describe('verifyEnabled, after a restore', () => {
     const t = setup({ verify: async () => '' });
     t.client.download.mockResolvedValueOnce(backup);
     t.client.check.mockRejectedValueOnce(new WebDAVError('network', 'Cannot reach the server.'));
-    t.deps.verifyProviders = async (settings: FlatSettings) => t.rows.verifyEnabled(settings['webdav.enabled'] as boolean | undefined);
+    t.deps.verifyProviders = async (settings: FlatSettings) => t.rows.verifyEnabled(settings['webdav.enabled'] as boolean | undefined, 'server');
     await t.el(WEBDAV_IDS.download).fire('command');
     expect(t.prefs.store[ENABLED]).toBe(false);
     expect(t.el(WEBDAV_IDS.backupMessage).textContent).toContain(TURNED_OFF);
@@ -665,7 +665,7 @@ describe('verifyEnabled, after a restore', () => {
       set(key, value);
     };
     t.client.download.mockResolvedValueOnce(old);
-    t.deps.verifyProviders = async (settings: FlatSettings) => t.rows.verifyEnabled(settings['webdav.enabled'] as boolean | undefined);
+    t.deps.verifyProviders = async (settings: FlatSettings) => t.rows.verifyEnabled(settings['webdav.enabled'] as boolean | undefined, 'server');
     await t.el(WEBDAV_IDS.download).fire('command');
     expect(t.client.check).toHaveBeenCalledOnce();
     expect(gates).toEqual([false]);
@@ -844,6 +844,26 @@ describe('Enable on a folder that does not exist yet (issue #186)', () => {
 
 describe('a newer folder decision wins', () => {
   const enabled = PREF_PREFIX + 'webdav.enabled';
+  it.each([false, true])('abandons server discovery when a file restore replaces the activation, On=%s (#450)', async on => {
+    const select = vi.fn(() => 0);
+    const t = setup({ select });
+    let finish!: () => void;
+    t.client.list.mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return [BACKUP_FILENAME, MACHINE_FILE].map(name => ({ name, lastModified: null }));
+    });
+    const run = t.el(WEBDAV_IDS.download).fire('command');
+    t.prefs.set(enabled, false);
+    await t.rows.verifyEnabled(on);
+    t.el(WEBDAV_IDS.backupMessage).textContent = 'New restore';
+    finish();
+    await run;
+    expect(select).not.toHaveBeenCalled();
+    expect(t.client.download).not.toHaveBeenCalled();
+    expect(t.el(WEBDAV_IDS.backupMessage).textContent).toBe('New restore');
+    expect(t.prefs.get(enabled)).toBe(on);
+  });
+
   it('an earlier Enable cannot undo a restore to Off (#333)', async () => {
     const t = setup({ prefs: { [enabled]: false } });
     let finish!: () => void;
