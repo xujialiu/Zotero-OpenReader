@@ -551,9 +551,9 @@ it('accepts a cached preview only from the current row after restoring a voice l
   expect(posts).toEqual(['Mia']);
 });
 
-it('retires old Fish Speech rows before a sync check and survives a failed upload (#460)', async () => {
+it.each([true, false])('retires old Fish Speech rows once per sync change, failed first upload=%s (#460, #454)', async fail => {
   const started = deferred(), release = deferred();
-  const speech: string[] = [], lists: string[] = [];
+  const health: string[] = [], speech: string[] = [], lists: string[] = [];
   const hooks = providerHooks(async (input, init) => {
     const url = String(input);
     if (url.endsWith('/references/list')) {
@@ -561,7 +561,7 @@ it('retires old Fish Speech rows before a sync check and survives a failed uploa
       lists.push(voice);
       return Response.json({ reference_ids: [voice] });
     }
-    if (url.endsWith('/health')) { started.resolve(); await release.promise; return new Response('ok'); }
+    if (url.endsWith('/health')) { health.push(url); started.resolve(); await release.promise; return new Response('ok'); }
     if (init?.method === 'POST') {
       speech.push(JSON.parse(String(init.body)).reference_id);
       return new Response('audio', { headers: { 'content-type': 'audio/mpeg' } });
@@ -583,17 +583,21 @@ it('retires old Fish Speech rows before a sync check and survives a failed uploa
   expect(p.voices()[0]).toBe(old);
 
   let state: SyncState = { seeded: true, stamps: { 'readAloud.volume': 90 }, held: {} };
-  const upload = vi.fn(async () => { throw Error('offline'); });
+  let remote = serializeSharedSettings([
+    { key: 'fishspeech.baseURL', value: 'https://second.example', ts: 100, by: 'other' },
+    { key: 'fishspeech.headers', value: 'X-Mode: test', ts: 100, by: 'other' },
+  ]);
+  const download = vi.fn(async () => remote);
+  const upload = vi.fn(async (_name: string, text: string) => { remote = text; });
+  if (fail) upload.mockRejectedValueOnce(Error('offline'));
+  const notify = vi.fn(synced);
   const transport = createSettingsSyncTransport({
     enabled: () => true, machine: () => 'here', readingTabs: () => [],
-    client: () => ({ download: async () => serializeSharedSettings([
-      { key: 'fishspeech.baseURL', value: 'https://second.example', ts: 100, by: 'other' },
-      { key: 'fishspeech.headers', value: 'X-Mode: test', ts: 100, by: 'other' },
-    ]), upload }),
+    client: () => ({ download, upload }),
     values: () => flattenSettings(loadSettings(p.prefs)),
     readState: () => structuredClone(state), writeState: next => { state = next; },
     write: (key, value) => p.prefs.set(PREF_PREFIX + key, value),
-    checkProvider: id => runConnectionCheck(p.prefs, id, hooks.providerDeps!()), onSynced: synced,
+    checkProvider: id => runConnectionCheck(p.prefs, id, hooks.providerDeps!()), onSynced: notify,
     keys: SYNCABLE_KEYS.map(key => ({ key, observer: 'zotero-tts.' + key })),
     registerObserver: (name, changed) => Zotero.Prefs.registerObserver(name, changed),
     unregisterObserver: token => Zotero.Prefs.unregisterObserver(token as number),
@@ -603,19 +607,35 @@ it('retires old Fish Speech rows before a sync check and survives a failed uploa
   const task = transport.flush('pane');
   await started.promise;
   await settlePane();
+  expect(lists).toEqual(['old', 'new']); // The pane reloaded before verification could list.
+  expect(upload).not.toHaveBeenCalled();
   for (const button of old.children) await button.fire('click');
+  expect(speech).toEqual([]);
   release.resolve();
   await task;
+  await settlePane();
+  expect(download).toHaveBeenCalledOnce();
+  expect(upload).toHaveBeenCalledOnce();
+  const batch = transport.stats().lastApplied;
+  expect(batch?.applied.slice().sort()).toEqual(['fishspeech.baseURL', 'fishspeech.headers']);
+  expect(notify.mock.calls).toEqual([[batch]]);
+  expect(transport.stats().lastOutcome).toBe(fail ? 'error' : 'ok');
+  expect(lists).toEqual(['old', 'new', 'new']); // One more list for the health check.
+  await transport.flush(fail ? 'retry' : 'again');
   transport.stop();
   await settlePane();
-  expect(upload).toHaveBeenCalledOnce();
+  expect(download).toHaveBeenCalledTimes(2);
+  expect(upload).toHaveBeenCalledTimes(fail ? 2 : 1);
+  expect(health).toEqual(['https://second.example/v1/health']);
+  expect(notify.mock.calls).toEqual([[batch], [null]]);
+  expect(transport.stats()).toMatchObject({ lastOutcome: 'ok', lastApplied: batch, adopted: 0 });
   expect(speech).toEqual([]);
   expect(p.prefs.get(PREF_PREFIX + 'readAloud.defaultVoice')).toBe(DEFAULTS.readAloud.defaultVoice);
   expect(p.prefs.get(PREF_PREFIX + 'readAloud.favoriteVoices')).toBe(DEFAULTS.readAloud.favoriteVoices);
-  expect(lists).toEqual(['old', 'new', 'new']); // Browser reload and verification each list once.
   expect(p.voices()[0].children[2].textContent).toBe('new');
   await p.voices()[0].children[0].fire('click');
   expect(speech).toEqual(['new']);
+  expect(lists).toEqual(['old', 'new', 'new']);
 });
 
 it('retires a removed Compatible pair and replays it only after it returns and is clicked (#461)', async () => {

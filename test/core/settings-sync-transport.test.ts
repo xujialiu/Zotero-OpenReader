@@ -170,6 +170,30 @@ function harness(opts: { values?: Record<string, SettingValue>; state?: SyncStat
 }
 
 describe('createSettingsSyncTransport', () => {
+  it.each([false, true])('retains only the actual local change through retry, failed PUT=%s (#454)', async fail => {
+    const h = harness({ remote: file(item({ key: 'readAloud.volume', value: 80, ts: 10, by: 'earlier' })) });
+    await h.transport.flush('startup');
+    await h.advance(100);
+    h.setRemote(file(item({ key: 'readAloud.volume', value: 75, ts: 20, by: 'office' })));
+    h.userSets('readAloud.speedPercent', 125);
+    const client = h.deps.client(() => true);
+    let attempts = 0;
+    h.deps.client = () => ({ ...client, upload: async (name, text) => {
+      if (++attempts === 1 && fail) throw new WebDAVError('http', '503', 503);
+      await client.upload(name, text);
+    } });
+    const at = h.now();
+    await h.transport.flush('change');
+    expect(h.store['readAloud.volume']).toBe(75);
+    const batch = { at, applied: ['readAloud.volume'], from: ['office'], held: {}, deferred: 0 };
+    expect(h.transport.stats()).toMatchObject({ lastOutcome: fail ? 'error' : 'ok', lastApplied: batch });
+    if (fail) await h.advance(SETTINGS_SYNC_RETRY_MS);
+    else await h.transport.flush('again');
+    expect(h.transport.stats()).toMatchObject({ lastOutcome: 'ok', lastApplied: batch, adopted: 0 });
+    expect(h.remoteItems().find(i => i.key === 'readAloud.speedPercent')?.value).toBe(125);
+    expect(h.synced.slice(1)).toEqual([batch, null]);
+  });
+
   it.each(['resume', 'manual enable'])('remembers unfinished key verification through restart: %s (#447)', async action => {
     const remote = file(item({ key: 'openrouter.enabled', value: true }), item({ key: 'openrouter.apiKey', value: 'fixture' }));
     let finish!: (value: { ok: boolean; message: string }) => void;

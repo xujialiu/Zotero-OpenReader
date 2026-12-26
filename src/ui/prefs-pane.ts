@@ -733,8 +733,8 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       externalCreditsChanged = false;
     });
   };
-  // Sync can replace the setup of an enabled Provider without touching
-  // its switch. Its final report may never arrive if the upload fails.
+  // Sync can replace an enabled Provider's setup without touching its
+  // switch. Retire its rows before verification and upload finish (#460).
   const catalogObservers = PROVIDER_IDS.flatMap(id =>
     Object.keys(DEFAULTS[id]).filter(field => field !== 'enabled').map(field =>
       Zotero.Prefs.registerObserver(`zotero-tts.${id}.${field}`, () => {
@@ -821,7 +821,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   // The folder's switch and lock, repainted by a restore like the provider switches (issue #173)
   let webdavRows: WebDAVRows | null = null;
   // Bound inputs redraw themselves (Zotero observes every bound pref); these rows do not
-  const refreshRestoredRows = () => {
+  const refreshUnboundRows = () => {
     shortcutRows.refresh();
     highlightRows.refresh();
     prefetchRows.refresh();
@@ -830,7 +830,6 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     voiceBrowserRows.refresh();
     // Provider settings refresh their switches and nested controls together.
     providerRows?.refresh();
-    if (!externalRefreshPending) void voiceBrowserRows.load();
     webdavRows?.refresh();
   };
   const restoreDeps = {
@@ -840,7 +839,8 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     now: () => new Date().toISOString(),
     confirm: (message: string): boolean => Services.prompt.confirm(win, 'OpenReader', message),
     onRestored: () => {
-      refreshRestoredRows();
+      refreshUnboundRows();
+      if (!externalRefreshPending) void voiceBrowserRows.load();
       hooks.settingsRestored?.();
     },
     // A restore writes the provider switches straight to the prefs, so it
@@ -891,7 +891,9 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       stats: () => hooks.sync?.settings.stats() ?? null,
       watch: (onSynced) => hooks.sync?.settings.watch(onSynced) ?? (() => {}),
       watchSwitch: (onChange) => watchSwitchAndFolder(SYNC_SETTINGS_OBSERVER, onChange),
-      onApplied: refreshRestoredRows,
+      // Provider observers already scheduled the listing at write time.
+      // A sync report can arrive after that listing finishes (#454).
+      onApplied: refreshUnboundRows,
       naming: () => providerNaming(loadSettings(prefs)),
     },
     positions: {

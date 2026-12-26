@@ -341,6 +341,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       lastOutcome = 'skipped';
       return true;
     };
+    let batch: SettingsSyncApplied | null = null;
     try {
       const client = deps.client(current);
       let remoteText: string | null = null;
@@ -542,32 +543,29 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         }
       }
 
-      const text = serializeSharedSettings(plan.items);
-      let uploaded = false;
-      if (remoteText === null ? plan.items.length > 0 : plan.changed) {
-        if (expired()) return;
-        await client.upload(SHARED_SETTINGS_FILENAME, text);
-        if (expired()) return;
-        uploaded = true;
-      }
-
+      // Local writes and stamps survive a failed PUT. The retry cannot
+      // rediscover their source or time because it sees matching stamps (#454).
       remoteItems = remote.length;
       adoptedCount = applied.length;
       deferredCount = deferred;
       pushedCount = plan.pushed.length;
-      uploadedFlag = uploaded;
+      uploadedFlag = false;
+      if (applied.length || flipped.length) {
+        batch = { at: deps.now(), applied: [...applied, ...flipped], from: [...from], held, deferred };
+        lastApplied = batch;
+      }
+      if (remoteText === null ? plan.items.length > 0 : plan.changed) {
+        if (expired()) return;
+        await client.upload(SHARED_SETTINGS_FILENAME, serializeSharedSettings(plan.items));
+        if (expired()) return;
+        uploadedFlag = true;
+      }
+
       lastOutcome = deferred > 0 ? 'deferred' : 'ok';
       lastError = null;
       lastFailureAt = Number.NEGATIVE_INFINITY;
-      const report = applied.length || flipped.length ? { at: deps.now(), applied: [...applied, ...flipped], from: [...from], held, deferred } : null;
-      if (report) lastApplied = report;
-      try {
-        deps.onSynced?.(report);
-      } catch (e) {
-        reportGated(e);
-      }
       deps.debug(
-        `settings sync (${trigger}): ${remote.length} remote, ${applied.length} applied, ${deferred} deferred, ${plan.pushed.length} pushed, ${plan.skipped.length} skipped${uploaded ? ', uploaded' : ''}${Object.keys(held).length ? `, held ${Object.keys(held).join(' ')}` : ''}`,
+        `settings sync (${trigger}): ${remote.length} remote, ${applied.length} applied, ${deferred} deferred, ${plan.pushed.length} pushed, ${plan.skipped.length} skipped${uploadedFlag ? ', uploaded' : ''}${Object.keys(held).length ? `, held ${Object.keys(held).join(' ')}` : ''}`,
       );
     } catch (e) {
       if (expired()) return;
@@ -575,14 +573,14 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       lastError = String(e);
       lastFailureAt = deps.now();
       reportGated(e);
-      try {
-        deps.onSynced?.(null);
-      } catch (e2) {
-        reportGated(e2);
-      }
       // An unusable configuration retries on the next change, not on a
       // timer — otherwise a blank URL logs an error a minute forever
       if (!(e instanceof WebDAVError && e.kind === 'config')) arm(SETTINGS_SYNC_RETRY_MS, 'retry');
+    }
+    try {
+      deps.onSynced?.(batch);
+    } catch (e) {
+      reportGated(e);
     }
   }
 

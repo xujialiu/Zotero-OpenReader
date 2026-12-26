@@ -219,6 +219,18 @@ describe('initSyncStatusRows', () => {
     };
   }
 
+  it('reports an upload failure first and shows the original adoption after recovery (#454)', () => {
+    const s = setup();
+    const batch = { at: 700, applied: ['readAloud.volume'], from: ['office'], held: {}, deferred: 0 };
+    s.setSettings(stats({ lastOutcome: 'error', lastError: '503', lastApplied: batch }));
+    s.settingsSynced(batch);
+    expect(s.lines.settings.textContent).toBe(t('ztts-sync-status-failed', { time: 'T1000', detail: '503' }));
+    s.setSettings(stats({ lastAt: 61000, lastApplied: batch }));
+    s.settingsSynced(null);
+    expect(s.lines.settings.textContent).toBe(t('ztts-sync-status-last', { time: 'T61000', count: 1, from: 'office', when: 'T700' }));
+    expect(s.applied()).toBe(1);
+  });
+
   it('writes both lines on load, each after its own syncs and its own switch', () => {
     const s = setup();
     expect(s.lines.positions.textContent).toBe(t('ztts-positions-status-waiting'));
