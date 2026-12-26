@@ -1,4 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -88,5 +90,81 @@ describe('update.json', () => {
     const two = one.replace(/"update_link": "[^"]+",/, (line) => `${line}\n          ${line}`);
     expect(() => pointUpdateJson(two, '9.9.9')).toThrow('2 "update_link" values');
     expect(() => pointUpdateJson('{}', '9.9.9')).toThrow('0 "version" values');
+  });
+});
+
+// Run the actual CLI with every shell command intercepted before the module loads.
+// No Git repository, package installation, network or release is involved.
+describe('release preparation', () => {
+  const prepare = (scenario: string) => {
+    const dir = mkdtempSync(join(tmpdir(), 'openreader-prepare-'));
+    try {
+      for (const name of ['scripts', 'package.json', 'addon/manifest.json']) {
+        cpSync(join(root, name), join(dir, name), { recursive: true });
+      }
+      symlinkSync(join(root, 'node_modules'), join(dir, 'node_modules'), 'junction');
+      writeFileSync(join(dir, 'commands.mjs'), `
+        import childProcess from 'node:child_process';
+        import { syncBuiltinESMExports } from 'node:module';
+        import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+        import AdmZip from 'adm-zip';
+        const scenario = process.env.SCENARIO;
+        let built = false;
+        childProcess.execSync = (cmd) => {
+          if (cmd.startsWith('git status ')) {
+            const edits = built ? [' M addon/manifest.json', ' M package-lock.json', ' M package.json'] : [];
+            if (!built && scenario === 'dirty') edits.push(' M addon/content/player.css');
+            if (built && scenario === 'tracked') edits.push(' M addon/content/player.css');
+            if (built && scenario === 'untracked') edits.push('?? notes/new file.md');
+            if (built && scenario === 'staged') edits[0] = 'M  addon/manifest.json';
+            const delimiter = cmd.includes('-z') ? String.fromCharCode(0) : String.fromCharCode(10);
+            return edits.map(edit => edit + delimiter).join('');
+          }
+          if (cmd.startsWith('git tag -l ')) return '';
+          if (cmd === 'npm install --package-lock-only') {
+            const { version } = JSON.parse(readFileSync('package.json'));
+            writeFileSync('package-lock.json', JSON.stringify({ version, packages: { '': { version } } }));
+          } else if (cmd === 'npm run build') {
+            built = true;
+            if (scenario === 'tracked') {
+              mkdirSync('addon/content', { recursive: true });
+              writeFileSync('addon/content/player.css', 'local edit');
+            }
+            if (scenario.endsWith('.json')) appendFileSync(scenario, ' ');
+            const zip = new AdmZip();
+            zip.addFile('manifest.json', readFileSync('addon/manifest.json'));
+            mkdirSync('build');
+            zip.writeZip('build/Zotero-OpenReader.xpi');
+          } else if (cmd !== 'npm test -- --reporter=dot' && cmd !== 'npm run typecheck') {
+            throw Error('Unexpected external command ' + cmd);
+          }
+        };
+        syncBuiltinESMExports();
+      `);
+      const result = spawnSync(process.execPath, ['--import', './commands.mjs', 'scripts/release-prepare.mjs', '99.0.0'], {
+        cwd: dir, encoding: 'utf8', env: { ...process.env, SCENARIO: scenario },
+      });
+      if (scenario === 'tracked') expect(readFileSync(join(dir, 'addon/content/player.css'), 'utf8')).toBe('local edit');
+      return result;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+
+  it.each([
+    ['dirty', 'player.css'], ['tracked', 'player.css'], ['untracked', 'new file.md'],
+    ['staged', 'addon/manifest.json'], ['package.json', 'package.json'],
+    ['addon/manifest.json', 'addon/manifest.json'], ['package-lock.json', 'package-lock.json'],
+  ])('refuses unexpected changes (%s)', (scenario, file) => {
+    const result = prepare(scenario);
+    expect(result.status, result.stderr).toBe(1);
+    expect(result.stderr).toContain(file);
+    expect(result.stdout).not.toContain('is ready');
+  });
+
+  it('accepts just the expected unstaged version edits', () => {
+    const result = prepare('clean');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('99.0.0 is ready');
   });
 });

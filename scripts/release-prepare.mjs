@@ -51,12 +51,15 @@ if (stripPrerelease(built) !== version) {
   console.warn(`release-prepare: the manifest says ${built}, a test build named for ${stripPrerelease(built)}; releasing as ${version}`);
 }
 
-writeFileSync(pkgPath, setVersionLine(pkgText, version));
-writeFileSync(manifestPath, setVersionLine(manifestText, version));
+const nextPkg = setVersionLine(pkgText, version);
+const nextManifest = setVersionLine(manifestText, version);
+writeFileSync(pkgPath, nextPkg);
+writeFileSync(manifestPath, nextManifest);
 console.log(`package.json ${released} → ${version}; addon/manifest.json ${built} → ${version}`);
 
 run('npm install --package-lock-only');
-const lock = JSON.parse(readFileSync(join(root, 'package-lock.json'), 'utf8'));
+const lockText = readFileSync(join(root, 'package-lock.json'), 'utf8');
+const lock = JSON.parse(lockText);
 if (lock.version !== version || lock.packages?.['']?.version !== version) {
   fail(`package-lock.json did not take ${version}`);
 }
@@ -71,7 +74,25 @@ const entry = new AdmZip(xpi).getEntry('manifest.json');
 const shipped = entry && JSON.parse(entry.getData().toString('utf8')).version;
 if (shipped !== version) fail(`the xpi's manifest says ${shipped}, not ${version}`);
 
-console.log(`\nrelease-prepare: ${version} is ready. Changed:\n${git('status --porcelain')}`);
+// Changes can arrive during the checks. Preserve the leading index column
+// and use NUL delimiters so spaces and newlines in paths stay unambiguous.
+const expected = new Map([
+  ['package.json', nextPkg],
+  ['package-lock.json', lockText],
+  ['addon/manifest.json', nextManifest],
+]);
+const status = execSync('git status --porcelain -z --untracked-files=all', { cwd: root, encoding: 'utf8' });
+const changes = status.split('\0').filter(Boolean);
+for (const change of changes) {
+  if (!change.startsWith(' M ') || !expected.has(change.slice(3))) fail('unexpected change during preparation: ' + change);
+}
+for (const [file, text] of expected) {
+  if (!changes.includes(' M ' + file) || readFileSync(join(root, file), 'utf8') !== text) {
+    fail('expected version edit changed during preparation: ' + file);
+  }
+}
+
+console.log(`\nrelease-prepare: ${version} is ready. Changed:\n${changes.join('\n')}`);
 console.log(
   `Next: commit package.json, package-lock.json and addon/manifest.json as "chore: release ${version}", ` +
     `tag v${version}, push both, gh release create v${version} build/Zotero-OpenReader.xpi, ` +
