@@ -2149,6 +2149,7 @@ async function startPositionTracking(): Promise<void> {
     sharedCaptureOf: readSharedCapture,
     sharedItemOf: ({ lib, key }) => positions.itemFor(lib, key),
     retiredThrough: positions.retiredThrough,
+    incomingEdition: positions.incomingEdition,
     recordedShared: (attachment, capture, ts) => positions.recorded(attachment.lib, attachment.key, capture, ts),
     onPauseOrStop: syncAfterPause,
     setTimeout: (fn, ms) => setTimeout(fn, ms),

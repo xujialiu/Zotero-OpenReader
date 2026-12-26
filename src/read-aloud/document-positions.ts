@@ -1,6 +1,7 @@
 import type { DocumentRow } from './position-store';
+import type { PositionEntry } from './read-aloud-position';
 import type { SharedCapture } from './sdt-anchor';
-import type { SharedItem } from './xujialiu-positions-file';
+import { locatorPath, type SharedItem } from './xujialiu-positions-file';
 
 /**
  * This machine's side of the Positions File (docs/spec/SYNC-FORMAT.md,
@@ -71,6 +72,7 @@ export interface DocumentPositions {
   name(lib: number, key: string, recheck?: boolean): Promise<string | null>;
   checking(lib: number, key: string): boolean;
   retiredThrough(lib: number, key: string): number | undefined;
+  incomingEdition(entry: PositionEntry): 'current' | 'retired' | 'unknown';
   /** The sampler recorded a new sentence: the shared half, stamped and written, once the attachment's id is known. */
   recorded(lib: number, key: string, capture: SharedCapture, at: number): void;
   /** A native row's place, derived when its reader opened: written at the row's own time, only for a named attachment and only when newer than the item held now; true when written. */
@@ -157,6 +159,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
         priorBindings.delete(k);
         const row: DocumentRow = known?.documentId === id ? known : { lib, key, documentId: id, publicationId: null, identifiedAt: deps.now() };
         if (known && known.documentId !== id) {
+          row.previousDocumentId = known.documentId;
           // A capture made during the check belongs to the new book.
           // Remember only the old row, even after a restart or a new GET.
           const cutoff = Math.max(known.retiredThrough ?? -Infinity, previousStamp ?? -Infinity);
@@ -213,6 +216,26 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       const k = keyOf(lib, key);
       return (byAttachment.get(k) ?? priorBindings.get(k))?.retiredThrough;
     },
+    incomingEdition: ({ lib, key, pos, ts }) => {
+      const k = keyOf(lib, key);
+      const row = byAttachment.get(k) ?? priorBindings.get(k);
+      // A schema 4/5 cutoff proves replacement even without an old ID.
+      if (!row || (!row.previousDocumentId && row.retiredThrough === undefined)) return 'current';
+      // A shared stamp can belong to a phone. Require the desktop CFI to
+      // name the same block as the paired item and reject ties across editions.
+      const previous = row.previousDocumentId ? byId.get(row.previousDocumentId) : undefined;
+      const current = byId.get(row.documentId);
+      const old = previous?.stamp.at === ts;
+      const fresh = current?.stamp.at === ts;
+      if (old === fresh) return 'unknown';
+      const paired = old ? previous : current;
+      const value = (pos as { value?: unknown })?.value;
+      const path = typeof value === 'string' && locatorPath(value);
+      const block = paired && locatorPath(paired.locator);
+      if (!path || !block || !paired?.anchor.exact.trim() ||
+        !(path === block || path.startsWith(block + '/') || path.startsWith(block + ','))) return 'unknown';
+      return old ? 'retired' : 'current';
+    },
     recorded: (lib, key, capture, at) => {
       const k = keyOf(lib, key);
       const known = byAttachment.get(k);
@@ -229,6 +252,11 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       if (!known || at <= (known.retiredThrough ?? -Infinity)) return false;
       const held = byId.get(known.documentId);
       if (held && held.stamp.at >= at) return false;
+      // The same selector may still resolve in the new edition. Derivation
+      // must never transfer a paired quotation from the preceding edition.
+      const previous = known.previousDocumentId && byId.get(known.previousDocumentId);
+      if (previous && previous.stamp.at === at && previous.locator === capture.locator
+        && previous.anchor.exact === capture.anchor.exact) return false;
       write(known.documentId, capture, at);
       return true;
     },

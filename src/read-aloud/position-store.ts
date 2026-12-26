@@ -55,7 +55,7 @@ import type { SharedItem } from './xujialiu-positions-file';
  * any write would throw "Database permanently closed".
  */
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Only the local row remembers a pending Jump across an in-place update. */
 export type StoredPosition = PositionEntry & { incoming?: boolean };
@@ -110,6 +110,8 @@ export interface DocumentRow {
   identifiedAt: number;
   /** An older edition occupied this attachment up through this desktop timestamp. */
   retiredThrough?: number;
+  /** Local evidence for desktop rows arriving after a replacement (#487). */
+  previousDocumentId?: string;
 }
 
 export interface PositionStore {
@@ -199,13 +201,14 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
         } else if (op.kind === 'tombstone') {
           await deps.db.queryAsync('REPLACE INTO deletions (libraryID, key, ts) VALUES (?, ?, ?)', [op.lib, op.key, op.ts]);
         } else if (op.kind === 'document') {
-          await deps.db.queryAsync('REPLACE INTO documents (libraryID, key, documentId, publicationId, identifiedAt, retiredThrough) VALUES (?, ?, ?, ?, ?, ?)', [
+          await deps.db.queryAsync('REPLACE INTO documents (libraryID, key, documentId, publicationId, identifiedAt, retiredThrough, previousDocumentId) VALUES (?, ?, ?, ?, ?, ?, ?)', [
             op.row.lib,
             op.row.key,
             op.row.documentId,
             op.row.publicationId,
             op.row.identifiedAt,
             op.row.retiredThrough ?? null,
+            op.row.previousDocumentId ?? null,
           ]);
           // Commit the replacement and the invalidation together. This is
           // local to the attachment, never a deletion of either shared item.
@@ -309,7 +312,8 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
         // Schema 4 adds a local cutoff for a replaced attachment (#347).
         if (version < 4) await deps.db.queryAsync('ALTER TABLE documents ADD COLUMN retiredThrough INTEGER');
         // Earlier rows carry no evidence that a paused reader owes a Jump (#486).
-        await deps.db.queryAsync('ALTER TABLE positions ADD COLUMN incoming INTEGER NOT NULL DEFAULT 0');
+        if (version < 5) await deps.db.queryAsync('ALTER TABLE positions ADD COLUMN incoming INTEGER NOT NULL DEFAULT 0');
+        await deps.db.queryAsync('ALTER TABLE documents ADD COLUMN previousDocumentId TEXT');
         await deps.db.queryAsync('PRAGMA user_version = ' + SCHEMA_VERSION);
       });
     }
@@ -407,7 +411,7 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
     },
     loadShared: async () => {
       const documents: DocumentRow[] = [];
-      const rows = ((await deps.db.queryAsync('SELECT libraryID, key, documentId, publicationId, identifiedAt, retiredThrough FROM documents')) ?? []) as Record<string, unknown>[];
+      const rows = ((await deps.db.queryAsync('SELECT libraryID, key, documentId, publicationId, identifiedAt, retiredThrough, previousDocumentId FROM documents')) ?? []) as Record<string, unknown>[];
       for (const row of rows) {
         documents.push({
           lib: Number(row.libraryID),
@@ -416,6 +420,7 @@ export function createPositionStore(deps: PositionStoreDeps): PositionStore {
           publicationId: typeof row.publicationId === 'string' ? row.publicationId : null,
           identifiedAt: Number(row.identifiedAt) || 0,
           ...(validPositionTime(row.retiredThrough) ? { retiredThrough: row.retiredThrough } : {}),
+          ...(typeof row.previousDocumentId === 'string' ? { previousDocumentId: row.previousDocumentId } : {}),
         });
       }
       const positions: SharedItem[] = [];

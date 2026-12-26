@@ -3,6 +3,7 @@ import { createPositionSync, watchPositionChanges } from '../../src/read-aloud/p
 import { createSelectionStart } from '../../src/read-aloud/selection-start';
 import { resumeTarget } from '../../src/read-aloud/read-aloud-position';
 import { createDocumentPositions } from '../../src/read-aloud/document-positions';
+import type { DocumentRow } from '../../src/read-aloud/position-store';
 import { parsePositions, serializePositions } from '../../src/read-aloud/position-file';
 import { entryOf, parseSharedPositions, serializeSharedPositions } from '../../src/read-aloud/xujialiu-positions-file';
 
@@ -149,6 +150,65 @@ it('does not lose an offline shared Position while its identity is being checked
   await opening;
   expect(positions.checking(1, att.key)).toBe(false);
   expect(positions.itemFor(1, att.key)).toEqual(peer(2, 500));
+});
+
+it.each(['before', 'during', 'after'])('keeps B when A arrives %s the identity check (#487)', async timing => {
+  const b = 'sha256:' + 'b'.repeat(64);
+  const earlier = peer(8, 200);
+  const newerEdition = { ...peer(4, 150), id: b };
+  const oldRow = entry(8, 200);
+  let binding: DocumentRow = loaded;
+  let sync: ReturnType<typeof createPositionSync>;
+  const positions = createDocumentPositions({ identify: async () => b, nativeStamp: () => sync.entryOf(1, att.key)?.ts,
+    saveDocument: row => { binding = row; }, saveSharedPosition() {}, device: () => 'here', now: () => 500, error: vi.fn() });
+  positions.load({ documents: [loaded], positions: [earlier, newerEdition] });
+  const reader = {};
+  let active = false;
+  sync = createPositionSync({ initial: [entry(1, 100)], save() {}, retryWrites() {}, now: () => 500,
+    readers: () => [reader], attachmentOf: () => att, managerOf: () => ({ active, paused: false, activeSegment: {} }),
+    savedPositionOf: () => at(5), sharedCaptureOf: () => capture(5), sharedItemOf: () => positions.itemFor(1, att.key),
+    recordedShared: (_, value, ts) => positions.recorded(1, att.key, value, ts),
+    retiredThrough: positions.retiredThrough, incomingEdition: positions.incomingEdition,
+    error: vi.fn(), setTimeout() {}, clearTimeout() {} });
+  if (timing === 'before') sync.adopt(oldRow);
+  const checking = positions.name(1, att.key, true);
+  if (timing === 'during') sync.adopt(oldRow);
+  await checking;
+  if (timing === 'after') sync.adopt(oldRow);
+  expect(sync.lookup(reader)).toBeNull();
+  expect(positions.itemFor(1, att.key)).toEqual(newerEdition);
+  await positions.name(1, att.key, true);
+  sync.adopt(oldRow);
+  expect(sync.incoming(reader)).toBeNull();
+  expect(positions.derived(1, att.key, capture(8), 200)).toBe(false);
+  expect(positions.itemFor(1, att.key)).toEqual(newerEdition);
+  expect(binding).toMatchObject({ documentId: b, previousDocumentId: id });
+  const recheck = positions.name(1, att.key, true);
+  active = true;
+  sync.sample();
+  await recheck;
+  expect(sync.lookup(reader)).toEqual(at(5));
+  expect(positions.itemFor(1, att.key)?.anchor.exact).toBe('Line 5');
+});
+
+it('holds an unpaired row across restart until the current edition confirms it (#487)', async () => {
+  const b = 'sha256:' + 'b'.repeat(64);
+  const row = { ...loaded, previousDocumentId: id, documentId: b, retiredThrough: 100 };
+  const documents = createDocumentPositions({ identify: async () => b, saveDocument() {}, saveSharedPosition() {},
+    device: () => 'desk', now: () => 500, error: vi.fn() });
+  documents.load({ documents: [row], positions: [peer(7, 900), { ...peer(4, 150), id: b }] });
+  const pending = entry(5, 250);
+  const session = createPositionSync({ initial: [{ ...pending, incoming: true }], readers: () => [], save() {},
+    attachmentOf: () => att, managerOf: () => null, savedPositionOf: () => at(1), retryWrites() {}, now: () => 500,
+    retiredThrough: documents.retiredThrough, incomingEdition: documents.incomingEdition,
+    setTimeout() {}, clearTimeout() {}, error: vi.fn() });
+  expect(session.list()).toEqual([pending]);
+  expect(session.entryOf(1, att.key)).toBeNull();
+  expect(documents.itemFor(1, att.key)?.stamp.at).toBe(150);
+  // The unrelated phone item at 900 must not retire a genuine B capture at 250.
+  documents.adopt({ ...peer(5, 250), id: b });
+  expect(session.entryOf(1, att.key)).toEqual(pending);
+  expect(session.incoming({})).toEqual(pending);
 });
 
 it('keeps an old edition’s desktop row retired across reopening and reloading (#347)', async () => {

@@ -524,6 +524,38 @@ describe('schema 3: the Document Ids and the shared Positions File items (docs/s
   });
 });
 
+it('preserves the old native row and binding if replacement is interrupted before commit (#487)', async () => {
+  const h = harness();
+  await h.store.open();
+  const old = { lib: 1, key: 'ABCD1234', documentId: 'A', identifiedAt: 10, publicationId: null };
+  h.store.saveDocument(old);
+  h.store.save(entry(), true);
+  await h.store.drain();
+  let release!: () => void;
+  h.fake.hold(new Promise<void>(resolve => { release = resolve; }));
+  h.store.saveDocument({ ...old, documentId: 'B', previousDocumentId: 'A', retiredThrough: 100 });
+  await settle();
+  expect(h.fake.rows()).toEqual([]);
+  h.fake.fail('interrupted before commit');
+  release();
+  await settle();
+  const next = harness({ db: fakeDB(h.fake.raw).db }).store;
+  expect(await next.open()).toEqual([{ ...entry(), incoming: true }]);
+  expect((await next.loadShared()).documents).toEqual([old]);
+});
+
+it('retains the previous edition ID separately from the cutoff across restart (#487)', async () => {
+  const h = harness();
+  await h.store.open();
+  const row = { lib: 1, key: 'ABCD1234', documentId: 'B', previousDocumentId: 'A', identifiedAt: 300, publicationId: null, retiredThrough: 100 };
+  h.store.saveDocument(row);
+  await h.store.drain();
+  await h.store.close();
+  const next = harness({ db: fakeDB(h.fake.raw).db }).store;
+  await next.open();
+  expect((await next.loadShared()).documents).toEqual([row]);
+});
+
 it('keeps the previous edition cutoff across a database restart (#347)', async () => {
   const h = harness();
   await h.store.open();

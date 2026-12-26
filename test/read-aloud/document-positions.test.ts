@@ -36,6 +36,37 @@ function harness(over: Partial<DocumentPositionsDeps> = {}) {
 }
 
 describe('createDocumentPositions', () => {
+  it('keeps an unpaired desktop row unclassified when schema 4 only recorded the cutoff (#487)', () => {
+    const h = harness();
+    const row = { lib: 1, key: 'EPUB0001', documentId: ID, publicationId: null, identifiedAt: 30, retiredThrough: 100 };
+    const remote = { lib: 1, key: row.key, ts: 200, pos: { type: 'FragmentSelector', value: 'epubcfi(/6/10!/4/2/4/1,:0,:10)' } };
+    h.positions.load({ documents: [row], positions: [] });
+    expect(h.positions.incomingEdition(remote)).toBe('unknown');
+    h.positions.adopt({ ...capture('Current.'), id: ID, format: 'epub', publicationId: null, stamp: { at: 200, device: 'Desk' } });
+    expect(h.positions.incomingEdition(remote)).toBe('current');
+  });
+
+  it('separates old, current and unpaired desktop Positions after a replacement (#487)', async () => {
+    const h = harness();
+    const original = { ...capture('Old words.'), id: OTHER, format: 'epub', publicationId: null, stamp: { at: 200, device: 'A' } };
+    const current = { ...original, id: ID, ...capture('New words.'), stamp: { at: 150, device: 'B' } };
+    h.positions.load({ documents: [{ lib: 1, key: 'EPUB0001', documentId: OTHER, publicationId: null, identifiedAt: 0 }],
+      positions: [original, current] });
+    await h.positions.name(1, 'EPUB0001', true);
+    const row = (ts: number, block = 4) => ({ lib: 1, key: 'EPUB0001', ts,
+      pos: { type: 'FragmentSelector', value: `epubcfi(/6/10!/4/2/${block}/1,:0,:10)` } });
+    expect(h.positions.incomingEdition(row(200))).toBe('retired');
+    expect(h.positions.incomingEdition(row(150))).toBe('current');
+    expect(h.positions.incomingEdition(row(175))).toBe('unknown');
+    expect(h.positions.incomingEdition(row(200, 40))).toBe('unknown');
+    expect(h.positions.derived(1, 'EPUB0001', capture('Old words.'), 200)).toBe(false);
+    expect(h.positions.itemFor(1, 'EPUB0001')).toEqual(current);
+    h.positions.adopt({ ...current, stamp: { at: 200, device: 'B' } });
+    expect(h.positions.incomingEdition(row(200))).toBe('unknown');
+    h.positions.recorded(1, 'EPUB0001', capture('Local B'), 201);
+    expect(h.positions.itemFor(1, 'EPUB0001')?.anchor.exact).toBe('Local B');
+  });
+
   it('names the attachment once, then writes the latest capture stamped by the spec rule', async () => {
     const h = harness();
     h.positions.recorded(1, 'EPUB0001', capture('first'), 1005);

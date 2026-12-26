@@ -89,6 +89,7 @@ export interface PositionSyncDeps {
   sharedCaptureOf?(reader: unknown): SharedCapture | null;
   /** An obsolete desktop row can still arrive from a peer after a replacement. */
   retiredThrough?(lib: number, key: string): number | undefined;
+  incomingEdition?(entry: PositionEntry): 'current' | 'retired' | 'unknown';
   sharedItemOf?(attachment: Attachment): SharedItem | null;
   /** The capture above, for the attachment, at the entry's `ts`; document-positions.ts names the document and writes it. */
   recordedShared?(attachment: Attachment, capture: SharedCapture, ts: number): void;
@@ -151,7 +152,11 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   const cutoff = (lib: number, key: string) => deps.retiredThrough?.(lib, key) ?? -Infinity;
   function entryOf(lib: number, key: string): PositionEntry | null {
     const entry = entries.get(lib + '/' + key);
-    return entry && entry.ts > cutoff(lib, key) ? entry : null;
+    if (!entry || entry.ts <= cutoff(lib, key)) return null;
+    // Either file can finish first. Keep an unpaired row for the merge,
+    // but never use its selector to resume or derive a different edition.
+    if (incoming.has(entry) && deps.incomingEdition && deps.incomingEdition(entry) !== 'current') return null;
+    return entry;
   }
   // Normalized on the way in: rows from the database already are, but the
   // legacy-pref fallback can carry pre-#14 rect lists
@@ -299,7 +304,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     const capture = guard(() => deps.sharedCaptureOf?.(seen.reader), null);
     if (same && (!capture || !seen.speaking)) return;
     // Both copies must advance together, even after adopting a faster clock (#350).
-    const last = Math.max(previous?.ts ?? -Infinity, shared?.stamp.at ?? -Infinity, cutoff(attachment.lib, attachment.key));
+    const last = Math.max(entries.get(id)?.ts ?? -Infinity, shared?.stamp.at ?? -Infinity, cutoff(attachment.lib, attachment.key));
     const entry: PositionEntry = { lib: attachment.lib, key: attachment.key, pos: norm, ts: Math.max(clock(), last + 1) };
     entries.set(id, entry);
     guard(() => deps.save(entry), undefined);
@@ -424,6 +429,8 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     if (erased.has(id) || !validPositionTime(entry.ts) || entry.ts <= cutoff(entry.lib, entry.key)) return false;
     const existing = entries.get(id);
     if (existing && existing.ts >= entry.ts) return false;
+    const edition = deps.incomingEdition?.(entry);
+    if (edition === 'retired' || (edition === 'unknown' && entryOf(entry.lib, entry.key))) return false;
     const taken: PositionEntry = { lib: entry.lib, key: entry.key, pos: normalizePosition(entry.pos), ts: entry.ts };
     entries.set(id, taken);
     incoming.add(taken);
