@@ -72,6 +72,8 @@ export interface NativeRemoteInterface {
 /** What `listCatalog` hands over: the plugin's voices, per provider, and why a provider has none (read-aloud/catalog.ts). */
 export type PluginCatalog = CatalogEntry[];
 
+export type PendingNativeAudio = Map<string, ReturnType<NativeRemoteInterface['getAudio']>>;
+
 export type RemoteInterfaceDeps = {
   listCatalog(onListed?: (entry: CatalogEntry) => void): Promise<PluginCatalog>;
   catalogProviders?(): readonly ProviderId[];
@@ -124,6 +126,8 @@ export type RemoteInterfaceDeps = {
    */
   cache?(): AudioCache | undefined;
   pendingAudio?: PendingAudio;
+  /** Only a native interface targeting a stable chrome window can serve another reader (#439). */
+  sharedNativeAudio?(): { pending: PendingNativeAudio; remote: Pick<NativeRemoteInterface, 'getAudio'> } | null;
   /** Receives the raw error before it is collapsed to a Zotero error string. */
   log?(e: unknown): void;
   /** One line per synthesized segment, for the debug output: which provider, how many word timestamps. */
@@ -410,9 +414,8 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
   // After a decode failure, reuse a separate version only for that sentence.
   // Never touch the Cache API from the sandbox or issue a request on discard.
   const retryVersions = new LruMap<string, number>(64);
-  // Same-Voice Replacement handoffs can share an outstanding native request.
-  // Keep this reader-local, and leave all completed audio in Zotero's cache.
-  const nativePending = new Map<string, ReturnType<NativeRemoteInterface['getAudio']>>();
+  // Without a stable target, only this reader can reuse a pending native reply.
+  const localNativePending: PendingNativeAudio = new Map();
   const nativeAttempts = new WeakMap<object, Map<string, { key: string; version: number }>>();
   const creditTimeout = () => new Error('Zotero credit request timed out');
   const hintFor = (providerId: ProviderId, text: string, locale?: string) =>
@@ -695,18 +698,23 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
         // Not one of ours: Zotero's own voice, handled by Zotero's own code,
         // whose audio the plugin does not keep
         if (held) return { audio: null, error: 'not-held' };
-        const iface = native();
-        if (!iface) return { audio: null, error: 'unknown' };
         try {
-          const speechSegment = prepared.changed && nativeSegment !== 'sample' ? { ...nativeSegment, text: prepared.text } : nativeSegment;
+          const shared = segment === 'sample' ? null : deps.sharedNativeAudio?.();
+          const iface = shared?.remote ?? native();
+          if (!iface) return { audio: null, error: 'unknown' };
+          const nativePending = shared?.pending ?? localNativePending;
           const key = JSON.stringify([voiceId, cacheVersion, prepared.text]);
           const version = segment === 'sample' ? 0 : retryVersions.get(key) ?? 0;
           const requestKey = segment === 'sample' ? null : JSON.stringify([key, version, locale]);
           let request = requestKey === null ? undefined : nativePending.get(requestKey);
           if (!request) {
-            const audio = iface.getAudio(speechSegment, version
-              ? { id: voiceId, locale, cacheVersion: `${cacheVersion}-retry-${version}` }
-              : voice);
+            // A shared call must be able to read both inputs after the
+            // requesting tab and its reader-realm objects are gone.
+            const speechSegment = shared ? { text: prepared.text }
+              : prepared.changed && nativeSegment !== 'sample' ? { ...nativeSegment, text: prepared.text } : nativeSegment;
+            const selected = version ? { id: voiceId, locale, cacheVersion: `${cacheVersion}-retry-${version}` }
+              : shared ? { id: voiceId, locale, cacheVersion } : voice;
+            const audio = iface.getAudio(speechSegment, selected);
             request = withTimeout(audio, deps.synthesisTimeoutMs ?? DEFAULT_SYNTHESIS_TIMEOUT_MS,
               () => new SynthesisError('network', 'Zotero speech request timed out'))
               .finally(() => { if (requestKey !== null) nativePending.delete(requestKey); });

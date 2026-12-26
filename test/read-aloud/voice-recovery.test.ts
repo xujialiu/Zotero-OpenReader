@@ -76,3 +76,94 @@ it('keeps native no-store responses on the original version (#391)', async () =>
   await iface.getAudio(segment, voice);
   expect(getAudio).toHaveBeenLastCalledWith(segment, voice);
 });
+
+describe('native speech pending in another reader (#439)', () => {
+  function readers() {
+    let pending = new Map();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const getAudio = vi.fn(async () => {
+      await gate;
+      return { audio: new Blob(['spoken']), timestamps: [{ start: 0, end: 1, charStart: 0, charEnd: 11 }], noStore: true };
+    });
+    const local = vi.fn(async () => ({ audio: new Blob(['local']) }));
+    const reader = (timeout?: number) => createRemoteInterface({
+      ...deps, synthesisTimeoutMs: timeout,
+      native: () => ({ getAudio: local, getVoices: vi.fn(), getCreditsRemaining: vi.fn(), resetCredits: vi.fn() }),
+      sharedNativeAudio: () => ({ pending, remote: { getAudio } }),
+      replacements: text => findReplacements(text, [{ text: 'IL', readAs: 'interleukin', mode: 'exact', matchCase: true }]),
+    });
+    return { reader, getAudio, local, release, changeAccount() { pending = new Map(); } };
+  }
+
+  it('shares only outstanding speech and restores each document’s own word offsets', async () => {
+    const f = readers(), a = f.reader(), b = f.reader();
+    const first = a.getAudio({ text: 'IL' }, voice);
+    const second = b.getAudio({ text: 'interleukin' }, { ...voice });
+    f.release();
+    const [short, long] = await Promise.all([first, second]);
+    expect(f.getAudio).toHaveBeenCalledOnce();
+    expect(f.local).not.toHaveBeenCalled();
+    expect(short.timestamps).toMatchObject([{ charEnd: 2 }]);
+    expect(long.timestamps).toMatchObject([{ charEnd: 11 }]);
+    expect(await long.audio?.text()).toBe('spoken');
+    await b.getAudio({ text: 'IL' }, voice);
+    expect(f.getAudio).toHaveBeenCalledTimes(2);
+  });
+
+  it('separates accounts, Voices, versions, Languages, text and samples', async () => {
+    const f = readers(), a = f.reader(), b = f.reader();
+    const first = a.getAudio(segment, voice);
+    const requests = [
+      b.getAudio(segment, { ...voice, id: 'other' }),
+      b.getAudio(segment, { ...voice, cacheVersion: 8 }),
+      b.getAudio(segment, { ...voice, locale: 'en' }),
+      b.getAudio({ text: 'Other.' }, voice),
+      b.getAudio('sample', voice),
+    ];
+    f.changeAccount();
+    requests.push(b.getAudio(segment, voice));
+    f.release();
+    await Promise.all([first, ...requests]);
+    expect(f.getAudio).toHaveBeenCalledTimes(6);
+    expect(f.local).toHaveBeenCalledExactlyOnceWith('sample', voice);
+  });
+
+  it('leaves the second waiter running when the first cancels', async () => {
+    const f = readers(), controller = new AbortController();
+    const first = f.reader().getAudio(segment, voice, { signal: controller.signal });
+    const second = f.reader().getAudio({ ...segment }, voice);
+    controller.abort();
+    f.release();
+    expect((await first).error).toBe('network');
+    expect(await (await second).audio?.text()).toBe('spoken');
+    expect(f.getAudio).toHaveBeenCalledOnce();
+  });
+
+  it('releases a shared timeout or rejection for an explicit retry', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = readers(), a = f.reader(20), b = f.reader(20);
+      const first = a.getAudio(segment, voice), second = b.getAudio(segment, voice);
+      await vi.advanceTimersByTimeAsync(21);
+      expect((await first).error).toBe('network');
+      expect((await second).error).toBe('network');
+      f.getAudio.mockRejectedValueOnce(new Error('unavailable'));
+      expect((await b.getAudio(segment, voice)).error).toBe('unknown');
+      f.release();
+      expect(await (await a.getAudio(segment, voice)).audio?.text()).toBe('spoken');
+      expect(f.getAudio).toHaveBeenCalledTimes(3);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
+it('keeps native calls local when no safe shared target is available (#439)', async () => {
+  const getAudio = vi.fn(async () => ({ audio: new Blob(['local']) }));
+  const reader = () => createRemoteInterface({
+    ...deps, sharedNativeAudio: () => null,
+    native: () => ({ getAudio, getVoices: vi.fn(), getCreditsRemaining: vi.fn(), resetCredits: vi.fn() }),
+  });
+  const a = reader(), b = reader();
+  await Promise.all([a.getAudio(segment, voice), a.getAudio(segment, voice), b.getAudio(segment, voice)]);
+  expect(getAudio).toHaveBeenCalledTimes(2);
+});

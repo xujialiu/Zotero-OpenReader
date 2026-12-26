@@ -1046,3 +1046,60 @@ it('prefills a full selection across a supplementary character at unit 200 (#367
     expect(open.mock.calls[0][2].prefill).toBe(text);
   } finally { open.mockRestore(); }
 });
+
+it('uses a stable native audio target across reader closure and resets sharing on account change (#439)', async () => {
+  let notify!: () => void;
+  const unregisterObserver = vi.fn();
+  const readers: any[] = [];
+  await start(readers, { zotero: {
+    Notifier: {
+      registerObserver(observer: { notify(): void }, types: string[]) {
+        if (types.includes('api-key')) notify = observer.notify;
+        return types[0];
+      },
+      unregisterObserver,
+    },
+  } });
+  const chrome = { Promise };
+  Services.appShell.hiddenDOMWindow = chrome;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const targets: unknown[] = [];
+  function open(id: number) {
+    const win = { Promise };
+    const reader = readerInstance({
+      _item: { id, libraryID: 1, key: 'READER0' + id }, _type: 'pdf', _iframeWindow: win,
+      _internalReader: { _state: { loggedIn: true }, _readAloudManager: {} },
+    });
+    Object.getPrototypeOf(reader)._getReadAloudRemoteInterface = (target: object) => ({
+      async getAudio(segment: { text: string }, voice: { id: string }) {
+        targets.push(target);
+        await wait;
+        if (DEAD.has(target)) throw Error('dead target');
+        return { audio: new Blob([segment.text, voice.id]) };
+      },
+    });
+    readers.push(reader);
+    return { reader, win, iface: reader._getReadAloudRemoteInterface(win) };
+  }
+  const a = open(1), b = open(2);
+  const segment = Proxy.revocable({ text: 'Shared.' }, {});
+  const voice = Proxy.revocable({ id: 'premium', locale: 'en-US', cacheVersion: 7 }, {});
+  void a.iface.getAudio(segment.proxy, voice.proxy);
+  const read = () => b.iface.getAudio({ ...segment.proxy }, { ...voice.proxy });
+  const second = read();
+  const beforeChange = targets.length;
+  notify?.();
+  const after = read();
+  DEAD.add(a.win);
+  segment.revoke();
+  voice.revoke();
+  release();
+  expect(beforeChange).toBe(1);
+  expect(targets).toHaveLength(2);
+  for (const target of targets) expect(target).toBe(chrome);
+  for (const result of await Promise.all([second, after])) expect(await result.audio.text()).toBe('Shared.premium');
+  await running.shutdown(ADDON_UPGRADE);
+  running = null;
+  expect(unregisterObserver).toHaveBeenCalledWith('api-key');
+});

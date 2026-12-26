@@ -104,6 +104,7 @@ import {
   createRemoteInterface,
   type NativeRemoteInterface,
   type PendingAudio,
+  type PendingNativeAudio,
   type RemoteInterface,
 } from './read-aloud/remote-interface';
 import { readingTabTitle, defaultMachineName, onPaneLoad, registerPrefsPane, runConnectionCheck, unregisterPrefsPane, zoteroVoiceService } from './ui/prefs-pane';
@@ -491,6 +492,31 @@ function cacheVersion(provider: ProviderId): string {
 const audioCache = createMemoryCache({ maxBytes: 64 * 1024 * 1024 });
 const pendingAudio: PendingAudio = new Map();
 
+// A different account must never join the previous account's speech request.
+// Without account notifications the reader-local interface remains in use.
+let pendingNativeAudio: PendingNativeAudio | null = null;
+let nativeAccountObserver: string | null = null;
+
+function startNativeAudioSharing(): void {
+  stopNativeAudioSharing();
+  try {
+    nativeAccountObserver = Zotero.Notifier.registerObserver({
+      notify: () => { if (pendingNativeAudio) pendingNativeAudio = new Map(); },
+    }, ['api-key'], 'zotero-tts-native-audio');
+    if (nativeAccountObserver != null) pendingNativeAudio = new Map();
+  } catch (e) {
+    Zotero.logError(e);
+  }
+}
+
+function stopNativeAudioSharing(): void {
+  pendingNativeAudio = null;
+  if (nativeAccountObserver == null) return;
+  try { Zotero.Notifier.unregisterObserver(nativeAccountObserver); }
+  catch (e) { Zotero.logError(e); }
+  nativeAccountObserver = null;
+}
+
 // ---- The operating system's own voices (issues #12, #23) ------------------
 //
 // One backend for the whole session (core/providers/system/backend.ts): on
@@ -694,6 +720,7 @@ function readerSignedIn(reader: any): boolean {
 function buildReaderInterface(reader: any, targetWindow: any, native: () => unknown): unknown {
   followIntents.get(reader);
   readAloudMemory?.attach(reader);
+  let chromeRemote: NativeRemoteInterface | null | undefined;
   const composite = createRemoteInterface({
     // Zotero's own interface is kept: its Standard and Premium voices,
     // credits and audio pass through untouched, and ours are merged in
@@ -702,6 +729,24 @@ function buildReaderInterface(reader: any, targetWindow: any, native: () => unkn
     // (including its use of the chrome window's Cache API, which only
     // ever crashed when driven from this sandbox).
     native: () => native() as NativeRemoteInterface | null,
+    sharedNativeAudio: () => {
+      if (!pendingNativeAudio) return null;
+      try {
+        if (!readerSignedIn(reader)) return null;
+        // Native getAudio creates its Promise and clones its result in the
+        // target window. The hidden chrome window survives closure of either tab.
+        if (chromeRemote === undefined) {
+          const win = Services.appShell.hiddenDOMWindow;
+          chromeRemote = win && !win.closed && !isDeadWrapper(win) && typeof win.Promise === 'function'
+            ? nativeInterfaceOf(reader, win) as NativeRemoteInterface | null : null;
+        }
+        return chromeRemote ? { remote: chromeRemote, pending: pendingNativeAudio } : null;
+      } catch (e) {
+        chromeRemote = null;
+        Zotero.logError(e);
+        return null;
+      }
+    },
     // The internal reader exists by the time Zotero asks for voices,
     // and Zotero restores the remembered voice on the same tick.
     onVoicesRequested: () => {
@@ -904,6 +949,7 @@ function stopHtmlDocuments(): void {
 
 function startHijack(): void {
   uninstallHijack?.();
+  startNativeAudioSharing();
   hijackPatched = new WeakSet();
   // buildReaderInterface only runs when Zotero calls the method; targetWindow
   // is the reader iframe window it passes in — it doesn't exist yet at push
@@ -3385,6 +3431,7 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
 }
 
 async function shutdown(reason?: number): Promise<void> {
+  stopNativeAudioSharing();
   const handBack = reason === ADDON_DISABLE || reason === ADDON_UNINSTALL;
   if (handBack) {
     // Closing the Player preserves the Position without implicitly reading in a new, possibly metered voice.
