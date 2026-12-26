@@ -19,6 +19,35 @@ it.each(['fishspeech', 'local'] as const)('reports short and long %s rate limits
 });
 
 const compatible = { ...DEFAULTS, compatible: { ...DEFAULTS.compatible, baseURL: 'https://example.invalid', model: 'tts-1' } };
+it.each(['tts-1', 'All models'])('reports a Compatible payment refusal for every Segment on %s (#472)', async model => {
+  let status = 402, body = '';
+  const posts: string[] = [];
+  const settings = { ...DEFAULTS, compatible: { ...compatible.compatible, model, voices: 'eve' } };
+  const provider = createProvider('compatible', settings, deps(async (url, init) => {
+    if (String(url).endsWith('/models')) return Response.json({ data: [{ id: 'tts-1' }] });
+    posts.push(JSON.parse(String(init?.body)).input);
+    return new Response(body, { status });
+  }));
+  const [voice] = await provider.listVoices();
+  const onSilence = vi.fn();
+  const remote = createRemoteInterface({ getProvider: () => provider, listCatalog: async () => [], cacheVersion: () => 'v' });
+  const read = (text: string) => remote.getAudio({ text }, { id: 'compatible::' + voice.id }, { onSilence });
+  for (body of ['', JSON.stringify({ error: { code: 'insufficient_quota' } })]) {
+    for (const text of ['Hello!', 'Longer sentence.']) {
+      expect(await read(text)).toMatchObject({ audio: null, error: 'quota-exceeded' });
+    }
+  }
+  expect(posts).toEqual(['Hello!', 'Longer sentence.', 'Hello!', 'Longer sentence.']);
+  if (model === 'tts-1') await expect(provider.checkSynthesis!(voice.id)).rejects.toMatchObject({ kind: 'quota' });
+  else expect(provider.checkSynthesis).toBeUndefined();
+  for (status of [401, 403]) expect((await read('Hello!')).audio).toBeNull();
+  expect(onSilence).not.toHaveBeenCalled();
+  status = 500;
+  body = 'input too short';
+  expect((await read('Hi!')).audio?.type).toBe('audio/wav');
+  expect(onSilence).toHaveBeenCalledOnce();
+});
+
 it.each([204, 200, 201])('requires a nonempty speech probe with HTTP %s (#312)', async status => {
   const provider = createProvider('compatible', compatible, deps(async url => String(url).endsWith('speech')
     ? new Response(status === 201 ? new Blob(['audio']) : null, { status })

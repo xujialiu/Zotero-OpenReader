@@ -176,6 +176,7 @@ export function serverReason(body: string): string {
  */
 async function refusal(response: Response, what: string): Promise<SynthesisError> {
   const body = await response.text().catch(() => '');
+  if (response.status === 402) return new SynthesisError('quota', `${what}: payment required (402)`);
   if (response.status === 429 && /insufficient_quota|exceeded your current quota/i.test(body)) {
     return new SynthesisError('quota', 'The server refused to synthesize: quota exceeded (insufficient_quota)');
   }
