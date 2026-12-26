@@ -110,6 +110,18 @@ function prepare(input: 'pdf' | 'epub' | ReturnType<typeof chapters>, enabled = 
 }
 
 describe('figure boundaries at the reader and Engine entry points', () => {
+  it('starts after a standalone image beside an XHTML comment (#438)', () => {
+    const book = chapters('<p>Before.</p><!-- cover --><img alt="Photograph."/><p>After.</p>');
+    const f = prepare(book);
+    f.publish(1);
+    expect(f.list.map(s => s.text)).toEqual(['Before.', 'After.']);
+    expect(f.list[f.manager.start!]).toBe(f.original[2]);
+    expect(f.list[f.locate(1)]).toBe(f.original[2]);
+    const off = prepare(book, false);
+    off.publish(1);
+    expect(off.list[off.manager.start!].text).toBe('Photograph.');
+  });
+
   it('starts and jumps past each chapter’s own legend when the IDs repeat (#436)', () => {
     const chapter = (n: number) => '<img alt="Chart." aria-describedby="legend"/>' +
       '<p id="legend">Legend ' + n + '.</p><p>Prose ' + n + '.</p>';

@@ -15,6 +15,7 @@ const flowBlocks = new Set(['body', 'section', 'article', 'main', 'div', 'p', 'l
 
 function inlineNeighbor(node: Node | null, direction: 'nextSibling' | 'previousSibling') {
   for (; node; node = node[direction]) {
+    if (node.nodeType === 8) continue; // A comment contributes no text and does not end the inline run.
     if (node.nodeType === 1 && flowBlocks.has((node as Element).localName)) break;
     if (node.textContent?.trim() || (node.nodeType === 1 && ['img', 'svg', 'math'].includes((node as Element).localName))) return true;
   }

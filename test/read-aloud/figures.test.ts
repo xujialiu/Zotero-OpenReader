@@ -115,6 +115,21 @@ it('recognizes a standalone photo between paragraphs in a div and preserves word
   expect(paths).not.toContain('/6/2!/2/4');
 });
 
+it.each([
+  ['<!-- cover --><img alt="Photo."/>', '/4'],
+  ['<img alt="Photo."/><!-- credits -->', '/4'],
+  ['<!-- cover --><a href="large.jpg"><img alt="Photo."/><!-- title --></a>', '/4/2'],
+  ['Press <!-- icon --><img alt="Play"/>', null],
+  ['<img alt="Play"/><!-- icon --> to begin.', null],
+  ['Press <img alt="Play"/> to begin.', null],
+])('ignores comments while checking for adjacent EPUB text in %s (#438)', (run, suffix) => {
+  const doc = new DOMParser().parseFromString(
+    '<html><head/><body><p>Before.</p>' + run + '<p>After.</p></body></html>', 'application/xhtml+xml',
+  );
+  const paths = epubFigurePaths({ spine: { spineItems: [{ document: doc, cfiBase: '/6/2' }] } });
+  expect([...paths]).toEqual(suffix ? ['/6/2!/4' + suffix] : []);
+});
+
 it('preserves shared descriptions reached through an encoded fragment and an unrelated note reference', () => {
   const doc = new DOMParser().parseFromString('<html><body><img aria-describedby="detail"/>' +
     '<p id="detail">Ordinary prose.</p><p><a href="#%64etail">See details</a></p></body></html>', 'application/xhtml+xml');
