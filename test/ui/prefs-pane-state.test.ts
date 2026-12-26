@@ -1,3 +1,4 @@
+import { refusedSpeech } from '../core/providers/refused-speech';
 import { deferredAzure } from '../core/providers/deferred-azure';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULTS, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type ZoteroTier } from '../../src/core/settings';
@@ -928,3 +929,35 @@ it.each(['cancel', 'unload', 'reselect', 'submitted', 'keep'])('checks Azure pre
   }
   expect(p.played).toEqual(action === 'cancel' || action === 'unload' ? [] : ['a']);
 });
+
+for (const id of ['speechify', 'cloudflare', 'fish'] as const) {
+  it.each(['cancel', 'unload', 'reselect', 'keep'])(id + ' preview retries after %s only while wanted (#509)', async action => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const wire = refusedSpeech(id, id === 'cloudflare' ? 503 : 429);
+      const p = pane({
+        [id + '.enabled']: true, 'speechify.apiKey': 'fixture', 'cloudflare.accountId': 'account', 'cloudflare.apiToken': 'fixture',
+        'fish.apiKey': 'fixture', 'fish.includeOfficial': false, 'fish.includeOwn': true, 'fish.model': 's3-pro',
+      }, providerHooks(wire.fetch));
+      await settlePane();
+      const button = p.voices()[0].children[0];
+      await button.fire('click');
+      await settlePane();
+      expect(wire.posts).toHaveLength(1);
+      if (action === 'unload') await p.win.fire('unload');
+      else if (action !== 'keep') await button.fire('click');
+      if (action === 'reselect') await button.fire('click');
+      await vi.advanceTimersByTimeAsync(1100);
+      await settlePane();
+      const canceled = action === 'cancel' || action === 'unload';
+      expect(wire.posts).toHaveLength(canceled ? 1 : 2);
+      expect(p.played).toEqual(canceled ? [] : ['a']);
+      if (action === 'cancel') {
+        await button.fire('click');
+        await settlePane();
+        expect(wire.posts).toHaveLength(2);
+        expect(p.played).toEqual(['a']);
+      }
+    } finally { vi.useRealTimers(); }
+  });
+}

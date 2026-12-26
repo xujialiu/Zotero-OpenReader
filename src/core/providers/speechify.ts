@@ -255,11 +255,10 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
    */
   function exchange(path: string, init: RequestInit, what: string, signal?: AbortSignal, shouldSubmit?: () => boolean): Promise<{ response: Response; note: string }> {
     return queue.run(async () => {
-      if (shouldSubmit?.() === false) throw new SynthesisError('network', 'Speechify request cancelled');
       let waits = 0;
       let retried = '';
       for (;;) {
-        if (signal?.aborted) throw new SynthesisError('network', 'Speechify request cancelled');
+        if (signal?.aborted || shouldSubmit?.() === false) throw new SynthesisError('network', 'Speechify request cancelled');
         const response = await request(path, init, what);
         if (response.ok) {
           const waited = waits ? ` after ${waits} rate-limit wait${waits === 1 ? '' : 's'}` : '';

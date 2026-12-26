@@ -248,7 +248,7 @@ export function createCloudflareProvider(cfg: CloudflareConfig, deps: Cloudflare
    * and while reading alike, never a silent empty segment. The `note`
    * names the model in the debug output (read-aloud/remote-interface.ts).
    */
-  async function speak(text: string, voice: string, signal?: AbortSignal): Promise<SynthesisResult> {
+  async function speak(text: string, voice: string, signal?: AbortSignal, shouldSubmit?: () => boolean): Promise<SynthesisResult> {
     requireCredentials();
     const decoded = decodeCloudflareVoice(voice);
     if (!decoded) throw new SynthesisError('unknown', `Unknown Cloudflare voice: ${voice}`);
@@ -262,7 +262,7 @@ export function createCloudflareProvider(cfg: CloudflareConfig, deps: Cloudflare
     if (response.status >= 500) {
       retried = ` after a retry of HTTP ${response.status}`;
       await (deps.wait ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(RETRY_DELAY_MS);
-      if (signal?.aborted) throw new SynthesisError('network', 'Cloudflare request cancelled');
+      if (signal?.aborted || shouldSubmit?.() === false) throw new SynthesisError('network', 'Cloudflare request cancelled');
       response = await post();
     }
     if (!response.ok) throw await refusal(response, what);
@@ -319,7 +319,7 @@ export function createCloudflareProvider(cfg: CloudflareConfig, deps: Cloudflare
     },
 
     synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {
-      return speak(text, o.voice, o.signal);
+      return speak(text, o.voice, o.signal, o.shouldSubmit);
     },
   };
   return provider;

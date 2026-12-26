@@ -519,11 +519,12 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
    * credit; a 5xx is asked once more after RETRY_DELAY_MS. The note says
    * what happened, for the debug line.
    */
-  async function exchange(path: string, init: RequestInit, what: string, deadline = Number.POSITIVE_INFINITY): Promise<{ response: Response; note: string }> {
+  async function exchange(path: string, init: RequestInit, what: string, deadline = Number.POSITIVE_INFINITY,
+    shouldSubmit?: () => boolean): Promise<{ response: Response; note: string }> {
     let waits = 0;
     let retried = '';
     for (;;) {
-      if (init.signal?.aborted) throw abortedError(what);
+      if (init.signal?.aborted || shouldSubmit?.() === false) throw abortedError(what);
       if (Date.now() >= deadline) throw new SynthesisError('network', `${what}: no reply within the listing time limit`);
       const response = await request(path, init, what);
       if (response.ok) {
@@ -772,7 +773,7 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
     return fishVoice(await readJSON<FishModel>(response, what)) ?? { id: `${MULTILINGUAL}/${id}`, label: id, locale: MULTILINGUAL };
   }
 
-  async function speak(text: string, voice: string, signal?: AbortSignal, languageHint = ''): Promise<SynthesisResult> {
+  async function speak(text: string, voice: string, signal?: AbortSignal, languageHint = '', shouldSubmit?: () => boolean): Promise<SynthesisResult> {
     requireKey();
     const decoded = decodeFishVoice(voice);
     if (!decoded) throw new SynthesisError('unknown', `Unknown Fish Audio voice: ${voice}`);
@@ -782,7 +783,7 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
     // Only the request carries the cue. Align the reply to the original text below.
     const body = { text: languageHint + text, format: 'mp3', mp3_bitrate: MP3_BITRATE, latency: 'normal', ...(decoded.id === DEFAULT_VOICE ? {} : { reference_id: decoded.id }) };
     const init: RequestInit = { method: 'POST', headers: headers({ 'Content-Type': 'application/json', model: model() }), body: JSON.stringify(body), signal };
-    const { response, note } = await exchange('/v1/tts/stream/with-timestamp', init, what);
+    const { response, note } = await exchange('/v1/tts/stream/with-timestamp', init, what, undefined, shouldSubmit);
     const events = parseEventStream(await response.text());
     let merged: MergedStream;
     try {
@@ -1006,7 +1007,7 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       await speak('Hi', voice, signal);
     },
     synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {
-      return speak(text, o.voice, o.signal, o.languageHint);
+      return speak(text, o.voice, o.signal, o.languageHint, o.shouldSubmit);
     },
   };
   return provider;

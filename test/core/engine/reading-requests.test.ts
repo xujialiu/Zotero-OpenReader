@@ -1,5 +1,6 @@
+import { refusedSpeech } from '../providers/refused-speech';
 import { deferredAzure } from '../providers/deferred-azure';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { EngineSession } from '../../../src/core/engine/session';
 import { FakeAudio, VirtualClock, segments, voice, type FakeClip } from './harness';
 import { findReplacements, type Replacement } from '../../../src/core/replacements';
@@ -807,3 +808,46 @@ it.each(['stop', 'draft', 'shared', 'continue'])('checks Azure demand when conne
     expect((await other).audio?.size).toBe(1);
   }
 });
+
+for (const [id, status] of [['fish', 429], ['fish', 503], ['speechify', 429], ['speechify', 503], ['cloudflare', 500]] as const) {
+  it.each(['stop', 'shared', 'continue'])(id + ' retry after HTTP ' + status + ' and %s (#509)', async action => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const clock = new VirtualClock(), audio = new FakeAudio(clock), wire = refusedSpeech(id, status);
+      const settings = structuredClone(DEFAULTS);
+      settings.fish.apiKey = settings.speechify.apiKey = settings.cloudflare.apiToken = 'fixture';
+      settings.fish.model = 's3-pro';
+      settings.cloudflare.accountId = 'account';
+      const v = voice({ fish: 'fish::mul/default', speechify: 'speechify::en-US/sam', cloudflare: 'cloudflare::@cf/myshell-ai/melotts/en' }[id]);
+      const cached: string[] = [];
+      const shared: RemoteInterfaceDeps = {
+        getProvider: () => createProvider(id, settings, { fetch: wire.fetch, getWebSocket: () => WebSocket, newRequestId: () => '' }),
+        listCatalog: async () => [], cacheVersion: () => '', pendingAudio: new Map(),
+        cache: () => ({ match: async () => null, put: async key => { cached.push(key); } }),
+      };
+      const remote = createRemoteInterface(shared);
+      audio.decode = async () => ({ name: 'speech', duration: 3 });
+      const session = new EngineSession<FakeClip>({
+        clock, audio, emit() {}, pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+        fetch: async (segment, selected, _, onRequest, hooks) => {
+          const reply = await remote.getAudio(segment, selected, { onRequest, ...hooks });
+          return reply.audio ? { audio: reply.audio } : { error: reply.error };
+        },
+      });
+      const text = 'Opening sentence.';
+      session.bind({ segments: segments(text), voice: v, backwardStopIndex: 0, forwardStopIndex: null });
+      session.setPaused(false);
+      await clock.advance(250);
+      expect(wire.posts).toEqual([text]);
+      const other = action === 'shared' ? createRemoteInterface(shared).getAudio({ text }, v) : null;
+      if (action !== 'continue') session.end();
+      await vi.advanceTimersByTimeAsync(1100);
+      await clock.advance(1);
+      session.end();
+      if (other) expect((await other).audio?.size).toBe(1);
+      expect(wire.posts).toEqual(action === 'stop' ? [text] : [text, text]);
+      expect(cached).toHaveLength(action === 'stop' ? 0 : 1);
+      expect(shared.pendingAudio?.size).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+}
