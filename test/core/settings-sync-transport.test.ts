@@ -170,6 +170,43 @@ function harness(opts: { values?: Record<string, SettingValue>; state?: SyncStat
 }
 
 describe('createSettingsSyncTransport', () => {
+  it.each(['resume', 'manual enable'])('remembers unfinished key verification through restart: %s (#447)', async action => {
+    const remote = file(item({ key: 'openrouter.enabled', value: true }), item({ key: 'openrouter.apiKey', value: 'fixture' }));
+    let finish!: (value: { ok: boolean; message: string }) => void;
+    const pending = new Promise<{ ok: boolean; message: string }>(resolve => { finish = resolve; });
+    const h = harness({ remote, over: { checkProvider: () => pending } });
+    const sync = h.transport.flush('startup');
+    await settle();
+    h.setEnabled(false);
+    h.transport.disabled();
+    h.userSets('openrouter.model', 'other');
+    if (action === 'manual enable') {
+      h.userSets('openrouter.enabled', false);
+      h.userSets('openrouter.enabled', true);
+    }
+    h.transport.stop();
+    finish({ ok: false, message: 'abandoned' });
+    await sync;
+    expect(h.store['openrouter.enabled']).toBe(true);
+    expect(h.uploads).toEqual([]);
+    expect(JSON.stringify(h.state())).not.toContain('fixture');
+    const next = harness({ remote, state: h.state(), values: h.store });
+    next.checkOutcomes.openrouter = { ok: false, message: 'rejected' };
+    next.setEnabled(false);
+    await next.transport.flush('startup');
+    expect(next.downloads).toEqual([]);
+    next.setEnabled(true);
+    next.deps.affectedTabs = () => ['Reading'];
+    await next.transport.flush('switch-on');
+    expect(next.checks).toEqual([]);
+    next.deps.affectedTabs = () => [];
+    await next.transport.flush('player-close');
+    await next.transport.flush('again');
+    expect(next.checks).toEqual(action === 'resume' ? ['openrouter'] : []);
+    expect(next.store['openrouter.enabled']).toBe(action === 'manual enable');
+    expect(next.remoteItems().find(i => i.key === 'openrouter.enabled')?.value).toBe(true);
+  });
+
   it.each(['openrouter', 'fish', 'mimo'] as const)('keeps the pending %s key check through a Model change (#446)', async id => {
     let finish!: (reply: Response) => void;
     const pending = new Promise<Response>(resolve => { finish = resolve; });

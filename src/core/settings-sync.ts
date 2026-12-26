@@ -261,6 +261,8 @@ export interface HeldProvider {
 }
 
 export interface SyncState {
+  /** Adopted Providers still awaiting a verdict for the configuration in stamps. */
+  pendingChecks?: SwitchId[];
   /** Per setting, when this machine last changed it; absent means never since the stamps began, and the file's value is taken. */
   stamps: Record<string, number>;
   /** Providers, and Zotero's tier switches (#111), the sync switched off on this machine because their check failed here (#21); retried on the next adoption in their section. */
@@ -281,8 +283,12 @@ export function readSyncState(prefs: PrefsBackend): SyncState {
     return emptyState();
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return emptyState();
-  const { stamps, held, seeded } = data as Record<string, unknown>;
+  const { stamps, held, seeded, pendingChecks } = data as Record<string, unknown>;
   const state = emptyState();
+  if (Array.isArray(pendingChecks)) {
+    const ids = SWITCH_IDS.filter(id => !neverSynced(id + '.enabled') && pendingChecks.includes(id));
+    if (ids.length) state.pendingChecks = ids;
+  }
   if (stamps && typeof stamps === 'object') {
     for (const [key, ts] of Object.entries(stamps as Record<string, unknown>)) {
       if (typeof ts === 'number' && Number.isFinite(ts) && ts >= 0) state.stamps[key] = ts;
@@ -300,7 +306,7 @@ export function readSyncState(prefs: PrefsBackend): SyncState {
 }
 
 export function writeSyncState(prefs: PrefsBackend, state: SyncState): void {
-  prefs.set(SYNC_STATE_PREF, JSON.stringify({ stamps: state.stamps, held: state.held, seeded: state.seeded }));
+  prefs.set(SYNC_STATE_PREF, JSON.stringify({ stamps: state.stamps, held: state.held, seeded: state.seeded, pendingChecks: state.pendingChecks }));
 }
 
 /**

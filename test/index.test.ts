@@ -605,6 +605,38 @@ describe('the WebDAV folder switch at startup', () => {
     expect(JSON.parse(diagnostics.settingsSync()).folder).toBe(false);
     expect(requests).toEqual([]);
   });
+
+  it('rechecks an adopted account after Disable and a fresh startup (#447)', async () => {
+    vi.useFakeTimers();
+    const prefix = 'extensions.zotero.zotero-tts.';
+    const folder = prefix + 'webdav.enabled';
+    const enabled = prefix + 'openrouter.enabled';
+    const shared = { format: 'zotero-tts-shared-settings', version: 1, items: [
+      { key: 'openrouter.enabled', value: true, ts: 300, by: 'other' },
+      { key: 'openrouter.apiKey', value: 'fixture', ts: 300, by: 'other' },
+    ] };
+    let finish!: (reply: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    let checks = 0;
+    globalThis.fetch = async target => {
+      if (String(target).endsWith('/key')) return ++checks === 1 ? pending : new Response(null, { status: 401 });
+      if (String(target).endsWith('shared-settings.json')) return Response.json(shared);
+      return new Response(null, { status: 404 });
+    };
+    const first = await start([], { prefs: { [prefix + 'webdav.url']: FOLDER, [prefix + 'webdav.syncSettings']: true } });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(first.prefs.get(enabled)).toBe(true);
+    expect(checks).toBe(1);
+    first.prefs.set(folder, false);
+    finish(new Response(null, { status: 401 }));
+    await vi.advanceTimersByTimeAsync(100);
+    await running.shutdown(ADDON_UPGRADE);
+    expect(first.prefs.get(enabled)).toBe(true);
+    const second = await start([], { prefs: { ...Object.fromEntries(first.prefs), [folder]: true } });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(checks).toBe(2);
+    expect(second.prefs.get(enabled)).toBe(false);
+  });
 });
 
 // Issue #219: the shutdown's final WebDAV pushes each get a bound of 8 s

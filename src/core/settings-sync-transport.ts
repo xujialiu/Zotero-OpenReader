@@ -162,6 +162,12 @@ function changesCheck(id: SwitchId, key: string): boolean {
   return true;
 }
 
+function clearPending(state: SyncState, id: SwitchId): void {
+  if (!state.pendingChecks) return;
+  state.pendingChecks = state.pendingChecks.filter(pending => pending !== id);
+  if (!state.pendingChecks.length) delete state.pendingChecks;
+}
+
 export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyncTransport {
   const tokens: unknown[] = [];
   const providerIds = [...new Set(deps.keys.map(({ key }) => sectionOf(key)).filter((s) => deps.keys.some(({ key }) => key === `${s}.enabled`)))];
@@ -184,7 +190,6 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
   let remoteItems: number | null = null;
   let adoptedCount: number | null = null;
   let deferredCount: number | null = null;
-  const pendingChecks = new Set<SwitchId>();
   let pushedCount: number | null = null;
   let uploadedFlag: boolean | null = null;
   let lastApplied: SettingsSyncApplied | null = null;
@@ -256,9 +261,11 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     if (applying) return;
     const now = deps.now();
     const section = sectionOf(key);
-    if (isSwitchId(section, providerIds) && changesCheck(section, key)) edits.set(section, (edits.get(section) ?? 0) + 1);
+    const superseded = isSwitchId(section, providerIds) && changesCheck(section, key);
+    if (superseded) edits.set(section, (edits.get(section) ?? 0) + 1);
     try {
       updateState((state) => {
+        if (superseded) clearPending(state, section);
         // Later than the stamp it replaces, whatever this clock says (#205):
         // an adopted item keeps the other computer's stamp, which may be
         // ahead of this clock, and a change made here must still outrank it
@@ -447,12 +454,24 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         }
       }
       if (Object.keys(stamps).length) {
+        const after = applied.length ? deps.values() : values;
         state = updateState((s) => {
           Object.assign(s.stamps, stamps);
           // An explicit shared Disable can match the local hold without a pref write.
           if (stamps['compatible.enabled'] !== undefined && incoming?.['compatible.enabled'] === false) {
             delete s.held.compatible;
           }
+          // Persist the obligation before awaiting a check. Disable, a restart
+          // or an active reading may postpone it past this transport's lifetime.
+          const pending = new Set(s.pendingChecks);
+          for (const section of applied.map(sectionOf)) {
+            if (!isSwitchId(section, providerIds)) continue;
+            const key = section + '.enabled';
+            if (after[key] === true || (s.held[section] && remoteByKey.get(key)?.value === true)) pending.add(section);
+            else pending.delete(section);
+          }
+          if (pending.size) s.pendingChecks = [...pending];
+          else delete s.pendingChecks;
         });
       }
 
@@ -460,10 +479,10 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       // one that fails here goes off here, and only here
       const held: Record<string, string> = {};
       const flipped: string[] = [];
-      if (!pushOnly && (applied.length || pendingChecks.size)) {
+      if (!pushOnly && state.pendingChecks?.length) {
         const after = deps.values();
         const toCheck: SwitchId[] = [];
-        for (const section of new Set([...applied.map(sectionOf), ...pendingChecks])) {
+        for (const section of state.pendingChecks) {
           if (!isSwitchId(section, providerIds)) continue;
           const enabledKey = `${section}.enabled`;
           let on = after[enabledKey] === true;
@@ -475,43 +494,43 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
               flipped.push(enabledKey);
             } catch (e) {
               reportGated(e);
+              continue;
             }
           }
           if (on && deps.affectedTabs?.({ [enabledKey]: false }).length) {
-            pendingChecks.add(section); deferred++; continue;
+            deferred++; continue;
           }
-          pendingChecks.delete(section);
           if (on) toCheck.push(section);
+          else updateState(s => clearPending(s, section));
         }
         const outcomes = await Promise.all(toCheck.map(async (id) => ({
           id, revision: edits.get(id), outcome: await safeCheck(id),
         })));
-        if (expired()) {
-          // The settings already adopted still need their local capability check.
-          for (const { id, revision } of outcomes) if (revision === edits.get(id)) pendingChecks.add(id);
-          return;
-        }
+        if (expired()) return;
         for (const { id, revision, outcome } of outcomes) {
           if (revision !== edits.get(id)) continue;
           const enabledKey = `${id}.enabled`;
           if (outcome.ok) {
             state = updateState((s) => {
+              clearPending(s, id);
               delete s.held[id];
             });
             continue;
           }
           if (deps.affectedTabs?.({ [enabledKey]: false }).length) {
-            pendingChecks.add(id); deferred++; continue;
+            deferred++; continue;
           }
           try {
             silently(() => deps.write(enabledKey, false));
             flipped.push(enabledKey);
           } catch (e) {
             reportGated(e);
+            continue;
           }
           const fileTs = remoteByKey.get(enabledKey)?.ts;
           const now = deps.now();
           state = updateState((s) => {
+            clearPending(s, id);
             // The flip is this machine's alone: at the file's stamp it is
             // never pushed; with no item in the file it has no opinion at all
             if (fileTs !== undefined) s.stamps[enabledKey] = fileTs;
