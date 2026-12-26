@@ -753,6 +753,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       this.handoff.refreshSpeech(changedTarget);
     }
     if (!changed.size) return changedTarget.size ? 'dropped' : 'none';
+    // A Provider or Language draft has no Voice to prepare. Even a return
+    // to the original Voice starts fresh on Play (#423).
+    if (this.draftPending) {
+      store.forget(changed);
+      return 'dropped';
+    }
     const position = this.position;
     const ahead = [...changed].filter((index) => index !== position);
     const started = !this.landed && this.currentIndex === position && this.clip !== null;

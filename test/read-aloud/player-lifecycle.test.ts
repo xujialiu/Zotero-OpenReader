@@ -128,6 +128,26 @@ it('does not refill the old queue after a Provider choice (#361)', async () => {
   await f.clock.advance(10);
   expect(f.fetch.texts()).toEqual(['First sentence.', 'Second sentence.']);
 });
+it.each(['A', 'D'])('holds edited speech through a Provider draft until Play with %s (#423)', async id => {
+  const f = fixture();
+  await f.clock.advance(200);
+  const before = f.fetch.requests.length;
+  f.choose();
+  f.session.refreshText(new Set([0, 1]), { pending: null, stage: 'none', prepared: [], last: null, wordDecision: null, audioReady: [] });
+  await f.clock.advance(500);
+  expect(f.manager.paused).toBe(true);
+  expect(f.fetch.requests).toHaveLength(before);
+  if (id === 'A') f.choose('local');
+  f.manager.selectVoice(id);
+  await f.clock.advance(500);
+  expect(f.fetch.requests).toHaveLength(before);
+  f.manager.play();
+  await f.clock.advance(1);
+  expect(f.audio.current).toMatchObject({ offset: 0, clip: { name: id + ':First sentence.' } });
+  expect(f.fetch.requests.slice(before, before + 2)).toMatchObject([
+    { voice: id, text: 'First sentence.' }, { voice: id, text: 'Second sentence.' },
+  ]);
+});
 it('keeps the upcoming sentence when a choice is made during the gap (#358)', async () => {
   const f = fixture();
   await f.clock.advance(850);

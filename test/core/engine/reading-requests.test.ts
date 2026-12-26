@@ -184,6 +184,30 @@ it('uses the prepared next word on Play after a paused edit (#359)', async () =>
   await f.clock.advance(500); f.play(); await f.clock.advance(10);
   expect(f.audio.current).toMatchObject({ offset: 0.4, clip: { name: 'A:One new two.' } });
 });
+it('sends edited text only after a draft is committed and played, including Retry (#423)', async () => {
+  const f = setup(['One IL here.', 'Next IL again.']);
+  f.play(); await f.clock.advance(200);
+  f.s.suspendPrefetch();
+  f.s.setPaused(true);
+  await f.edit('IL', 'NEW');
+  await f.clock.advance(500);
+  expect(f.calls).toEqual(['A:One IL here.', 'A:Next IL again.']);
+  f.s.selectFromDraft(() => {
+    f.s.bind({ segments: f.s.segments!, voice: f.s.voice!, backwardStopIndex: 0, forwardStopIndex: null });
+    f.s.setPaused(true);
+  });
+  await f.clock.advance(500);
+  expect(f.calls).toHaveLength(2);
+  const first = gate();
+  f.delays.set('A:One NEW here.', first.wait.then(() => { throw new Error('offline'); }));
+  f.play(); await f.clock.advance(1);
+  first.release(); await f.clock.advance(1);
+  expect(f.s.error).toBeTruthy();
+  f.delays.clear();
+  f.s.retry(); await f.clock.advance(1);
+  expect(f.calls.slice(2)).toEqual(['A:One NEW here.', 'A:One NEW here.', 'A:Next NEW again.']);
+  expect(f.audio.current).toMatchObject({ offset: 0, clip: { name: 'A:One NEW here.' } });
+});
 it.each([false, true])('counts and shares pending preparation after takeover (repeated %s, #374, #377)', async repeated => {
   const f = setup(['One two three.', 'Repeat.', repeated ? 'Repeat.' : 'Three.', 'Four.', 'Five.']);
   const g = gate();
