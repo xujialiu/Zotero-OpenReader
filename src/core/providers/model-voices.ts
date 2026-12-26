@@ -1,5 +1,5 @@
 import { SynthesisError } from './errors';
-import { compatibleVoicePrefix } from './compatible-voice';
+import { compatibleVoicePrefix, scopedVoice } from './compatible-voice';
 import { ALL_MODELS } from './model-list';
 import type { ListVoicesOptions, ProviderId, TTSProvider, VoiceInfo } from './types';
 
@@ -7,6 +7,22 @@ type Target = { model: string; voice: string };
 type Setup = { model: string; baseURL?: string };
 type Catalog = { settings: string; targets?: Map<string, Target>; revision: number };
 const sessions = new WeakMap<typeof fetch, Map<ProviderId, Catalog>>();
+
+const VOICE_LIMIT = 2048;
+const MODEL_LIMIT = 2048;
+
+/** The server and Model qualifiers each have their own budget. A literal
+ * speaker still has the original limit including the Provider prefix. */
+export function validVoiceId(id: string): boolean {
+  const unscoped = id.replace(scopedVoice, 'compatible::');
+  if (unscoped.length <= VOICE_LIMIT) return !!id;
+  if (unscoped.length > VOICE_LIMIT + MODEL_LIMIT + '@model//'.length) return false;
+  const match = /^(compatible|mimo|fish)::@model\/([^/]+)\/([\s\S]+)$/.exec(unscoped);
+  if (!match || (match[1] === 'compatible' && !scopedVoice.test(id)) || match[2].length > MODEL_LIMIT) return false;
+  try {
+    return encodeURIComponent(decodeURIComponent(match[2])) === match[2] && match[1].length + 2 + match[3].length <= VOICE_LIMIT;
+  } catch { return false; }
+}
 
 /** Resolve only catalog IDs offered by the current setup. Parsing a stored
  * @model/ ID alone would allow a removed pair to get a cache hit. */
@@ -25,6 +41,8 @@ export function withModelVoices(
   models?: (signal?: AbortSignal) => Promise<string[]>,
 ): TTSProvider {
   const base = make(config.model);
+  const serverPrefix = base.id === 'compatible' ? compatibleVoicePrefix(config.baseURL ?? '') : '';
+  const fits = (speaker: VoiceInfo) => base.id.length + 2 + speaker.id.length - serverPrefix.length <= VOICE_LIMIT;
   const settings = JSON.stringify(config);
   const byProvider = sessions.get(fetch) ?? new Map<ProviderId, Catalog>();
   sessions.set(fetch, byProvider);
@@ -37,7 +55,7 @@ export function withModelVoices(
       ...base,
       async listVoices(options) {
         const revision = ++catalog.revision;
-        const voices = await base.listVoices(options);
+        const voices = (await base.listVoices(options)).filter(fits);
         if (revision === catalog.revision && !options?.signal?.aborted) {
           catalog.targets = new Map(voices.map(v => [v.id, { model: config.model, voice: v.id }]));
         }
@@ -56,7 +74,6 @@ export function withModelVoices(
       },
     };
   }
-  const serverPrefix = base.id === 'compatible' ? compatibleVoicePrefix(config.baseURL ?? '') : '';
 
   async function loadCatalog(options: ListVoicesOptions = {}) {
     const revision = ++catalog.revision;
@@ -68,10 +85,14 @@ export function withModelVoices(
     const voices: VoiceInfo[] = [];
     const targets = new Map<string, Target>();
     for (const model of ids) {
-      if (model === ALL_MODELS) continue;
+      if (!model || model === ALL_MODELS || model.length > MODEL_LIMIT) continue;
+      let encoded: string;
+      try { encoded = encodeURIComponent(model); } catch { continue; }
+      if (encoded.length > MODEL_LIMIT) continue;
       for (const speaker of speakers) {
+        if (!fits(speaker)) continue;
         // Preserve the server prefix used by Compatible backup and sync.
-        const id = serverPrefix + '@model/' + encodeURIComponent(model) + '/' + speaker.id.slice(serverPrefix.length);
+        const id = serverPrefix + '@model/' + encoded + '/' + speaker.id.slice(serverPrefix.length);
         targets.set(id, { model, voice: speaker.id });
         voices.push({ ...speaker, id, label: model + ' · ' + speaker.label });
       }

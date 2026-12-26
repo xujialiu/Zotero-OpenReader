@@ -1,4 +1,4 @@
-import { scopedVoice } from './providers/compatible-voice';
+import { validVoiceId } from './providers/model-voices';
 import { PREF_PREFIX, type PrefsBackend } from './settings';
 
 export interface VoiceChoice { id: string; lang: string }
@@ -10,8 +10,7 @@ export const DOCUMENT_VOICE_CHANGED = 'zotero-tts.documentVoiceChanged';
 export function parseVoice(value: unknown): VoiceChoice | null {
   if (!value || typeof value !== 'object') return null;
   const { id, lang } = value as Record<string, unknown>;
-  // Preserve the pre-migration size budget for the original Voice ID.
-  if (typeof id !== 'string' || !id || id.replace(scopedVoice, 'compatible::').length > 2048) return null;
+  if (typeof id !== 'string' || !validVoiceId(id)) return null;
   return typeof lang === 'string' && /^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(lang)
     ? { id, lang } : null;
 }
@@ -25,6 +24,7 @@ export function readDefaultVoice(prefs: PrefsBackend): VoiceChoice | null {
 }
 
 export function writeDefaultVoice(prefs: PrefsBackend, voice: VoiceChoice | null): void {
+  if (voice && !parseVoice(voice)) throw new Error('Invalid default voice');
   prefs.set(PREF_PREFIX + DEFAULT_VOICE_KEY, voice ? JSON.stringify(voice) : '');
 }
 
@@ -65,6 +65,7 @@ export function createDocumentVoices(prefs: PrefsBackend, now = Date.now) {
   }
   function get(document: string): DocumentVoice | null { return parseDocumentVoice(prefs.get(key(document))); }
   function save(document: string, voice: VoiceChoice, manual: boolean): DocumentVoice {
+    if (!parseVoice(voice)) throw new Error('Invalid document voice');
     const record = { voice, manual, ts: Math.max(now(), (get(document)?.ts ?? 0) + 1) };
     prefs.set(key(document), JSON.stringify(record));
     // Dynamic keys cannot be registered in advance. One pulse drives debounce,

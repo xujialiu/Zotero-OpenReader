@@ -8,6 +8,8 @@ import { createRemoteInterface } from '../../src/read-aloud/remote-interface';
 import { collectCatalog, type CatalogEntry } from '../../src/read-aloud/catalog';
 import { SynthesisError } from '../../src/core/providers/errors';
 import { createDocumentVoices, writeDefaultVoice } from '../../src/core/document-voices';
+import { createProvider } from '../../src/core/providers/factory';
+import { DEFAULTS } from '../../src/core/settings';
 import { READ_ALOUD_VOICES_PREF } from '../../src/core/read-aloud-speed';
 import { createReadAloudMemorySync } from '../../src/read-aloud/memory-sync';
 import { createReadingStart, listingProblem, type StartProblem } from '../../src/read-aloud/reading-start';
@@ -37,7 +39,8 @@ function world(timeoutMs?: number) {
   return { clock, bindings, start };
 }
 
-function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativeVoice?: boolean; saved?: string; savedLang?: string; expireAfter?: number } = {}, setup = world(options.expireAfter)) {
+function fixture(options: { primary?: CatalogEntry; slowAzure?: boolean; favorites?: string[]; keepNativeVoice?: boolean; saved?: string; savedLang?: string; expireAfter?: number } = {}, setup = world(options.expireAfter)) {
+  const primary = options.primary ?? system;
   const { clock, bindings, start } = setup;
   const win = readerWindow(clock);
   const { ReadAloudManager } = loadZoteroReadAloud();
@@ -58,17 +61,17 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
     locales: { en: ['zotero-a', nativeVoice] }, segmentGranularity: 'sentence' }] } };
   const remote = createRemoteInterface({
     listCatalog(onListed) {
-      return collectCatalog(options.slowAzure ? ['system', 'azure'] : ['system'], id => ({
+      return collectCatalog(options.slowAzure ? [primary.provider, 'azure'] : [primary.provider], id => ({
         id, capabilities: { wordTimestamps: false },
         async listVoices() {
-          const entry = id === 'system' ? system : await azureReply;
+          const entry = id === primary.provider ? primary : await azureReply;
           if (entry.failure) throw new SynthesisError(entry.failure.reason === 'key' ? 'auth' : 'network', entry.failure.detail);
           return entry.voices;
         },
         async synthesize() { throw new Error('This fixture supplies audio at the reader boundary'); },
       }), undefined, { onListed });
     },
-    catalogProviders: () => options.slowAzure ? (['system', 'azure'] as const) : (['system'] as const),
+    catalogProviders: () => options.slowAzure ? [primary.provider, 'azure'] : [primary.provider],
     getFavoriteVoices: () => options.favorites ?? null,
     getProvider: () => { throw new Error('This fixture supplies audio at the reader boundary'); },
     cacheVersion: () => 'fixture',
@@ -222,6 +225,33 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
     },
   };
 }
+
+it.each([2025, 2026])('reopens the chosen Compatible speaker with %i characters in All models (#467)', async length => {
+  const provider = createProvider('compatible', { ...DEFAULTS, compatible: { ...DEFAULTS.compatible,
+    baseURL: 'https://fixture.invalid', voices: 'x'.repeat(length) } }, {
+    fetch: async () => Response.json({ data: [{ id: 'tts' }] }), getWebSocket: () => WebSocket, newRequestId: () => '',
+  });
+  const primary: CatalogEntry = { provider: 'compatible', voices: await provider.listVoices() };
+  const f = fixture({ primary, keepNativeVoice: true, slowAzure: true, saved: 'azure::ava' });
+  try {
+    f.pendingAzure.resolve(azure);
+    f.pendingZotero.resolve({ voices: {} });
+    await f.clock.advance(1);
+    await f.play();
+    await f.command('provider', 'compatible');
+    await f.command('locale', 'mul');
+    const picked = f.player().voices[0].value;
+    await f.command('voice', picked);
+    expect(f.player().voice).toBe(picked);
+    const record = f.record();
+    await f.stop();
+    f.requests.length = 0;
+    await f.play();
+    expect(f.requests[0] === picked).toBe(true);
+    expect(record).toMatchObject({ manual: true, voice: { id: picked } });
+    expect(f.record()).toEqual(record);
+  } finally { await f.close(); }
+});
 
 describe('using voices while other Providers are still loading (#261)', () => {
   it('starts a ready System voice from the Player before the Zotero list arrives', async () => {
