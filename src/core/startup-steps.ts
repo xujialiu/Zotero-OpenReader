@@ -21,13 +21,19 @@ export interface StartupReport {
 }
 
 /** Runs the steps in order, awaiting each; `report` hears every failure and may not stop the run either. */
-export async function runStartupSteps(steps: readonly StartupStep[], report: (name: string, error: unknown) => void): Promise<StartupReport> {
+export async function runStartupSteps(
+  steps: readonly StartupStep[],
+  report: (name: string, error: unknown) => void,
+  stopped: () => boolean = () => false,
+): Promise<StartupReport> {
   const outcomes: StepOutcome[] = [];
   for (const [name, run] of steps) {
+    if (stopped()) break;
     try {
       await run();
       outcomes.push({ name, ok: true });
     } catch (e) {
+      if (stopped()) break;
       outcomes.push({ name, ok: false, error: String(e) });
       try {
         report(name, e);

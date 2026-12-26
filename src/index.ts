@@ -162,6 +162,8 @@ let readerOpenedListener: ((event: any) => void) | null = null;
 let readAloudMemory: ReadAloudMemorySync | null = null;
 /** What startup() installed and what it could not (core/startup-steps.ts); null until it has run. */
 let startupReport: StartupReport | null = null;
+let starting: Promise<StartupReport> | null = null;
+let stopping = false;
 let positionSync: PositionSync | null = null;
 let positionStore: PositionStore | null = null;
 /** The WebDAV side of the bookmarks (#40); null while tracking is down. */
@@ -2087,6 +2089,7 @@ async function deriveSharedFromNative(reader: any): Promise<void> {
 
 async function startPositionTracking(): Promise<void> {
   await stopPositionTracking();
+  if (stopping) return;
   // The name form, not a path: it follows the configured data directory
   // (dataDirectory.js:1023) and keeps _externalDB false, which is what buys
   // Zotero's own robustness — WAL, corruption recovery, idle .bak backups —
@@ -2111,6 +2114,7 @@ async function startPositionTracking(): Promise<void> {
     Zotero.logError(e);
     Zotero.debug('[zotero-tts] position store failed to open; bookmarks stay in memory this session');
   }
+  if (stopping) return;
   // The Positions File's side (spec 6): what the store holds of it, seeded
   // once; a read that fails leaves the maps empty for the session
   const positions = createDocumentPositions({
@@ -2130,6 +2134,7 @@ async function startPositionTracking(): Promise<void> {
       Zotero.logError(e);
     }
   }
+  if (stopping) return;
   const sync = createPositionSync({
     initial,
     save: (entry, incoming) => positionStore?.save(entry, incoming),
@@ -3264,7 +3269,11 @@ async function installOwnStrings(rootURI: string): Promise<void> {
   const { L10nRegistry, L10nFileSource } = fluentGlobals();
   const report = await installOwnSource({
     registry: L10nRegistry.getInstance(),
-    createMock: (name, metasource, locales, prePath, files) => L10nFileSource.createMock(name, metasource, locales, prePath, files),
+    createMock: (name, metasource, locales, prePath, files) => {
+      // A late locale read must never replace the successor's registry entry.
+      if (stopping) throw new Error('OpenReader startup cancelled');
+      return L10nFileSource.createMock(name, metasource, locales, prePath, files);
+    },
     resolveLocale: (locale, available) => Zotero.Utilities.Internal.resolveLocale(locale, available, { silent: true }),
     readFile: (locale) => Zotero.File.getResourceAsync(`${rootURI}locale/${locale}/${FTL_FILE}`),
     zoteroLocales: Array.from(Services.locale.availableLocales as Iterable<string>),
@@ -3293,7 +3302,7 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
   // them costs what that step installs and nothing else, lands in the
   // error console, and shows in diagnostics.startup() (issue #25: the pane
   // was the one unguarded call, and its failure took everything down)
-  startupReport = await runStartupSteps(
+  starting = runStartupSteps(
     [
       // First, so every later step's strings resolve: a sync Localization
       // over the plugin's own Fluent file, which Zotero registered before
@@ -3456,12 +3465,28 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
       Zotero.logError(e);
       Zotero.debug(`[zotero-tts] failed to install the ${name}: ${e}`);
     },
+    () => stopping,
   );
+  try {
+    startupReport = await starting;
+  } finally {
+    starting = null;
+  }
+  if (stopping) return;
   const { failed } = startupReport;
   Zotero.debug(failed.length ? `[zotero-tts] started without the ${failed.join(', ')}` : '[zotero-tts] started');
 }
 
 async function shutdown(reason?: number): Promise<void> {
+  stopping = true;
+  // A Disable may overtake startup at any await (#520). Let the current
+  // step release its resources before teardown, even if it rejects. A
+  // stalled open must not keep Zotero waiting for the database forever.
+  if (starting) {
+    try {
+      await withTimeout(starting, STORE_SHUTDOWN_TIMEOUT_MS, () => new Error('OpenReader startup still pending at shutdown'));
+    } catch (error) { Zotero.logError(error); }
+  }
   zoteroRefusals.invalidate();
   stopNativeAudioSharing();
   const handBack = reason === ADDON_DISABLE || reason === ADDON_UNINSTALL;

@@ -152,3 +152,17 @@ and 5.9, added after the split.
       off, one explicit Play starts the selected sentence once.
     - Restore the delayed function, speech double and preferences. Close
       and remove the fixture and its local records.
+
+### 5.11
+
+11. **Disable during startup** (#520). Use only an isolated installation
+    with WebDAV off. Hold a plugin locale read locally, enable, disable
+    while startup is pending and release the read. Repeat with a delayed
+    Position database close and Disable, Enable, Disable before release.
+    Check the order of the host callbacks in the log.
+    - The final Disable leaves no plugin global, new reader override,
+      Player or active toolbar listener. There is no late startup log.
+    - A subsequent Enable starts once, with one reader override and one
+      working toolbar. Disable removes both and closes the database once.
+    - Restore the delayed functions and initial enable state and remove
+      the test reader. The artificial database timeout stays a host test.

@@ -17,12 +17,20 @@ function uninstall() {}
 // rejects: a failing shutdown is logged and cannot keep the next startup
 // from running.
 async function startup({ id, version, rootURI }, reason) {
+  // Disable can arrive while this Enable is still waiting for the old
+  // instance. Only the last outstanding Enable may load a bundle (#520).
+  const request = {};
+  Zotero.ZoteroTTSPendingStartup = request;
   await Zotero.ZoteroTTSPendingShutdown;
+  if (Zotero.ZoteroTTSPendingStartup !== request) return;
+  Zotero.ZoteroTTSPendingStartup = undefined;
   Services.scriptloader.loadSubScript(rootURI + 'content/zotero-tts.js');
   await Zotero.ZoteroTTS.startup({ id, version, rootURI });
 }
 
 async function shutdown({ id, version, rootURI }, reason) {
+  Zotero.ZoteroTTSPendingStartup = undefined;
+  if (Zotero.ZoteroTTSPendingShutdown) return Zotero.ZoteroTTSPendingShutdown;
   const instance = Zotero.ZoteroTTS;
   const pending = (async () => {
     try {

@@ -134,7 +134,7 @@ const ADDON_UPGRADE = 7;
 let running: any = null;
 
 /** A fresh bundle, started as Zotero starts it, with `readers` open; `setup` adds prefs and Zotero members. */
-async function start(readers: unknown[], setup: { prefs?: Record<string, unknown>; zotero?: Record<string, unknown>; read?: () => Promise<Uint8Array> } = {}) {
+async function start(readers: unknown[], setup: { prefs?: Record<string, unknown>; zotero?: Record<string, unknown>; read?: () => Promise<Uint8Array>; registry?: object } = {}) {
   vi.resetModules();
   const prefs = new Map<string, unknown>(Object.entries(setup.prefs ?? {}));
   const listeners: string[] = [];
@@ -162,6 +162,9 @@ async function start(readers: unknown[], setup: { prefs?: Record<string, unknown
     Zotero,
     Components: stub({
       utils: stub({
+        ...(setup.registry && { getGlobalForObject: () => ({
+          L10nRegistry: { getInstance: () => setup.registry }, L10nFileSource: { createMock: () => ({}) },
+        }) }),
         isDeadWrapper: (value: unknown) => DEAD.has(value as object),
         exportFunction: (fn: unknown) => fn,
         waiveXrays: (value: unknown) => value,
@@ -280,6 +283,62 @@ describe('HTML compatibility startup wiring (#228)', () => {
       expect(host.getPack).toBe(native);
       running = null;
     } finally { Object.assign(globalThis, { DOMParser: previous }); }
+  });
+});
+
+function deferredStep() {
+  let resolve!: () => void;
+  const promise = new Promise<void>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+describe('Disable during startup (#520)', () => {
+  it.each(['locale', 'open', 'load', 'stalled open'])('retires the pending %s step', async phase => {
+    const readers: any[] = [];
+    const held = deferredStep();
+    const entered = deferredStep();
+    const wait = async (step: string) => {
+      if (phase.replace('stalled ', '') === step) { entered.resolve(); await held.promise; }
+    };
+    const registry = { hasSource: () => false, registerSources: vi.fn(), removeSources: vi.fn() };
+    const handles = new Set<object>();
+    const subscriptions = new Set<symbol>();
+    const subscribe = () => { const token = Symbol(); subscriptions.add(token); return token; };
+    const unsubscribe = (token: symbol) => subscriptions.delete(token);
+    const debug = vi.fn();
+    const startup = start(readers, { registry, zotero: {
+      debug,
+      File: { getResourceAsync: async () => { await wait('locale'); return ''; } },
+      DBConnection: class {
+        constructor() { handles.add(this); }
+        async valueQueryAsync() { await wait('open'); return SCHEMA_VERSION; }
+        async queryAsync(sql: string) { if (sql.includes('FROM documents')) await wait('load'); return []; }
+        async closeDatabase() { handles.delete(this); }
+      },
+      Prefs: stub({ get: () => undefined, prefHasUserValue: () => false, registerObserver: subscribe, unregisterObserver: unsubscribe }),
+      Notifier: { registerObserver: subscribe, unregisterObserver: unsubscribe },
+    } });
+    await entered.promise;
+    if (phase === 'stalled open') vi.useFakeTimers();
+    try {
+      const stop = running.shutdown(4);
+      if (phase === 'stalled open') {
+        await vi.advanceTimersByTimeAsync(3100);
+        await stop;
+      }
+      held.resolve();
+      await stop;
+      const { listeners } = await startup;
+      running = null;
+      const reader = {};
+      readers.push(reader);
+      expect(reader).not.toHaveProperty('_getReadAloudRemoteInterface');
+      expect(listeners).toEqual([]);
+      expect(handles.size).toBe(0);
+      expect(subscriptions.size).toBe(0);
+      if (phase === 'locale') expect(registry.registerSources).not.toHaveBeenCalled();
+      expect(debug).not.toHaveBeenCalledWith('[zotero-tts] started');
+    } finally { vi.useRealTimers(); }
   });
 });
 

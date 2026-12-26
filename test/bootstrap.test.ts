@@ -57,7 +57,7 @@ function load() {
   };
   const factory = new Function('Zotero', 'Services', `${source}\nreturn { startup, shutdown, onMainWindowLoad, onMainWindowUnload };`);
   const bootstrap = factory(Zotero, Services) as Bootstrap;
-  return { Zotero, Services, instances, events, bootstrap };
+  return { Zotero, Services, instances, events, bootstrap, newScope: () => factory(Zotero, Services) as Bootstrap };
 }
 
 const params = { id: 'zotero-tts@xujialiu.top', version: '1.10.1', rootURI: 'file:///plugin/' };
@@ -115,6 +115,53 @@ describe('addon/bootstrap.js', () => {
     await bootstrap.shutdown(params);
     expect(instances[1].shutdown).toHaveBeenCalledTimes(1);
     expect(Zotero.ZoteroTTS).toBeUndefined();
+  });
+
+  it.each([false, true])('supersedes a waiting Enable and stops the previous instance once, separate scope %s (#520)', async separate => {
+    const { bootstrap, newScope, Zotero, instances } = load();
+    await bootstrap.startup(params);
+    const next = separate ? newScope() : bootstrap;
+    const close = deferred();
+    instances[0].shutdown.mockReturnValue(close.promise);
+    const first = bootstrap.shutdown(params, 4);
+    const enable = next.startup(params);
+    await tick();
+    const second = next.shutdown(params, 4);
+    close.resolve();
+    await Promise.all([first, enable, second]);
+    expect(instances[0].shutdown).toHaveBeenCalledTimes(1);
+    expect(instances).toHaveLength(1);
+    expect(Zotero.ZoteroTTS).toBeUndefined();
+    await next.startup(params);
+    expect(Zotero.ZoteroTTS).toBe(instances[1]);
+    await next.shutdown(params, 7);
+    expect(instances[1].shutdown).toHaveBeenCalledWith(7);
+  });
+
+  it('allows only the final Enable through after two overlapping reloads (#520)', async () => {
+    const { bootstrap, newScope, instances, Zotero } = load();
+    await bootstrap.startup(params);
+    const close = deferred();
+    instances[0].shutdown.mockReturnValue(close.promise);
+    const next = newScope();
+    const operations = [bootstrap.shutdown(params, 4), next.startup(params), next.shutdown(params, 4), next.startup(params)];
+    close.resolve();
+    await Promise.all(operations);
+    expect(instances).toHaveLength(2);
+    expect(Zotero.ZoteroTTS).toBe(instances[1]);
+    expect(instances[0].shutdown).toHaveBeenCalledTimes(1);
+    await next.shutdown(params, 4);
+  });
+
+  it('releases a failed load before a later Enable (#520)', async () => {
+    const { bootstrap, Zotero, Services, instances } = load();
+    Services.scriptloader.loadSubScript.mockImplementationOnce(() => { throw new Error('load failed'); });
+    await expect(bootstrap.startup(params)).rejects.toThrow('load failed');
+    expect(Zotero.ZoteroTTSPendingStartup).toBeUndefined();
+    await bootstrap.shutdown(params, 4);
+    await bootstrap.startup(params);
+    expect(Zotero.ZoteroTTS).toBe(instances[0]);
+    await bootstrap.shutdown(params, 4);
   });
 
   it('logs a shutdown that fails, clears the global anyway, and still lets the next startup run', async () => {
