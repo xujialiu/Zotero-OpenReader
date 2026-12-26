@@ -125,6 +125,30 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     return null;
   }
 
+  // Reveal an offscreen article, or an edge its own scroll range cannot
+  // reach. Otherwise leave the outer page alone and use the visible slice.
+  function revealArticle(r: Owned, article: any, y: number, height: number, inset: { top: number; bottom: number }, target: Box) {
+    const bottom = height - inset.bottom;
+    if (bottom <= inset.top) return false;
+    const visibleHeight = Math.min(bottom, y + article.clientHeight) - Math.max(inset.top, y);
+    const atStart = target[1] + article.scrollTop;
+    const atEnd = target[3] - (article.scrollHeight - article.clientHeight - article.scrollTop);
+    if (visibleHeight >= Math.min(target[3] - target[1], bottom - inset.top)
+      && atStart >= inset.top && atEnd <= bottom) return false;
+    const win = r.view.iframeWindow, doc = r.view.iframeDocument;
+    const root = doc.scrollingElement ?? doc.documentElement;
+    // Show the entire article if it fits. For a taller article, reveal
+    // the slice nearest the target without scrolling past either edge.
+    const start = y - inset.top, end = y + article.clientHeight - bottom;
+    const center = (target[1] + target[3] - inset.top - bottom) / 2;
+    const delta = Math.max(Math.min(start, end), Math.min(center, Math.max(start, end)));
+    const top = Math.max(0, Math.min(root.scrollHeight - height, win.scrollY + delta));
+    if (top === win.scrollY) return false;
+    const options = { top, behavior: 'instant' };
+    win.scrollTo(deps.cloneInto ? deps.cloneInto(doc.documentElement, options) : options);
+    return true;
+  }
+
   function run(r: Owned, state = waive(r.helper.state)) {
     if (deps.enabled?.() === false && !(r.force && r.reason === 'explicit')) return;
     if (disposed || dead(r.view) || !state?.active || !state.popupOpen || state.annotationPopup || !r.view.initialized) return;
@@ -149,34 +173,50 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     // Unmounted EPUB sections have no displayed range. Native navigation
     // mounts the section before highlighting; remeasure the complete range.
     if (!range) { navigate(r, selector); range = r.view.toDisplayedRange(selector); }
-    const boxes = rects(range);
-    if (!boxes.length) { r.pending = true; return; }
+    if (!range) { r.pending = true; return; }
     const win = r.view.iframeWindow;
     const doc = r.view.iframeDocument;
     const root = doc.scrollingElement ?? doc.documentElement;
     const width = doc.documentElement.clientWidth || win.innerWidth;
     const height = doc.documentElement.clientHeight || win.innerHeight;
-    const whole = union(boxes);
     const fixedRoot = !r.view.flowMode && root.scrollHeight <= height + 1 && root.scrollWidth <= width + 1;
-    const article = fixedRoot ? scrollingArticle(range, win, root) : null;
+    const article = !r.view.flowMode ? scrollingArticle(range, win, root) : null;
+    let boxes = rects(range);
+    if (!boxes.length) { r.pending = true; return; }
     if (r.article !== article) {
       r.article = article;
       r.last = null;
       r.placedLine = null;
     }
-    let part: Box | null = null;
-    let wordLine: Box | null = null;
-    let wordSelector: any = null;
-    if (deps.wordTiming?.(r.reader) === 'real' && state.activeWordSourcePosition) {
-      wordSelector = r.helper._positionToSelector(state.activeWordSourcePosition);
-      const words = rects(wordSelector && r.view.toDisplayedRange(wordSelector));
-      // The line a word starts on: a hyphenated word's first rect (#157)
-      if (words.length) { part = union(words); wordLine = words[0]; }
-    }
-    const lines = mode === 'line'
-      ? lineInputs(r, lineWords({ wordShown: !state.openReaderWaiting && (deps.wordShown?.() ?? true), active: deps.wordTiming?.(r.reader) ?? 'none',
-        segment: deps.segmentTiming?.(r.reader) ?? 'none' }), wordLine)
+    const timing = deps.wordTiming?.(r.reader) ?? 'none';
+    const words = mode === 'line'
+      ? lineWords({ wordShown: !state.openReaderWaiting && (deps.wordShown?.() ?? true), active: timing,
+        segment: deps.segmentTiming?.(r.reader) ?? 'none' })
       : null;
+    const wordSelector = timing === 'real' && state.activeWordSourcePosition
+      ? r.helper._positionToSelector(state.activeWordSourcePosition) : null;
+    const wordRange = wordSelector && r.view.toDisplayedRange(wordSelector);
+    let wordBoxes = rects(wordRange);
+    const inset = { ...insetOf(r, height) };
+    let bounds = article?.getBoundingClientRect();
+    let whole = union(boxes);
+    if (article && !fixedRoot && (words !== 'coming' || r.force)) {
+      const y = bounds.top + (article.clientTop || 0);
+      const focus = words === 'word' || whole[3] - whole[1] > article.clientHeight ? wordBoxes[0] ?? boxes[0] : whole;
+      if (revealArticle(r, article, y, height, inset, focus)) {
+        // The outer scroll is instant. Re-read window coordinates before
+        // deciding where to scroll inside the article (#517).
+        bounds = article.getBoundingClientRect();
+        boxes = rects(range);
+        if (!boxes.length) { r.pending = true; return; }
+        whole = union(boxes);
+        wordBoxes = rects(wordRange);
+      }
+    }
+    const part = wordBoxes.length ? union(wordBoxes) : null;
+    // The line a word starts on: a hyphenated word's first rect (#157)
+    const wordLine = wordBoxes[0] ?? null;
+    const lines = words ? lineInputs(r, words, wordLine) : null;
     r.words = lines?.words ?? null;
     const fresh = lines ? lines.entered : entered || changedMode;
     const outside = (b: Box) => b[0] < 0 || b[1] < 0 || b[2] > width || b[3] > height;
@@ -215,14 +255,12 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     } else {
       // Element ranges are in window coordinates. Measure clipping and place
       // text in the article's own scroll coordinates, inside its borders.
-      const bounds = article?.getBoundingClientRect();
       const x = bounds ? bounds.left + (article.clientLeft || 0) : 0;
       const y = bounds ? bounds.top + (article.clientTop || 0) : 0;
       const scrollTop = article ? article.scrollTop : win.scrollY;
       const scrollLeft = article ? article.scrollLeft : win.scrollX;
       const dx = scrollLeft - x, dy = scrollTop - y;
       const translate = (b: Box): Box => [b[0] + dx, b[1] + dy, b[2] + dx, b[3] + dy];
-      const inset = { ...insetOf(r, height) };
       if (article) {
         inset.top = Math.max(0, inset.top - y);
         inset.bottom = Math.max(0, y + article.clientHeight - height + inset.bottom);

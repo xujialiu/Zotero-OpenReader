@@ -683,3 +683,95 @@ it('attaches Highlight before capturing a new helper and skips later broadcasts 
   expect(a.deps.error).not.toHaveBeenCalled();
   follow.dispose();
 });
+
+describe('snapshot article inside a scrolling document (#517)', () => {
+  function nested(rootHeight: number, top = 100) {
+    const f = scrollingArticle(300);
+    const root = f.view.iframeDocument.documentElement;
+    Object.assign(root, { clientHeight: 800, scrollHeight: rootHeight });
+    f.win.innerHeight = 800;
+    f.win.scrollY = 0;
+    f.article.scrollHeight = 2300;
+    f.article.getBoundingClientRect = () => ({
+      left: 0, right: 715, top: top - f.win.scrollY, bottom: top - f.win.scrollY + f.article.clientHeight,
+    });
+    f.win.scrollTo.mockImplementation((options: { top: number }) => {
+      if (typeof options === 'object') f.win.scrollY = options.top;
+    });
+    const at = (key: string, y: number) => {
+      f.range(key, 0, 20);
+      f.view.toDisplayedRange(key).getClientRects = () => {
+        const line = f.article.getBoundingClientRect().top + y - f.article.scrollTop;
+        return [{ top: line, bottom: line + 20, left: 20, right: 100, width: 80, height: 20 }];
+      };
+      return key;
+    };
+    f.mode('line');
+    f.module.attach(f.reader);
+    return { ...f, at };
+  }
+
+  it.each([800, 1200])('places the waiting sentence inside the article at root height %i', height => {
+    const f = nested(height);
+    const key = f.at('sentence', 450);
+    f.helper.setState({ active: true, popupOpen: true, openReaderWaiting: true, activeSegment: { sourcePosition: key } });
+    expect(f.article.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 310, behavior: 'instant' });
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+    f.module.dispose();
+  });
+
+  it('uses the visible article below a docked bar, including a timed line and Return once in M', () => {
+    const f = nested(1800, 100);
+    f.win.scrollY = 200;
+    f.deps.covered = () => ({ top: 34, bottom: 0 });
+    f.mode('outside');
+    const visible = f.at('visible', 160);
+    f.push(visible);
+    expect(f.article.scrollTo).not.toHaveBeenCalled();
+    const clipped = f.at('clipped', 450);
+    f.push(clipped);
+    // Article coordinates 134–300 remain visible. A 20 px line centers at 207–227.
+    expect(f.article.scrollTo).toHaveBeenCalledWith({ top: 243, behavior: 'instant' });
+    f.mode('line');
+    f.push(clipped, f.at('word', 500));
+    expect(f.article.scrollTo).toHaveBeenLastCalledWith({ top: 293, behavior: 'instant' });
+    f.module.manual(f.reader);
+    f.article.scrollTo.mockClear();
+    f.win.scrollTo.mockClear();
+    f.module.locate(f.reader);
+    f.push(f.at('another', 780), f.at('later', 780));
+    expect(f.article.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 293, behavior: 'instant' });
+    expect(f.module.automatic(f.reader)).toBe(false);
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+    f.module.dispose();
+  });
+
+  it.each([[100, 200, 10, 300], [600, 0, 2270, 300], [900, 0, 10, 900]])(
+    'reveals an article edge when inner scrolling would clamp (top %i, scroll %i, word %i, height %i)', (top, scrollY, y, height) => {
+      const f = nested(1800, top);
+      f.win.scrollY = scrollY;
+      f.article.clientHeight = height;
+      f.article.scrollTo.mockImplementation(({ top }) => { f.article.scrollTop = top; });
+      f.push(f.at('sentence', y), f.at('word', y));
+      const rect = f.view.toDisplayedRange('word').getClientRects()[0];
+      expect(rect.top).toBeGreaterThanOrEqual(0);
+      expect(rect.bottom).toBeLessThanOrEqual(800);
+      f.module.dispose();
+    });
+
+  it.each([1200, -500])('reveals an offscreen article at y %i and measures again before placing its word', top => {
+    const initial = top < 0 ? 900 : 0;
+    const f = nested(2600, top + initial);
+    f.win.scrollY = initial;
+    f.deps.covered = () => ({ top: 34, bottom: 34 });
+    f.push(f.at('s', 450), f.at('w', 450));
+    expect(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ behavior: 'instant' }));
+    const bounds = f.article.getBoundingClientRect();
+    expect(bounds.top).toBeGreaterThanOrEqual(34);
+    expect(bounds.bottom).toBeLessThanOrEqual(766);
+    expect(f.article.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 310, behavior: 'instant' });
+    expect(f.win.scrollTo.mock.invocationCallOrder[0]).toBeLessThan(f.article.scrollTo.mock.invocationCallOrder[0]);
+    expect(f.deps.error).not.toHaveBeenCalled();
+    f.module.dispose();
+  });
+});
