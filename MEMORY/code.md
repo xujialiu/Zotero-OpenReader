@@ -38,6 +38,10 @@ source/profile paths and test-server discovery rule. The core's
 
 ## Preference pane
 
+- **Field alignment.** Size Provider dropdowns to the neighboring text and
+  API key inputs. Their visible left and right edges and heights line up.
+  Long Model names, disabled controls, loading messages and retry buttons
+  use the same field column. Allow hints to wrap without narrowing a field.
 - **Initialization:** register no `scripts` with the pane: Zotero runs
   them before markup exists. Initialize from the root
   `<vbox onload="Zotero.ZoteroTTS.prefsPane.onPaneLoad(document)">`.

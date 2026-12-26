@@ -21,3 +21,13 @@ locked. Select All models again and verify the empty filter. Exercise a
 Fish Model pick while its switch is on. Restore the changed preferences,
 including user-value flags. The local tests cover the request methods,
 MiMo filtering, stale results, failed discovery and catalog restrictions.
+
+### 3. Match dropdowns to the input column
+
+In an empty-key profile, compare each Model menu with its Provider's
+API key field and with MiMo's Voices field. Measure the left and right
+edges, width and height. Check the rendered edges as well as the
+element boxes on macOS. Compare the public OpenRouter list after
+loading and the disabled MiMo menu while its hint is visible. A
+wrapping hint or a retry control must leave those field dimensions
+unchanged. Restore the settings window after measuring.

@@ -145,3 +145,21 @@ describe('the Zotero section’s markup (issue #159)', () => {
     expect(markup).toContain(`<description><html:span id="ztts-test-result-zotero-${tier}"/><label is="zotero-text-link" id="ztts-zotero-log-in-${tier}"`);
   });
 });
+
+describe('Model menus align with the neighboring text fields (#412)', () => {
+  const rules = rulesOf(sheet);
+  const fields = rules.find(rule => rule.selector.includes('input[type="text"]') && rule.selector.includes('menulist'));
+
+  it('shares the width and height, keeping the field and caption out of flex shrink', () => {
+    expect(fields?.declarations).toMatch(/height:\s*2em/);
+    expect(fields?.declarations).toMatch(/width:\s*20em/);
+    expect(fields?.declarations).toMatch(/flex-shrink:\s*0/);
+    expect(rules.find(r => r.selector === '.ztts-pane .ztts-field-label')?.declarations).toMatch(/flex-shrink:\s*0/);
+  });
+
+  it('lets Model feedback wrap and matches the macOS native painted inset', () => {
+    expect(rules.find(r => r.selector === '.ztts-pane .ztts-model-row')?.declarations).toMatch(/flex-wrap:\s*wrap/);
+    expect(rules.find(r => r.selector === '.ztts-pane .ztts-model-status')?.declarations).toMatch(/min-width:\s*0/);
+    expect(rules.find(r => r.selector === '.ztts-pane.ztts-mac menulist')?.declarations).toMatch(/background-clip:\s*padding-box/);
+  });
+});

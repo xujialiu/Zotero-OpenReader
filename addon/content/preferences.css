@@ -13,7 +13,36 @@
 .ztts-pane menulist {
   box-sizing: border-box;
   width: 20em;
+  height: 2em;
+  flex-shrink: 0;
   margin-inline: 4px 5px;
+}
+
+/* Reserve space for the caption and help at narrow window widths. Both
+   fields use the row width as their reference, independent of its hint. */
+.ztts-pane groupbox[id^="ztts-provider-"] :is(input[type="text"], menulist) {
+  min-width: 0;
+  max-width: calc(100% - 12em);
+}
+
+.ztts-pane .ztts-model-row {
+  flex-wrap: wrap;
+}
+
+.ztts-pane .ztts-model-status {
+  flex: 1 1 7em;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The macOS native text field paints inside its 2px border. A XUL
+   menu paints to the outside edge unless the same inset is reserved. */
+.ztts-pane.ztts-mac menulist {
+  margin-block: 2px;
+  border: 2px solid transparent;
+  border-block-width: 1.5px;
+  background-clip: padding-box;
+  padding-block: 0;
 }
 
 /* The secret fields — the API keys, the two gateway header lines, the
@@ -209,6 +238,7 @@ label.ztts-help[value]:hover {
    Nine em fits Voices (Model IDs) without changing its font or wrapping it. */
 .ztts-pane .ztts-field-label {
   width: 9em;
+  flex-shrink: 0;
   margin-inline: 0 5px;
 }
 
