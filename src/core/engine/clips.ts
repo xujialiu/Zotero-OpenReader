@@ -27,6 +27,10 @@ import type { EngineClip, EngineClock, EngineSegment, EngineVoice, FetchResult, 
 /** Read Aloud keeps 32 decoded clips (reader.js 39901). */
 export const CLIP_CACHE_CAPACITY = 32;
 
+interface ClipRequest {
+  rawTimings?: ArrayLike<WordTiming>;
+}
+
 /** A fetch or decode that produced no clip; `code` is the error word the manager shows. */
 export class ClipError extends Error {
   constructor(
@@ -59,7 +63,7 @@ export interface ClipStoreDeps<Clip extends EngineClip> {
 
 export class ClipStore<Clip extends EngineClip> {
   readonly clips = new LruMap<number, Clip>(CLIP_CACHE_CAPACITY);
-  readonly timings = new LruMap<number, ArrayLike<WordTiming>>(CLIP_CACHE_CAPACITY);
+  readonly timings = new Map<number, ArrayLike<WordTiming>>();
   readonly inflight = new Map<number, Promise<Clip>>();
   /** A speech edit removes reuse by index but the old job still occupies a slot (#477). */
   readonly unsettled = new Set<Promise<Clip>>();
@@ -71,7 +75,7 @@ export class ClipStore<Clip extends EngineClip> {
   readonly speech = new Map<number, string>();
   /** Bumped per segment by `forget`: an answer asked for before it is handed to its caller but not kept. */
   private readonly epochs = new Map<number, number>();
-  private readonly rawTimings = new LruMap<number, ArrayLike<WordTiming>>(CLIP_CACHE_CAPACITY);
+  private readonly rawTimings = new Map<number, ArrayLike<WordTiming>>();
   private readonly remapping = new Map<number, readonly SpeechPiece[]>();
   private readonly silent = new Set<number>();
   private readonly preparingText = new Set<number>();
@@ -167,7 +171,7 @@ export class ClipStore<Clip extends EngineClip> {
     if (!lookup || this.closed) return Promise.resolve(null);
     this.lookups++;
     const segment = this.deps.segments[index];
-    return this.decodeInto(index, segment, () => lookup(segment, this.deps.voice), false).catch(() => null);
+    return this.decodeInto(index, segment, () => lookup(segment, this.deps.voice)).catch(() => null);
   }
 
   /** The clip of segment `index` if it is decoded and kept; refreshes it, as Read Aloud's `get` does. */
@@ -229,15 +233,26 @@ export class ClipStore<Clip extends EngineClip> {
     this.timeModel = null;
   }
 
+  /** Only the decoded clip determines eviction. Reading or remapping timings
+   * must never displace another retained clip's original word ranges (#491). */
+  private keep(index: number, clip: Clip, mapped?: ArrayLike<WordTiming> | null, raw?: ArrayLike<WordTiming>): void {
+    const oldest = this.clips.keys().next().value;
+    this.clips.set(index, clip);
+    if (oldest !== undefined && !this.clips.has(oldest)) {
+      this.timings.delete(oldest);
+      this.rawTimings.delete(oldest);
+    }
+    if (mapped) this.timings.set(index, mapped);
+    else this.timings.delete(index);
+    if (raw) this.rawTimings.set(index, raw);
+    else this.rawTimings.delete(index);
+  }
+
   /** Take over another store's kept clips of the same voice and sentences, except `except` (issue #237). */
   seed(from: ClipStore<Clip>, except: ReadonlySet<number>): void {
     for (const [index, clip] of from.clips) {
       if (except.has(index)) continue;
-      this.clips.set(index, clip);
-      const timings = from.timings.get(index);
-      if (timings) this.timings.set(index, timings);
-      const raw = from.rawTimings.get(index);
-      if (raw) this.rawTimings.set(index, raw);
+      this.keep(index, clip, from.timings.get(index), from.rawTimings.get(index));
       if (from.silent.has(index)) this.silent.add(index);
       const speech = from.speech.get(index);
       if (speech !== undefined) this.speech.set(index, speech);
@@ -267,12 +282,12 @@ export class ClipStore<Clip extends EngineClip> {
   private fetchAndDecode(index: number, segment: EngineSegment): Promise<Clip> {
     this.requests++;
     this.preparingText.delete(index);
-    this.rawTimings.delete(index);
     this.silent.delete(index);
     this.speech.delete(index);
     this.remapping.delete(index);
     const epoch = this.revision(index);
     const current = () => !this.closed && this.revision(index) === epoch;
+    const request: ClipRequest = {};
     const hooks: SpeechRequest = {
       shouldSubmit: () => {
         if (!current()) return false;
@@ -291,18 +306,18 @@ export class ClipStore<Clip extends EngineClip> {
         this.speech.set(index, text);
         if (this.preparingText.delete(index)) this.deps.readabilityChanged?.(this, index);
       },
-      onTimings: times => { if (current()) this.rawTimings.set(index, times); },
+      onTimings: times => { request.rawTimings = times; },
       onSilence: () => {
         if (!current()) return;
         this.silent.add(index);
         this.deps.readabilityChanged?.(this, index);
       },
     };
-    return this.decodeInto(index, segment, () => this.deps.fetch(segment, this.deps.voice, this.deps.signal, hooks), true);
+    return this.decodeInto(index, segment, () => this.deps.fetch(segment, this.deps.voice, this.deps.signal, hooks), request);
   }
 
-  /** Get a segment's audio from `source`, decode it and keep it; `timed` feeds the fetch timer (a lookup is not a fetch). */
-  private async decodeInto(index: number, segment: EngineSegment, source: () => Promise<FetchResult>, timed: boolean): Promise<Clip> {
+  /** A held lookup has no request and does not feed the fetch timer. */
+  private async decodeInto(index: number, segment: EngineSegment, source: () => Promise<FetchResult>, request?: ClipRequest): Promise<Clip> {
     const started = this.deps.clock.now();
     const epoch = this.epochs.get(index) ?? 0;
     let result: FetchResult;
@@ -313,7 +328,7 @@ export class ClipStore<Clip extends EngineClip> {
     }
     if (this.closed) throw new ClipError('unknown', 'closed');
     if (!result?.audio) throw new ClipError(result?.error || 'unknown', 'fetch');
-    if (timed) this.timer.record(segment, this.deps.clock.now() - started);
+    if (request) this.timer.record(segment, this.deps.clock.now() - started);
     let clip: Clip;
     try {
       clip = await this.deps.decode(result.audio);
@@ -331,10 +346,9 @@ export class ClipStore<Clip extends EngineClip> {
     // Asked for before an edit changed its text: its caller has it, the store does not keep it
     if ((this.epochs.get(index) ?? 0) !== epoch) return clip;
     this.prefetchAttempts.delete(index);
-    this.clips.set(index, clip);
+    this.keep(index, clip, result.timestamps, request?.rawTimings);
     this.durations.set(index, clip.duration);
     this.timeModel?.record(index, clip.duration, this.silent.has(index));
-    if (result.timestamps) this.timings.set(index, result.timestamps);
     const pieces = this.remapping.get(index);
     if (pieces) {
       this.remap(index, pieces);

@@ -445,6 +445,85 @@ it('remaps a stored word without synthesizing the same text twice (#326)', async
   expect(f.calls).toHaveLength(2);
   expect(f.s.timings).toMatchObject([{ charStart: 0, charEnd: 8 }, { charStart: 0, charEnd: 8 }]);
 });
+it.each([32, 33])('keeps Provider timings with a replayed clip after %i Segments (#491)', async count => {
+  const f = setup(['¶Three IL.', ...Array.from({ length: count - 1 }, (_, i) => (i === 26 ? '¶' : '') + 'Word ' + i + '.')]);
+  f.rule('IL', 'interleukin');
+  f.play(); await f.clock.advance(104100);
+  expect(f.s.position).toBe(26);
+  f.s.skipBack('paragraph'); await f.clock.advance(700);
+  f.s.skipAhead('paragraph'); await f.clock.advance(700);
+  f.s.skipAhead('paragraph'); await f.clock.advance(700);
+  f.s.skipBack('paragraph'); f.s.skipBack('paragraph'); await f.clock.advance(700);
+  expect(f.s.position).toBe(0);
+  expect(f.s.store?.clips.size).toBe(32);
+  expect(f.s.store?.timings.size).toBe(32);
+  expect(f.s.timings).toMatchObject([{ charStart: 0, charEnd: 5 }, { charStart: 6, charEnd: 8 }]);
+  await f.edit('Three IL', 'Three interleukin');
+  expect(f.s.timings).toMatchObject([{ charStart: 0, charEnd: 8 }, { charStart: 0, charEnd: 8 }]);
+  expect(f.calls.filter(c => c === 'A:Three interleukin.')).toHaveLength(1);
+});
+
+it('does not evict retained Provider timings before the next decode commits (#491)', async () => {
+  const f = setup(['Three IL.', ...Array.from({ length: 32 }, (_, i) => 'Word ' + i + '.')]);
+  const last = gate(), decode = f.audio.decode;
+  f.audio.decode = async data => {
+    const clip = await decode(data);
+    if (clip.name === 'A:Word 31.') await last.wait;
+    return clip;
+  };
+  f.rule('IL', 'interleukin');
+  f.play(); await f.clock.advance(108100);
+  const store = f.s.store!;
+  expect(store.inflight.has(32)).toBe(true);
+  expect(store.clips.has(0)).toBe(true);
+  await f.edit('Three IL', 'Three interleukin');
+  expect(store.timings.get(0)).toMatchObject([{ charStart: 0, charEnd: 8 }, { charStart: 0, charEnd: 8 }]);
+  last.release(); await f.clock.advance(1);
+  expect(store.clips.has(0)).toBe(false);
+  expect(store.timings.has(0)).toBe(false);
+  expect(store.timings.size).toBe(32);
+});
+
+it.each([false, true])('publishes the latest mapping only after successful decode (retry %s, #491)', async retry => {
+  const f = setup(['Three IL.']), pending = gate(), decode = f.audio.decode;
+  f.audio.decode = async data => {
+    await pending.wait;
+    if (retry) throw new Error('EncodingError');
+    return decode(data);
+  };
+  f.rule('IL', 'interleukin');
+  f.play(); await f.clock.advance(1);
+  await f.edit('Three IL', 'Three interleukin');
+  const store = f.s.store!;
+  expect(store.timings.has(0)).toBe(false);
+  pending.release(); await f.clock.advance(1);
+  if (retry) {
+    expect(f.s.error).toBe('unknown');
+    expect(store.timings.has(0)).toBe(false);
+    f.audio.decode = decode;
+    f.s.retry(); await f.clock.advance(1);
+  }
+  expect(f.calls).toEqual(Array(retry ? 2 : 1).fill('A:Three interleukin.'));
+  expect(f.s.timings).toMatchObject([{ charStart: 0, charEnd: 8 }, { charStart: 0, charEnd: 8 }]);
+  f.s.end();
+  expect(store.timings.size).toBe(0);
+});
+
+it('remaps original timings seeded into a text Handoff without asking for unchanged speech (#491)', async () => {
+  const f = setup(['One IL here.', 'Three IL.']);
+  f.rule('IL', 'interleukin');
+  f.play(); await f.clock.advance(100);
+  // Changing only the first sentence leaves the second one's speech intact.
+  await f.edit('Three IL', 'Three interleukin');
+  await f.clock.advance(1000);
+  expect(f.s.handoff).toBeNull();
+  await f.edit('IL', 'interleukin');
+  await f.clock.advance(4000);
+  expect(f.audio.current?.clip.name).toBe('A:Three interleukin.');
+  expect(f.s.timings).toMatchObject([{ charStart: 0, charEnd: 5 }, { charStart: 6, charEnd: 8 }]);
+  expect(f.calls.filter(c => c === 'A:Three interleukin.')).toHaveLength(1);
+});
+
 it('uses the prepared next word on Play after a paused edit (#359)', async () => {
   const f = setup(['One IL two.']);
   f.play(); await f.clock.advance(340); f.s.setPaused(true);
