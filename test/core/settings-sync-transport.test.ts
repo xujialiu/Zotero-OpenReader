@@ -1,4 +1,5 @@
 import { createDocumentVoices } from '../../src/core/document-voices';
+import { compatibleVoicePrefix } from '../../src/core/providers/compatible-voice';
 import { createDocumentReplacements } from '../../src/core/document-replacements';
 import { affectedReading } from '../../src/read-aloud/settings-impact';
 import { describe, expect, it } from 'vitest';
@@ -788,6 +789,23 @@ describe('a setting changed here right after it was adopted from a computer whos
 });
 
 describe('Compatible accounts across upgrades (#306)', () => {
+  it.each([150, 300])('keeps the manual choice at %i when another computer inherits Compatible at 200 (#444)', async ts => {
+    const key = 'documentVoices.user/ABCD2345';
+    const record = (id: string, manual: boolean, ts: number) => JSON.stringify({ voice: { id, lang: 'mul' }, manual, ts });
+    const manual = record('azure::chosen', true, ts);
+    const a = harness({ values: { [key]: manual } });
+    await a.transport.flush('change');
+    const inherited = 'compatible::' + compatibleVoicePrefix('https://speech.example') + 'alloy';
+    const b = harness({ values: { [key]: record(inherited, false, 200) },
+      remote: file(...a.remoteItems()) });
+    await b.transport.flush('startup');
+    await b.transport.flush('again');
+    const c = harness({ remote: file(...b.remoteItems()) });
+    await c.transport.flush('startup');
+    expect([b.store[key], c.store[key]]).toEqual([manual, manual]);
+    expect(b.transport.stats()).toMatchObject({ adopted: 0, uploaded: false });
+  });
+
   const setup = {
     'compatible.enabled': true, 'compatible.officialKey': true, 'compatible.apiKey': 'test',
     'compatible.baseURL': 'https://api.openai.com', 'compatible.headers': '',

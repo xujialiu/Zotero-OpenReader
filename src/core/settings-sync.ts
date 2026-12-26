@@ -486,6 +486,14 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
   const wireKey = (key: string) => voiceSetting(key) &&
     (remoteByKey.has(scoped + key) || mentionsServer(local.values[key]) || mentionsServer(remoteByKey.get(key)?.value))
     ? scoped + key : key;
+  // On the first scoped write a safe ordinary choice may already win (#444).
+  // Once scoped, never consult a legacy client's later edit of the old key.
+  const incomingItem = (key: string, wire: string) => {
+    const incoming = remoteByKey.get(wire);
+    if (incoming || key === wire) return incoming;
+    const ordinary = remoteByKey.get(key);
+    return mentionsServer(ordinary?.value) ? undefined : ordinary;
+  };
   for (const key of SYNCABLE_KEYS) {
     if (compatibleKeys.includes(key)) {
       if (remoteByKey.has(key)) skipped.push(key);
@@ -493,7 +501,7 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
     }
     const section = sectionOf(key);
     const wire = wireKey(key);
-    const theirs = remoteByKey.get(wire);
+    const theirs = incomingItem(key, wire);
     const mine = local.values[key];
     const myTs = local.stamps[key] ?? (wire !== key && mentionsServer(mine) ? 1 : 0);
     if (heldHere.has(section) || heldThere.has(section)) {
@@ -539,7 +547,7 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
     const write = kind.write as (record: unknown) => string;
     const mine = parse(local.values[key]);
     const wire = wireKey(key);
-    const theirs = remoteByKey.get(wire);
+    const theirs = incomingItem(key, wire);
     const other = parse(theirs?.value);
     if (mine && (!other || compare(mine, other) > 0)) {
       next.set(wire, { key: wire, value: write(mine), ts: mine.ts, by: local.machine });

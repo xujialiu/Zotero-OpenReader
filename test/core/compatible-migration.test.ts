@@ -137,6 +137,21 @@ describe('one Compatible setup (#306)', () => {
   });
 });
 
+it('compares safe ordinary records on first using a scoped voice, keeping legacy server choices isolated (#444)', () => {
+  const chosen = choice('azure::chosen');
+  const mine = choice('compatible::@unavailable:alloy');
+  const local = { machine: 'here', stamps: { [globalKey]: 200, [favorites]: 200 },
+    values: { [globalKey]: JSON.stringify(mine), [favorites]: JSON.stringify([mine.id]) } };
+  const remote = (voice: typeof chosen) => [
+    { key: globalKey, value: JSON.stringify(voice), ts: 300, by: 'other' },
+    { key: favorites, value: JSON.stringify([voice.id]), ts: 300, by: 'other' },
+  ];
+  expect(mergeSharedSettings(local, remote(chosen)).adopt).toEqual(remote(chosen));
+  for (const id of ['compatible::alloy', 'openai-official::alloy']) {
+    expect(mergeSharedSettings(local, remote(choice(id))).adopt).toEqual([]);
+  }
+});
+
 it('uses the newer scoped document voice despite a namesake chosen later by an old client', () => {
   const old = { key: doc, value: JSON.stringify({ voice: choice('compatible::alloy'), manual: true, ts: 300 }), ts: 300, by: 'old' };
   const value = JSON.stringify({ voice: choice('compatible::@unavailable:alloy'), manual: true, ts: 22 });
