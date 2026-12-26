@@ -375,3 +375,18 @@ it('expands OpenRouter Models and searches their voices without changing the doc
   (player.body.querySelector('.option')!.onclick as () => void)();
   expect(send).toHaveBeenCalledWith('voice', 'second/speech/eve');
 });
+
+it('lists speakers directly for one OpenRouter Model and keeps the pricing action', () => {
+  const player = loadPlayer('top');
+  const send = vi.fn();
+  player.sandbox.zttsCommand = send;
+  const model = 'fish-audio/s3-pro:free';
+  const voice = { value: 'openrouter::' + model + '#speaker', label: 'Narrator', speaker: 'Narrator', model };
+  player.update({ provider:'openrouter', openRouterModel:model, locale:'mul', voices:[voice], providers:[], locales:[], favorites:[] });
+  player.openVoiceList();
+  expect(player.body.querySelectorAll('.model-toggle')).toHaveLength(0);
+  const option = player.body.querySelector('.option')!;
+  expect(option.textContent).toBe('Narrator');
+  (option.onclick as () => void)();
+  expect(send).toHaveBeenCalledWith('voice', voice.value);
+});

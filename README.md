@@ -166,9 +166,22 @@ Choose **All models** to use different Models across documents, or choose
 one Model to limit the voices offered. A document that used another
 Model keeps its saved choice and waits for you to pick an available voice.
 In the Player, choose **OpenRouter**, a language, and then a voice.
-Expand a Model or search by Model or voice name. **Pricing** opens the
+Under **All models**, expand a Model or search by Model or voice name.
+**Pricing** opens the
 Model's page. Each document remembers its Model and voice. Playback speed
 uses the Player's speed control.
+
+With one Model selected, the voice column shows only the voice name.
+**All models** also shows which Model speaks each voice.
+
+Selecting a Fish Audio Model reveals **Voices (Model IDs)** and
+**Voice sources** below the Model menu. Official voices are on by default.
+Turn on **Manual voices** to paste Fish Audio voice IDs or voice-page links,
+separated by spaces or commas. **Your voices** uses the separate key in
+the Fish Audio section to list that account's voices. A private voice
+can be unavailable through OpenRouter. Switching to another Model or
+All models hides these settings and keeps your entries. Speech uses
+the selected OpenRouter Model and its price.
 
 </details>
 

@@ -223,7 +223,7 @@ function openPicker(button, key) {
       if (focused?.dataset.value === value.value && focused.classList.contains('option')) nextFocus = option;
       row.append(option); list.append(row);
     }
-    if (key === 'voice' && state.provider === 'openrouter') {
+    if (key === 'voice' && state.provider === 'openrouter' && !state.openRouterModel) {
       const groups = new Map();
       for (const value of values) {
         const group = groups.get(value.model) || [];
@@ -251,6 +251,12 @@ function openPicker(button, key) {
         if (expanded) voices.forEach(appendVoice);
       }
     } else {
+      if (key === 'voice' && state.provider === 'openrouter' && state.openRouterModel && values.length) {
+        const price = document.createElement('button'); price.className = 'model-price';
+        price.textContent = text('pricing'); price.onclick = () => send('model-price', values[0].value);
+        if (focused?.classList.contains('model-price')) nextFocus = price;
+        list.append(price);
+      }
       values.forEach(appendVoice);
     }
     if (!values.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = text('empty'); list.append(empty); }

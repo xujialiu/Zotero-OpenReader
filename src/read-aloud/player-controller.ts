@@ -22,6 +22,7 @@ export interface PlayerSnapshot {
   provider: string; locale: string; voice: string; speed: number; volume: number; automatic: boolean; followMode: FollowMode;
   /** An entry or language was picked and no voice yet (issue #224): Play waits, and the next list opens. */
   chooseVoice: boolean;
+  openRouterModel?: string;
   providers: PlayerOption[]; locales: PlayerOption[]; voices: PlayerOption[]; favorites: string[];
   error: string | null;
   /** Catalog readiness is not audio buffering. */
@@ -91,6 +92,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
   // Reader-compartment arrays must be walked by index, never with a sandbox callback.
   const voicesOf = (source: any): PlayerOption[] => {
     const rows: PlayerOption[] = [];
+    const filter = deps.prefs.get(PREF_PREFIX + 'openrouter.model');
     for (let i = 0; i < (source?.length ?? 0); i++) {
       const voice = source[i];
       if (typeof voice?.id !== 'string') continue;
@@ -99,7 +101,9 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         const choice = openRouterChoice(decodeVoiceId(row.value)!.voiceId);
         if (choice) {
           row.model = choice.model;
-          row.speaker = choice.voice ?? deps.message('ztts-openrouter-default');
+          // The catalog includes the Model name only under All models.
+          const separator = row.label.indexOf(' · ');
+          row.speaker = !filter && separator >= 0 ? row.label.slice(separator + 3) : row.label;
         }
       }
       const minutes = minutesOf(voice);
@@ -178,7 +182,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       provider: draft ? draft.tier : String(m?.selectedTier ?? ''), locale,
       // A voice being switched to is the Player's at once (issue #225)
       voice: draft ? '' : pending ?? String(m?.selectedVoiceID ?? ''),
-      chooseVoice: !!draft,
+      chooseVoice: !!draft, openRouterModel: String(deps.prefs.get(PREF_PREFIX + 'openrouter.model') ?? ''),
       speed: Number(m?.speed) || 1, volume: clampVolume(deps.prefs.get(VOLUME_PREF)),
       followMode, automatic: followMode === 'A', providers, locales,
       voices: voicesOf(draft ? entryVoices(m.allVoices, draft.tier, draft.locale) : m?.voicesForLanguage),

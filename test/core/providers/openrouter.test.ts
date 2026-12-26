@@ -71,7 +71,7 @@ describe('OpenRouter', () => {
     const voices = await f.provider().listVoices();
     expect(voices.map(v => v.id)).toEqual(['fish-audio/s3-pro#default', 'fish-audio/s3-pro#']);
     for (const voice of voices) await f.provider().synthesize('Hi', { signal, voice: voice.id });
-    const payloads = f.fetch.mock.calls.slice(1).map(([, init]) => JSON.parse(String(init?.body)));
+    const payloads = f.fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
     expect(payloads[0].voice).toBe('default');
     expect(payloads[1]).not.toHaveProperty('voice');
   });

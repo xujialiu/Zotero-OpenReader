@@ -161,6 +161,7 @@ export function initProviderRows(
     // The generic field lock and Fish's Manual voices restriction are one
     // paint, including checks and external switch/account changes.
     if (id === 'fish') fishVoiceSources.refresh();
+    if (id === 'openrouter') routerFishSources.refresh();
     if (id === 'fish' || id === 'mimo' || id === 'openrouter') modelMenus[id].paint();
     if (id === 'compatible') {
       const address = doc.getElementById('ztts-compatible-address');
@@ -253,6 +254,13 @@ export function initProviderRows(
     locked: () => locked('fish'),
     watch: deps.watch,
   });
+  const routerFishSources = initFishVoiceSources(doc, {
+    prefs: deps.prefs,
+    locked: () => disposed || busy.has('openrouter'),
+    refuse: changes => refuseWhileReading(deps, changes),
+    changed: () => { if (enabled('openrouter')) deps.onExternalSwitch?.('openrouter'); },
+    watch: deps.watch,
+  }, 'openrouter');
   const allModels = { id: '', label: t('ztts-all-models') };
   function setupMenu(id: ModelSection) {
     return initModelMenu(doc, id, {
@@ -364,6 +372,7 @@ export function initProviderRows(
     disposed = true;
     for (const stop of stops.splice(0)) stop();
     fishVoiceSources.dispose();
+    routerFishSources.dispose();
     for (const menu of Object.values(modelMenus)) menu.dispose();
   }
 

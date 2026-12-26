@@ -83,6 +83,17 @@ describe('player controller', () => {
     await expect(f.controller.command(f.reader, 'model-price', 'https://example.com')).rejects.toThrow();
     expect(f.manager.selectVoice).not.toHaveBeenCalled();
   });
+  it('preserves Fish speaker names in the single-Model and All models Player menus', () => {
+    const f = fixture();
+    const model = 'fish-audio/s3-pro:free';
+    f.manager.voicesForLanguage = [{id:'openrouter::' + model + '#speaker', name:'S3 Pro · Narrator · French', tier:'openrouter', language:'fr'}];
+    expect(f.controller.snapshot(f.reader).voices[0].speaker).toBe('Narrator · French');
+    f.values.set(PREF_PREFIX + 'openrouter.model', model);
+    f.manager.voicesForLanguage[0].name = 'Narrator · French';
+    expect(f.controller.snapshot(f.reader)).toMatchObject({
+      openRouterModel:model, voices:[{speaker:'Narrator · French', label:'Narrator · French'}],
+    });
+  });
   it('opens through the existing start path and only toggles an active session', async () => {
     const f = fixture();
     await f.controller.command(f.reader, 'play');

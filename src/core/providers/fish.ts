@@ -114,7 +114,7 @@ export class FishVoiceCache {
   private _loads = 0;
 
   touchAccount(account: string): void {
-    this.accounts.add(account);
+    if (account) this.accounts.add(account);
   }
 
   hit(): void {
@@ -474,11 +474,23 @@ function retryAfterMs(response: Response): number {
   return Math.min(RETRY_AFTER_MAX_MS, Math.round(seconds * 1000));
 }
 
+export type FishVoiceLibrary = Pick<TTSProvider, 'listVoices' | 'voiceListNotices'>;
+
+/** Public metadata uses the same pagination, locale rules and cache as the direct Provider. */
+export function publicFishVoiceLibrary(cfg: Pick<FishConfig, 'voices' | 'includeManual' | 'includeOfficial'>, deps: FishDeps): FishVoiceLibrary {
+  const { listVoices, voiceListNotices } = buildFishProvider({ ...cfg, apiKey: '', model: '', includeOwn: false }, deps, true);
+  return { listVoices, voiceListNotices };
+}
+
 export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider {
+  return buildFishProvider(cfg, deps, false);
+}
+
+function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boolean): TTSProvider {
   const apiKey = () => cfg.apiKey.trim();
   const model = () => cfg.model.trim() || DEFAULT_FISH_MODEL;
   const pause = deps.wait ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const headers = (extra: Record<string, string> = {}, key = apiKey()): Record<string, string> => ({ Authorization: `Bearer ${key}`, ...extra });
+  const headers = (extra: Record<string, string> = {}, key = apiKey()): Record<string, string> => ({ ...(key && { Authorization: `Bearer ${key}` }), ...extra });
 
   function requireKey(): void {
     if (!apiKey()) throw new SynthesisError('no-key', 'Fish Audio API key is not set');
@@ -486,7 +498,7 @@ export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider
 
   async function request(path: string, init: RequestInit, what: string): Promise<Response> {
     try {
-      return await deps.fetch(`${FISH_API}${path}`, init);
+      return await deps.fetch(`${FISH_API}${path}`, publicListing ? { ...init, credentials: 'omit', redirect: 'error' } : init);
     } catch (e) {
       throw new SynthesisError('network', `${what}: cannot reach api.fish.audio (${e})`);
     }
@@ -877,7 +889,7 @@ export function createFishProvider(cfg: FishConfig, deps: FishDeps): TTSProvider
     capabilities: { wordTimestamps: true },
     /** The enabled official, own, and manual voices, plus the model's default voice. */
     async listVoices(options?: ListVoicesOptions): Promise<VoiceInfo[]> {
-      requireKey();
+      if (!publicListing) requireKey();
       const signal = options?.signal;
       if (signal?.aborted) throw abortedError('Fish Audio voice list');
       const account = apiKey();

@@ -60,3 +60,13 @@ OpenRouter and Fish Audio can verify a key even when separate catalog
 discovery fails. Show the failure with a retry action beside the Model
 menu and retain the selected ID. MiMo uses its authenticated Model list
 for both operations. A timeout leaves a pending Enable uncommitted.
+
+## Fish reference voices (2026-12-26)
+
+Fish Audio's public metadata can supplement the OpenRouter catalog.
+Keep the same Model-scoped identity for a reference voice, including the
+exact free or paid variant. The public library uses anonymous Fish Audio
+requests. An independently selected personal source uses the Fish Audio
+key only on Fish Audio. Synthesis sends the selected ID in the OpenRouter
+speech request and uses a route that supports the Fish adapter and
+format. Failure to resolve or use that voice cannot select a replacement.

@@ -968,3 +968,4 @@ then) and is in the git history before that day.
 - OpenRouter publishes voices and formats by endpoint (issue #411)
 - Provider key checks and speech Model prices (issue #412)
 - A macOS text field paints inside its layout box (issue #412)
+- An OpenRouter Fish Model accepts a public Fish voice ID

@@ -42,3 +42,17 @@ the menu says so. The Model menu stays editable after Enable.
 Enable and Test connection only check the key. If OpenRouter verifies
 it while the Model list is unavailable, you can still enable the service.
 Your Model choice stays in place and you can retry the list separately.
+
+## Fish Audio voice sources
+
+When a specific Fish Audio Model is selected, the Model menu is followed
+by the same voice-ID field and three source switches as the Fish Audio
+Provider. Fish Official is on initially. Pasting a public voice ID or
+voice-page link requires turning on Manual voices. Your voices becomes
+available with the reader's separate Fish Audio key. Private voices
+can require access the OpenRouter route lacks. The Model's default voice
+remains available. Other Model choices hide the rows and preserve the
+Fish source selections and IDs.
+
+One selected Model needs only the speaker name in the voice column. All
+models keeps the Model names so readers can distinguish matching voices.

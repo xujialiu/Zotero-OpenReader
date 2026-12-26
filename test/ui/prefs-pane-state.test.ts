@@ -106,6 +106,9 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   elements.get(providerRowIds('compatible').section)!.fields = [baseURL];
   for (const id of [...Object.values(FISH_SOURCE_IDS), FISH_MODEL_MENU_ID]) elements.set(id, new Element());
   elements.get(providerRowIds('fish').section)!.fields = [FISH_SOURCE_IDS.official, FISH_SOURCE_IDS.own, FISH_SOURCE_IDS.manual, FISH_SOURCE_IDS.modelIds, FISH_MODEL_MENU_ID].map(id => elements.get(id)!);
+  for (const key of ['library','include-official','include-own','include-manual','model-ids']) {
+    elements.set('ztts-openrouter-fish-' + key, new Element());
+  }
   const win = new Element();
   const doc = {
     defaultView: win,
@@ -369,4 +372,28 @@ it('ignores an older MiMo listing after an authenticated check publishes the cur
   expect(menu.disabled).toBe(false);
   expect(menu.entries).toEqual([{ value: entries[0].id, label: entries[0].label }]);
   picker.dispose();
+});
+
+it('shows Fish sources only for a specific OpenRouter Fish Model and remembers manual IDs and switches', async () => {
+  const p = pane({ 'openrouter.model':'fish-audio/s3-pro:free' });
+  const el = (id:string) => p.elements.get('ztts-openrouter-fish-' + id)!;
+  expect(el('library').hidden).toBe(false);
+  expect(el('include-official').checked).toBe(true);
+  expect(el('include-own').disabled).toBe(true);
+  expect(el('model-ids').disabled).toBe(true);
+  el('include-manual').checked=true;
+  await el('include-manual').fire();
+  expect(el('model-ids').disabled).toBe(false);
+  el('model-ids').value='1'.repeat(32);
+  await el('model-ids').fire('change');
+  p.prefs.set(PREF_PREFIX+'openrouter.model','');
+  expect(el('library').hidden).toBe(true);
+  p.prefs.set(PREF_PREFIX+'openrouter.model','vendor/tts');
+  expect(el('library').hidden).toBe(true);
+  p.prefs.set(PREF_PREFIX+'openrouter.model','fish-audio/s2-pro');
+  expect(el('library').hidden).toBe(false);
+  expect(el('include-manual').checked).toBe(true);
+  expect(el('model-ids').value).toBe('1'.repeat(32));
+  p.prefs.set(PREF_PREFIX+'fish.apiKey','fixture');
+  expect(el('include-own').disabled).toBe(false);
 });

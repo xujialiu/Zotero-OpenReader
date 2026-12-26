@@ -2,7 +2,7 @@ import type { Settings } from '../settings';
 import { createAzureProvider } from './azure';
 import { createCloudflareProvider } from './cloudflare';
 import { createSpeechifyProvider } from './speechify';
-import { createFishProvider, FishVoiceCache, loadFishModelList, type FishModelList, type FishVoiceCacheStats } from './fish';
+import { createFishProvider, publicFishVoiceLibrary, FishVoiceCache, loadFishModelList, type FishModelList, type FishVoiceCacheStats } from './fish';
 import { createFishSpeechProvider } from './fishspeech';
 import { SynthesisError } from './errors';
 import { getLocalEngine } from './local/registry';
@@ -59,8 +59,15 @@ export function createProvider(id: ProviderId, settings: Settings, deps: Provide
     case 'mimo':
       return createMiMoProvider(settings.mimo, { fetch: deps.fetch });
 
-    case 'openrouter':
-      return createOpenRouterProvider(settings.openrouter, deps);
+    case 'openrouter': {
+      const cfg = settings.openrouter;
+      const fishDeps = { fetch: deps.fetch, cache: fishCache(deps.fetch), newAbortController: deps.newAbortController };
+      const libraries = cfg.includeOfficial || cfg.includeManual ? [publicFishVoiceLibrary(cfg, fishDeps)] : [];
+      if (cfg.includeOwn && settings.fish.apiKey.trim()) {
+        libraries.push(createFishProvider({ ...settings.fish, voices: '', includeOfficial: false, includeOwn: true, includeManual: false }, fishDeps));
+      }
+      return createOpenRouterProvider(cfg, { fetch: deps.fetch, libraries });
+    }
 
     case 'compatible':
       return createCompatibleCatalogProvider({ ...settings.compatible, headers: parseHeaderList(settings.compatible.headers) }, { fetch: deps.fetch });

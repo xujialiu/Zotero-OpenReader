@@ -231,6 +231,27 @@
       <button id="ztts-openrouter-model-retry" data-l10n-id="ztts-models-retry" hidden="true"/>
       <description id="ztts-openrouter-model-status" class="ztts-model-status" hidden="true"/>
     </hbox>
+    <vbox id="ztts-openrouter-fish-library" hidden="true">
+      <hbox align="center">
+        <description class="ztts-field-label ztts-fish-voices-label" data-l10n-id="ztts-field-fish-voices">
+          <label is="zotero-text-link" href="https://fish.audio/app/discovery/" data-l10n-name="model-ids"/>
+        </description>
+        <html:input id="ztts-openrouter-fish-model-ids" type="text" data-l10n-id="ztts-fish-model-ids-input" data-l10n-attrs="placeholder"/>
+        <label class="ztts-help" value="?" data-l10n-id="ztts-help-fish-model-ids" data-l10n-attrs="help"/>
+      </hbox>
+      <hbox id="ztts-openrouter-fish-sources" align="center">
+        <label data-l10n-id="ztts-heading-fish-sources" class="ztts-field-label" style="font-weight: normal"/>
+        <hbox align="center">
+          <checkbox id="ztts-openrouter-fish-include-official" data-l10n-id="ztts-fish-include-official" data-l10n-attrs="label"/>
+        </hbox>
+        <hbox align="center" style="margin-inline-start: 8px">
+          <checkbox id="ztts-openrouter-fish-include-own" data-l10n-id="ztts-openrouter-fish-own" data-l10n-attrs="label,tooltiptext"/>
+        </hbox>
+        <hbox align="center" style="margin-inline-start: 8px">
+          <checkbox id="ztts-openrouter-fish-include-manual" data-l10n-id="ztts-fish-include-manual" data-l10n-attrs="label"/>
+        </hbox>
+      </hbox>
+    </vbox>
     <hbox align="center">
       <button id="ztts-enable-openrouter"/>
       <button id="ztts-test-openrouter" data-l10n-id="ztts-test-connection"/>

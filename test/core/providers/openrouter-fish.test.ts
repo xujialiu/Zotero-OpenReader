@@ -1,0 +1,78 @@
+import { expect, it, vi } from 'vitest';
+import { createProvider } from '../../../src/core/providers/factory';
+import { DEFAULTS } from '../../../src/core/settings';
+
+const officialID = '1'.repeat(32), manualID = '2'.repeat(32), ownID = '3'.repeat(32);
+const model = 'fish-audio/s3-pro:free', other = 'vendor/tts';
+const signal = new AbortController().signal;
+const fishVoice = (id: string, title: string) => ({ _id: id, title, languages: ['zh'], state: 'trained', type: 'tts' });
+const speech = (id: string, voices: string[]) => ({ id, name: id, output_modalities: [{type:'speech', supported_parameters:{
+  voice:{values:voices}, response_format:{values:['mp3']},
+}}] });
+
+function fixture() {
+  const fetch = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+    const path = String(url);
+    if (path.includes('author_id=')) return Response.json({ items:[fishVoice(officialID, 'Official narrator')] });
+    if (path.includes('self=true')) return Response.json({items:[fishVoice(ownID, 'My narrator')]});
+    if (path.endsWith('/model/' + manualID)) return Response.json(fishVoice(manualID, 'Saved narrator'));
+    if (path.endsWith('/audio/speech/models')) return Response.json({data:[speech(model, []),speech(other,['eve'])]});
+    if (path.endsWith('/audio/speech') && init?.method === 'POST') return new Response('audio', {headers:{'Content-Type':'audio/mpeg'}});
+    throw new Error('Unexpected request: ' + path);
+  });
+  function provider(filter: string, changes = {}, fishKey = '') {
+    return createProvider('openrouter', { ...DEFAULTS, fish: {...DEFAULTS.fish, apiKey:fishKey},
+      openrouter:{ ...DEFAULTS.openrouter, model:filter, apiKey:'router-only', ...changes } },
+    {fetch, getWebSocket:()=>WebSocket, newRequestId:()=>''});
+  }
+  return { fetch, provider };
+}
+it('offers official Fish voices with only an OpenRouter key and sends the exact speaker on synthesis', async () => {
+  const f = fixture(), p = f.provider(model);
+  expect(await p.listVoices()).toEqual(expect.arrayContaining([
+    {id:model+'#'+officialID, label:'Official narrator', locale:'zh'},
+    {id:model+'#', label:'Default voice', locale:'mul'},
+  ]));
+  await f.provider(model).synthesize('Read this.', {voice:model+'#'+officialID,signal});
+  for (const [url, init] of f.fetch.mock.calls) {
+    if (String(url).startsWith('https://api.fish.audio/')) expect(init?.headers).not.toHaveProperty('Authorization');
+  }
+  const post = f.fetch.mock.calls.find(([, init])=>init?.method==='POST')!;
+  expect(post[1]?.headers).toMatchObject({Authorization:'Bearer router-only'});
+  expect(JSON.parse(String(post[1]?.body))).toMatchObject({model, voice:officialID});
+});
+it('retains manual IDs across filters and source switches without offering them on a different model', async () => {
+  const f=fixture(), config={includeOfficial:false, includeManual:true, voices:'https://fish.audio/app/m/'+manualID+', '+manualID};
+  const rows=await f.provider(model,config).listVoices();
+  expect(rows.filter(v=>v.id.endsWith(manualID))).toEqual([{id:model+'#'+manualID,label:'Saved narrator',locale:'zh'}]);
+  expect(await f.provider(other,config).listVoices()).toEqual([{id:other+'#eve',label:'eve',locale:'mul'}]);
+  expect((await f.provider('',config).listVoices()).find(v=>v.id.endsWith(manualID))?.label).toBe(model+' · Saved narrator');
+  await expect(f.provider(model,{...config,includeManual:false}).synthesize('Hi',{voice:model+'#'+manualID,signal})).rejects.toThrow();
+  expect(f.fetch.mock.calls.some(([,i])=>i?.method==='POST')).toBe(false);
+});
+it('requires a separate Fish key for personal discovery and never forwards that credential to OpenRouter', async () => {
+  const f=fixture(), config={includeOwn:true,includeOfficial:false};
+  expect((await f.provider(model,config).listVoices()).some(v=>v.id.endsWith(ownID))).toBe(false);
+  const p=f.provider(model,config,'fish-only');
+  expect((await p.listVoices()).find(v=>v.id.endsWith(ownID))?.label).toBe('My narrator');
+  const own=f.fetch.mock.calls.find(([url])=>String(url).includes('self=true'))!;
+  expect(own[1]?.headers).toMatchObject({Authorization:'Bearer fish-only'});
+  await p.synthesize('Hello',{voice:model+'#'+ownID,signal});
+  for(const [url,init] of f.fetch.mock.calls) if(String(url).startsWith('https://openrouter.ai/')) {
+    expect(JSON.stringify(init?.headers)).not.toContain('fish-only');
+  }
+});
+
+it('routes an added voice only to Fish even when another endpoint accepts the default voice', async () => {
+  const f = fixture();
+  const fish = speech(model, []);
+  const ep = (provider_slug:string, format:string) => ({provider_slug, output_modalities:[{type:'speech',
+    supported_parameters:{voice:{values:[]}, response_format:{values:[format]}}}]});
+  f.fetch.mockResolvedValueOnce(Response.json({data:[{...fish, endpoints:[ep('heygen','mp3'), ep('fish-audio','wav')]}]}));
+  const p = f.provider(model);
+  const rows = await p.listVoices();
+  const id = rows.find(v => v.label === 'Official narrator')!.id;
+  await p.synthesize('Hi', {voice:id, signal});
+  const request = f.fetch.mock.calls.find(([,init]) => init?.method === 'POST')!;
+  expect(JSON.parse(String(request[1]?.body))).toMatchObject({model, voice:officialID, response_format:'wav', provider:{only:['fish-audio']}});
+});

@@ -31,3 +31,17 @@ element boxes on macOS. Compare the public OpenRouter list after
 loading and the disabled MiMo menu while its hint is visible. A
 wrapping hint or a retry control must leave those field dimensions
 unchanged. Restore the settings window after measuring.
+
+### 4. OpenRouter Fish voice sources and labels
+
+On a disposable profile without keys, select a Fish Audio Model. Check
+that the two Fish rows follow Model, Official voices is on, Your voices
+is disabled and Manual voices enables the ID field. Enter a known public
+Fish voice link, select All models, then a different Provider's Model,
+then return to a Fish Model. Check that the two rows hide and the saved
+switches and ID return. An enabled-pref transition with a dummy key can
+exercise the public voice listing and editing while enabled. In the
+Settings voice browser, confirm that the concrete Model shows only the
+speaker name and that All models includes the Model name. No speech or
+personal credentials are needed. Snapshot and restore all touched prefs
+and their user-value flags.

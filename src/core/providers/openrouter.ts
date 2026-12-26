@@ -1,9 +1,10 @@
 import { t } from '../l10n';
 import { withTimeout } from '../timeout';
 import { pcm16ToWav } from '../wav';
+import { decodeFishVoice, fishVoiceIds, type FishVoiceLibrary } from './fish';
 import { SynthesisError } from './errors';
 import { localeForKokoroVoice } from './local/kokoro';
-import { MULTILINGUAL, type TTSProvider, type VoiceInfo } from './types';
+import { MULTILINGUAL, type ListVoicesOptions, type TTSProvider, type VoiceInfo, type VoiceListNotice } from './types';
 
 const BASE = 'https://openrouter.ai/api/v1';
 const MODEL = /^[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:-]*$/i;
@@ -21,7 +22,10 @@ type SpeechOutput = {
 };
 type Endpoint = { provider_slug?: string; output_modalities?: SpeechOutput[] };
 type SpeechModel = Endpoint & { id: string; name?: string; endpoints?: Endpoint[] };
-type Choice = { info: VoiceInfo; model: string; modelName: string; voice: string | null; format: Format; only?: string[] };
+type Route = { format: Format; only?: string[] };
+type SpeechRoute = { output: SpeechOutput; endpoint: Endpoint };
+type Choice = Route & { info: VoiceInfo; model: string; modelName: string; voice: string | null; fishRoute?: Route };
+export const isOpenRouterFishModel = (id: string) => MODEL.test(id) && id.startsWith('fish-audio/');
 type Catalog = Map<string, Choice>;
 
 // A provider instance is built per operation. Keep only public speech metadata
@@ -49,12 +53,23 @@ function voiceLocale(model: string, voice: string | null, languages?: string[]):
   return /^[a-z]{2,3}(?:-[A-Za-z0-9]+)*$/.test(single) ? single : MULTILINGUAL;
 }
 
+function routeFor(model: string, routes: SpeechRoute[], totalEndpoints: number): Route | undefined {
+  // HeyGen documents the sample rate of its raw PCM. Other Models need a container.
+  const format = FORMATS.find(f => (f !== 'pcm' || model.startsWith('heygen/heygen-voice-1')) &&
+    routes.some(r => r.output.supported_parameters?.response_format?.values?.includes(f)));
+  if (!format) return;
+  const matching = routes.filter(r => r.output.supported_parameters?.response_format?.values?.includes(format));
+  if (matching.length === totalEndpoints) return { format };
+  const only = matching.map(r => r.endpoint.provider_slug).filter((v): v is string => !!v);
+  return only.length ? { format, only } : undefined;
+}
+
 function catalogOf(models: SpeechModel[]): Catalog {
   const result: Catalog = new Map();
   for (const model of models) {
     if (typeof model?.id !== 'string' || !MODEL.test(model.id) || PROMPT_MODELS.has(model.id)) continue;
     const endpoints = model.endpoints?.length ? model.endpoints : [model];
-    const routes = new Map<string | null, { output: SpeechOutput; endpoint: Endpoint }[]>();
+    const routes = new Map<string | null, SpeechRoute[]>();
     for (const endpoint of endpoints) {
       const output = endpoint.output_modalities?.find(o => o.type === 'speech');
       if (!output) continue;
@@ -70,17 +85,16 @@ function catalogOf(models: SpeechModel[]): Catalog {
       }
     }
     for (const [voice, routesForVoice] of routes) {
-      // Raw PCM needs a known sample rate. HeyGen documents 44.1 kHz mono.
-      const format = FORMATS.find(f => (f !== 'pcm' || model.id.startsWith('heygen/heygen-voice-1')) &&
-        routesForVoice.some(r => r.output.supported_parameters?.response_format?.values?.includes(f)));
-      if (!format) continue;
-      const matching = routesForVoice.filter(r => r.output.supported_parameters?.response_format?.values?.includes(format));
-      const only = matching.length < endpoints.length ? matching.map(r => r.endpoint.provider_slug).filter((v): v is string => !!v) : undefined;
-      if (only && !only.length) continue;
+      const route = routeFor(model.id, routesForVoice, endpoints.length);
+      if (!route) continue;
+      // Other adapters for this Model need not accept Fish Audio reference IDs.
+      const fishRoute = voice === null && isOpenRouterFishModel(model.id)
+        ? routeFor(model.id, routesForVoice.filter(r => (r.endpoint.provider_slug ?? model.id).split('/')[0] === 'fish-audio'), endpoints.length)
+        : undefined;
       const id = model.id + '#' + (voice ?? '');
-      const info = { id, label: (model.name || model.id) + ' · ' + (voice ?? t('ztts-openrouter-default')),
+      const info = { id, label: voice ?? t('ztts-openrouter-default'),
         locale: voiceLocale(model.id, voice, model.output_modalities?.find(o => o.type === 'speech')?.languages) };
-      result.set(id, { info, model: model.id, modelName: model.name || model.id, voice, format, only });
+      result.set(id, { info, model: model.id, modelName: model.name || model.id, voice, ...route, fishRoute });
     }
   }
   return result;
@@ -126,7 +140,7 @@ export async function openRouterModels(fetch: typeof globalThis.fetch) {
   })).sort((a, b) => Number(b.cost === 'free') - Number(a.cost === 'free') || a.name.localeCompare(b.name));
 }
 
-export function createOpenRouterProvider(config: { apiKey: string; model?: string }, deps: { fetch: typeof fetch }): TTSProvider {
+export function createOpenRouterProvider(config: { apiKey: string; model?: string; voices?: string; includeManual?: boolean }, deps: { fetch: typeof fetch; libraries?: FishVoiceLibrary[] }): TTSProvider {
   function key(): string {
     const value = config.apiKey.trim();
     if (!value) throw new SynthesisError('no-key', 'OpenRouter API key is required');
@@ -146,6 +160,32 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
     throw new SynthesisError(kind, 'OpenRouter returned HTTP ' + status);
   }
 
+  let notices: VoiceListNotice[] = [];
+  async function fishSpeakers(options: ListVoicesOptions) {
+    const speakers = new Map<string, VoiceInfo>();
+    const libraries = deps.libraries ?? [];
+    const results = await Promise.allSettled(libraries.map(library => library.listVoices(options)));
+    const warnings: VoiceListNotice[] = [];
+    for (const [i, result] of results.entries()) {
+      if (result.status === 'rejected') {
+        warnings.push({ kind: 'stale', detail: 'Could not load Fish Audio voices' });
+        continue;
+      }
+      warnings.push(...(libraries[i].voiceListNotices?.() ?? []));
+      for (const info of result.value) {
+        const speaker = decodeFishVoice(info.id)?.id;
+        if (speaker && speaker !== 'default') speakers.set(speaker.toLowerCase(), info);
+      }
+    }
+    if (options.signal?.aborted) throw new SynthesisError('network', 'OpenRouter voice listing cancelled');
+    // A public metadata failure need not hide an ID the reader supplied.
+    if (config.includeManual) for (const id of fishVoiceIds(config.voices ?? '')) {
+      if (!speakers.has(id)) speakers.set(id, { id, label: id, locale: MULTILINGUAL });
+    }
+    notices = warnings;
+    return speakers;
+  }
+
   return {
     id: 'openrouter', capabilities: { wordTimestamps: false },
     async checkConnection(signal) {
@@ -155,13 +195,34 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
     },
     async listVoices(options = {}) {
       key();
+      notices = [];
       const catalog = await loadCatalog(deps.fetch, options.signal);
-      return Array.from(catalog.values()).filter(v => !config.model || v.model === config.model).map(v => v.info);
+      const choices = Array.from(catalog.values()).filter(v => !config.model || v.model === config.model);
+      const speakers = choices.some(v => v.fishRoute) ? await fishSpeakers(options) : [];
+      const rows = new Map<string, VoiceInfo>();
+      for (const choice of choices) {
+        const prefix = config.model ? '' : choice.modelName + ' · ';
+        rows.set(choice.info.id, { ...choice.info, label: prefix + choice.info.label });
+        if (choice.fishRoute) for (const [speaker, info] of speakers) {
+          const id = choice.model + '#' + speaker;
+          rows.set(id, { id, label: prefix + info.label, locale: info.locale });
+        }
+      }
+      return [...rows.values()];
     },
+    voiceListNotices: () => [...notices],
     async synthesize(text, { voice, signal }) {
       const headers = { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' };
       const catalog = catalogs.get(deps.fetch) ?? await loadCatalog(deps.fetch, signal);
-      const selected = catalog.get(voice);
+      let selected = catalog.get(voice);
+      if (!selected) {
+        const target = openRouterChoice(voice);
+        const base = target && catalog.get(target.model + '#');
+        if (target?.voice && base?.fishRoute && (!config.model || config.model === target.model) &&
+            (await fishSpeakers({ signal })).has(target.voice)) {
+          selected = { ...base, ...base.fishRoute, only: base.fishRoute.only, voice: target.voice };
+        }
+      }
       if (!selected || (config.model && config.model !== selected.model)) throw new SynthesisError('unknown', 'OpenRouter no longer lists the selected voice');
       if (signal?.aborted) throw new SynthesisError('network', 'OpenRouter request cancelled');
       const body = { model: selected.model, input: text, response_format: selected.format,
