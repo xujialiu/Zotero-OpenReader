@@ -276,6 +276,7 @@ export function initProviderRows(
       prefs: deps.prefs,
       initial: id === 'fish' ? fishModelOptions('', null) : [],
       checking: () => disposed || busy.has(id),
+      onRetrySuccess: () => { if (enabled(id)) deps.onVoicesChanged(); },
       refuse: changes => refuseWhileReading(deps, changes),
       changed: () => { if (enabled(id)) deps.onExternalSwitch?.(id); },
       watch: deps.watch,

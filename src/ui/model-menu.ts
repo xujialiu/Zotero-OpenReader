@@ -19,6 +19,7 @@ export function initModelMenu(doc: { getElementById(id: string): any }, id: Mode
   checking(): boolean;
   refuse(changes: Record<string, string>): Promise<boolean>;
   changed(): void;
+  onRetrySuccess?(): void;
   watch?(name: string, callback: () => void): () => void;
 }) {
   const menu = doc.getElementById('ztts-' + id + '-model');
@@ -73,7 +74,10 @@ export function initModelMenu(doc: { getElementById(id: string): any }, id: Mode
     message(t('ztts-models-loading'), false);
     try {
       const next = await deps.load(force);
-      if (!disposed && request === revision) listed(next);
+      if (disposed || request !== revision) return;
+      listed(next);
+      // Retry can recover an unchanged selection without a pref notification.
+      if (force && next.length) deps.onRetrySuccess?.();
     } catch {
       if (!disposed && request === revision) {
         message(t('ztts-models-failed'), true);

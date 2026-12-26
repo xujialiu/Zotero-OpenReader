@@ -116,7 +116,13 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   for (const key of ['library','include-official','include-own','include-manual','model-ids']) {
     elements.set('ztts-openrouter-fish-' + key, new Element());
   }
-  elements.set('ztts-openrouter-model', new Element());
+  for (const id of ['openrouter', 'fish']) {
+    for (const suffix of ['model', 'model-status', 'model-retry']) {
+      const key = 'ztts-' + id + '-' + suffix;
+      if (!elements.has(key)) elements.set(key, new Element());
+    }
+  }
+  elements.set('ztts-voices-status', new Element());
   elements.set('ztts-voices-list', new Element());
   const played: string[] = [];
   const win = Object.assign(new Element(), { AbortController });
@@ -723,4 +729,66 @@ it('drops the old OpenRouter preview when its Model is filtered out (#461)', asy
   await settlePane();
   expect(p.played).toEqual([next, old]);
   expect(posts).toEqual([old, next]);
+});
+
+describe('Model discovery recovery (#462)', () => {
+  it.each(['openrouter', 'fish'])('refreshes the enabled %s catalog only after Retry succeeds', async id => {
+    let offline = true, posts = 0;
+    const voicesChanged = vi.fn();
+    const hooks = providerHooks(async (input, init) => {
+      if (init?.method === 'POST') posts++;
+      const url = String(input);
+      if (url.includes('self=true')) return Response.json({ items: [] });
+      const router = url.endsWith('/audio/speech/models');
+      if (router || url.endsWith('/compat/v1/models')) {
+        if (offline) return new Response('', { status: 503 });
+        return Response.json({ data: [router ? speechModel('vendor/tts', ['Sam'])
+          : { id: 'fish-audio/s3-pro-free', architecture: { modality: 'text->speech' } }] });
+      }
+      return Response.json({ data: [] });
+    });
+    const selected = id === 'fish' ? 'All models' : '';
+    const p = pane({
+      [id + '.enabled']: true, [id + '.apiKey']: 'fixture', [id + '.model']: selected,
+      'fish.includeOwn': true, 'fish.includeOfficial': false,
+    }, { ...hooks, voicesChanged });
+    await settlePane();
+    const retry = p.elements.get('ztts-' + id + '-model-retry')!;
+    const status = p.elements.get('ztts-voices-status')!;
+    expect(retry.hidden).toBe(false);
+    expect(status.textContent).toContain('Listing voices failed');
+    await retry.fire();
+    expect(voicesChanged).not.toHaveBeenCalled();
+    offline = false;
+    await retry.fire();
+    await settlePane();
+    expect(retry.hidden).toBe(true);
+    expect(p.prefs.get(PREF_PREFIX + id + '.model')).toBe(selected);
+    expect(p.voices()).toHaveLength(1);
+    expect(status.textContent).not.toContain('Listing voices failed');
+    expect(voicesChanged).toHaveBeenCalledOnce();
+    expect(posts).toBe(0);
+  });
+
+  it.each(['disabled', 'disposed', 'superseded'])('ignores a %s retry result', async mode => {
+    const voicesChanged = vi.fn(), release = deferred();
+    let attempts = 0;
+    const hooks = providerHooks(async input => {
+      if (!String(input).endsWith('/audio/speech/models')) return Response.json({ data: [] });
+      if (++attempts === 1) return new Response('', { status: 503 });
+      if (attempts === 2) await release.promise;
+      return Response.json({ data: [speechModel('vendor/tts', ['Sam'])] });
+    });
+    const p = pane({ 'openrouter.apiKey': 'fixture' }, { ...hooks, voicesChanged });
+    await settlePane();
+    const retry = p.elements.get('ztts-openrouter-model-retry')!;
+    const pending = retry.fire();
+    if (mode !== 'disabled') p.prefs.set(PREF_PREFIX + 'openrouter.enabled', true);
+    if (mode === 'disposed') await p.win.fire('unload');
+    if (mode === 'superseded') await retry.fire();
+    release.resolve();
+    await pending;
+    await settlePane();
+    expect(voicesChanged).toHaveBeenCalledTimes(mode === 'superseded' ? 1 : 0);
+  });
 });
