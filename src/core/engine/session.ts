@@ -504,7 +504,15 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     // before the resume consumes the old pause point (#359).
     if (!paused && this.paused && this.handoff?.textEdit) this.handoff.resumePrepared();
     if (paused) {
+      const renderedEnd = this.completionPending;
       this.clearTail();
+      if (renderedEnd) {
+        // The final source has already ended. Pause can drop its remaining
+        // word events, but must settle completion before a new Play (#482).
+        this.paused = true;
+        this.finishRun();
+        return;
+      }
       const now = this.deps.clock.now();
       if (this.isPlaying && this.clip && this.currentIndex !== null) {
         this.resumePoint = { index: this.currentIndex, offset: this.currentPlaybackTime(), at: now };
@@ -1106,7 +1114,11 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.advancing = true;
     this.readableAt(next, 1, target => {
       this.advancing = false;
-      if (target === null) { this.afterTail(() => this.finishRun()); return; }
+      if (target === null) {
+        this.completionPending = true;
+        this.afterTail(() => this.finishRun());
+        return;
+      }
       this.position = target;
       if (this.paused) {
         this.showWaiting(target);
@@ -1127,6 +1139,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   }
 
   private finishRun(): void {
+    this.completionPending = false;
     this.showWaiting(null);
     if (!this.segments) return;
     this.settleNotice();
@@ -1361,8 +1374,10 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   // next source or its configured gap (#396).
   private readonly tailTimers = new Set<unknown>();
   private tailEnd = 0;
+  private completionPending = false;
 
   private clearTail(): void {
+    this.completionPending = false;
     for (const timer of this.tailTimers) this.deps.clock.clearTimeout(timer);
     this.tailTimers.clear();
     this.tailEnd = 0;

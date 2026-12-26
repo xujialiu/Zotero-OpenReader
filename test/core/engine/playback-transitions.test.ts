@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { EngineSession } from '../../../src/core/engine/session';
 import { FakeAudio, FakeFetch, VirtualClock, EventLog, segments, voice, type FakeClip } from './harness';
 
@@ -106,6 +106,58 @@ it('does not delay the next source or publish stale words after Stop (#396)', as
   await f.clock.advance(500);
   expect(f.events.of('ActiveWordChange')).toHaveLength(2);
   expect(f.events.of('ActiveSegmentChange')).toEqual(['One two.']);
+});
+
+describe('completion on delayed output (#482)', () => {
+  function delayed(latency = 0.2) {
+    const f = fixture(['One two.', 'Six ten.']);
+    f.audio.latencySeconds = latency;
+    f.fetch.secondsPerChar = 0.125;
+    f.fetch.timings = () => [{ start: 0, end: 0.6, charStart: 0, charEnd: 3 }, { start: 0.72, end: 0.98, charStart: 4, charEnd: 7 }];
+    f.open();
+    f.s.setSpeed(2);
+    return f;
+  }
+
+  it.each([0, 500])('settles completion once if Pause interrupts the last tail and Play follows after %i ms', async wait => {
+    const f = delayed();
+    await f.clock.advance(1075);
+    expect(f.audio.started.map(s => s.at)).toEqual([0, 0.5]);
+    expect(f.events.of('ActiveWordChange').at(-1)).toBe('Six ten.');
+    expect(f.s.completed).toBe(false);
+    f.s.setPaused(true);
+    await f.clock.advance(wait);
+    expect(f.events.of('Complete')).toHaveLength(1);
+    expect(f.s.remainingTime().status).toBe('finished');
+    f.s.setPaused(false);
+    await f.clock.advance(250);
+    expect(f.audio.current).toMatchObject({ clip: { name: 'A:One two.' }, offset: 0 });
+    expect(f.events.of('Complete')).toHaveLength(1);
+    expect(f.fetch.texts()).toEqual(['One two.', 'Six ten.']);
+  });
+
+  it.each(['Stop', 'Skip', 'new run'])('discards the old completion on %s', async action => {
+    const f = delayed();
+    await f.clock.advance(1075);
+    if (action === 'Stop') f.s.end();
+    else if (action === 'Skip') f.s.skipBack('sentence');
+    else f.open(1);
+    await f.clock.advance(250);
+    expect(f.events.of('Complete')).toEqual([]);
+    if (action === 'new run') expect(f.s.position).toBe(1);
+  });
+
+  it('resumes a pause before render end and completes normally at zero latency', async () => {
+    const f = delayed(0);
+    await f.clock.advance(900);
+    f.s.setPaused(true);
+    expect(f.events.of('Complete')).toEqual([]);
+    f.s.setPaused(false);
+    await f.clock.advance(1);
+    expect(f.audio.current?.offset).toBeCloseTo(0.8);
+    await f.clock.advance(100);
+    expect(f.events.of('Complete')).toHaveLength(1);
+  });
 });
 
 it('shows the filtered Play target before audio without publishing a Position (#408)', async () => {
