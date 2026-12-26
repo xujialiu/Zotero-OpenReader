@@ -193,8 +193,37 @@ function pairTokens(server: string[], source: string[]): Map<number, number> {
   return pairs;
 }
 
+type SpokenToken = { word: string; token: Token };
+
+/**
+ * A Provider may time the two parts of a single token separately (5 + mg).
+ * Accept those boundaries only when the literal pieces cover every source
+ * token in order. Gaps between tokens already exclude spaces and punctuation.
+ * A partial or rewritten reply keeps the whole-token alignment of #86.
+ */
+function splitExactTokens(text: string, parts: SpokenToken[]): Token[] {
+  const source = tokenize(text);
+  if (parts.length <= source.length) return source;
+  const split: Token[] = [];
+  for (const token of source) {
+    let start = token.start;
+    while (start < token.end) {
+      const part = parts[split.length];
+      if (!part) return source;
+      // Inside a token keep a leading apostrophe with its timed suffix (it + 's).
+      let from = part.token.start;
+      if (start > token.start && from > 0 && APOSTROPHE.test(part.word[from - 1])) from--;
+      const literal = part.word.slice(from, part.token.end);
+      const end = start + literal.length;
+      if (end > token.end || !text.startsWith(literal, start)) return source;
+      split.push({ key: part.token.key, start, end });
+      start = end;
+    }
+  }
+  return split.length === parts.length ? split : source;
+}
+
 export function alignWords(words: TimedWord[], sourceText: string): AlignReport {
-  const source = tokenize(sourceText);
   // The server's side, in order: every token of every word, carrying its
   // word's time (a word's tokens share it), and every word with no token —
   // punctuation — as a marker. Kokoro glues a symbol to the number after
@@ -202,19 +231,23 @@ export function alignWords(words: TimedWord[], sourceText: string): AlignReport 
   // and put back together below.
   type Item = { word: number; key: string | null; start: number; end: number };
   const items: Item[] = [];
+  const parts: SpokenToken[] = [];
   const wordsWithTokens = new Set<number>();
   words.forEach((word, w) => {
-    const keys = tokenize(word.text).map((t) => t.key);
-    if (!keys.length) {
+    const tokens = tokenize(word.text);
+    if (!tokens.length) {
       items.push({ word: w, key: null, start: word.start, end: word.end });
       return;
     }
     wordsWithTokens.add(w);
-    for (const key of keys) items.push({ word: w, key, start: word.start, end: word.end });
+    for (const token of tokens) {
+      parts.push({ word: word.text, token });
+      items.push({ word: w, key: token.key, start: word.start, end: word.end });
+    }
   });
-  const tokenItems = items.filter((item) => item.key !== null);
+  const source = splitExactTokens(sourceText, parts);
   const pairs = pairTokens(
-    tokenItems.map((item) => item.key as string),
+    parts.map((part) => part.token.key),
     source.map((t) => t.key),
   );
 

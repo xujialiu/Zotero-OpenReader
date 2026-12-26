@@ -37,6 +37,39 @@ describe('alignWordsToText', () => {
     expect(out.map((t) => t.charStart)).toEqual([0, 4, 8, 12]);
   });
 
+  it.each([
+    ['ユーザー', 'ID', 4, 6],
+    ['ﾀｸﾞ', 'ID', 3, 5],
+    ['ワ\u309a', 'ID', 2, 4],
+    ['葛\u{e0100}', 'ID', 3, 5],
+    ['5', 'mg', 1, 3],
+    ['it', "'s", 2, 4],
+  ] as const)('keeps separate timings for adjacent %s and %s (#432)', (first, second, split, end) => {
+    const words = [{ text: first, start: 0, end: 0.5 }, { text: second, start: 1, end: 1.5 }];
+    expect(alignWords(words, first + second)).toEqual({
+      paired: 2, bridged: 0, dropped: 0,
+      timestamps: [
+        { start: 0, end: 0.5, charStart: 0, charEnd: split },
+        { start: 1, end: 1.5, charStart: split, charEnd: end },
+      ],
+    });
+  });
+
+  it('keeps exact word times inside a quantity surrounded by punctuation and other words', () => {
+    const words = spoken(['Take', '5', 'mg', ',', 'daily']);
+    expect(alignWordsToText(words, 'Take (5mg), daily.')).toEqual([
+      { start: 0, end: 0.1, charStart: 0, charEnd: 4 },
+      { start: 0.1, end: 0.2, charStart: 6, charEnd: 7 },
+      { start: 0.2, end: 0.4, charStart: 7, charEnd: 9 },
+      { start: 0.4, end: 0.5, charStart: 12, charEnd: 17 },
+    ]);
+  });
+
+  it('rejects a partial word match when the Provider omits the rest of the text', () => {
+    expect(alignWordsToText(spoken(['5', 'mg']), '5mgx')).toEqual([]);
+    expect(alignWordsToText(spoken(['point']), 'branchpoints')).toEqual([]);
+  });
+
   it('is case-insensitive, because engines normalize capitalization', () => {
     const out = alignWordsToText([{ text: 'the', start: 0, end: 0.1 }], 'The quick');
     expect(out[0]).toMatchObject({ charStart: 0, charEnd: 3 });
