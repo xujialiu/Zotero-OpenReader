@@ -1,3 +1,4 @@
+import { deferredAzure } from '../providers/deferred-azure';
 import { expect, it } from 'vitest';
 import { EngineSession } from '../../../src/core/engine/session';
 import { FakeAudio, VirtualClock, segments, voice, type FakeClip } from './harness';
@@ -761,4 +762,48 @@ it('waits for the actual Replacement decision, passing over silence without anot
   body.release();
   await f.clock.advance(1);
   expect(f.s.waitingSegment).toBeNull();
+});
+
+it.each(['stop', 'draft', 'shared', 'continue'])('checks Azure demand when connecting after %s (#508)', async action => {
+  const clock = new VirtualClock(), audio = new FakeAudio(clock), wire = deferredAzure();
+  audio.decode = async () => ({ name: 'speech', duration: 4 });
+  const settings = { ...DEFAULTS, azure: { ...DEFAULTS.azure, apiKey: 'fixture' } };
+  const cached: string[] = [];
+  const shared: RemoteInterfaceDeps = {
+    getProvider: () => createProvider('azure', settings, {
+      fetch: async () => { throw Error('Unexpected HTTP request'); }, getWebSocket: wire.getWebSocket, newRequestId: () => 'request',
+    }),
+    listCatalog: async () => [], cacheVersion: () => '', pendingAudio: new Map(),
+    cache: () => ({ match: async () => null, put: async key => { cached.push(key); } }),
+  };
+  const remote = createRemoteInterface(shared), current = voice('azure::en-US-AvaNeural');
+  const answers: (string | undefined)[] = [];
+  const session = new EngineSession<FakeClip>({
+    clock, audio, emit() {}, prefetch: () => ({ sentences: 5, requests: 2 }),
+    pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+    fetch: async (segment, v, _, onRequest, hooks) => {
+      const reply = await remote.getAudio(segment, v, { onRequest, ...hooks });
+      answers.push(reply.error);
+      return reply.audio ? { audio: reply.audio } : { error: reply.error };
+    },
+  });
+  session.bind({ segments: segments('Hello!', 'Next sentence.'), voice: current, backwardStopIndex: 0, forwardStopIndex: null });
+  session.setPaused(false);
+  await clock.advance(250);
+  expect(wire.sockets).toHaveLength(2);
+  expect(wire.ssml).toEqual([]);
+  const other = action === 'shared' ? createRemoteInterface(shared).getAudio({ text: 'Hello!' }, current) : null;
+  if (other || action === 'stop') session.end();
+  if (action === 'draft') { session.setPaused(true); session.suspendPrefetch(); }
+  for (const socket of wire.sockets) { socket.onopen?.(); socket.reply(); }
+  await clock.advance(1);
+  session.end();
+  const expected = action === 'continue' ? 2 : other ? 1 : 0;
+  expect(wire.ssml).toHaveLength(expected);
+  expect(cached).toHaveLength(expected);
+  expect(answers.filter(error => error === 'network')).toHaveLength(2 - expected);
+  if (other) {
+    expect(wire.ssml[0]).toContain('Hello!');
+    expect((await other).audio?.size).toBe(1);
+  }
 });

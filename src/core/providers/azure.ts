@@ -195,6 +195,12 @@ export function createAzureProvider(cfg: AzureConfig, deps: AzureDeps): TTSProvi
           // leave synthesize() hanging forever, exactly like an unguarded
           // onmessage would.
           try {
+            // The socket can finish connecting after the last reader or preview has left.
+            if (settled) return;
+            if (o.signal.aborted || o.shouldSubmit?.() === false) {
+              finish(() => reject(new SynthesisError('network', 'Azure request cancelled')));
+              return;
+            }
             const headers = (path: string, contentType: string) => ({
               Path: path,
               'X-RequestId': requestId,

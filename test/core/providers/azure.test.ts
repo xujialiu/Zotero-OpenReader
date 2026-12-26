@@ -395,3 +395,17 @@ describe('an Azure key with a stray space (#202)', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 });
+
+it.each(['abort', 'withdraw'])('sends no frames on a late socket open after %s (#508)', async action => {
+  const controller = new AbortController();
+  let wanted = true;
+  const pending = provider().synthesize('Hi', { ...opts, signal: controller.signal, shouldSubmit: () => wanted });
+  const socket = FakeSocket.last;
+  if (action === 'abort') controller.abort();
+  else wanted = false;
+  await Promise.resolve();
+  if (!socket.closed) socket.respond([], [1]);
+  await expect(pending).rejects.toMatchObject({ kind: action === 'abort' ? 'unknown' : 'network' });
+  expect(socket.sent).toEqual([]);
+  expect(socket.closed).toBe(true);
+});

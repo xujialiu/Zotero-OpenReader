@@ -1,3 +1,4 @@
+import { deferredAzure } from '../core/providers/deferred-azure';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULTS, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type ZoteroTier } from '../../src/core/settings';
 import { applyBackup, flattenSettings } from '../../src/core/settings-backup';
@@ -894,4 +895,36 @@ describe('Global speed in Settings with a retained closed reader (#465)', () => 
       expect(idle.setSpeed).not.toHaveBeenCalled();
     }
   });
+});
+
+it.each(['cancel', 'unload', 'reselect', 'submitted', 'keep'])('checks Azure preview demand on socket open after %s (#508)', async action => {
+  const wire = deferredAzure();
+  const p = pane({ 'azure.enabled': true, 'azure.apiKey': 'fixture' }, {
+    providerDeps: () => ({
+      getWebSocket: wire.getWebSocket, newRequestId: () => 'request',
+      fetch: async url => String(url).endsWith('/voices/list')
+        ? Response.json([{ ShortName: 'en-US-AvaNeural', Locale: 'en-US' }]) : Response.json({ data: [] }),
+    }),
+  });
+  await settlePane();
+  const button = p.voices()[0].children[0];
+  await button.fire('click');
+  expect(wire.sockets).toHaveLength(1);
+  const [socket] = wire.sockets;
+  expect(wire.ssml).toEqual([]);
+  if (action === 'submitted') socket.onopen?.();
+  if (action === 'unload') await p.win.fire('unload');
+  else if (action !== 'keep') await button.fire('click');
+  if (action === 'reselect') await button.fire('click');
+  if (action !== 'submitted') socket.onopen?.();
+  socket.reply();
+  await settlePane();
+  expect(wire.ssml).toHaveLength(action === 'cancel' || action === 'unload' ? 0 : 1);
+  if (action === 'submitted') {
+    expect(p.played).toEqual([]);
+    await button.fire('click');
+    await settlePane();
+    expect(wire.sockets).toHaveLength(1);
+  }
+  expect(p.played).toEqual(action === 'cancel' || action === 'unload' ? [] : ['a']);
 });
