@@ -501,3 +501,48 @@ describe('createSpeechifyProvider', () => {
     });
   });
 });
+
+describe('unspeakable pieces in long Speechify input (#514)', () => {
+  const first = 'First ' + '-'.repeat(1993) + ' ';
+  const separator = '* '.repeat(1000);
+
+  it.each([' ', '* * *'])('does not submit a trailing %j piece', async tail => {
+    const fetch = vi.fn(async () => reply([['First', 0, 5, 0, 100]], new Uint8Array([1, 2]), 'pcm'));
+    const result = await provider(fetch).synthesize(first + tail, GEORGE);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(call(fetch).body.input).toBe(first);
+    expect([...new Uint8Array(await result.audio.arrayBuffer()).slice(44)]).toEqual([1, 2]);
+    expect(result.timestamps).toEqual([{ start: 0, end: 0.1, charStart: 0, charEnd: 5 }]);
+  });
+
+  it('keeps real time and text offsets across a leading and an internal separator, including a final digit', async () => {
+    const submitted: string[] = [];
+    const fetch = async (_url: string, init: RequestInit) => {
+      const input = JSON.parse(String(init.body)).input;
+      submitted.push(input);
+      if (input === first) return reply([['First', 0, 5, 0, 100]], new Uint8Array(48000).fill(1), 'pcm');
+      if (input === '7') return reply([['7', 0, 1, 100, 200]], new Uint8Array([2, 3]), 'pcm');
+      return refusal(400, 'bad_request', 'no speakable text');
+    };
+    const text = separator + first + separator + '7';
+    const result = await provider(fetch).synthesize(text, GEORGE);
+    expect(submitted).toEqual([first, '7']);
+    expect(result.timestamps).toEqual([
+      { start: 0, end: 0.1, charStart: 2000, charEnd: 2005 },
+      { start: 1.1, end: 1.2, charStart: 6000, charEnd: 6001 },
+    ]);
+    const bytes = new Uint8Array(await result.audio.arrayBuffer());
+    expect(wavDataLength(bytes)).toBe(48002);
+    expect([...bytes.slice(-3)]).toEqual([1, 2, 3]);
+  });
+
+  it('checks demand before the first speakable piece and surfaces a real speech failure', async () => {
+    const fetch = vi.fn(async () => refusal(402, 'payment_required', 'Payment required'));
+    const text = separator + 'Speak this.';
+    await expect(provider(fetch).synthesize(text, { ...GEORGE, shouldSubmit: () => false })).rejects.toMatchObject({ kind: 'network' });
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(provider(fetch).synthesize(text, GEORGE)).rejects.toMatchObject({ kind: 'quota' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(call(fetch).body.input).toBe('Speak this.');
+  });
+});

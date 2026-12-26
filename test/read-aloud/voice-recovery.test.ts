@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRemoteInterface, type NativeRemoteInterface } from '../../src/read-aloud/remote-interface';
 import { SynthesisError } from '../../src/core/providers/errors';
+import { createSpeechifyProvider } from '../../src/core/providers/speechify';
 import { findReplacements } from '../../src/core/replacements';
 
 const deps = { listCatalog: async () => [], cacheVersion: () => '', getProvider: () => { throw Error('unexpected synthesis'); } };
@@ -166,4 +167,29 @@ it('keeps native calls local when no safe shared target is available (#439)', as
   const a = reader(), b = reader();
   await Promise.all([a.getAudio(segment, voice), a.getAudio(segment, voice), b.getAudio(segment, voice)]);
   expect(getAudio).toHaveBeenCalledTimes(2);
+});
+
+it('plays expanded Speechify text without submitting its trailing separator (#514)', async () => {
+  const posts: string[] = [];
+  const provider = createSpeechifyProvider({ apiKey: 'fixture' }, {
+    wait: async () => {},
+    fetch: async (_, init) => {
+      const input = JSON.parse(String(init?.body)).input;
+      posts.push(input);
+      if (input === '* * *') return new Response(null, { status: 502 });
+      return Response.json({ audio_format: 'pcm', audio_data: 'AQI=',
+        speech_marks: { chunks: [{ value: 'interleukin', start_time: 0, end_time: 120 }] } });
+    },
+  });
+  const remote = createRemoteInterface({
+    ...deps, getProvider: () => provider,
+    replacements: text => findReplacements(text, [{ text: 'IL', readAs: 'interleukin six', matchCase: true, mode: 'exact' }]),
+  });
+  const text = 'IL '.repeat(125) + '* * *';
+  const answer = await remote.getAudio({ text }, { id: 'speechify::en-US/sam' });
+  expect(posts).toEqual(['interleukin six '.repeat(125)]);
+  expect(answer.speechText).toBe(posts[0] + '* * *');
+  expect(answer.audio?.type).toBe('audio/wav');
+  expect([...new Uint8Array(await answer.audio!.arrayBuffer()).slice(44)]).toEqual([1, 2]);
+  expect(answer.timestamps).toEqual([{ start: 0, end: 0.12, charStart: 0, charEnd: 2 }]);
 });

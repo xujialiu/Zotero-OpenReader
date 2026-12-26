@@ -338,8 +338,10 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
     let seconds = 0;
     let notes = '';
     for (const piece of pieces) {
+      // A split can isolate a separator. Keep its characters for alignment only.
+      if (!isSpeakable(piece.text)) continue;
       const { reply, note } = await synthesizeOnce({ input: piece.text, ...base, audio_format: 'pcm', output_format: SPLIT_OUTPUT_FORMAT }, what, signal, shouldSubmit);
-      shouldSubmit = undefined; // The first piece has already been submitted.
+      shouldSubmit = undefined; // The first speakable piece has already been submitted.
       const format = str(reply.audio_format);
       if (format !== 'pcm') throw new SynthesisError('unknown', `${what}: asked for PCM for a piece of a long segment, got ${format || 'no format'}`);
       const bytes = audioBytes(reply, what);
@@ -348,7 +350,7 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
       seconds += bytes.length / (2 * PCM_SAMPLE_RATE);
       notes += note;
     }
-    return finish(pcm16ToWav(concat(chunks), PCM_SAMPLE_RATE), words, text, `${model} in ${pieces.length} pieces${notes}`);
+    return finish(pcm16ToWav(concat(chunks), PCM_SAMPLE_RATE), words, text, `${model} in ${chunks.length} piece${chunks.length === 1 ? '' : 's'}${notes}`);
   }
 
   const provider: TTSProvider = {
