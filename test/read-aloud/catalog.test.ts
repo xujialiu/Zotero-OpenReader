@@ -239,6 +239,7 @@ describe('provider tiers from the settings', () => {
     expect(providerTierKeys(DEFAULTS)).toEqual({
       mimo: 'mimo',
       compatible: 'compatible',
+      openrouter: 'openrouter',
       azure: 'azure',
       cloudflare: 'cloudflare',
       speechify: 'speechify',
@@ -256,6 +257,7 @@ describe('provider tiers from the settings', () => {
       premium: 'Zotero Premium',
       mimo: 'Xiaomi MiMo',
       compatible: 'OpenAI Compatible',
+      openrouter: 'OpenRouter',
       azure: 'Azure',
       cloudflare: 'Cloudflare',
       speechify: 'Speechify',

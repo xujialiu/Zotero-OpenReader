@@ -183,6 +183,7 @@ describe('enabledProviders', () => {
       ...DEFAULTS,
       mimo: { ...DEFAULTS.mimo, enabled: true },
       compatible: { ...DEFAULTS.compatible, enabled: true },
+      openrouter: { ...DEFAULTS.openrouter, enabled: true },
       azure: { ...DEFAULTS.azure, enabled: true },
       cloudflare: { ...DEFAULTS.cloudflare, enabled: true },
       speechify: { ...DEFAULTS.speechify, enabled: true },
@@ -192,7 +193,7 @@ describe('enabledProviders', () => {
       system: { ...DEFAULTS.system, enabled: true },
     };
     expect(enabledProviders(all)).toEqual(PROVIDER_IDS);
-    expect(enabledProviders(all)).toEqual(['mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system']);
+    expect(enabledProviders(all)).toEqual(['mimo', 'compatible', 'openrouter', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system']);
   });
 });
 

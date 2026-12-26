@@ -86,3 +86,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--preview-acc
 .option.has-time { display: flex; align-items: center; gap: 8px; }
 .option-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .option.has-time .time-left { margin-left: auto; }
+
+.model-heading { display: flex; align-items: center; gap: 4px; }
+.model-toggle { flex: 1; min-width: 0; text-align: start; overflow-wrap: anywhere; padding: 5px; }
+.model-toggle::before { content: "▸"; margin-inline-end: 5px; }
+.model-toggle[aria-expanded="true"]::before { content: "▾"; }
+.model-price { flex: none; font-size: 0.9em; text-decoration: underline; }

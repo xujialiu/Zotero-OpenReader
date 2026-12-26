@@ -47,6 +47,12 @@ ztts-field-api-token =
 ztts-help-cloudflare =
     .value = ?
     .help = The Account ID and an API token are on the Workers AI page of your Cloudflare dashboard (Use REST API). Sentences are highlighted, not words; 10,000 free Neurons a day, a few pages with an Aura voice, hours with MeloTTS.
+ztts-openrouter-price = Pricing
+ztts-openrouter-default = Default voice
+ztts-help-openrouter =
+    .value = ?
+    .help = Pick a Model and voice for each document. Checking your key is free, while previews and reading use the selected Model’s rate.
+
 ztts-help-speechify =
     .value = ?
     .help = The key is on the API keys page at platform.speechify.ai; words are highlighted, and there is no Mandarin, only Cantonese. Free for 50,000 characters a month, about fifteen pages, then $10 a month for a million.

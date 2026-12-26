@@ -962,3 +962,7 @@ then) and is in the git history before that day.
 - Chinese table captions have no source link and the rows can switch fonts (issue #409)
 - Chart labels and two sides of an EPUB sentence (issue #410)
 - Vector panel labels and cross-page start lookup (issue #410)
+
+### [2026-12-26](NOTES_2026-12-26.md)
+
+- OpenRouter publishes voices and formats by endpoint (issue #411)

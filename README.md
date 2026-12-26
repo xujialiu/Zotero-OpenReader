@@ -25,7 +25,7 @@ two more, each behind a switch of its own. It
 is built for the way its author reads —
 [why, and where it is going](docs/PHILOSOPHY.md).
 
-- 🗣️ **More voices in the Read Aloud player**, one entry per provider — Fish Audio (free, and the one to start with), Azure Speech, Cloudflare Workers AI, Speechify, a [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) or a [Fish Speech](https://github.com/fishaudio/fish-speech) server on your machine, Xiaomi MiMo or a server you choose through OpenAI Compatible — with Zotero's own Standard and Premium beside them, each behind a switch. [→ Providers](#providers)
+- 🗣️ **More voices in the Read Aloud player**, one entry per provider — Fish Audio (free, and the one to start with), Azure Speech, Cloudflare Workers AI, OpenRouter, Speechify, a [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) or a [Fish Speech](https://github.com/fishaudio/fish-speech) server on your machine, Xiaomi MiMo or a server you choose through OpenAI Compatible — with Zotero's own Standard and Premium beside them, each behind a switch. [→ Providers](#providers)
 - 🎛️ **A player in three layouts** — a bottom bar, a top bar below the toolbar, or a floating panel. Change layout without interrupting playback. [→ Player](#player)
 - 🔖 **Resume where you stopped** — close a document, open it again later, press `Shift+Space`, and Read Aloud starts at the sentence you left off on. [→ Resume where you stopped](#resume-where-you-stopped)
 - 📄 **The whole sentence on screen** — while a PDF is read, a sentence that runs past the bottom of the window, onto the next page or into the next column is scrolled into view instead of left cut, and `Shift+Enter` brings it back the same way. [→ Reading](#reading)
@@ -91,6 +91,7 @@ is built for the way its author reads —
 | **Kokoro-FastAPI** | A server on your machine or LAN · [tutorial](tutorials/kokoro-fastapi.md) | Free; CPU works, a GPU is faster | word |
 | **Fish Speech** | A [fish-speech](https://github.com/fishaudio/fish-speech) server on a 24 GB GPU, with voices cloned from your own recordings · [tutorial](tutorials/fish-speech-server.md) | Free | sentence |
 | **Xiaomi MiMo** | An API key from platform.xiaomimimo.com | Free for a limited time | sentence |
+| **OpenRouter** | One [OpenRouter API key](https://openrouter.ai/settings/keys) | Each Model has its own price | sentence |
 | **OpenAI Compatible** | The address of any server that speaks OpenAI's API, and a key if it wants one: a self-hosted [Chatterbox](tutorials/chatterbox-tts-server.md), a hosted service, a proxy of OpenAI | The server's own price; self-hosted servers are free | sentence |
 | **System voices** | Nothing for standard Windows/macOS voices; Narrator Natural voices need a bridge | Free/offline for built-in voices | word on Windows, sentence on macOS |
 | **Zotero Standard / Premium** | A Zotero account signed in under Edit → Settings → Account; a switch each in the **Zotero Read Aloud** section, both on to begin with | Zotero's own credits, bought on zotero.org | word |
@@ -100,7 +101,7 @@ right now, and Zotero's own **Zotero Standard** and **Zotero Premium**
 while their switches are on, sorted by name.
 
 - **The entries** are Azure, Cloudflare, Fish Audio, Fish Speech, Kokoro,
-  OpenAI Compatible, Speechify, System, Xiaomi MiMo, Zotero
+  OpenAI Compatible, OpenRouter, Speechify, System, Xiaomi MiMo, Zotero
   Premium and Zotero Standard; the voices under them carry their own
   names.
 - **Ready voices do not wait for another provider.** You can choose and
@@ -149,6 +150,21 @@ while their switches are on, sorted by name.
   and copied; a provider that is on keeps its own covered.
 - **Where they are kept**: like every plugin setting, in Zotero's
   preferences in plain text, and in the settings backup file.
+
+<details>
+<summary><b>OpenRouter</b></summary>
+
+Enter your API key in **Settings → OpenReader → OpenRouter** and click
+**Enable**. Enable and Test connection check the key and list voices
+without generating speech. Previewing a voice or reading text can incur
+the selected Model's charges.
+
+In the Player, choose **OpenRouter**, a language, and then a voice.
+Expand a Model or search by Model or voice name. **Pricing** opens the
+Model's page. Each document remembers its Model and voice. Playback speed
+uses the Player's speed control.
+
+</details>
 
 <a id="compatible-servers"></a>
 <details>

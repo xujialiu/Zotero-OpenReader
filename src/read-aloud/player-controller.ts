@@ -9,13 +9,14 @@ import { PREF_PREFIX, type PrefsBackend } from '../core/settings';
 import { VOLUME_PREF, clampVolume } from '../core/read-aloud-volume';
 import { parseFavoriteVoices, serializeFavoriteVoices, toggleFavoriteVoice } from './favorites';
 import { baseLanguage, languageNames, voiceLanguages } from './language-dropdown';
-import { compareVoiceLabels } from './voice-catalog';
+import { openRouterChoice } from '../core/providers/openrouter';
+import { compareVoiceLabels, decodeVoiceId } from './voice-catalog';
 import { formatTimeLeft, isLowTime } from '../core/time-left';
 import { entryVoices } from '../core/voice-switch';
 import type { VoiceChoice } from './engine/voice-pick';
 
 /** `time` and `low`: a Zotero voice's time left, rounded up, and whether it is under 3 minutes (issue #140). */
-export interface PlayerOption { value: string; label: string; time?: string; low?: boolean }
+export interface PlayerOption { value: string; label: string; time?: string; low?: boolean; model?: string; speaker?: string }
 export interface PlayerSnapshot {
   expandOnOpen: boolean; opened: boolean; active: boolean; playing: boolean; buffering: boolean;
   provider: string; locale: string; voice: string; speed: number; volume: number; automatic: boolean; followMode: FollowMode;
@@ -63,6 +64,7 @@ export interface PlayerControllerDeps {
   pendingVoice?(reader: any): string | null;
   /** The replacements window for the reader's document (issue #237). */
   openReplacements?(reader: any): void;
+  openModelPrice?(url: string): void;
   /** What the Player's ! says of a replacement skipped for taking too long, or null. */
   warning?(reader: any): string | null;
 }
@@ -93,6 +95,13 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       const voice = source[i];
       if (typeof voice?.id !== 'string') continue;
       const row: PlayerOption = { value: voice.id, label: String(voice.label ?? voice.name ?? voice.id) };
+      if (row.value.startsWith('openrouter::')) {
+        const choice = openRouterChoice(decodeVoiceId(row.value)!.voiceId);
+        if (choice) {
+          row.model = choice.model;
+          row.speaker = choice.voice ?? deps.message('ztts-openrouter-default');
+        }
+      }
       const minutes = minutesOf(voice);
       const time = formatTimeLeft(minutes);
       if (time !== null) Object.assign(row, { time, low: isLowTime(minutes) });
@@ -204,6 +213,12 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         if (m.active) deps.togglePaused(reader); else deps.start(reader);
         return;
       case 'close': deps.close(reader); return;
+      case 'model-price': {
+        const choice = state.voices.find(v => v.value === value);
+        if (!choice?.model) throw new Error(deps.message('ztts-player-unavailable-choice'));
+        deps.openModelPrice?.('https://openrouter.ai/' + choice.model);
+        return;
+      }
       case 'replacements': deps.openReplacements?.(reader); return;
       case 'navigate': {
         const action = NAVIGATION_ACTIONS.find(action => action === value);

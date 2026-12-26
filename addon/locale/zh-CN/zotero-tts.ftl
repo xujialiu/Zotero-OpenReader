@@ -40,6 +40,12 @@ ztts-field-api-token =
 ztts-help-cloudflare =
     .value = ?
     .help = Account ID 和 API token 都在 Cloudflare 控制台的 Workers AI 页面（Use REST API）。按句高亮，不逐词；每天 10,000 个免费 Neurons，Aura 语音够读几页，MeloTTS 够读几个小时。
+ztts-openrouter-price = 价格
+ztts-openrouter-default = 默认声音
+ztts-help-openrouter =
+    .value = ?
+    .help = 可为每篇文档选择模型和声音。验证密钥免费，试听和朗读按所选模型计费。
+
 ztts-help-speechify =
     .value = ?
     .help = 密钥在 platform.speechify.ai 的 API keys 页面；逐词高亮，没有普通话，只有粤语。每月免费 50,000 字符，约十五页；之后每月 10 美元 100 万字符。

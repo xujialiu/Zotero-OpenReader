@@ -6,6 +6,7 @@ import { createFishProvider, FishVoiceCache, loadFishModelList, type FishModelLi
 import { createFishSpeechProvider } from './fishspeech';
 import { SynthesisError } from './errors';
 import { getLocalEngine } from './local/registry';
+import { createOpenRouterProvider } from './openrouter';
 import { createMiMoProvider } from './mimo';
 import { createCompatibleCatalogProvider } from './compatible';
 import { createSystemProvider, type SystemProviderDeps } from './system';
@@ -57,6 +58,9 @@ export function createProvider(id: ProviderId, settings: Settings, deps: Provide
   switch (id) {
     case 'mimo':
       return createMiMoProvider(settings.mimo, { fetch: deps.fetch });
+
+    case 'openrouter':
+      return createOpenRouterProvider(settings.openrouter, deps);
 
     case 'compatible':
       return createCompatibleCatalogProvider({ ...settings.compatible, headers: parseHeaderList(settings.compatible.headers) }, { fetch: deps.fetch });

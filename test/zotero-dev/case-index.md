@@ -30,6 +30,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Newly installed Windows voices appear after Test connection or Enable (issue #241)](cases/system-voice-refresh.md)
 - [Exact Windows voice selection despite overlapping names (issue #243)](cases/system-voice-selection.md)
 - [Cloudflare Workers AI](cases/cloudflare.md) — 1.14, 2.9, 3.15
+- [OpenRouter Model and voice selection](cases/openrouter.md)
 - [Speechify](cases/speechify.md) — 1.15, 2.10, 3.22, 3.23, 3.28
 - [1a. Fish Audio: the cloud voices](cases/fish-audio.md) — 1a.1–1a.8, 1a.14
 - [1a. Fish Speech: a server of the owner's own](cases/fish-speech.md) — 1a.9–1a.13, 1a.15

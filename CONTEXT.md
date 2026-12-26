@@ -237,6 +237,10 @@ speech requests. The server can be OpenAI's own service, a third-party
 service or a server the reader runs.
 _Avoid_: OpenAI (the service), custom Provider
 
+**OpenRouter**:
+The Provider through which one OpenRouter account offers voices from
+several speech Models. A voice belongs to the Model that speaks it.
+
 **Model**:
 What a provider turns text into speech with. One provider can offer
 several, each at its own price, and every voice is spoken by one of them.

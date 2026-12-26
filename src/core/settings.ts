@@ -5,7 +5,7 @@ import type { ShortcutAction } from './shortcut-actions';
 import { VOLUME_DEFAULT, VOLUME_MAX, VOLUME_MIN } from './read-aloud-volume';
 import type { PrefetchSettings } from './engine/prefetch';
 
-export const PROVIDER_IDS: readonly ProviderId[] = ['mimo', 'compatible', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system'];
+export const PROVIDER_IDS: readonly ProviderId[] = ['mimo', 'compatible', 'openrouter', 'azure', 'cloudflare', 'speechify', 'fish', 'fishspeech', 'local', 'system'];
 
 /** Zotero's own two cloud tiers, as its voices response keys them. */
 export type ZoteroTier = 'standard' | 'premium';
@@ -61,6 +61,7 @@ export interface Settings {
    * every voice the key lists is offered.
    */
   speechify: { enabled: boolean; apiKey: string };
+  openrouter: { enabled: boolean; apiKey: string };
   /**
    * Fish Audio's cloud API (core/providers/fish.ts, issue #89): one key;
    * `model` is the model every request names (issue #182, which replaced
@@ -258,6 +259,7 @@ export const DEFAULTS: Settings = {
   compatible: { enabled: false, officialKey: false, baseURL: '', apiKey: '', model: '', voices: '', headers: '' },
   azure: { enabled: false, apiKey: '', region: 'eastasia', voice: 'zh-CN-XiaoxiaoNeural' },
   cloudflare: { enabled: false, accountId: '', apiToken: '' },
+  openrouter: { enabled: false, apiKey: '' },
   speechify: { enabled: false, apiKey: '' },
   fish: { enabled: false, apiKey: '', model: DEFAULT_FISH_MODEL, voices: '', includeOfficial: true, includeOwn: false, includeManual: false },
   fishspeech: { enabled: false, baseURL: 'http://localhost:8080', headers: '' },
@@ -407,6 +409,10 @@ export function loadSettings(prefs: PrefsBackend): Settings {
       accountId: str(prefs, 'cloudflare.accountId', DEFAULTS.cloudflare.accountId),
       apiToken: str(prefs, 'cloudflare.apiToken', DEFAULTS.cloudflare.apiToken),
     },
+    openrouter: {
+      enabled: bool(prefs, 'openrouter.enabled', DEFAULTS.openrouter.enabled),
+      apiKey: str(prefs, 'openrouter.apiKey', DEFAULTS.openrouter.apiKey),
+    },
     speechify: {
       enabled: bool(prefs, 'speechify.enabled', DEFAULTS.speechify.enabled),
       apiKey: str(prefs, 'speechify.apiKey', DEFAULTS.speechify.apiKey),
@@ -552,6 +558,7 @@ export function audioSetup(s: Settings, provider: ProviderId): string {
     case 'local':
       return JSON.stringify([s.local.engine, normalizeBaseURL(s.local.baseURL)]);
     case 'system':
+    case 'openrouter':
     case 'speechify':
     case 'cloudflare':
       return '';
@@ -573,6 +580,7 @@ export function saveSettings(prefs: PrefsBackend, s: Settings): void {
   for (const [k, v] of Object.entries(s.compatible)) prefs.set(PREF_PREFIX + 'compatible.' + k, v);
   for (const [k, v] of Object.entries(s.azure)) prefs.set(PREF_PREFIX + 'azure.' + k, v);
   for (const [k, v] of Object.entries(s.cloudflare)) prefs.set(PREF_PREFIX + 'cloudflare.' + k, v);
+  for (const [k, v] of Object.entries(s.openrouter)) prefs.set(PREF_PREFIX + 'openrouter.' + k, v);
   for (const [k, v] of Object.entries(s.speechify)) prefs.set(PREF_PREFIX + 'speechify.' + k, v);
   for (const [k, v] of Object.entries(s.fish)) prefs.set(PREF_PREFIX + 'fish.' + k, v);
   for (const [k, v] of Object.entries(s.fishspeech)) prefs.set(PREF_PREFIX + 'fishspeech.' + k, v);

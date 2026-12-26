@@ -322,6 +322,7 @@ const playerController = createPlayerController({
   togglePaused: togglePlayerPaused,
   rememberSpeed: (speed) => readAloudMemory?.learnSpeed(speed),
   follow: (reader) => locateReadingPosition(reader, true),
+  openModelPrice: url => Zotero.launchURL(url),
   navigate: (reader, action) => { readAloudShortcuts?.navigate(reader, action); },
   followMode: followIntents.mode,
   manual: manualFollowing,
@@ -447,6 +448,7 @@ function playerStrings(): Record<string, string> {
     'floating': t('ztts-player-floating'),
     'top': t('ztts-player-top'),
     'search': t('ztts-player-search'),
+    'pricing': t('ztts-openrouter-price'),
     'empty': t('ztts-player-empty'),
     'loading': t('ztts-player-loading'),
     'no-voices': t('ztts-player-no-voices'),
@@ -466,6 +468,7 @@ function playerMessage(key: string, args?: L10nArgs): string {
     'ztts-player-favorite-guard': t('ztts-player-favorite-guard'),
   };
   // A Zotero voice's account errors (issue #140) name its tier
+  if (key === 'ztts-openrouter-default') return t('ztts-openrouter-default');
   if (key === 'ztts-player-zotero-short') return t('ztts-player-zotero-short', args);
   if (key === 'ztts-player-daily-limit') return t('ztts-player-daily-limit', args);
   return messages[key] ?? key;

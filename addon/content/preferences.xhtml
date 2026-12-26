@@ -216,6 +216,20 @@
     </hbox>
   </groupbox>
 
+  <groupbox id="ztts-provider-openrouter">
+    <label><html:h2>OpenRouter (<label is="zotero-text-link" href="https://openrouter.ai/settings/keys">openrouter.ai</label>)</html:h2></label>
+    <hbox align="center">
+      <label data-l10n-id="ztts-field-api-key" class="ztts-field-label"/>
+      <html:input type="text" class="ztts-secret" preference="extensions.zotero.zotero-tts.openrouter.apiKey"/>
+      <label class="ztts-help" value="?" data-l10n-id="ztts-help-openrouter" data-l10n-attrs="help"/>
+    </hbox>
+    <hbox align="center">
+      <button id="ztts-enable-openrouter"/>
+      <button id="ztts-test-openrouter" data-l10n-id="ztts-test-connection"/>
+      <description id="ztts-test-result-openrouter"/>
+    </hbox>
+  </groupbox>
+
   <!-- Speechify (issue #79): one key from the workspace's API keys page. No
        address and no model: every voice the key lists is offered, and the
        voice's language picks the model. The key is masked like the others. -->

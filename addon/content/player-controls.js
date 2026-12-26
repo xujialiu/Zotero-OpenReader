@@ -8,7 +8,7 @@ let strings = {};
 let variant = new URLSearchParams(location.search).get('variant') || 'top';
 let popover = null, anchor = null, refreshPopover = null;
 const $ = selector => document.querySelector(selector);
-const text = key => strings[key] || ({ play: 'Play', pause: 'Pause', provider: 'Provider', locale: 'Locale', voice: 'Voice', speed: 'Speed', volume: 'Volume', layout: 'Layout', replacements: 'Replacements', options: 'Options', previousParagraph: 'Skip to Previous Paragraph', previousSentence: 'Skip to Previous Sentence', nextSentence: 'Skip to Next Sentence', nextParagraph: 'Skip to Next Paragraph', automatic: 'Automatic scroll', manual: 'Manual scroll', partial: 'Partially automatic scrolling', bottom: 'Bottom bar', floating: 'Floating panel', top: 'Top bar', search: 'Search', empty: 'No matches', loading: 'Loading voices…', 'no-voices': 'No voices available', favorite: 'Favorite', unfavorite: 'Unfavorite', retry: 'Retry', buffering: 'Buffering…' }[key] || key);
+const text = key => strings[key] || ({ play: 'Play', pause: 'Pause', provider: 'Provider', locale: 'Locale', voice: 'Voice', speed: 'Speed', volume: 'Volume', layout: 'Layout', replacements: 'Replacements', options: 'Options', previousParagraph: 'Skip to Previous Paragraph', previousSentence: 'Skip to Previous Sentence', nextSentence: 'Skip to Next Sentence', nextParagraph: 'Skip to Next Paragraph', automatic: 'Automatic scroll', manual: 'Manual scroll', partial: 'Partially automatic scrolling', bottom: 'Bottom bar', floating: 'Floating panel', top: 'Top bar', search: 'Search', pricing: 'Pricing', empty: 'No matches', loading: 'Loading voices…', 'no-voices': 'No voices available', favorite: 'Favorite', unfavorite: 'Unfavorite', retry: 'Retry', buffering: 'Buffering…' }[key] || key);
 const formatSpeed = value => Number(value).toFixed(2) + '×';
 const escapeHTML = value => String(value).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const choices = key => state[key === 'provider' ? 'providers' : key === 'locale' ? 'locales' : 'voices'];
@@ -184,6 +184,8 @@ function openPicker(button, key) {
   }
   popover.classList.add('picker-popover');
   const list = document.createElement('div'); list.className = 'option-list'; popover.append(list);
+  const expandedModels = new Set();
+  const collapsedMatches = new Set();
   function update() {
     const scrollTop = list.scrollTop;
     const focused = list.contains(document.activeElement) ? document.activeElement : null;
@@ -194,7 +196,8 @@ function openPicker(button, key) {
     if (key === 'voice') values.sort((a, b) => Number(favorites.has(b.value)) - Number(favorites.has(a.value)));
     const query = (search?.value || '').toLocaleLowerCase();
     values = values.filter(option => option.label.toLocaleLowerCase().includes(query) || option.value.toLocaleLowerCase().includes(query));
-    for (const value of values) {
+    function appendVoice(value) {
+      const labelText = value.speaker || value.label;
       const row = document.createElement('div'); row.className = 'option-row';
       if (key === 'voice') {
         const heart = document.createElement('button'); const favorite = favorites.has(value.value);
@@ -209,7 +212,7 @@ function openPicker(button, key) {
       if (time) {
         const label = document.createElement('span'); label.className = 'option-label'; label.textContent = value.label;
         option.classList.add('has-time'); option.append(label, time); option.title = `${value.label} · ${value.time}`;
-      } else { option.textContent = value.label; option.title = value.label; }
+      } else { option.textContent = labelText; option.title = value.label; }
       option.onclick = () => {
         closePopover();
         // A new entry or language leaves the voice to choose: its list follows
@@ -220,11 +223,41 @@ function openPicker(button, key) {
       if (focused?.dataset.value === value.value && focused.classList.contains('option')) nextFocus = option;
       row.append(option); list.append(row);
     }
+    if (key === 'voice' && state.provider === 'openrouter') {
+      const groups = new Map();
+      for (const value of values) {
+        const group = groups.get(value.model) || [];
+        group.push(value);
+        groups.set(value.model, group);
+      }
+      for (const [model, voices] of groups) {
+        const heading = document.createElement('div'); heading.className = 'option-row model-heading';
+        const toggle = document.createElement('button'); toggle.className = 'model-toggle';
+        const expanded = query ? !collapsedMatches.has(model) : expandedModels.has(model);
+        toggle.dataset.model = model; toggle.textContent = model;
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.onclick = () => {
+          const toggled = query ? collapsedMatches : expandedModels;
+          if (toggled.has(model)) toggled.delete(model);
+          else toggled.add(model);
+          update();
+        };
+        const price = document.createElement('button'); price.className = 'model-price';
+        price.dataset.model = model; price.textContent = text('pricing');
+        price.setAttribute('aria-label', model + ' · ' + text('pricing'));
+        price.onclick = () => send('model-price', voices[0].value);
+        if (focused?.dataset.model === model) nextFocus = focused.classList.contains('model-price') ? price : toggle;
+        heading.append(toggle, price); list.append(heading);
+        if (expanded) voices.forEach(appendVoice);
+      }
+    } else {
+      values.forEach(appendVoice);
+    }
     if (!values.length) { const empty = document.createElement('div'); empty.className = 'empty'; empty.textContent = text('empty'); list.append(empty); }
     place(); list.scrollTop = scrollTop;
     if (focused) (nextFocus || search || list.querySelector('button') || button).focus({ preventScroll: true });
   }
-  refreshPopover = update; if (search) search.oninput = () => { list.scrollTop = 0; update(); }; update();
+  refreshPopover = update; if (search) search.oninput = () => { collapsedMatches.clear(); list.scrollTop = 0; update(); }; update();
   (search || list.querySelector('button'))?.focus({ preventScroll: true });
 }
 function openRange(button, key) {

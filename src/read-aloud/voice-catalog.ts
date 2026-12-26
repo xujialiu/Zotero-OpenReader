@@ -48,6 +48,7 @@ export interface TierNaming {
 
 const PROVIDER_NAMES: Record<Exclude<ProviderId, 'system'>, string> = {
   mimo: 'Xiaomi MiMo',
+  openrouter: 'OpenRouter',
   compatible: 'OpenAI Compatible',
   azure: 'Azure',
   cloudflare: 'Cloudflare',

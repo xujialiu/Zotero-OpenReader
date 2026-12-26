@@ -72,6 +72,17 @@ describe('player controller', () => {
     await expect(f.controller.command(f.reader, 'voice', 'fish::missing')).rejects.toThrow();
     expect(f.manager.selectVoice).not.toHaveBeenCalled();
   });
+  it('opens only the official Model page for a listed OpenRouter voice', async () => {
+    const openModelPrice = vi.fn();
+    const f = fixture({ openModelPrice });
+    const id = 'openrouter::x-ai/example:free#eve';
+    f.manager.voicesForLanguage = [{ id, name: 'Example · eve', tier: 'openrouter', language: 'mul' }];
+    expect(f.controller.snapshot(f.reader).voices[0]).toMatchObject({ model: 'x-ai/example:free', speaker: 'eve' });
+    await f.controller.command(f.reader, 'model-price', id);
+    expect(openModelPrice).toHaveBeenCalledExactlyOnceWith('https://openrouter.ai/x-ai/example:free');
+    await expect(f.controller.command(f.reader, 'model-price', 'https://example.com')).rejects.toThrow();
+    expect(f.manager.selectVoice).not.toHaveBeenCalled();
+  });
   it('opens through the existing start path and only toggles an active session', async () => {
     const f = fixture();
     await f.controller.command(f.reader, 'play');

@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:60718b04314e -->
+<!-- translated-from: README.md sha256:cc7893597dba -->
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader 图标"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
@@ -22,7 +22,7 @@
 
 Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都是播放器第一个下拉框里的一个条目，而 Zotero 自己的标准和高级是另外两个，各自都有自己的开关。它按作者自己的阅读习惯来做——[为什么这样做、往哪里去](docs/PHILOSOPHY.zh.md)。
 
-- 🗣️ **朗读播放器里更多语音**，每个服务商都是一个条目——Fish Audio（免费，最值得先试）、Azure Speech、Cloudflare Workers AI、Speechify、装在你机器上的 [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) 或 [Fish Speech](https://github.com/fishaudio/fish-speech) 服务器、Xiaomi MiMo 或你通过 OpenAI Compatible 选择的服务器——旁边是 Zotero 自己的标准和高级，各自都有一个开关。[→ 服务商](#服务商)
+- 🗣️ **朗读播放器里更多语音**，每个服务商都是一个条目——Fish Audio（免费，最值得先试）、Azure Speech、Cloudflare Workers AI、OpenRouter、Speechify、装在你机器上的 [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) 或 [Fish Speech](https://github.com/fishaudio/fish-speech) 服务器、Xiaomi MiMo 或你通过 OpenAI Compatible 选择的服务器——旁边是 Zotero 自己的标准和高级，各自都有一个开关。[→ 服务商](#服务商)
 - 🎛️ **三种布局的播放器**——底部栏、工具栏下方的顶部栏，或悬浮面板。更改布局不会中断朗读。[→ 播放器](#播放器)
 - 🔖 **从上次停下的地方接着读**——关掉文档，过些天再打开，按 `Shift+Space`，朗读就从你上次停下的那一句开始。[→ 从上次停下的地方接着读](#从上次停下的地方接着读)
 - 📄 **整句都在屏幕内**——读 PDF 时，一句话如果超出窗口底部、延伸到下一页或下一栏，会被滚动到可见范围内，而不是被截断在外，`Shift+Enter` 也能用同样的方式把它带回来。[→ 朗读](#朗读)
@@ -74,13 +74,14 @@ Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都
 | **Kokoro-FastAPI** | 一台跑在本机或局域网里的服务器 · [教程](tutorials/kokoro-fastapi.zh.md) | 免费；CPU 也能跑，有 GPU 更快 | 逐词 |
 | **Fish Speech** | 一台跑在 24 GB 显卡上的 [fish-speech](https://github.com/fishaudio/fish-speech) 服务器，语音由你自己的录音克隆而来 · [教程](tutorials/fish-speech-server.zh.md) | 免费 | 逐句 |
 | **Xiaomi MiMo** | 一个 platform.xiaomimimo.com 的 API 密钥 | 限时免费 | 逐句 |
+| **OpenRouter** | 一个 [OpenRouter API 密钥](https://openrouter.ai/settings/keys) | 按所选模型计费 | 逐句 |
 | **OpenAI Compatible** | 任何说 OpenAI 接口的服务器地址，服务器若要密钥再加一个：自建的 [Chatterbox](tutorials/chatterbox-tts-server.zh.md)、托管服务、OpenAI 的代理 | 服务器自己的价钱；自建的服务器不花钱 | 逐句 |
 | **系统语音** | 普通 Windows/macOS 语音无需配置；讲述人自然语音需要桥接工具 | 系统自带语音免费、离线 | Windows 逐词，macOS 逐句 |
 | **Zotero 标准/高级** | 登录 Zotero 账户（编辑 → 设置 → 账户）；**Zotero Read Aloud** 这一节里每档各有一个开关，一开始都是开着的 | Zotero 自己的额度，在 zotero.org 购买 | 逐词 |
 
 播放器第一个下拉框列出眼下有语音的每一个已启用服务商，以及开关开着时 Zotero 自己的 **Zotero 标准**和 **Zotero 高级**，按名称排序。
 
-- **这些条目**是 Azure、Cloudflare、Fish Audio、Fish Speech、Kokoro、OpenAI Compatible、Speechify、系统、Xiaomi MiMo、Zotero 高级和 Zotero 标准；条目下面的语音各自带着自己的名字。
+- **这些条目**是 Azure、Cloudflare、Fish Audio、Fish Speech、Kokoro、OpenAI Compatible、OpenRouter、Speechify、系统、Xiaomi MiMo、Zotero 高级和 Zotero 标准；条目下面的语音各自带着自己的名字。
 - **已就绪的语音不用等别的服务商。**在线服务商还在加载时，也能选择并使用系统语音。之后到来的语音不会改变你的选择，也不会打断朗读。
 - **没有语音可提供的服务商**——关着、服务器没起来，或者只提供收藏的语音时自己一个都没收藏——在它又有语音之前都不会列出来。
 - **没有登录 Zotero 账户时**，其他服务商照常可用；只有 Zotero 标准和 Zotero 高级不会列出，和 Zotero 自己一样。
@@ -96,6 +97,15 @@ Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都
 - 服务商开着时，这一节的字段是锁住的——要改先按**停用**。
 - **密钥、网关请求头和 WebDAV 密码**用圆点遮住。字段旁边的眼睛可以露出内容，方便查看、选中和复制；服务商开着时，它自己的这些字段一律遮住。
 - **存放位置**：和其他插件设置一样，以明文存在 Zotero 的首选项里，也会进入设置备份文件。
+
+<details>
+<summary><b>OpenRouter</b></summary>
+
+在**设置 → OpenReader → OpenRouter** 中填入 API 密钥，点击**启用**。启用和测试连接只验证密钥并列出声音。试听和朗读按所选模型的价格计费。
+
+在播放器里选择 **OpenRouter** 和语言，再展开一个模型挑选声音，也可以直接搜索模型名或声音名。点击**价格**可打开模型的官方页面。每篇文档分别记住所选的模型和声音，语速用播放器的速度控件调整。
+
+</details>
 
 <a id="compatible-servers"></a>
 <details>

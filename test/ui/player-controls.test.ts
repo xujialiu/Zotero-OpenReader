@@ -349,3 +349,29 @@ it('requires a Provider before Language and distinguishes a missing language fro
   expect(button.disabled).toBe(false);
   expect((p.status as unknown as HTMLElement).hidden).toBe(true);
 });
+
+it('expands OpenRouter Models and searches their voices without changing the document on browse', () => {
+  const player = loadPlayer('top');
+  const send = vi.fn();
+  player.sandbox.zttsCommand = send;
+  const voices = ['first/speech', 'second/speech'].map(model => ({
+    value: model + '/eve', label: model + ' · eve', model, speaker: 'eve',
+  }));
+  player.update({ provider: 'openrouter', locale: 'mul', voices, providers: [], locales: [], favorites: [] });
+  player.openVoiceList();
+  expect(player.body.querySelectorAll('.model-toggle')).toHaveLength(2);
+  expect(player.body.querySelectorAll('.option')).toHaveLength(0);
+  const first = player.body.querySelector('.model-toggle')!;
+  (first.onclick as () => void)();
+  expect(player.body.querySelectorAll('.option')).toHaveLength(1);
+  expect(send).not.toHaveBeenCalled();
+  const search = player.body.querySelector('input') as unknown as { value: string; oninput(): void };
+  search.value = 'eve'; search.oninput();
+  expect(player.body.querySelectorAll('.option')).toHaveLength(2);
+  search.value = 'second'; search.oninput();
+  expect(player.body.querySelectorAll('.option')).toHaveLength(1);
+  (player.body.querySelector('.model-price')!.onclick as () => void)();
+  expect(send).toHaveBeenCalledWith('model-price', 'second/speech/eve');
+  (player.body.querySelector('.option')!.onclick as () => void)();
+  expect(send).toHaveBeenCalledWith('voice', 'second/speech/eve');
+});
