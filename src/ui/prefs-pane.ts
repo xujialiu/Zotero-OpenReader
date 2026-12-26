@@ -149,6 +149,9 @@ export async function testConnection(
   } catch (e) {
     const kind = (e as { kind?: string })?.kind;
     const detail = e instanceof Error ? e.message : String(e);
+    // A successful Model list can still help the reader make a manual
+    // choice when automatic speech discovery or voice listing fails.
+    const suggestions = provider.id === 'compatible' && modelOptions ? { models, modelOptions } : {};
     if (kind === 'local-server-down') {
       // The throw sites write this detail for this line — the System
       // provider's platform sentence, the speech helper's last error,
@@ -159,12 +162,12 @@ export async function testConnection(
       return { ok: false, message: t('ztts-no-key') };
     }
     if (kind === 'auth') {
-      return { ok: false, message: t('ztts-key-rejected', { detail }) };
+      return { ok: false, ...suggestions, message: t('ztts-key-rejected', { detail }) };
     }
     if (kind === 'network') {
-      return { ok: false, message: t('ztts-cannot-connect', { detail }) };
+      return { ok: false, ...suggestions, message: t('ztts-cannot-connect', { detail }) };
     }
-    return { ok: false, message: t('ztts-connection-failed', { detail }) };
+    return { ok: false, ...suggestions, message: t('ztts-connection-failed', { detail }) };
   }
 }
 
@@ -410,18 +413,12 @@ export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps
   return outcome;
 }
 
-async function checkProvider(doc: Document, prefs: PrefsBackend, id: SwitchId, deps: ProviderDeps): Promise<ConnectionResult> {
-  const address = () => id === 'compatible' ? prefs.get(PREF_PREFIX + 'compatible.baseURL') : null;
-  const checked = address();
-  const outcome = await runConnectionCheck(prefs, id, deps);
-  // A restore can outlive this window or replace the address while a
-  // different probe is pending. Its result must not depend on a repaint.
-  if (id !== 'compatible' || !outcome.models || !doc.defaultView || doc.defaultView.closed || address() !== checked) return outcome;
-  const suggestions = doc.getElementById(`ztts-${id}-models`);
+function showCompatibleSuggestions(doc: Document, options: ListedModel[]): void {
+  const suggestions = doc.getElementById('ztts-compatible-models');
   if (suggestions) {
     suggestions.replaceChildren(
       ...[{ id: ALL_MODELS, label: t('ztts-all-models') },
-        ...(outcome.modelOptions ?? outcome.models.map(id => ({ id }))).map(m => modelOption(m))].map((model) => {
+        ...options.map(modelOption)].map((model) => {
         const option = doc.createElementNS(XHTML, 'option') as HTMLOptionElement;
         option.value = model.id === ALL_MODELS ? model.label : model.id;
         option.label = model.label;
@@ -429,7 +426,6 @@ async function checkProvider(doc: Document, prefs: PrefsBackend, id: SwitchId, d
       }),
     );
   }
-  return outcome;
 }
 
 /** What the pane needs from the plugin's running state (src/index.ts hands it over). */
@@ -503,6 +499,11 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   showCompatibleModel();
   compatibleModel?.addEventListener('input', saveCompatibleModel);
   const modelObserver = compatibleModel && Zotero.Prefs.registerObserver('zotero-tts.compatible.model', showCompatibleModel);
+  let suggestionsRevision = 0;
+  const addressObserver = compatibleModel && Zotero.Prefs.registerObserver('zotero-tts.compatible.baseURL', () => {
+    ++suggestionsRevision;
+    showCompatibleSuggestions(doc, []);
+  });
   const followChoice = initFollowChoice(doc as unknown as Parameters<typeof initFollowChoice>[0], prefs, (name, changed) => {
     const token = Zotero.Prefs.registerObserver(name, changed);
     return () => Zotero.Prefs.unregisterObserver(token);
@@ -675,6 +676,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       paneClosed = true;
       compatibleModel?.removeEventListener('input', saveCompatibleModel);
       if (modelObserver != null) Zotero.Prefs.unregisterObserver(modelObserver);
+      if (addressObserver != null) Zotero.Prefs.unregisterObserver(addressObserver);
       providerRows?.dispose();
       followChoice.dispose();
       shortcutRows.dispose();
@@ -733,6 +735,16 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     for (const token of catalogObservers) Zotero.Prefs.unregisterObserver(token);
   }, { once: true });
 
+  // Restore checks can outlive this pane. An address change invalidates
+  // the suggestions even if the reader returns to the same address.
+  const checkProvider = async (id: SwitchId) => {
+    const revision = id === 'compatible' ? ++suggestionsRevision : null;
+    const outcome = await runConnectionCheck(prefs, id, providerDeps());
+    if (revision === suggestionsRevision && outcome.models && !paneClosed && doc.defaultView && !doc.defaultView.closed) {
+      showCompatibleSuggestions(doc, outcome.modelOptions ?? outcome.models.map(id => ({ id })));
+    }
+    return outcome;
+  };
   // The provider switches: Enable runs checkProvider and locks the section,
   // and the voice browser lists again on every switch (ui/provider-rows.ts)
   providerRows = initProviderRows(doc, {
@@ -743,7 +755,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       return () => Zotero.Prefs.unregisterObserver(token);
     },
     onExternalSwitch: refreshExternalSwitch,
-    check: (id) => checkProvider(doc, prefs, id, providerDeps()),
+    check: checkProvider,
     loadFishModels: force => fishModelList(providerDeps().fetch, force),
     loadModels: async id => {
       const deps = providerDeps();
