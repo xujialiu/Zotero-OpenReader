@@ -850,7 +850,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     store.deps.maySubmit = () => !this.ended && !this.handoff && !this.draftPending;
     if (old && old !== store) old.close();
     // The old voice's requests on their way are for a closed store: they hold none of the new voice's slots (issue #226)
-    this.prefetcher.release(store.inflight.values());
+    this.prefetcher.release(store.unsettled);
     // A new controller of Read Aloud's knows no failures of the old voice
     this.failed.clear();
   }

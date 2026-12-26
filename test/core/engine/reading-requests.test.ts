@@ -422,6 +422,41 @@ it.each([false, true])('counts and shares pending preparation after takeover (re
   expect(pending.filter(x => x === 'B:Repeat.')).toHaveLength(1);
   expect(pending.length).toBeLessThanOrEqual(2);
 });
+it.each([false, true])('counts superseded speech through takeover until settlement (reject %s, #477)', async reject => {
+  const f = setup(['One two three.', 'Next IL here.', 'Third.', 'Fourth.']);
+  const stale = gate(), corrected = gate(), third = gate(), fourth = gate();
+  let settled = 0;
+  for (const [text, response] of [
+    ['Next IL here.', stale], ['Next new here.', corrected], ['Third.', third], ['Fourth.', fourth],
+  ] as const) {
+    f.delays.set('B:' + text, response.wait.then(() => {
+      settled++;
+      if (response === stale && reject) throw new Error('obsolete');
+    }));
+  }
+  f.play(); await f.clock.advance(210);
+  f.pick(); await f.clock.advance(200);
+  const future = () => f.calls.filter(c => c.startsWith('B:') && !c.startsWith('B:One')).map(c => c.slice(2));
+  expect(future()).toEqual(['Next IL here.']);
+  await f.edit('IL', 'new');
+  await f.clock.advance(400);
+  expect(f.s.voice?.id).toBe('compatible::B');
+  expect(future()).toEqual(['Next IL here.', 'Next new here.']);
+  expect(f.s.prefetchReport?.open).toBe(future().length - settled);
+  stale.release(); await f.clock.advance(1);
+  expect(future()).toEqual(['Next IL here.', 'Next new here.', 'Third.']);
+  expect(f.s.store?.cached(1)).toBeUndefined();
+  expect(f.s.prefetchReport?.open).toBe(future().length - settled);
+  corrected.release(); await f.clock.advance(1);
+  expect(future()).toEqual(['Next IL here.', 'Next new here.', 'Third.', 'Fourth.']);
+  expect(f.s.store?.cached(1)?.name).toBe('B:Next new here.');
+  expect(f.s.prefetchReport?.open).toBe(future().length - settled);
+  third.release(); fourth.release(); await f.clock.advance(1);
+  expect(f.s.prefetchReport?.open).toBe(0);
+  await f.clock.advance(3300);
+  expect(f.audio.current?.clip.name).toBe('B:Next new here.');
+});
+
 it('counts 400 ms of silent audio without using it for pace (#385)', async () => {
   const skip = 'This sentence is eight whole words long now.';
   const f = setup(['One two three four five six seven eight.', 'Nine ten eleven twelve thirteen fourteen fifteen sixteen.', skip,

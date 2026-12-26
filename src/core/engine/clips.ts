@@ -61,6 +61,8 @@ export class ClipStore<Clip extends EngineClip> {
   readonly clips = new LruMap<number, Clip>(CLIP_CACHE_CAPACITY);
   readonly timings = new LruMap<number, ArrayLike<WordTiming>>(CLIP_CACHE_CAPACITY);
   readonly inflight = new Map<number, Promise<Clip>>();
+  /** A speech edit removes reuse by index but the old job still occupies a slot (#477). */
+  readonly unsettled = new Set<Promise<Clip>>();
   /** One speculative attempt per speech revision, cleared on success or foreground use. */
   private readonly prefetchAttempts = new Set<number>();
   /** Pending clips still requested at the current location, checked before synthesis. */
@@ -140,12 +142,14 @@ export class ClipStore<Clip extends EngineClip> {
     const segment = this.deps.segments[index];
     // A request `forget` let go of must not take a newer one's place with it
     const job: Promise<Clip> = this.fetchAndDecode(index, segment).finally(() => {
+      this.unsettled.delete(job);
       if (this.inflight.get(index) !== job) return;
       this.inflight.delete(index);
       this.wanted.delete(index);
       this.preparingText.delete(index);
     });
     this.inflight.set(index, job);
+    this.unsettled.add(job);
     return job;
   }
 
@@ -248,6 +252,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.clips.clear();
     this.timings.clear();
     this.inflight.clear();
+    this.unsettled.clear();
     this.wanted.clear();
     this.prefetchAttempts.clear();
     this.speech.clear();
