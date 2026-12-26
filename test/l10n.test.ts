@@ -1,4 +1,5 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FluentBundle, FluentResource } from '@fluent/bundle';
@@ -103,9 +104,32 @@ function translated(locale: string): (id: string) => PaneElement {
 
 const source = messages(resource(SOURCE));
 
+function localeDirectories(dir: string): string[] {
+  return readdirSync(dir, { withFileTypes: true })
+    .filter(entry => entry.isDirectory())
+    .map(entry => entry.name)
+    .sort();
+}
+
 describe('addon/locale', () => {
   it('holds exactly the locales this test knows', () => {
-    expect(readdirSync(localeDir).sort()).toEqual([...LOCALES].sort());
+    expect(localeDirectories(localeDir)).toEqual([...LOCALES].sort());
+  });
+
+  it('counts language directories but ignores Finder metadata', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'openreader-locales-'));
+    try {
+      mkdirSync(join(dir, 'en-US'));
+      expect(localeDirectories(dir)).toEqual(['en-US']);
+      mkdirSync(join(dir, 'zh-CN'));
+      expect(localeDirectories(dir)).toEqual(['en-US', 'zh-CN']);
+      writeFileSync(join(dir, '.DS_Store'), 'metadata');
+      expect(localeDirectories(dir)).toEqual(['en-US', 'zh-CN']);
+      mkdirSync(join(dir, 'fr-FR'));
+      expect(localeDirectories(dir)).toEqual(['en-US', 'fr-FR', 'zh-CN']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it.each(LOCALES)('%s parses cleanly, every message with a value or an attribute', (locale) => {
