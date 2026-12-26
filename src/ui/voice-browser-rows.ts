@@ -500,7 +500,7 @@ export function initVoiceBrowserRows(
     createElementNS(ns: string, tag: string): any;
   },
   deps: VoiceBrowserDeps,
-): { load(): Promise<void>; refresh(): void; labelOf(id: string): string | null; dispose(): void } {
+): { load(): Promise<void>; invalidate(): void; refresh(): void; labelOf(id: string): string | null; dispose(): void } {
   const namesOf = deps.languageNames ?? ((locales: readonly string[]) => languageNames(locales));
   /** The line under the columns, written as text: a description's `value` never wraps, and this line grows past the window (issue #31). */
   const status = (text: string) => {
@@ -675,7 +675,7 @@ export function initVoiceBrowserRows(
       next = toggleFavoriteVoice(current, voice.encoded);
       if (!favoritesOnly()) break;
       if (await refuseWhileReading(deps, { 'readAloud.favoriteVoices': serializeFavoriteVoices(next) })) return;
-      if (disposed) return;
+      if (!listed?.includes(voice)) return;
       if (serializeFavoriteVoices(current) === serializeFavoriteVoices(readFavorites())) break;
     }
     deps.prefs.set(FAVORITES_PREF, serializeFavoriteVoices(next));
@@ -982,12 +982,18 @@ export function initVoiceBrowserRows(
   /** A listing asked for while one runs (a switch used twice in a row): run once more when it is done, so the last change is what the columns show. */
   let again = false;
 
-  /**
-   * The listing (listBrowserVoices): both catalogs, what failed beside what
-   * arrived. Called on load, and by the pane whenever a provider switch is
-   * used (ui/provider-rows.ts) or the settings are restored — the only
-   * times the plugin's voices change.
-   */
+  // The pref write precedes the sync report. Retire the old rows and
+  // any result still on its way before the coalesced reload (#460).
+  let revision = 0;
+  function invalidate(): void {
+    ++revision;
+    if (!listed) return;
+    listed = null;
+    tiers = [];
+    defaults = [];
+    render();
+  }
+
   async function load(): Promise<void> {
     if (loading) {
       again = true;
@@ -995,17 +1001,12 @@ export function initVoiceBrowserRows(
     }
     if (disposed) return;
     loading = true;
-    // A disabled or reconfigured Provider must stop accepting clicks now.
-    if (listed) {
-      listed = null;
-      tiers = [];
-      defaults = [];
-      render();
-    }
+    invalidate();
+    const current = revision;
     status(t('ztts-listing-voices'));
     try {
       const listing = await listBrowserVoices(deps);
-      if (again || disposed) return;
+      if (again || disposed || current !== revision) return;
       listed = listing.voices;
       problems = listing.problems;
       tiers = groupVoicesByTier(listed, namesOf, listing.columns);
@@ -1053,7 +1054,7 @@ export function initVoiceBrowserRows(
   /** The label a listed voice is shown under, by the id Read Aloud knows it by; null until listed, or for a voice not listed now. */
   const labelOf = (id: string): string | null => listed?.find((voice) => voice.encoded === id)?.label ?? null;
 
-  return { load, refresh, labelOf, dispose };
+  return { load, invalidate, refresh, labelOf, dispose };
 }
 
 /**

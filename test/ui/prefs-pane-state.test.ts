@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULTS, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type ZoteroTier } from '../../src/core/settings';
-import { flattenSettings } from '../../src/core/settings-backup';
+import { DEFAULTS, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type ZoteroTier } from '../../src/core/settings';
+import { applyBackup, flattenSettings } from '../../src/core/settings-backup';
 import { createZoteroRefusals } from '../../src/read-aloud/zotero-refusals';
-import { onPaneLoad, type PaneHooks } from '../../src/ui/prefs-pane';
+import { createSettingsSyncTransport, type SettingsSyncApplied } from '../../src/core/settings-sync-transport';
+import { serializeSharedSettings, SYNCABLE_KEYS, type SyncState } from '../../src/core/settings-sync';
+import { onPaneLoad, runConnectionCheck, type PaneHooks } from '../../src/ui/prefs-pane';
 import { POSITIONS_IDS } from '../../src/ui/backup-rows';
 import { providerRowIds } from '../../src/ui/provider-rows';
 import { FISH_SOURCE_IDS } from '../../src/ui/fish-voice-sources';
@@ -503,4 +505,106 @@ describe('preview cancellation before the first speech POST (#428)', () => {
     expect(posts).toEqual(action === 'reselect' ? ['alice', 'bella'] : ['alice']);
     expect(p.played).toEqual(action === 'reselect' ? ['bella'] : []);
   });
+});
+
+it('accepts a cached preview only from the current row after restoring a voice list (#460)', async () => {
+  const posts: string[] = [];
+  const p = pane({
+    'mimo.enabled': true, 'mimo.apiKey': 'fixture', 'mimo.voices': 'Mia',
+  }, providerHooks(async (_url, init) => {
+    if (init?.method !== 'POST') return Response.json({ data: [] });
+    const speaker = JSON.parse(String(init.body)).audio.voice;
+    posts.push(speaker);
+    return Response.json({ choices: [{ message: { audio: { data: btoa(speaker) } } }] });
+  }));
+  const restore = (speaker: string) => applyBackup(p.prefs, { settings: { 'mimo.voices': speaker }, ignored: [] });
+  await settlePane();
+  const original = p.voices()[0].children[0];
+  await original.fire('click');
+  await settlePane();
+  await original.fire('click'); // Stop playback and keep the cached sample.
+  expect(p.played).toEqual(['Mia']);
+
+  restore('Dean');
+  await original.fire('click');
+  await settlePane();
+  expect(p.played).toEqual(['Mia']);
+  expect(p.voices()[0].children[2].textContent).toBe('Dean');
+
+  restore('Mia');
+  await settlePane();
+  await original.fire('click');
+  await settlePane();
+  expect(p.played).toEqual(['Mia']);
+  await p.voices()[0].children[0].fire('click');
+  await settlePane();
+  expect(p.played).toEqual(['Mia', 'Mia']);
+  expect(posts).toEqual(['Mia']);
+});
+
+it('retires old Fish Speech rows before a sync check and survives a failed upload (#460)', async () => {
+  const started = deferred(), release = deferred();
+  const speech: string[] = [], lists: string[] = [];
+  const hooks = providerHooks(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith('/references/list')) {
+      const voice = url.includes('first.example') ? 'old' : 'new';
+      lists.push(voice);
+      return Response.json({ reference_ids: [voice] });
+    }
+    if (url.endsWith('/health')) { started.resolve(); await release.promise; return new Response('ok'); }
+    if (init?.method === 'POST') {
+      speech.push(JSON.parse(String(init.body)).reference_id);
+      return new Response('audio', { headers: { 'content-type': 'audio/mpeg' } });
+    }
+    return Response.json({ data: [] });
+  });
+  let synced!: (report: SettingsSyncApplied | null) => void;
+  hooks.sync = {
+    settings: { stats: () => null, watch: fn => { synced = fn; return () => {}; } },
+    positions: { stats: () => null, shared: () => null, watch: () => () => {} },
+    poke() {},
+  };
+  const p = pane({ 'fishspeech.enabled': true, 'fishspeech.baseURL': 'https://first.example', 'readAloud.volume': 51 }, hooks);
+  await settlePane();
+  const old = p.voices()[0];
+  expect(old.children[2].textContent).toBe('old');
+  p.prefs.set(PREF_PREFIX + 'azure.region', 'westus');
+  await settlePane();
+  expect(p.voices()[0]).toBe(old);
+
+  let state: SyncState = { seeded: true, stamps: { 'readAloud.volume': 90 }, held: {} };
+  const upload = vi.fn(async () => { throw Error('offline'); });
+  const transport = createSettingsSyncTransport({
+    enabled: () => true, machine: () => 'here', readingTabs: () => [],
+    client: () => ({ download: async () => serializeSharedSettings([
+      { key: 'fishspeech.baseURL', value: 'https://second.example', ts: 100, by: 'other' },
+      { key: 'fishspeech.headers', value: 'X-Mode: test', ts: 100, by: 'other' },
+    ]), upload }),
+    values: () => flattenSettings(loadSettings(p.prefs)),
+    readState: () => structuredClone(state), writeState: next => { state = next; },
+    write: (key, value) => p.prefs.set(PREF_PREFIX + key, value),
+    checkProvider: id => runConnectionCheck(p.prefs, id, hooks.providerDeps!()), onSynced: synced,
+    keys: SYNCABLE_KEYS.map(key => ({ key, observer: 'zotero-tts.' + key })),
+    registerObserver: (name, changed) => Zotero.Prefs.registerObserver(name, changed),
+    unregisterObserver: token => Zotero.Prefs.unregisterObserver(token as number),
+    setTimeout: () => 0, clearTimeout() {}, now: () => 500, error() {}, debug() {},
+  });
+  transport.start();
+  const task = transport.flush('pane');
+  await started.promise;
+  await settlePane();
+  for (const button of old.children) await button.fire('click');
+  release.resolve();
+  await task;
+  transport.stop();
+  await settlePane();
+  expect(upload).toHaveBeenCalledOnce();
+  expect(speech).toEqual([]);
+  expect(p.prefs.get(PREF_PREFIX + 'readAloud.defaultVoice')).toBe(DEFAULTS.readAloud.defaultVoice);
+  expect(p.prefs.get(PREF_PREFIX + 'readAloud.favoriteVoices')).toBe(DEFAULTS.readAloud.favoriteVoices);
+  expect(lists).toEqual(['old', 'new', 'new']); // Browser reload and verification each list once.
+  expect(p.voices()[0].children[2].textContent).toBe('new');
+  await p.voices()[0].children[0].fire('click');
+  expect(speech).toEqual(['new']);
 });

@@ -9,7 +9,7 @@ import type { ProviderId, TTSProvider } from '../core/providers/types';
 import { openRouterModels } from '../core/providers/openrouter';
 import { LOCAL_ENGINES } from '../core/providers/local/registry';
 import { createProvider, fishModelList, type ProviderDeps } from '../core/providers/factory';
-import { audioIdentity, createZoteroPrefs, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
+import { audioIdentity, createZoteroPrefs, DEFAULTS, PROVIDER_IDS, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
 import { machineId, renameMachineId } from '../core/machine-id';
 import { getChromeWebSocket, newRequestId } from '../core/providers/azure';
 import { SynthesisError } from '../core/providers/errors';
@@ -703,6 +703,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   let externalRefreshPending = false;
   let externalCreditsChanged = false;
   const refreshExternalSwitch = (id: SwitchId) => {
+    voiceBrowserRows.invalidate();
     externalCreditsChanged ||= isZoteroSwitch(id);
     if (externalRefreshPending) return;
     externalRefreshPending = true;
@@ -714,6 +715,17 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       externalCreditsChanged = false;
     });
   };
+  // Sync can replace the setup of an enabled Provider without touching
+  // its switch. Its final report may never arrive if the upload fails.
+  const catalogObservers = PROVIDER_IDS.flatMap(id =>
+    Object.keys(DEFAULTS[id]).filter(field => field !== 'enabled').map(field =>
+      Zotero.Prefs.registerObserver(`zotero-tts.${id}.${field}`, () => {
+        if (prefs.get(PREF_PREFIX + id + '.enabled') === true) refreshExternalSwitch(id);
+      })));
+  win?.addEventListener('unload', () => {
+    for (const token of catalogObservers) Zotero.Prefs.unregisterObserver(token);
+  }, { once: true });
+
   // The provider switches: Enable runs checkProvider and locks the section,
   // and the voice browser lists again on every switch (ui/provider-rows.ts)
   providerRows = initProviderRows(doc, {
@@ -790,7 +802,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     voiceBrowserRows.refresh();
     // Provider settings refresh their switches and nested controls together.
     providerRows?.refresh();
-    void voiceBrowserRows.load();
+    if (!externalRefreshPending) void voiceBrowserRows.load();
     webdavRows?.refresh();
   };
   const restoreDeps = {

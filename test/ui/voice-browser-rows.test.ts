@@ -2417,3 +2417,26 @@ it('a pending preview does not start after its Provider is disabled (#362)', asy
   await new Promise(resolve => setImmediate(resolve));
   expect(t.player.play).not.toHaveBeenCalled();
 });
+
+it('drops a favorite action if its row is replaced during the Reading guard (#460)', async () => {
+  const t = setup({
+    favoritesOnly: true, readingTabs: ['Book'],
+    askToClose: async () => { t.deps.listCatalog.mockResolvedValueOnce([]); await t.rows.load(); return true; },
+  });
+  await t.rows.load();
+  await t.heart(0).fire('click');
+  expect(t.prefs.get(FAVORITES_PREF)).toBeUndefined();
+});
+
+it('discards a listing invalidated before its coalesced reload starts (#460)', async () => {
+  const t = setup({ zotero: [] });
+  let finish!: (entries: CatalogEntry[]) => void;
+  t.deps.listCatalog.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const loading = t.rows.load();
+  t.rows.invalidate();
+  finish(CATALOG);
+  await loading;
+  expect(t.labels()).toEqual([]);
+  await t.rows.load();
+  expect(t.labels()).toContain('Ava Multilingual');
+});
