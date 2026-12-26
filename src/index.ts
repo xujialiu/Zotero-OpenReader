@@ -3294,6 +3294,27 @@ function removeOwnStrings(): void {
   }
 }
 
+let paneRegistered = false;
+
+async function startPrefsPane(rootURI: string, id: string, version: string): Promise<void> {
+  // Host registration can outlive even the bounded shutdown wait (#520).
+  // The ID is shared across builds. Finish any late removal before the
+  // successor registers, so it cannot lose its pane to that cleanup.
+  const task = Promise.resolve(Zotero.ZoteroTTSPendingPane).then(async () => {
+    if (stopping) return;
+    await registerPrefsPane(rootURI, id, version);
+    if (stopping) unregisterPrefsPane();
+    else paneRegistered = true;
+  });
+  const released = task.catch(() => {});
+  Zotero.ZoteroTTSPendingPane = released;
+  try {
+    await task;
+  } finally {
+    if (Zotero.ZoteroTTSPendingPane === released) Zotero.ZoteroTTSPendingPane = undefined;
+  }
+}
+
 async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
   pluginVersion = version;
   let settingsReady = false;
@@ -3358,7 +3379,7 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
         },
       ],
       ['Compatible migration notice', () => showMigrationNotice(Zotero.getMainWindow())],
-      ['settings pane', () => { if (settingsReady) registerPrefsPane(rootURI, id, version); }],
+      ['settings pane', () => settingsReady ? startPrefsPane(rootURI, id, version) : undefined],
       ['plugin player', () => {
         // Gecko retains resource stylesheet/script caches across in-place upgrades.
         playerResourceName = 'zotero-tts-player-' + interfaceInstanceToken;
@@ -3504,7 +3525,8 @@ async function shutdown(reason?: number): Promise<void> {
   // First: the pane goes with this instance, not with Zotero's observer,
   // which runs too late for the next instance's register on a reload (#28)
   try {
-    unregisterPrefsPane();
+    if (paneRegistered) unregisterPrefsPane();
+    paneRegistered = false;
   } catch (e) {
     Zotero.logError(e);
   }

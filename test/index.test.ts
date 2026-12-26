@@ -180,10 +180,11 @@ async function start(readers: unknown[], setup: { prefs?: Record<string, unknown
     ADDON_UNINSTALL: 6,
   });
   await import('../src/index');
-  running = Zotero.ZoteroTTS;
-  await running.startup({ id: 'zotero-tts@xujialiu.top', version: '0.0.0-test', rootURI: 'file:///plugin/' });
-  const report = JSON.parse(running.diagnostics.startup()) as { failed: string[] };
-  return { report, listeners, errors, prefs, diagnostics: running.diagnostics };
+  const instance = Zotero.ZoteroTTS;
+  running = instance;
+  await instance.startup({ id: 'zotero-tts@xujialiu.top', version: '0.0.0-test', rootURI: 'file:///plugin/' });
+  const report = JSON.parse(instance.diagnostics.startup()) as { failed: string[] };
+  return { report, listeners, errors, prefs, diagnostics: instance.diagnostics };
 }
 
 afterEach(async () => {
@@ -291,6 +292,81 @@ function deferredStep() {
   const promise = new Promise<void>(done => { resolve = done; });
   return { promise, resolve };
 }
+
+describe('Settings pane registration (#521)', () => {
+  it.each(['success', 'rejection', 'disable'])('waits for the host registration: %s', async mode => {
+    const held = deferredStep();
+    const entered = deferredStep();
+    const failure = new Error('Duplicate pane');
+    let present = false;
+    const register = vi.fn(async () => {
+      entered.resolve();
+      await held.promise;
+      if (mode === 'rejection') throw failure;
+      present = true;
+    });
+    const pending = start([], { zotero: { PreferencePanes: { register, unregister: () => { present = false; } } } });
+    await entered.promise;
+    await flush();
+    const before = JSON.parse(running.diagnostics.startup());
+    const stop = mode === 'disable' ? running.shutdown(4) : null;
+    held.resolve();
+    const { report, errors, listeners } = await pending;
+    await (stop ?? running.shutdown(4));
+    running = null;
+    expect(before.steps).toBeNull();
+    expect(register).toHaveBeenCalledOnce();
+    expect(report.failed).toEqual(mode === 'rejection' ? ['settings pane'] : []);
+    expect(errors).toEqual(mode === 'rejection' ? [failure] : []);
+    expect(listeners).toEqual(mode === 'disable' ? [] : ['renderToolbar']);
+    expect(present).toBe(false);
+  });
+
+  it.each([false, true])('removes only the retired pane after the shutdown deadline, re-enable %s', async restart => {
+    const entered = deferredStep();
+    const held = deferredStep();
+    const panes: string[] = [];
+    const second = deferredStep();
+    let calls = 0;
+    const host = {
+      PreferencePanes: {
+        async register() {
+          const first = !calls++;
+          if (first) { entered.resolve(); await held.promise; }
+          panes.push(first ? 'retired' : 'new');
+        },
+        unregister() { panes.length = 0; },
+      },
+      File: { getResourceAsync: async () => { if (calls) second.resolve(); return ''; } },
+    };
+    const pending = start([], { zotero: host });
+    await entered.promise;
+    vi.useFakeTimers();
+    try {
+      const stop = running.shutdown(4);
+      await vi.advanceTimersByTimeAsync(3100);
+      await stop;
+      vi.useRealTimers();
+      const next = restart ? start([], { zotero: { ...host, ZoteroTTSPendingPane: Zotero.ZoteroTTSPendingPane } }) : null;
+      if (next) { await second.promise; await flush(); }
+      held.resolve();
+      await pending;
+      if (next) await next;
+      else running = null;
+      expect(panes).toEqual(restart ? ['new'] : []);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('skips registration if the Compatible migration failed', async () => {
+    const register = vi.fn();
+    const { report } = await start([], {
+      prefs: { 'extensions.zotero.zotero-tts.compatibleMigration': 'invalid' },
+      zotero: { PreferencePanes: { register } },
+    });
+    expect(report.failed).toContain('Compatible account');
+    expect(register).not.toHaveBeenCalled();
+  });
+});
 
 describe('Disable during startup (#520)', () => {
   it.each(['locale', 'open', 'load', 'stalled open'])('retires the pending %s step', async phase => {
