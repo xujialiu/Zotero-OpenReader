@@ -25,6 +25,21 @@ export const AUTO_UPLOAD_DEBOUNCE_MS = 10_000;
 /** A failed upload retries at most once per window, and says so once per window. */
 export const AUTO_UPLOAD_RETRY_MS = 60_000;
 
+/** Manual and automatic backups share a filename. Keep a PUT and any
+ * conflict retry together, and take the next snapshot only after both (#449). */
+export function createSettingsUploadQueue() {
+  const tails = new Map<string, Promise<unknown>>();
+  function run<T>(target: string, write: () => Promise<T>): Promise<T> {
+    const previous = tails.get(target);
+    const job = previous ? previous.then(write, write) : write();
+    tails.set(target, job);
+    const remove = () => { if (tails.get(target) === job) tails.delete(target); };
+    void job.then(remove, remove);
+    return job;
+  }
+  return { run, drain: () => Promise.allSettled(tails.values()) };
+}
+
 export interface SettingsAutoUploadDeps {
   /** The webdav.autoUploadSettings switch, read at change and again at fire time. */
   enabled(): boolean;

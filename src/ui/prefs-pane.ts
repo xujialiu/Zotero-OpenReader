@@ -455,6 +455,7 @@ export interface PaneHooks {
   };
   /** A prod at settings-autoupload (src/index.ts): the machine-id rename should reach the server soon. */
   settingsUploadSoon?(): void;
+  queueSettingsUpload?(target: string, write: () => Promise<string>): Promise<string>;
   settingsRestored?(): void;
   /** The replacements window with the global rows alone (issue #237, ui/replacements-dialog.ts), over the settings window. */
   openReplacements?(parent: Window): void;
@@ -833,6 +834,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   // abort closes the connection of a reply that stalled (issue #169)
   webdavRows = initWebDAVRows(doc, {
     ...restoreDeps,
+    queueUpload: hooks.queueSettingsUpload,
     createClient: (cfg, isCurrent) => createWebDAVClient(cfg, { fetch, isCurrent, newAbortController: newPaneAbortController }),
     machineId: {
       get: () => machineId(prefs, defaultMachineName),

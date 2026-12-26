@@ -3,6 +3,7 @@ import {
   AUTO_UPLOAD_DEBOUNCE_MS,
   AUTO_UPLOAD_RETRY_MS,
   createSettingsAutoUpload,
+  createSettingsUploadQueue,
   type SettingsAutoUploadDeps,
 } from '../../src/core/settings-autoupload';
 import { createWebDAVClient, WebDAVError } from '../../src/core/webdav';
@@ -77,6 +78,19 @@ function harness(over: Partial<SettingsAutoUploadDeps> = {}) {
 }
 
 describe('createSettingsAutoUpload', () => {
+  it('queues a backup after a failed same-file write and leaves other names independent (#449)', async () => {
+    const queue = createSettingsUploadQueue();
+    let reject!: (e: Error) => void;
+    const first = queue.run('a', () => new Promise<void>((_, fail) => { reject = fail; }));
+    const task = vi.fn(async () => 75);
+    const second = queue.run('a', task);
+    expect(await queue.run('b', async () => 55)).toBe(55);
+    expect(task).not.toHaveBeenCalled();
+    reject(new Error('offline'));
+    await expect(first).rejects.toThrow('offline');
+    expect(await second).toBe(75);
+  });
+
   it('expires the backup client across a folder restart during PUT (#406)', async () => {
     let release!: (r: Response) => void;
     const first = new Promise<Response>(resolve => { release = resolve; });

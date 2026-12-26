@@ -73,6 +73,7 @@ export interface WebDAVRowsDeps extends Partial<ReadingGuardDeps> {
   select?(title: string, options: string[]): number | null;
   /** Runs after a rename, so the fresh name gets its file soon (settings-autoupload via src/index.ts). */
   onMachineRenamed?(): void;
+  queueUpload?(target: string, write: () => Promise<string>): Promise<string>;
   /** Runs after a restore, for rows that must redraw themselves. */
   onRestored?(): void;
   /** The connection check a restore ends in, as the file restore runs it (ui/backup-rows.ts, issue #21). */
@@ -276,13 +277,17 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     await check(t('ztts-switch-checking'), true);
   });
 
-  button(WEBDAV_IDS.upload, backupLine, (detail) => t('ztts-upload-failed', { detail }), () => t('ztts-webdav-uploading'), async (client) => {
+  button(WEBDAV_IDS.upload, backupLine, (detail) => t('ztts-upload-failed', { detail }), () => t('ztts-webdav-uploading'), async (client, current) => {
     const id = deps.machineId.get();
     const name = machineSettingsFilename(id);
-    const backup = createBackup(deps.prefs, { pluginVersion: deps.pluginVersion, exportedAt: deps.now?.(), machine: id });
-    await client.upload(name, serializeBackup(backup));
-    const count = Object.keys(backup.settings).length;
-    return t('ztts-webdav-uploaded', { count, file: webDAVResourceURL(client.url, name) });
+    const file = webDAVResourceURL(client.url, name);
+    const write = async () => {
+      if (!current() || !enabled() || id !== deps.machineId.get()) return '';
+      const backup = createBackup(deps.prefs, { pluginVersion: deps.pluginVersion, exportedAt: deps.now?.(), machine: id });
+      await client.upload(name, serializeBackup(backup));
+      return t('ztts-webdav-uploaded', { count: Object.keys(backup.settings).length, file });
+    };
+    return deps.queueUpload ? deps.queueUpload(file, write) : write();
   });
 
   button(WEBDAV_IDS.download, backupLine, (detail) => t('ztts-restore-failed', { detail }), () => t('ztts-webdav-looking'), async (client, current) => {

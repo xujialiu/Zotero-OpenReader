@@ -606,6 +606,50 @@ describe('the WebDAV folder switch at startup', () => {
     expect(requests).toEqual([]);
   });
 
+  it.each([false, true])('keeps the newest backup after overlapping writes, manual first=%s (#449)', async manualFirst => {
+    vi.useFakeTimers();
+    const prefix = 'extensions.zotero.zotero-tts.';
+    const volume = prefix + 'readAloud.volume';
+    const stored: number[] = [];
+    const attempts: number[] = [];
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    globalThis.fetch = async (target, init) => {
+      if (init?.method === 'MKCOL') return new Response(null, { status: 405 });
+      if (init?.method !== 'PUT' || !String(target).endsWith('zotero-tts-settings_Desktop.json')) return new Response(null, { status: 404 });
+      const value = JSON.parse(String(init.body)).settings['readAloud.volume'];
+      attempts.push(value);
+      if (attempts.length === 1) {
+        await held;
+        if (manualFirst) return new Response(null, { status: 409 });
+      }
+      stored.push(value);
+      return new Response(null, { status: 204 });
+    };
+    const { prefs } = await start([], { prefs: { [prefix + 'webdav.url']: FOLDER, [prefix + 'webdav.machineId']: 'Desktop',
+      [prefix + 'webdav.autoUploadSettings']: true, [prefix + 'webdav.syncPositions']: false, [volume]: 55 } });
+    let manual!: () => Promise<void>, schedule!: () => void;
+    const upload = stub({ addEventListener: (_: string, fn: typeof manual) => { manual = fn; } });
+    const machine = stub({ addEventListener: (_: string, fn: typeof schedule) => { schedule = fn; } });
+    running.prefsPane.onPaneLoad(stub({ getElementById: (id: string) =>
+      id === 'ztts-webdav-upload' ? upload : id === 'ztts-webdav-machine-id' ? machine : anything() }));
+    const automatic = async () => { schedule(); await vi.advanceTimersByTimeAsync(10000); };
+    let button: Promise<void>;
+    if (manualFirst) button = manual();
+    else await automatic();
+    expect(attempts).toEqual([55]);
+    prefs.set(volume, 70);
+    if (manualFirst) await automatic();
+    else button = manual();
+    prefs.set(volume, 75);
+    release();
+    await button!;
+    await running.shutdown(ADDON_UPGRADE);
+    running = null;
+    expect(stored).toEqual([55, 75]);
+    expect(attempts).toEqual(manualFirst ? [55, 55, 75] : [55, 75]);
+  });
+
   it('sends only the folder probe when verification of a legacy backup fails (#448)', async () => {
     vi.useFakeTimers();
     const prefix = 'extensions.zotero.zotero-tts.';

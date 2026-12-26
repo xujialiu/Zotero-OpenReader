@@ -37,7 +37,7 @@ import type { ProviderId } from './core/providers/types';
 import { migrateCompatible, type MigrationReport } from './core/compatible-migration';
 import { COMPATIBLE_MIGRATION, audioIdentity, audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, replacementSwitches, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
 import { createBackup, flattenSettings, machineSettingsFilename, serializeBackup, SETTINGS_FILE_PATTERN } from './core/settings-backup';
-import { createSettingsAutoUpload, type SettingsAutoUpload } from './core/settings-autoupload';
+import { createSettingsAutoUpload, createSettingsUploadQueue, type SettingsAutoUpload } from './core/settings-autoupload';
 import { machineId } from './core/machine-id';
 import { createSettingsSyncTransport, type SettingsSyncApplied, type SettingsSyncTransport } from './core/settings-sync-transport';
 import {
@@ -80,7 +80,7 @@ import { createPositionStore, type PositionStore } from './read-aloud/position-s
 import { createPositionTransport, entryHere, SYNC_POSITIONS_OBSERVER, withLibrariesOnce, type LibraryLookup, type PositionTransport } from './read-aloud/position-transport';
 import { POSITIONS_FILENAMES } from './read-aloud/position-file';
 import { withPositionFilenameMigration } from './read-aloud/position-file-copies';
-import { createWebDAVClient, type WebDAVDeps } from './core/webdav';
+import { createWebDAVClient, webDAVResourceURL, WebDAVError, type WebDAVDeps } from './core/webdav';
 import { describePosition, resumeTarget, type PositionEntry } from './read-aloud/read-aloud-position';
 import { createDocumentPositions, type DocumentPositions } from './read-aloud/document-positions';
 import { createSharedTransport, type SharedTransport } from './read-aloud/xujialiu-positions-transport';
@@ -172,6 +172,7 @@ let sharedTransport: SharedTransport | null = null;
 let syncSwitchObservers: unknown[] = [];
 /** Keeps this machine's settings file on the server fresh (#41, core/settings-autoupload.ts). */
 let settingsAutoUpload: SettingsAutoUpload | null = null;
+const settingsUploads = createSettingsUploadQueue();
 /** Carries the settings both ways over the folder (#68, core/settings-sync-transport.ts); null while stopped. */
 let settingsSyncTransport: SettingsSyncTransport | null = null;
 /** The observer tokens of the syncSettings checkbox and the WebDAV folder's switch, so turning either on syncs at once. */
@@ -2380,10 +2381,14 @@ function startSettingsAutoUpload(): void {
     upload: async isCurrent => {
       const id = machineId(prefs, defaultMachineName);
       const name = machineSettingsFilename(id);
-      const backup = createBackup(prefs, { pluginVersion, exportedAt: new Date().toISOString(), machine: id });
-      const client = createWebDAVClient(loadSettings(prefs).webdav, { ...webdavDeps(), isCurrent });
-      await client.upload(name, serializeBackup(backup));
-      return { name, count: Object.keys(backup.settings).length };
+      const current = () => isCurrent() && id === machineId(prefs, defaultMachineName);
+      const client = createWebDAVClient(loadSettings(prefs).webdav, { ...webdavDeps(), isCurrent: current });
+      return settingsUploads.run(webDAVResourceURL(client.url, name), async () => {
+        if (!current()) throw new WebDAVError('config', 'Backup destination changed.');
+        const backup = createBackup(prefs, { pluginVersion, exportedAt: new Date().toISOString(), machine: id });
+        await client.upload(name, serializeBackup(backup));
+        return { name, count: Object.keys(backup.settings).length };
+      });
     },
     setTimeout: (fn, ms) => setTimeout(fn, ms),
     clearTimeout: (handle: any) => clearTimeout(handle),
@@ -2406,7 +2411,7 @@ async function stopSettingsAutoUpload(): Promise<void> {
   settingsAutoUpload = null;
   if (!auto) return;
   try {
-    await withTimeout(auto.flush(), SYNC_SHUTDOWN_TIMEOUT_MS, () => new Error('zotero-tts: settings auto-upload flush timed out at shutdown'));
+    await withTimeout(auto.flush().then(() => settingsUploads.drain()), SYNC_SHUTDOWN_TIMEOUT_MS, () => new Error('zotero-tts: settings auto-upload flush timed out at shutdown'));
   } catch (e) {
     Zotero.logError(e);
   }
@@ -4800,6 +4805,7 @@ Zotero.ZoteroTTS = {
         },
         // The machine-id rename should reach the server soon (#41)
         settingsUploadSoon: () => settingsAutoUpload?.changed(),
+        queueSettingsUpload: settingsUploads.run,
         settingsRestored: () => settingsSyncTransport?.poke('restore'),
         // The Sync group's two status lines (#68, ui/sync-status-rows.ts):
         // each transport's stats, a listener per completed sync, and a poke

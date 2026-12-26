@@ -120,6 +120,22 @@ function setup(
 }
 
 describe('Upload settings now', () => {
+  it.each(['edit', 'disable', 'rename'])('rechecks the destination and snapshots after waiting for an automatic backup: %s (#449)', async action => {
+    const t = setup();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    Object.assign(t.deps, { queueUpload: async (_: string, write: () => Promise<string>) => { await pending; return write(); } });
+    const job = t.el(WEBDAV_IDS.upload).fire('command');
+    expect(t.client.upload).not.toHaveBeenCalled();
+    if (action === 'disable') await t.el(WEBDAV_IDS.toggle).fire('command');
+    if (action === 'rename') t.deps.machineId.get.mockReturnValue('renamed');
+    t.prefs.set(PREF_PREFIX + 'readAloud.volume', 75);
+    release();
+    await job;
+    if (action === 'edit') expect(JSON.parse(t.client.upload.mock.calls[0][1]).settings['readAloud.volume']).toBe(75);
+    else expect(t.client.upload).not.toHaveBeenCalled();
+  });
+
   it('uploads this machine’s own file, built from the settings as they are now', async () => {
     const t = setup({ prefs: { [PREF_PREFIX + 'azure.apiKey']: 'secret' } });
     await t.el(WEBDAV_IDS.upload).fire('command');
