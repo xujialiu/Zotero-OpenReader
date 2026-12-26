@@ -1873,3 +1873,48 @@ it('uses sentence color and opacity for the waiting PDF primary with Sentence of
   await pdf.view.setReadAloudState({ popupOpen: true, activeSegment: null });
   expect(pdf.view._readAloudHighlightedPosition).toBeNull();
 });
+
+describe('EPUB sentences containing two references', () => {
+  function references(left: string, middle: string, right: string, text: string, linked = true) {
+    const p = paragraph([left, { span: ['1'] }, middle, { span: ['2'] }, right]);
+    const nodes = p.root.childNodes;
+    if (linked) {
+      for (const i of [1, 3]) {
+        Object.assign(nodes[i], {
+          localName: 'a', textContent: p.texts[i].data,
+          previousSibling: nodes[i - 1], nextSibling: nodes[i + 1],
+          getAttribute: (k: string) => k === 'href' ? '#n' + p.texts[i].data : k === 'role' ? 'doc-noteref' : null,
+        });
+      }
+    }
+    const selector = { value: `epubcfi(/6/2!/4/2,/1:0,/5:${right.length})` };
+    const word = { value: 'epubcfi(/6/2!/4/2/1,:0,:3)' };
+    const resolve = (s: unknown) => s === selector ? p.range(p.texts[0], 0, p.texts[4], right.length)
+      : s === word ? p.range(p.texts[0], 0, p.texts[0], 3) : null;
+    const plain = positionsView(resolve, wholeOf(text));
+    const timed = positionsView(resolve, { start: 0, end: 1, charStart: 0, charEnd: 3 });
+    plain.read({ selector, text }, selector);
+    timed.read({ selector, text }, word);
+    expect(plain.error).not.toHaveBeenCalled();
+    expect(timed.error).not.toHaveBeenCalled();
+    expect(timed.primary()).toEqual({ color: WORD, text: 'The' });
+    return { primary: plain.primary(), tail: timed.drawn('ZoteroTTSSentenceTail') };
+  }
+
+  it('keeps both the untimed sentence and the tail after a timed word across [1, 2] (#493)', () => {
+    const result = references('The claim[', ', ', '] still holds.', 'The claim still holds.');
+    expect.soft(result.primary).toEqual({ color: SENTENCE, text: 'The claim[1, 2] still holds.' });
+    expect.soft(result.tail).toBe(' claim[1, 2] still holds.');
+  });
+
+  it('rejects different prose and unlinked digits even between brackets (#493)', () => {
+    for (const result of [
+      references('The claim[', ', ', '] still holds.', 'The idea still holds.'),
+      references('The claim[', ' and ', '] still holds.', 'The claim still holds.'),
+      references('The claim[', ', ', '] still holds.', 'The claim still holds.', false),
+    ]) {
+      expect(result.primary.color).toBe('#00000000');
+      expect(result.tail).toBeUndefined();
+    }
+  });
+});

@@ -20,6 +20,7 @@
 
 const TEXT_NODE = 3;
 const ELEMENT_NODE = 1;
+const MAX_GROUP_LINKS = 16;
 
 /** Where an inline image sits in a range. */
 export const IMAGE: unique symbol = Symbol('image');
@@ -29,8 +30,8 @@ export type RangePart = string | typeof IMAGE;
 // Zotero elides linked bracket groups and superscript references from a
 // Segment but its CFI still covers the link (reader.js 71483–71509).
 function linkedMarker(node: any, wrapped: boolean): boolean {
-  const href = node.getAttribute?.('href');
-  if (!href?.includes('#')) return false;
+  const href = node.getAttribute?.('href')?.trim();
+  if (!href || !/#\S+$/u.test(href) || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(href)) return false;
   const label = String(node.textContent ?? '').trim();
   if (!label || label.length > 40) return false;
   const bracketed = /^\[.+\]$|^\(.+\)$/u.test(label);
@@ -38,7 +39,27 @@ function linkedMarker(node: any, wrapped: boolean): boolean {
   if (!wrapped && !bracketed && !roles.includes('noteref') && !roles.includes('doc-noteref')
     && !node.closest?.('sup') && !node.querySelector?.('sup')) return false;
   const inner = bracketed ? label.slice(1, -1) : label;
-  return /^(?:[\p{N}*†‡§¶][\p{N}*†‡§¶,;.\s–—-]*[a-z]?|[a-z]|[ivxlcdm]+)$/iu.test(inner);
+  // Roman letters alone also match ordinary words such as "mild".
+  return /^(?:[\p{N}*†‡§¶][\p{N}*†‡§¶,;.\s–—-]*[a-z]?|[a-z])$/iu.test(inner)
+    || (!!inner && /^m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/i.test(inner));
+}
+
+// A single pair can enclose several links (#493). Commit the omission only
+// after seeing the closing character inside the range. The intervening
+// siblings must alternate between compact links and marker separators.
+function groupEnd(range: any, nodes: ArrayLike<any>, first: number, open: string): number {
+  const close = open === '[' ? ']' : ')';
+  for (let i = first; i + 1 < nodes.length && i < first + 2 * MAX_GROUP_LINKS; i += 2) {
+    const link = nodes[i];
+    const after = nodes[i + 1];
+    if (link.localName?.toLowerCase() !== 'a' || !linkedMarker(link, true)
+      || after.nodeType !== TEXT_NODE || !range.intersectsNode(after)
+      || (after === range.endContainer && !range.endOffset)) break;
+    const data = after.data;
+    if (data.startsWith(close)) return i + 1;
+    if (after === range.endContainer || data.length > 40 || !/^\s*[,;、，–—-]\s*$/u.test(data)) break;
+  }
+  return -1;
 }
 
 /**
@@ -65,19 +86,8 @@ export function rangeParts(range: any, omitLinkedMarkers = false): RangePart[] |
     }
     if (type !== ELEMENT_NODE || !range.intersectsNode(node)) return;
     const name = String(node.localName ?? '').toLowerCase();
-    if (omitLinkedMarkers && name === 'a') {
-      const previous = parts.at(-1);
-      const next = node.nextSibling;
-      const pair = (node.previousSibling?.data?.at(-1) ?? '') + (next?.data?.[0] ?? '');
-      const wrapped = (pair === '[]' || pair === '()') && typeof previous === 'string' && previous.endsWith(pair[0]);
-      if (linkedMarker(node, wrapped)) {
-        if (wrapped) {
-          parts[parts.length - 1] = previous.slice(0, -1);
-          closingNode = next;
-        }
-        return;
-      }
-    }
+    if (omitLinkedMarkers && name === 'a' && linkedMarker(node, false)
+      && !node.contains?.(start) && !node.contains?.(end)) return;
     if (name === 'br') {
       parts.push('\n');
       return;
@@ -88,7 +98,21 @@ export function rangeParts(range: any, omitLinkedMarkers = false): RangePart[] |
     }
     // Index loops: a reader-realm list never runs a sandbox callback (MEMORY/zotero.md)
     const children = node.childNodes;
-    for (let i = 0; i < (children?.length ?? 0); i++) visit(children[i]);
+    for (let i = 0; i < (children?.length ?? 0); i++) {
+      const child = children[i];
+      const before = parts.length;
+      visit(child);
+      if (!omitLinkedMarkers || child.nodeType !== TEXT_NODE || parts.length === before) continue;
+      const text = parts[before];
+      if (typeof text !== 'string') continue;
+      const open = text.at(-1);
+      if (open !== '[' && open !== '(') continue;
+      const last = groupEnd(range, children, i + 1, open);
+      if (last < 0) continue;
+      parts[before] = text.slice(0, -1);
+      closingNode = children[last];
+      i = last - 1;
+    }
   };
   visit(root);
   return parts;

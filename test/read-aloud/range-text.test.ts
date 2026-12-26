@@ -72,3 +72,46 @@ describe('rangeSpells: the Segment around the images (issue #209)', () => {
     expect(rangeSpells(onlyImage, 'Any sentence at all.', norm)).toBe(false);
   });
 });
+
+describe('linked reference groups in the comparison range (#493)', () => {
+  function group(left = 'A[', between = ', ', right = ']B', label = '2', href = '#b') {
+    const p = paragraph([left, { span: ['1'] }, between, { span: [label] }, right]);
+    const nodes = p.root.childNodes;
+    for (const i of [1, 3]) {
+      Object.assign(nodes[i], {
+        localName: 'a', textContent: p.texts[i].data,
+        previousSibling: nodes[i - 1], nextSibling: nodes[i + 1],
+        getAttribute: (name: string) => name === 'href' ? (i === 1 ? '#a' : href) : null,
+      });
+    }
+    return { ...p, all: p.range(p.texts[0], 0, p.texts[4], right.length) };
+  }
+
+  it.each([['A[', ', ', ']B'], ['A(', '; ', ')B'], ['A[', '–', ']B'], ['A[', '][', ']B']])(
+    'omits just the complete group in %s1%s2%s', (left, between, right) => {
+      const { all } = group(left, between, right);
+      expect(rangeParts(all)!.join('')).toBe(all.toString());
+      expect(rangeParts(all, true)!.join('')).toBe('AB');
+    },
+  );
+
+  it('requires both delimiters and both links to be covered', () => {
+    const { texts, range } = group();
+    for (const partial of [
+      range(texts[0], 2, texts[4], 2), range(texts[0], 0, texts[4], 0),
+      range(texts[0], 0, texts[3], 1), range(texts[1], 0, texts[4], 2),
+    ]) expect(rangeParts(partial, true)!.join('')).toBe(partial.toString());
+    const single = group('A[', '][', ']B');
+    expect(rangeParts(single.range(single.texts[0], 0, single.texts[2], 0), true)!.join('')).toBe('A[1');
+  });
+
+  it.each([
+    ['A[', ', ', ')B'], ['A[', ' and ', ']B'], ['A[', ', 3, ', ']B'],
+    ['A[', ', ', ']B', 'mild'], ['A[', ', ', ']B', 'see text'],
+    ['A[', ', ', ']B', '2'.repeat(41)], ['A[', ', ', ']B', '2', 'chapter.xhtml'],
+    ['A[', ', ', ']B', '2', 'https://example.org/#a'],
+  ])('leaves an unverified group intact (%s1%s%s)', (...args) => {
+    const { all } = group(...args);
+    expect(rangeParts(all, true)!.join('')).toBe(all.toString());
+  });
+});
