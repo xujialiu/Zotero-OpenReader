@@ -5,6 +5,7 @@ import type { PrefsBackend } from '../../../src/core/settings';
 import { createVoicePick } from '../../../src/read-aloud/engine/voice-pick';
 import { createEngine } from '../../../src/read-aloud/engine';
 import { createPlayerController } from '../../../src/read-aloud/player-controller';
+import { createPositionSync } from '../../../src/read-aloud/position-sync';
 import { VirtualClock } from '../../core/engine/harness';
 import { fakeAudio, FakeAudioContext, loadZoteroReadAloud, NativeController, readerWindow, voicesResponse } from './zotero';
 
@@ -958,6 +959,43 @@ it('does not disable Premium on a stale Prefetch refusal after takeover (#383)',
   pick.dispose();
   t.manager.deactivate();
   t.engine.dispose();
+});
+
+it.each([true, false])('saves a paused Skip on close with the first clip held: %s (#484)', async held => {
+  let sample: (() => void) | undefined;
+  let saved = { value: TEXTS[0] };
+  const t = await setup({ attachFirst: true, published(segment) {
+    if (segment) saved = { value: segment.text };
+    sample?.();
+  } });
+  const stops: unknown[] = [];
+  const att = { lib: 1, key: 'BOOK0001' };
+  const sync = createPositionSync({
+    initial: [{ ...att, pos: saved, ts: 10 }], readers: () => [t.reader], attachmentOf: () => att,
+    managerOf: () => t.manager, savedPositionOf: () => saved, now: () => 100,
+    save() {}, retryWrites() {}, setTimeout() {}, clearTimeout() {}, error: e => t.errors.push(e),
+    onPauseOrStop: () => { stops.push(sync.lookup(t.reader)); },
+  });
+  sample = sync.sample;
+  let release!: () => void;
+  const wait = new Promise<void>(r => { release = r; });
+  if (held) t.source.getAudio.mockImplementationOnce(async () => {
+    await wait;
+    return { audio: fakeAudio(1), timestamps: WORDS, voice: ALLOY };
+  });
+  t.open();
+  await t.clock.advance(50);
+  expect(t.manager.activeSegment).toBe(held ? null : t.segments[0]);
+  t.manager.pause();
+  await t.clock.advance(50);
+  t.manager.skipAhead('sentence');
+  await t.clock.advance(50);
+  expect(t.manager.activeSegment).toBe(t.segments[1]);
+  t.manager.deactivate();
+  release();
+  await t.clock.advance(1000);
+  expect(stops).toEqual([{ value: TEXTS[0] }, { value: TEXTS[1] }]);
+  expect(t.errors).toEqual([]);
 });
 
 it('projects a waiting sentence into view snapshots across Pause, Skip and Close (#408)', async () => {

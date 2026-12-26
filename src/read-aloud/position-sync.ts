@@ -231,6 +231,9 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     const active = !!manager?.active;
     const speaking = active && !manager?.paused;
     const beganSpeaking = speaking && !state.speaking;
+    // A Skip while the first clip is pending can publish the session's
+    // first Segment already paused. This reader was present before the Skip.
+    const wasPreparing = state.open && !state.hadSession;
     const openedPaused = previous === state && !state.open && active && !!manager?.paused && manager.activeSegment !== null;
     const justClosed = state.open && !active && state.hadSession;
     if ((state.speaking && !speaking) || justClosed || openedPaused) stopped = true;
@@ -264,7 +267,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     if (!changed && !beganSpeaking) return seen;
     // Merely discovering a paused duplicate is not new reading. Its first
     // observation can seed an empty store, never replace an existing entry.
-    if (first && !speaking && !openedPaused && entryOf(attachment.lib, attachment.key)) return seen;
+    if (first && !speaking && !openedPaused && !wasPreparing && entryOf(attachment.lib, attachment.key)) return seen;
     seen.text = text;
     return seen;
   }

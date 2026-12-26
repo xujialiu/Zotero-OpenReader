@@ -14,7 +14,7 @@ const capture = (n: number) => ({ locator: 'epubcfi(/6/2!/4/' + (2 * n + 2) + ')
 const peer = (n: number, time: number) => ({ id, ...capture(n), format: 'epub', publicationId: null, stamp: { at: time, device: 'peer' } });
 const loaded = { ...att, documentId: id, identifiedAt: 10, publicationId: null };
 
-async function fixture() {
+async function fixture(initial = [entry(1, 100)]) {
   const documents = createDocumentPositions({ identify: async () => id, now: () => 1000, saveSharedPosition() {}, saveDocument() {}, device: () => 'desk', error: e => { throw e; } });
   await documents.name(1, att.key);
   const manager = { active: false, paused: true, activeSegment: null as { n: number } | null };
@@ -24,7 +24,7 @@ async function fixture() {
   } };
   const stops: unknown[] = [];
   const sync = createPositionSync({
-    initial: [entry(1, 100)], readers: () => [reader], attachmentOf: () => att,
+    initial, readers: () => [reader], attachmentOf: () => att,
     managerOf: () => manager, savedPositionOf: () => saved, now: () => 1000,
     onPauseOrStop: () => { stops.push(sync.lookup(reader)); },
     save() {}, retryWrites() {}, error: e => { throw e; }, setTimeout() {}, clearTimeout() {},
@@ -40,6 +40,21 @@ async function fixture() {
 }
 
 describe('sampling a Reading session', () => {
+  it.each([true, false])('saves a paused Skip as the first published Segment, prior row %s (#484)', async held => {
+    const h = await fixture(held ? [entry(1, 100)] : []);
+    const detach = watchPositionChanges(h.reader, h.sync.sample, { error: e => { throw e; } });
+    h.change(null);
+    h.change(null, true);
+    h.change(2, true);
+    h.sync.sample();
+    h.change(null, true, false);
+    h.sync.captureClose(h.reader);
+    detach();
+    expect(h.stops).toEqual([held ? at(1) : null, at(2)]);
+    expect(h.sync.lookup(h.reader)).toEqual(at(2));
+    expect(h.documents.list()[0]).toMatchObject({ anchor: capture(2).anchor, stamp: { at: 1000 } });
+  });
+
   it('keeps the incoming Position through a slow initial Segment and close (#345)', async () => {
     const h = await fixture();
     h.sync.adopt(entry(9, 900));
