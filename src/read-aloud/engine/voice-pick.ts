@@ -37,8 +37,9 @@
  */
 
 import type { HandoffReport, VoiceNotice } from '../../core/engine/handoff';
+import { openRouterChoice } from '../../core/providers/openrouter';
 import { adjacentVoice, entryVoices, playerVoices } from '../../core/voice-switch';
-import { compareVoiceLabels } from '../voice-catalog';
+import { compareVoiceLabels, decodeVoiceId } from '../voice-catalog';
 import { baseLanguage } from '../language-dropdown';
 import type { AnyFn } from '../proto-patches';
 import type { Engine } from './index';
@@ -591,8 +592,21 @@ export function createVoicePick(deps: VoicePickDeps): VoicePick {
     const favorites = new Set(deps.favorites?.() ?? []);
     const list: any[] = [];
     for (let i = 0; i < (voices?.length ?? 0); i++) if (voices[i]?.id) list.push(voices[i]);
-    return list.sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id))
+    list.sort((a, b) => Number(favorites.has(b.id)) - Number(favorites.has(a.id))
       || compareVoiceLabels(String(a.label ?? a.name ?? a.id), String(b.label ?? b.name ?? b.id)));
+    // The Player groups the favorite-first rows by exact OpenRouter Model
+    // in order of first appearance. Step through those groups expanded (#414).
+    const groups = new Map<string, any[]>();
+    for (const voice of list) {
+      const decoded = decodeVoiceId(voice.id);
+      if (decoded?.provider !== 'openrouter') return list;
+      const model = openRouterChoice(decoded.voiceId)?.model;
+      if (!model) return list;
+      const group = groups.get(model);
+      if (group) group.push(voice);
+      else groups.set(model, [voice]);
+    }
+    return groups.size > 1 ? [...groups.values()].flat() : list;
   }
 
   function step(reader: unknown, direction: -1 | 1): void {
