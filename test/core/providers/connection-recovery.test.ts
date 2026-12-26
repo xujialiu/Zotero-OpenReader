@@ -181,3 +181,40 @@ it.each(['fish', 'mimo', 'speechify'] as const)('surfaces a %s refusal of a list
   const first = { fish: bad, mimo: 'alloy', speechify: 'gone' }[id];
   expect(speakers).toEqual([first, first, { fish: good, mimo: 'Mia', speechify: 'sam' }[id]]);
 });
+
+for (const id of ['azure', 'cloudflare'] as const) {
+  const settings = structuredClone(DEFAULTS);
+  settings.azure.apiKey = settings.cloudflare.apiToken = 'fixture';
+  settings.cloudflare.accountId = 'account';
+  const list = () => id === 'azure' ? Response.json([{ ShortName: 'en-US-AvaNeural', Locale: 'en-US' }])
+    : Response.json({ result: [{ name: '@cf/deepgram/aura-1' }] });
+  it.each([
+    [204, null, 'audio/mpeg', false], [200, null, 'audio/mpeg', false], [200, 'login', 'text/html; charset=utf-8', false],
+    [200, '{}', 'application/json', false], [401, null, '', false], [200, 'clip', 'audio/mpeg', true],
+    [200, 'clip', '', true], [200, 'clip', 'application/octet-stream', true],
+  ] as const)(id + ' requires a nonempty speech probe (%i, %s, %s, #513)', async (status, data, type, ok) => {
+    const fetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => init?.method !== 'POST' ? list() :
+      new Response(data && new TextEncoder().encode(data), { status, headers: type ? { 'Content-Type': type } : {} }));
+    const result = await testConnection(createProvider(id, settings, deps(fetch)), { probeSynthesis: true });
+    expect(result.ok).toBe(ok);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it(id + ' keeps the deadline through the probe body (#513)', async () => {
+    vi.useFakeTimers();
+    try {
+      let signal: AbortSignal | null | undefined;
+      const provider = createProvider(id, settings, deps(async (_, init) => {
+        if (init?.method !== 'POST') return list();
+        signal = init.signal;
+        return new Response(new ReadableStream({ start(c) {
+          signal?.addEventListener('abort', () => c.error(new TypeError('aborted')));
+        } }));
+      }));
+      const pending = testConnection(provider, { probeSynthesis: true, timeoutMs: 100 });
+      await vi.advanceTimersByTimeAsync(110);
+      expect((await pending).ok).toBe(false);
+      expect(signal?.aborted).toBe(true);
+    } finally { vi.useRealTimers(); }
+  });
+}

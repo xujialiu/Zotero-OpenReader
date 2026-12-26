@@ -110,7 +110,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   vi.stubGlobal('fetch', fetch);
   const elements = new Map<string, Element>();
   for (const id of Object.values(POSITIONS_IDS)) elements.set(id, new Element());
-  for (const id of ['compatible', 'fish', 'openrouter', 'system', 'zotero-standard', 'zotero-premium'] as const) {
+  for (const id of ['azure', 'cloudflare', 'compatible', 'fish', 'openrouter', 'system', 'zotero-standard', 'zotero-premium'] as const) {
     for (const key of Object.values(providerRowIds(id))) elements.set(key, new Element());
   }
   elements.set('ztts-compatible-model', new Element());
@@ -1017,5 +1017,31 @@ for (const mode of ['s3-pro', 'All models']) {
     expect(p.played).toEqual(['a']);
     expect(result.audio?.size).toBe(1);
     expect(calls).toBe(2);
+  });
+}
+
+for (const id of ['azure', 'cloudflare'] as const) {
+  it.each(['empty', '204', 'login', '401', 'audio'])(id + ' checks speech before Enable on %s (#513)', async reply => {
+    let posts = 0;
+    const p = pane({
+      'azure.apiKey': 'fixture', 'azure.voice': 'en-US-AvaNeural', 'cloudflare.accountId': 'account', 'cloudflare.apiToken': 'fixture',
+    }, providerHooks(async (input, init) => {
+      const url = String(input);
+      if (init?.method === 'POST') {
+        posts++;
+        if (reply === '204' || reply === '401') return new Response(null, { status: Number(reply) });
+        if (reply === 'login') return new Response('<html>Login</html>', { headers: { 'Content-Type': 'text/html' } });
+        return new Response(reply === 'audio' ? 'audio' : null, { headers: { 'Content-Type': 'audio/mpeg' } });
+      }
+      if (url.endsWith('/voices/list')) return Response.json([{ ShortName: 'en-US-AvaNeural', Locale: 'en-US' }]);
+      if (url.includes('/models/search?')) return Response.json({ result: [{ name: '@cf/deepgram/aura-1' }] });
+      return Response.json({ data: [] });
+    }));
+    await settlePane();
+    await p.row(id).toggle.fire();
+    await settlePane();
+    expect(posts).toBe(1);
+    expect(p.prefs.get(PREF_PREFIX + id + '.enabled')).toBe(reply === 'audio');
+    expect(p.row(id).result.textContent).toContain(reply === 'audio' ? 'Synthesis works.' : 'synthesis failed');
   });
 }

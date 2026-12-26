@@ -382,7 +382,8 @@ describe('an Azure key with a stray space (#202)', () => {
   });
 
   it('goes to the voice list and the synthesis check trimmed', async () => {
-    const fetchImpl = vi.fn(async () => Response.json([]));
+    const fetchImpl = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'POST' ? new Response(new Blob(['mp3'], { type: 'audio/mpeg' })) : Response.json([]));
     await spaced(fetchImpl as unknown as typeof fetch).listVoices();
     await spaced(fetchImpl as unknown as typeof fetch).checkSynthesis!('en-US-AvaNeural');
     for (const call of (fetchImpl as any).mock.calls) expect(call[1].headers['Ocp-Apim-Subscription-Key']).toBe('key-1');

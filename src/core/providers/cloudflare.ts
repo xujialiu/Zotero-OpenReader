@@ -268,7 +268,11 @@ export function createCloudflareProvider(cfg: CloudflareConfig, deps: Cloudflare
     if (!response.ok) throw await refusal(response, what);
     // The debug line names the model, and a retry when there was one: the proof the route ran, and that the retry does
     const note = `audio from ${model.id}${retried}`;
-    if (model.family === 'aura') return { audio: new Blob([await response.arrayBuffer()], { type: 'audio/mpeg' }), note };
+    if (model.family === 'aura') {
+      const type = (response.headers.get('content-type') ?? '').split(';')[0].trim();
+      if (/^text\/|html|json|xml/i.test(type)) throw new SynthesisError('network', `${what}: expected audio but received ${type}`);
+      return { audio: new Blob([await response.arrayBuffer()], { type: 'audio/mpeg' }), note };
+    }
     let reply: unknown;
     try {
       reply = await response.json();
@@ -316,7 +320,8 @@ export function createCloudflareProvider(cfg: CloudflareConfig, deps: Cloudflare
 
     /** Two letters on the voice's own route, discarded: proves the account can spend and the model answers audio. */
     async checkSynthesis(voice: string, signal?: AbortSignal): Promise<void> {
-      await speak('Hi', voice, signal);
+      const { audio } = await speak('Hi', voice, signal);
+      if (!audio.size) throw new SynthesisError('decode-failed', 'Cloudflare speech probe returned no audio');
     },
 
     synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {

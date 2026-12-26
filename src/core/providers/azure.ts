@@ -112,7 +112,15 @@ export function createAzureProvider(cfg: AzureConfig, deps: AzureDeps): TTSProvi
       } catch (e) {
         throw new SynthesisError('network', String(e));
       }
-      if (response.ok) return;
+      if (response.ok) {
+        const type = (response.headers.get('content-type') ?? '').split(';')[0].trim();
+        if (/^text\/|html|json|xml/i.test(type)) throw new SynthesisError('decode-failed', `Azure speech probe returned ${type} instead of audio`);
+        const bytes = await response.arrayBuffer().catch(() => {
+          throw new SynthesisError('network', 'Azure speech probe download failed');
+        });
+        if (!bytes.byteLength) throw new SynthesisError('decode-failed', 'Azure speech probe returned no audio');
+        return;
+      }
       if (response.status === 401) throw new SynthesisError('auth', 'Azure rejected the API key (401)');
       if (response.status === 403) {
         throw new SynthesisError('quota', 'Azure refused to synthesize (403): the quota is likely used up');
