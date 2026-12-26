@@ -37,13 +37,14 @@ function world(timeoutMs?: number) {
   return { clock, bindings, start };
 }
 
-function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativeVoice?: boolean; saved?: string; expireAfter?: number } = {}, setup = world(options.expireAfter)) {
+function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativeVoice?: boolean; saved?: string; savedLang?: string; expireAfter?: number } = {}, setup = world(options.expireAfter)) {
   const { clock, bindings, start } = setup;
   const win = readerWindow(clock);
   const { ReadAloudManager } = loadZoteroReadAloud();
   const pendingZotero = deferred<unknown>();
   const pendingAzure = deferred<CatalogEntry>();
   const requests: string[] = [];
+  const requestedLocales: string[] = [];
   const positions: number[] = [];
   const problems: StartProblem[] = [];
   const errors: unknown[] = [];
@@ -118,8 +119,9 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
   };
   const engine = createEngine({
     ...deps, clock, toLocal: value => new Float32Array(value),
-    audioSource: () => ({ getAudio: async (_, voice: { id: string }) => {
+    audioSource: () => ({ getAudio: async (_, voice: { id: string; locale: string }) => {
       requests.push(voice.id);
+      requestedLocales.push(voice.locale);
       return { audio: fakeAudio(2) };
     } }),
     isPluginVoice: id => id.includes('::'),
@@ -136,7 +138,7 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
   };
   const memory = options.keepNativeVoice ? createReadAloudMemorySync(memoryDeps) : null;
   if (memory) {
-    writeDefaultVoice(prefs, { id: options.saved ?? 'system::sam', lang: 'en' });
+    writeDefaultVoice(prefs, { id: options.saved ?? 'system::sam', lang: options.savedLang ?? 'en' });
     memory.attach(reader);
     internal._syncPersistedVoicesToManager();
   }
@@ -147,6 +149,7 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
     ownsInterface: () => true,
     source: () => remote,
     engine: () => engine,
+    savedVoice: (r: unknown) => memory?.choice(r)?.id ?? null,
     catalogChanged: start.catalogChanged,
   };
   const lists = createLiveVoiceList(discovery);
@@ -170,7 +173,7 @@ function fixture(options: { slowAzure?: boolean; favorites?: string[]; keepNativ
   const opening = manager.loadVoices(true);
   return {
     reader, manager, memory, lists, player: () => player.snapshot(reader), clock, requests, errors, positions, problems,
-    picker, record: () => createDocumentVoices(prefs).get('user/FIXTURE1'),
+    picker, requestedLocales, record: () => createDocumentVoices(prefs).get('user/FIXTURE1'),
     pendingVoice: () => start.pendingVoice(reader),
     selectPosition(p: number) { selection = p; },
     command: (action: 'open' | 'provider' | 'locale' | 'voice', value?: string) => player.command(reader, action, value),
@@ -418,6 +421,95 @@ it.each(['before', 'during', 'after', 'shortcut', 'close'])('keeps a draft until
     expect([...new Set(f.requests)]).toEqual(['system::sam']);
     expect(f.errors).toEqual([]);
   } finally { await f.close(); }
+});
+
+describe('a saved Zotero Voice whose explicit Language is missing (#457)', () => {
+  function standard(locales: Record<string, string[]>) {
+    return { voices: { standard: [{ voices: { b: { label: 'B' } }, locales, segmentGranularity: 'sentence' }] } };
+  }
+
+  it('requires the manager to select the saved locale before consuming a pending Play', async () => {
+    const setup = world();
+    const f = fixture({ keepNativeVoice: true, saved: 'b', savedLang: 'en-GB' }, setup);
+    try {
+      f.pendingZotero.resolve(standard({ 'en-US': ['b'], 'en-GB': ['b'] }));
+      await f.clock.advance(1);
+      const choice = f.memory!.choice(f.reader);
+      f.reader._internalReader.startReadAloudAtPosition();
+      const uk = f.manager._voice;
+      f.manager._voice = f.manager.allVoices.find((v: { id: string; language: string }) => v.language === 'en-US' && v.id === 'b');
+      expect(f.manager._voice.id).toBe(uk.id);
+      expect(setup.start.mayActivate(f.reader, choice)).toBe(false);
+      f.manager._voice = uk;
+      expect(setup.start.mayActivate(f.reader, choice)).toBe(true);
+    } finally { await f.close(); }
+  });
+
+  it.each(['restore', 'choose US'])('keeps the UK choice unavailable until the reader can %s', async action => {
+    const f = fixture({ keepNativeVoice: true });
+    const locales: Record<string, string[]> = { 'en-US': ['b'], 'en-GB': ['b'] };
+    try {
+      f.pendingZotero.resolve(standard(locales));
+      await f.play();
+      await f.command('provider', 'standard');
+      await f.command('locale', 'en-GB');
+      await f.command('voice', 'b');
+      const saved = f.record();
+      expect(saved).toMatchObject({ voice: { id: 'b', lang: 'en-GB' }, manual: true });
+      await f.stop();
+      f.requests.length = f.requestedLocales.length = 0;
+      delete locales['en-GB'];
+      await f.play();
+      expect(f.requests).toEqual([]);
+      expect(f.player()).toMatchObject({ active: false, voice: '' });
+      expect(f.problems).toEqual([{ kind: 'unavailable', id: 'b' }]);
+      expect(f.pendingVoice()).toBeNull();
+      expect(f.record()).toEqual(saved);
+
+      if (action === 'restore') {
+        locales['en-GB'] = ['b'];
+        await f.lists.refresh(f.reader);
+        await f.clock.advance(1);
+        expect(f.player()).toMatchObject({ active: false, voice: 'b', locale: 'en-GB' });
+        expect(f.requests).toEqual([]);
+        expect(f.record()).toEqual(saved);
+      } else {
+        await f.command('provider', 'standard');
+        await f.command('locale', 'en-US');
+        await f.command('voice', 'b');
+        expect(f.requests).toEqual([]);
+      }
+      await f.play();
+      expect([...new Set(f.requests)]).toEqual(['b']);
+      expect([...new Set(f.requestedLocales)]).toEqual([action === 'restore' ? 'en-GB' : 'en-US']);
+      expect(f.errors).toEqual([]);
+    } finally { await f.close(); }
+  });
+
+  it('resolves a legacy base language to the matching region even when another language is first', async () => {
+    const f = fixture({ keepNativeVoice: true, saved: 'b', savedLang: 'en' });
+    try {
+      f.pendingZotero.resolve(standard({ 'fr-FR': ['b'], 'en-US': ['b'] }));
+      await f.play();
+      expect([...new Set(f.requestedLocales)]).toEqual(['en-US']);
+      expect(f.record()?.voice).toEqual({ id: 'b', lang: 'en' });
+    } finally { await f.close(); }
+  });
+
+  it.each([true, false])('waits for the favorites decision only for the published locale, UK present = %s', async present => {
+    const f = fixture({ keepNativeVoice: true, saved: 'b', savedLang: 'en-GB', slowAzure: true, favorites: ['azure::missing'] });
+    try {
+      await f.play();
+      f.pendingZotero.resolve(standard(present ? { 'en-US': ['b'], 'en-GB': ['b'] } : { 'en-US': ['b'] }));
+      await f.clock.advance(1);
+      expect(f.pendingVoice()).toBe(present ? 'b' : null);
+      expect(f.requests).toEqual([]);
+      f.pendingAzure.resolve({ provider: 'azure', voices: [] });
+      await f.clock.advance(1);
+      expect([...new Set(f.requestedLocales)]).toEqual(present ? ['en-GB'] : []);
+      expect(f.problems).toEqual(present ? [] : [{ kind: 'unavailable', id: 'b' }]);
+    } finally { await f.close(); }
+  });
 });
 
 it('keeps the selected Language for a shared Zotero voice ID through refresh and reopen (#395)', async () => {

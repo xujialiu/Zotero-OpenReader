@@ -32,7 +32,7 @@ import {
 import { createProtoPatches } from './proto-patches';
 import { ownerOf } from './system-voices';
 import type { UnlistedProvider } from './catalog';
-import { decodeVoiceId, isZoteroTier, pluginVoiceTier, providerTierLabel, type ListedVoice } from './voice-catalog';
+import { decodeVoiceId, isZoteroTier, matchesVoiceChoice, pluginVoiceTier, providerTierLabel, type ListedVoice } from './voice-catalog';
 
 /**
  * Restores a document's independent voice before Zotero resolves its native
@@ -488,7 +488,7 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
     let voice: any = null;
     for (let i = 0; saved && i < (m._allVoices?.length ?? 0); i++) {
       const candidate = m._allVoices[i];
-      if (candidate.id !== saved.id) continue;
+      if (!matchesVoiceChoice(saved, candidate.id, candidate.language)) continue;
       if (candidate.language === saved.lang) { voice = candidate; break; }
       // Legacy choices store only a base language. Prefer its first lane.
       if (!voice || (memoryLangForLocale(voice.language) !== saved.lang && memoryLangForLocale(candidate.language) === saved.lang)) {

@@ -49,13 +49,16 @@ export function createLiveVoiceList(deps: LiveVoiceListDeps) {
   let disposed = false;
 
   async function load(entry: Entry, asked: boolean, force = false): Promise<void> {
-    // A Play in an already open Player can use what this discovery has offered.
-    // Restart only for changed settings/account or a new attempt after a failure.
     const wanted: string | null = deps.savedVoice?.(entry.reader) ?? entry.manager.selectedVoiceID;
-    if (!force && entry.catalog && asked === entry.asked && (wanted
-      ? entry.catalog.sources[decodeVoiceId(wanted)?.provider ?? 'zotero'] === 'loading'
-        || entry.catalog.offered.some(voice => voice.id === wanted)
-      : entry.loading > 0)) return;
+    if (!force && entry.catalog && asked === entry.asked) {
+      // Restore resolves legacy base languages but leaves a missing explicit
+      // locale unselected. Another locale of the same ID must not block a retry (#457).
+      const selected = entry.manager._voice;
+      if (wanted) {
+        if (entry.catalog.sources[decodeVoiceId(wanted)?.provider ?? 'zotero'] === 'loading') return;
+        if (selected?.id === wanted && entry.catalog.offered.some(v => v.id === wanted && v.language === selected.language)) return;
+      } else if (entry.loading > 0) return;
+    }
     const revision = ++entry.revision;
     entry.loading++;
     try {

@@ -1,4 +1,5 @@
 import { t } from '../core/l10n';
+import type { VoiceChoice } from '../core/document-voices';
 import type { ProviderId, VoiceInfo } from '../core/providers/types';
 import { PROVIDER_IDS, isZoteroSwitch, zoteroSwitchTier } from '../core/settings';
 import { ZOTERO_TIERS } from './zotero-voices';
@@ -145,6 +146,12 @@ export interface ListedVoice {
    */
   tier: string;
   label: string;
+}
+
+/** An explicit locale distinguishes duplicate IDs (#395, #457). Older
+ * base-language choices still use the manager's preferred matching lane. */
+export function matchesVoiceChoice(choice: VoiceChoice, id: string, language: string): boolean {
+  return id === choice.id && (!choice.lang.includes('-') || choice.lang === language);
 }
 
 /** The offered voice plus the information the Engine and Zotero need to read with it. */

@@ -1,7 +1,7 @@
 import { isPlayerOpen } from './player-stop';
 import type { AnyFn, ProtoPatchDeps } from './proto-patches';
 import type { VoiceChoice } from './read-aloud-memory';
-import { decodeVoiceId, type CatalogSource, type VoiceCatalogSnapshot } from './voice-catalog';
+import { decodeVoiceId, matchesVoiceChoice, type CatalogSource, type VoiceCatalogSnapshot } from './voice-catalog';
 
 export type StartProblem =
   | { kind: 'no-voice' }
@@ -100,10 +100,10 @@ export function createReadingStart(deps: ReadingStartDeps) {
 
   function readiness(attempt: Attempt): 'ready' | 'waiting' | StartProblem {
     const snapshot = deps.catalog(attempt.reader);
-    if (snapshot?.offered.some(voice => voice.id === attempt.choice.id)) return 'ready';
+    if (snapshot?.offered.some(voice => matchesVoiceChoice(attempt.choice, voice.id, voice.language))) return 'ready';
     const source = voiceSource(attempt.choice.id);
     if (!snapshot || snapshot.sources[source] === 'loading') return 'waiting';
-    if (snapshot.unresolvedFavorites?.length && snapshot.published.some(voice => voice.id === attempt.choice.id)) {
+    if (snapshot.unresolvedFavorites?.length && snapshot.published.some(voice => matchesVoiceChoice(attempt.choice, voice.id, voice.language))) {
       for (const favorite of snapshot.unresolvedFavorites) {
         const failure = listingProblem(snapshot, favorite);
         if (failure) return failure;
@@ -132,7 +132,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
     if (!entry || !attempt?.armed || attempt.reader !== reader || !sameVoice(attempt, choice)
       || readiness(attempt) !== 'ready') return false;
     const manager = entry.internal._readAloudManager;
-    if (manager.selectedVoiceID !== attempt.choice.id || !manager._voice) return false;
+    if (!manager._voice || !matchesVoiceChoice(attempt.choice, manager.selectedVoiceID, manager._voice.language)) return false;
     if (attempt.delayed) {
       entry.captured = { position: manager.targetPosition ?? null };
       // Native unpause can initiate a second start from an unconsumed selection.
