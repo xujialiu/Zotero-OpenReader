@@ -97,6 +97,8 @@ export interface FollowInput {
   whole: Box;
   /** The box of the word being read, when the voice has real word timing; null otherwise. */
   part: Box | null;
+  /** A real timed word for horizontal placement in a narrow PDF pane (#518). */
+  inlineWord?: Box | null;
   viewport: Viewport;
   /** The breathing room inside the viewport's edges; `followMargin` of the viewport when left out. */
   margin?: number;
@@ -261,14 +263,14 @@ export function isOutside(box: Box, viewport: Viewport, margin: number): boolean
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(value, high));
 
 /** Zotero's `inline: 'nearest'` rule (reader.js:75190–75206) on the box brought in; undefined when nothing has to move. */
-function inlineNearest(box: Box, v: Viewport): number | undefined {
+function inlineNearest(box: Box, v: Viewport, margin = NEAREST_MARGIN): number | undefined {
   const x = box[0];
   const right = box[2];
   const viewportRight = v.scrollLeft + v.clientWidth;
   const width = right - x;
   let left: number | undefined;
   if (width <= v.clientWidth) {
-    const inlineMargin = Math.min(NEAREST_MARGIN, Math.max(0, (v.clientWidth - width) / 2));
+    const inlineMargin = Math.min(margin, Math.max(0, (v.clientWidth - width) / 2));
     if (x < v.scrollLeft) left = x - inlineMargin;
     else if (right > viewportRight) left = right - v.clientWidth + inlineMargin;
   } else if (x > v.scrollLeft) {
@@ -357,7 +359,10 @@ export function followTarget(input: FollowInput): FollowTarget {
     // No word timing: never repeatedly drag a tall sentence back to its head.
     return { reason: 'none', fits, handled: true };
   }
-  const left = inlineNearest(focus, v);
+  // A wide PDF sentence can cover both edges while its spoken word is
+  // entirely outside. Reveal just that word without moving the reading line.
+  const inlineWord = whole[2] - whole[0] > v.clientWidth ? input.inlineWord : null;
+  const left = inlineWord ? inlineNearest(inlineWord, v, 0) : inlineNearest(focus, v);
   if (top !== undefined) top = clamp(top, 0, Math.max(0, v.scrollHeight - CH));
   if (top !== undefined && Math.abs(top - ST) < 1) top = undefined;
   if (top === undefined && left === undefined) return { reason: 'none', fits, handled: true, ...(placedLine ? { placedLine } : {}) };
@@ -571,6 +576,7 @@ export function createSentenceInView(deps: SentenceInViewDeps): SentenceInView {
     const page = pagesOf(view)?.[position.pageIndex];
     if (page && position.rects?.length) head = pageBoxInContainer([position.rects[0]], page, m.viewport) ?? head;
     const target = followTarget({ head, whole: m.extent.whole, part: m.part, viewport: m.viewport,
+      inlineWord: lines?.words === 'word' ? m.wordLine : m.part,
       mode, line, entered: entered || changedMode, force, inset: m.inset,
       ...(lines ? { ...lines, placedLine: entry.placedLine,
         resized: lines.words === 'word' && lineViewportChanged(entry, m.viewport.clientHeight, m.inset) } : {}) });

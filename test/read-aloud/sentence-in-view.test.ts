@@ -270,7 +270,7 @@ function fakeReader(options: { scrollTop?: number; state?: unknown } = {}) {
   };
   const page = {
     viewport: { convertToViewportPoint: (x: number, y: number): [number, number] => [x, y] },
-    div: { getBoundingClientRect: () => ({ x: 0, y: -container.scrollTop }) },
+    div: { getBoundingClientRect: () => ({ x: -container.scrollLeft, y: -container.scrollTop }) },
   };
   const original = vi.fn();
   class PDFView {
@@ -684,5 +684,84 @@ describe('createSentenceInView', () => {
     expect(typeof proto.navigateToPosition).toBe('function');
     proto.navigateToPosition.call({}, 'p', 'o');
     expect(original).toHaveBeenCalledWith('p', 'o');
+  });
+});
+
+describe('PDF sentences wider than the pane (#518)', () => {
+  const wide = { pageIndex: 0, rects: [[50, 1200, 1100, 1220]] };
+  const word = (x: number) => ({ pageIndex: 0, rects: [[x, 1200, x + 30, 1220]] });
+
+  it.each(['sentence', 'outside', 'line'] as const)('moves only enough to reveal a timed word in %s mode', mode => {
+    const module = createSentenceInView(makeDeps({ mode: () => mode, line: () => 50, wordTiming: () => 'real' }));
+    const { container, view, reader } = fakeReader({ scrollTop: 810 });
+    Object.assign(container, { scrollLeft: 50, clientHeight: 800, clientWidth: 400, scrollWidth: 1200 });
+    module.attach(reader);
+    const read = (x: number) => view.setReadAloudState({ active: true, popupOpen: true, activeSegment: { sourcePosition: wide },
+      activeWordSourcePosition: word(x) });
+    read(50);
+    read(420);
+    expect(container.scrollTo).not.toHaveBeenCalled();
+    read(990);
+    read(990); // Repeated push while scrolling.
+    expect(container.scrollTo).toHaveBeenCalledExactlyOnceWith({ cloned: { left: 620, behavior: 'smooth' } });
+    container.scrollLeft = 620;
+    container.scrollTo.mockClear();
+    read(990);
+    expect(container.scrollTo).not.toHaveBeenCalled();
+    read(610);
+    expect(container.scrollTo).toHaveBeenCalledExactlyOnceWith({ cloned: { left: 610, behavior: 'smooth' } });
+    container.emit('wheel', { deltaX: -30 });
+    container.scrollTo.mockClear();
+    container.scrollLeft = 50;
+    read(990);
+    expect(container.scrollTo).not.toHaveBeenCalled();
+    module.locate(reader);
+    expect(container.scrollTo).toHaveBeenCalledExactlyOnceWith({ cloned: { left: 620, behavior: 'smooth' } });
+    expect(module.automatic(reader)).toBe(false);
+    read(700);
+    expect(container.scrollTo).toHaveBeenCalledOnce();
+    module.dispose();
+  });
+
+  it('leaves a manual PDF pane fixed while its neighbor follows horizontally', () => {
+    const a = fakeReader({ scrollTop: 810 }), b = fakeReader({ scrollTop: 810 });
+    Object.assign(a.reader._internalReader, { _secondaryView: b.view });
+    for (const pane of [a, b]) Object.assign(pane.container, { scrollLeft: 50, clientWidth: 400, scrollWidth: 1200 });
+    const module = createSentenceInView(makeDeps({ wordTiming: () => 'real' }));
+    module.attach(a.reader);
+    const read = (x: number) => {
+      for (const pane of [a, b]) pane.view.setReadAloudState({ active: true, popupOpen: true,
+        activeSegment: { sourcePosition: wide }, activeWordSourcePosition: word(x) });
+    };
+    read(50);
+    b.container.emit('wheel', { deltaX: 30 });
+    b.container.scrollTo.mockClear();
+    read(990);
+    expect(a.container.scrollTo).toHaveBeenCalledExactlyOnceWith({ cloned: { left: 620, behavior: 'smooth' } });
+    expect(b.container.scrollTo).not.toHaveBeenCalled();
+    module.dispose();
+  });
+
+  it('keeps a visible timed word still and preserves sentence placement for a stand-in or a fitting sentence', () => {
+    let timing: 'real' | 'stand-in' = 'real';
+    let now = 0;
+    const module = createSentenceInView(makeDeps({ mode: () => 'outside', wordTiming: () => timing, now: () => now }));
+    const { container, view, reader } = fakeReader({ scrollTop: 810 });
+    Object.assign(container, { clientHeight: 800, clientWidth: 400, scrollWidth: 1200 });
+    module.attach(reader);
+    const read = (position: typeof wide) => view.setReadAloudState({ active: true, popupOpen: true,
+      activeSegment: { sourcePosition: position }, activeWordSourcePosition: timing === 'real' ? word(100) : position });
+    read(wide);
+    expect.soft(container.scrollTo).not.toHaveBeenCalled();
+    container.scrollTo.mockClear();
+    timing = 'stand-in';
+    now += 2000;
+    read(wide);
+    expect(container.scrollTo).toHaveBeenCalledExactlyOnceWith({ cloned: { left: 50, behavior: 'smooth' } });
+    timing = 'real';
+    container.scrollTo.mockClear();
+    read({ pageIndex: 0, rects: [[100, 1200, 450, 1220]] });
+    expect(container.scrollTo).toHaveBeenCalledExactlyOnceWith({ cloned: { left: 60, behavior: 'smooth' } });
+    module.dispose();
   });
 });

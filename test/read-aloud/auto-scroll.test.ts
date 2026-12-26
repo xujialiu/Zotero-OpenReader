@@ -198,3 +198,15 @@ describe('auto-scroll preference', () => {
     expect(parseSharedSettings(serializeSharedSettings([item]))).toEqual([item]);
   });
 });
+
+it('keeps vertical sentence placement separate from a wide PDF line’s timed word (#518)', () => {
+  const whole: Box = [0, 1400, 1500, 1600];
+  const part: Box = [990, 1570, 1020, 1590];
+  const input = { head: whole, whole, part, viewport, entered: true, line: 30, mode: 'sentence' as const };
+  // Other formats retain their original horizontal rule.
+  expect(followTarget(input)).toMatchObject({ top: 1160, reason: 'sentence' });
+  expect(followTarget(input).left).toBeUndefined();
+  const pdf = { ...input, inlineWord: part };
+  expect(followTarget(pdf)).toMatchObject({ top: 1160, left: 220, reason: 'sentence' });
+  expect(followTarget({ ...pdf, viewport: { ...viewport, scrollWidth: 1000 } }).left).toBe(200);
+});
