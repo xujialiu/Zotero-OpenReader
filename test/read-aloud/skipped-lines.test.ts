@@ -283,6 +283,29 @@ function deps(over: Partial<SkippedLinesDeps> = {}): SkippedLinesDeps & { errors
 }
 
 describe('createSkippedLines', () => {
+  it('keeps the paragraph boundary after a Chinese stop on the first and cached loads (#420)', async () => {
+    const content = [
+      block({ texts: ['试验到此结束。'], pageRects: [[0, 40, 652, 460, 662]] }),
+      block({ texts: ['(1) 请核对结果。'], pageRects: [[0, 40, 623, 460, 633]] }),
+    ];
+    const { reader, internal } = fakeReader({ content });
+    const repair = createSkippedLines(deps({ joinEnabled: () => true }));
+    expect(repair.attach(reader)).toBe(true);
+    for (let load = 0; load < 2; load++) {
+      await internal._loadSDT();
+      expect(content[0].nextPart).toBeUndefined();
+      expect(content[1].previousPart).toBeUndefined();
+      expect(repair.inspect(reader)).toMatchObject({ joined: [], restored: [] });
+    }
+  });
+
+  it('recognizes a sentence end before an excluded first line continuing into the next block (#420)', () => {
+    const content = manuscript();
+    content[15].content = [{ text: '第一项试验已经结束。」' }];
+    content[16].content = [{ text: 'The following section explains how we measured' }];
+    expect(findSkippedLines(content)).toMatchObject([{ index: 16, after: 15, before: 17 }]);
+  });
+
   it("shadows _loadSDT on the reader's prototype and repairs the structure it resolves, once", async () => {
     const structure = { metadata: { processor: { type: 'pdf' } }, content: manuscript() };
     const { reader, internal, Reader } = fakeReader(structure);

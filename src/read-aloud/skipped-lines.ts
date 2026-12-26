@@ -84,7 +84,7 @@ export const COLUMN_TOLERANCE_PT = 12;
 
 const ADDRESS = /https?:\/\/|www\.|doi\.org|\b10\.\d{4,}\/|\S@\S/i;
 /** A sentence's end: a terminator, then any closing quotes or brackets, then nothing. */
-const SENTENCE_END = /[.!?…][)\]}"'”’»]*\s*$/;
+const SENTENCE_END = /[.!?…。！？][)\]}"'”’»」』）】》〉〕］｝]*\s*$/u;
 
 /** The text of a leaf block: its text nodes joined, read by index (a reader-side array's `map` may not take our callback). */
 export function blockText(block: BlockLike | null | undefined): string {

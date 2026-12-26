@@ -45,6 +45,23 @@ function manuscript(): BlockLike[] {
 const PDF = { processor: { type: 'pdf' } };
 
 describe('findSplitParagraphs', () => {
+  it.each(['。', '！', '？', '。」', '？』', '！”）', '。】', '.', '!', '?'])(
+    'keeps a new numbered paragraph after a sentence ending in %s (#420)', stop => {
+      const content = [
+        block({ texts: ['试验到此结束' + stop], pageRects: [[0, 40, 652, 460, 662]] }),
+        block({ texts: ['(1) 请核对结果。'], pageRects: [[0, 40, 623, 460, 633]] }),
+      ];
+      expect(findSplitParagraphs(content, PDF)).toEqual([]);
+    });
+
+  it('still joins an unfinished Chinese sentence before a citation (#420)', () => {
+    const content = [
+      block({ texts: ['根据研究结果，'], pageRects: [[0, 40, 652, 460, 662]] }),
+      block({ texts: ['[12] 提出了另一种方法。'], pageRects: [[0, 40, 623, 460, 633]] }),
+    ];
+    expect(findSplitParagraphs(content, PDF)).toMatchObject([{ after: 0, before: 1 }]);
+  });
+
   it('finds both cuts of the manuscript, in order, with their pages and texts', () => {
     const joins = findSplitParagraphs(manuscript(), PDF);
     expect(joins.map((j) => [j.after, j.before, j.page])).toEqual([
