@@ -2,10 +2,13 @@
 | --- | --- | --- | --- |
 | startup.js | After each plugin list | Matching version, 32 true, failed empty | root |
 | baseline.js | Save prefs and debug state before upgrade | Only System enabled, no keys, WebDAV off, volume 0, no readers or Settings | root |
+| close-pane.js | Close retained beta2 Settings after baseline | Closed, transport idle | root |
 | isolation.js | After install and startup | folder false, volume 0, state 2 | root |
 | menus.js | Navigate newly opened Settings | Three XUL menus, MiMo hint, Fish cost suffixes, All models then free before paid | root |
 | missing.js | Click MiMo Enable | Missing key message, enabled false | root |
 | commands.js | Enable via prefs and fire menuitem commands | Exact free ID then empty with All models text, changed Fish ID, both keys disabled | root |
+| layout.js | Item 3, after opening fresh Settings, measure Fish, OpenRouter and MiMo key/menu pairs then Voices | All [left,right,width,height] equal [333,593,260,26] including long loading text and retry, [333,567,234,26] at 390px row width | root |
+| paint.js | Item 3, in-memory 2× scans of OpenRouter and MiMo keys and menus plus Voices | [335,591,256,23] followed by top and bottom insets near 1.5px, scroll restored | root |
 | cleanup.js | Close Settings and compare values and user flags | Restored flags and values except new default below, idle transport, original bounds and tab | root |
 | audit.js | Compare new default and count fixture errors | Empty OpenRouter filter without user override | root |
 
@@ -15,7 +18,12 @@ Before starting
 - Install beta2 after baseline, list and repeat startup immediately. Open preferences after isolation. Public catalog only. No documents, keys or playback.
 - Keep runner state until cleanup and audit. Read errors and reset the runner. Compare the full menus result on disk if truncated.
 
-Limits and run
+- Item 3 starts on beta2 with Settings optionally open. Run startup, baseline and close-pane, install beta3, list, run startup and isolation, open preferences, then run layout, paint and cleanup. Read errors and reset. Use an empty profile, 800×600 Settings at 2× on macOS. Keep Settings rendered. Loading and retry are DOM simulations restored in finally.
 
-- 2026-12-26 #412, be718fd, 1.17.10-beta to beta2, Zotero 10.0.11. All scripts last executed this run. Items 1 and 2 PASS. Table returned privately, no issue post.
+Limits and runs
+
+- 2026-12-26 #412, 8bd8c22, beta2 to 1.17.10-beta3 on Zotero 10.0.11. Item 3 PASS. [Verification table](https://github.com/xujialiu/Zotero-OpenReader/issues/412#issuecomment-8087166363). Last run of startup, baseline, close-pane, isolation, layout, paint and cleanup. All nine preference snapshots matched.
+- The initial OpenRouter scan used the first vertical pixel as background and reported 36.5px. Sampling the side gutter and checking the contiguous center span independently verified 23px.
+
+- 2026-12-26 #412, be718fd, 1.17.10-beta to beta2, Zotero 10.0.11. Last run of menus, missing, commands and audit. Items 1 and 2 PASS in the same verification table.
 - Keyless enabled fixtures log missing-key voice listing errors. The beta lacks openrouter.model. The beta2 default is empty, so cleanup reports false for that effective value even after clearing the override. Audit confirms no user value before or after.
