@@ -41,3 +41,15 @@ describe('createMiMoProvider', () => {
     expect((await provider(notFound, { voices: 'Mia' }).listVoices()).map((v) => v.id)).toEqual(['Mia']);
   });
 });
+
+it('identifies a MiMo speaker refusal by its parameter even with a longer message (#512)', async () => {
+  const param = 'Unknown voice: alloy. Available voices: [Mia]';
+  const fetch = vi.fn(async () => Response.json({ error: { param, message: 'Invalid input' } }, { status: 400 }));
+  fetch.mockResolvedValueOnce(Response.json({ error: { param, message: 'This request failed because one of its parameters is incorrect.' } }, { status: 400 }));
+  const p = provider(fetch);
+  await expect(p.synthesize('Hi', { ...opts, voice: 'alloy' })).rejects.toMatchObject({
+    kind: 'unavailable-choice', message: expect.stringContaining(param),
+  });
+  fetch.mockResolvedValueOnce(Response.json({ error: { param: 'input', message: 'Input too short' } }, { status: 400 }));
+  await expect(p.synthesize('Hi', opts)).rejects.toMatchObject({ kind: 'unknown', message: /Input too short/ });
+});

@@ -145,3 +145,39 @@ it.each([
   expect((await read('Hi')).audio?.type).toBe('audio/wav');
   expect(onSilence).toHaveBeenCalledOnce();
 });
+
+it.each(['fish', 'mimo', 'speechify'] as const)('surfaces a %s refusal of a listed voice at both lengths (#512)', async id => {
+  const settings = structuredClone(DEFAULTS);
+  settings.mimo.apiKey = settings.fish.apiKey = settings.speechify.apiKey = 'fixture';
+  settings.mimo.voices = 'alloy,Mia';
+  const bad = '1'.repeat(32), good = '2'.repeat(32);
+  Object.assign(settings.fish, { includeOfficial: false, includeOwn: false, includeManual: true, voices: bad + ',' + good });
+  const speakers: string[] = [];
+  const provider = createProvider(id, settings, deps(async (url, init) => {
+    if (init?.method !== 'POST') {
+      if (id === 'speechify') return Response.json({ voices: ['gone', 'sam'].map(id => ({ id, locale: 'en-US' })) });
+      return String(url).endsWith(bad) ? new Response(null, { status: 404 }) : Response.json({ _id: good, languages: ['en'] });
+    }
+    const body = JSON.parse(String(init.body));
+    const selected = body.reference_id ?? body.audio?.voice ?? body.voice_id;
+    speakers.push(selected);
+    if (id === 'fish') return selected === bad ? Response.json({ message: 'Reference not found' }, { status: 400 })
+      : new Response('data: {"audio_base64":"YQ=="}\n\n');
+    if (id === 'mimo') return selected === 'alloy'
+      ? Response.json({ error: { message: 'Param Incorrect', param: 'Unknown voice: alloy. Available voices: [Mia]' } }, { status: 400 })
+      : Response.json({ choices: [{ message: { audio: { data: 'YQ==' } } }] });
+    return selected === 'gone' ? Response.json({ error: { code: 'voice_not_found' } }, { status: 404 })
+      : Response.json({ audio_data: 'YQ==', audio_format: 'mp3' });
+  }));
+  const [unavailable, available] = await provider.listVoices();
+  const onSilence = vi.fn();
+  const remote = createRemoteInterface({ getProvider: () => provider, listCatalog: async () => [], cacheVersion: () => 'v' });
+  const read = (text: string, speaker: string) => remote.getAudio({ text }, { id: id + '::' + speaker }, { onSilence });
+  for (const text of ['Hello!', 'A longer sentence.']) {
+    expect(await read(text, unavailable.id)).toMatchObject({ audio: null, error: 'unknown' });
+  }
+  expect((await read('Hello!', available.id)).audio?.size).toBe(1);
+  expect(onSilence).not.toHaveBeenCalled();
+  const first = { fish: bad, mimo: 'alloy', speechify: 'gone' }[id];
+  expect(speakers).toEqual([first, first, { fish: good, mimo: 'Mia', speechify: 'sam' }[id]]);
+});

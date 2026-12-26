@@ -335,7 +335,7 @@ describe('createSpeechifyProvider', () => {
         kind: 'unknown',
         message: /400.*must not exceed 2000 characters/,
       });
-      await expect(bad(404, 'voice_not_found', 'Voice not found. List the voices available to your workspace with GET /v1/voices.')).rejects.toMatchObject({ kind: 'unknown', message: /404.*Voice not found/ });
+      await expect(bad(404, 'voice_not_found', 'Voice not found. List the voices available to your workspace with GET /v1/voices.')).rejects.toMatchObject({ kind: 'unavailable-choice', message: /404.*Voice not found/ });
       await expect(bad(401, 'unauthorized', 'Unauthorized')).rejects.toMatchObject({ kind: 'auth', message: /Speechify rejected the API key \(401\)/ });
       await expect(bad(403, 'forbidden', 'Forbidden')).rejects.toMatchObject({ kind: 'auth' });
       await expect(bad(402, 'payment_required', 'Payment required')).rejects.toMatchObject({ kind: 'quota' });

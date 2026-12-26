@@ -774,7 +774,7 @@ describe('synthesize', () => {
     await expect(provider(vi.fn(async () => refusal(401, 'Invalid Token'))).synthesize('Hi', NARRATOR)).rejects.toMatchObject({ kind: 'auth', message: expect.stringContaining('Invalid Token') });
     const credit = 'Insufficient API credit. API credit is managed independently from platform credit.';
     await expect(provider(vi.fn(async () => refusal(402, credit, { 'x-fish-error-code': 'insufficient_balance' })), { model: PAID_FISH_MODEL }).synthesize('Hi', NARRATOR)).rejects.toMatchObject({ kind: 'quota', message: expect.stringContaining('Insufficient API credit') });
-    await expect(provider(vi.fn(async () => refusal(400, 'Reference not found'))).synthesize('Hi', NARRATOR)).rejects.toMatchObject({ kind: 'unknown', message: `Fish Audio ${DEFAULT_FISH_MODEL}: HTTP 400 — Reference not found` });
+    await expect(provider(vi.fn(async () => refusal(400, 'Reference not found'))).synthesize('Hi', NARRATOR)).rejects.toMatchObject({ kind: 'unavailable-choice', message: `Fish Audio ${DEFAULT_FISH_MODEL}: HTTP 400 — Reference not found` });
   });
 
   it('reads the gateway\'s balance header as the credit whatever the status', async () => {

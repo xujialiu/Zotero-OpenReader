@@ -218,7 +218,8 @@ function refusal(status: number, body: string, what: string): SynthesisError {
   if (isQuota(status, reason)) return new SynthesisError('quota', `${what}: Speechify refused to synthesize (${status})${quoted}`);
   if (status === 401 || status === 403) return new SynthesisError('auth', `${what}: Speechify rejected the API key (${status})${quoted}`);
   if (status === 429) return new SynthesisError('rate-limit', `${what}: rate limited (429)${quoted}`);
-  return new SynthesisError('unknown', `${what}: HTTP ${status}${quoted}`);
+  const kind = status === 404 && reason.code === 'voice_not_found' ? 'unavailable-choice' : 'unknown';
+  return new SynthesisError(kind, `${what}: HTTP ${status}${quoted}`);
 }
 
 /** How long a 429 asks to wait: its Retry-After in seconds, a second without one, five at most. */

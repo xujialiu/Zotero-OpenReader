@@ -475,7 +475,8 @@ function refusal(response: Response, body: string, what: string): SynthesisError
   if (isQuota(status, response.headers)) return new SynthesisError('quota', `${what}: Fish Audio refused the request (${status})${quoted}`);
   if (status === 401 || status === 403) return new SynthesisError('auth', `${what}: Fish Audio rejected the API key (${status})${quoted}`);
   if (status === 429) return new SynthesisError('rate-limit', `${what}: rate limited (429)${quoted}`);
-  return new SynthesisError('unknown', `${what}: HTTP ${status}${quoted}`);
+  const kind = status === 400 && /^Reference not found\.?$/i.test(message) ? 'unavailable-choice' : 'unknown';
+  return new SynthesisError(kind, `${what}: HTTP ${status}${quoted}`);
 }
 
 /** How long a 429 asks to wait: its Retry-After in seconds, a second without one, five at most. */

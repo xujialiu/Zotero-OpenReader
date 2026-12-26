@@ -156,14 +156,21 @@ function statusError(status: number, what: string): SynthesisError {
  * "Param Incorrect"). Empty for anything else.
  */
 export function serverReason(body: string): string {
+  return refusalDetail(body).reason;
+}
+
+function refusalDetail(body: string): { reason: string; param?: string } {
   try {
     const error = (JSON.parse(body) as { error?: unknown } | null)?.error;
-    if (typeof error === 'string') return error.trim().slice(0, 300);
+    if (typeof error === 'string') return { reason: error.trim().slice(0, 300) };
     const fields = error as { message?: unknown; param?: unknown } | null;
     const texts = [fields?.message, fields?.param].filter((v): v is string => typeof v === 'string' && v.trim() !== '');
-    return texts.sort((a, b) => b.length - a.length)[0]?.trim().slice(0, 300) ?? '';
+    return {
+      reason: texts.sort((a, b) => b.length - a.length)[0]?.trim().slice(0, 300) ?? '',
+      param: typeof fields?.param === 'string' ? fields.param.trim().slice(0, 300) : undefined,
+    };
   } catch {
-    return '';
+    return { reason: '' };
   }
 }
 
@@ -174,14 +181,18 @@ export function serverReason(body: string): string {
  * server's reason after the status, when the body gives one: a wrong voice
  * id is the common case, and the server names the right ones.
  */
-async function refusal(response: Response, what: string): Promise<SynthesisError> {
+async function refusal(response: Response, what: string, id: ProviderId): Promise<SynthesisError> {
   const body = await response.text().catch(() => '');
   if (response.status === 402) return new SynthesisError('quota', `${what}: payment required (402)`);
   if (response.status === 429 && /insufficient_quota|exceeded your current quota/i.test(body)) {
     return new SynthesisError('quota', 'The server refused to synthesize: quota exceeded (insufficient_quota)');
   }
   const error = statusError(response.status, what);
-  const reason = error.kind === 'unknown' ? serverReason(body) : '';
+  if (error.kind !== 'unknown') return error;
+  const { reason, param } = refusalDetail(body);
+  if (id === 'mimo' && response.status === 400 && param && /^Unknown voice:/i.test(param)) {
+    return new SynthesisError('unavailable-choice', `${error.message} — ${param}`);
+  }
   return reason ? new SynthesisError('unknown', `${error.message} — ${reason}`) : error;
 }
 
@@ -246,7 +257,7 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
     } catch (e) {
       throw new SynthesisError('network', String(e));
     }
-    if (!response.ok) throw await refusal(response, what);
+    if (!response.ok) throw await refusal(response, what, cfg.id);
     if (!chat) return { audio: await speechAudio(response, what) };
     let reply: unknown;
     try {
