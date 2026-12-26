@@ -58,17 +58,19 @@ export function createPdfFootnotes(options: Options) {
   // A Replacement is matched on the original Segment, even when speech
   // starts in a piece before the note. A new offset zero starts a new group,
   // including repeated sentences with identical text.
-  const groups = new Map<number, number[]>();
-  let group: number[] | undefined;
+  interface DividedSegment { pieces: number[]; pages: Set<number> }
+  const groups = new Map<number, DividedSegment>();
+  let group: DividedSegment | undefined;
   for (let i = 0; i < collection.segments.length; i++) {
     const segment = collection.segments[i];
     if (segment.openReaderOffset === undefined) group = undefined;
     else {
-      if (!segment.openReaderOffset || !group) group = [];
-      group.push(i);
+      if (!segment.openReaderOffset || !group) group = { pieces: [], pages: new Set() };
+      group.pieces.push(i);
       groups.set(i, group);
     }
     for (const p of pagesOf(segment)) {
+      group?.pages.add(p);
       let entries = segmentsByPage.get(p);
       if (!entries) segmentsByPage.set(p, entries = []);
       entries.push(i);
@@ -170,7 +172,7 @@ export function createPdfFootnotes(options: Options) {
       }
       if (!offsets.markers.length && !offsets.notes.length) continue;
       results.set(index, offsets);
-      affected.add(groups.get(index) ?? [index]);
+      affected.add(groups.get(index)?.pieces ?? [index]);
     }
     for (const members of affected) {
       const combined: FootnoteOmissions = { markers: [], notes: [] };
@@ -255,7 +257,10 @@ export function createPdfFootnotes(options: Options) {
   return {
     prepare(index: number, foreground = true): Promise<void> | undefined {
       if (!alive() || (!choices.markers && !choices.notes)) return;
-      const relevant = pagesOf(collection.segments[index]);
+      // A local omission revises every piece. Check the original Segment's
+      // pages before submitting any piece, including on a Jump into its middle.
+      const divided = groups.get(index);
+      const relevant = divided ? [...divided.pages] : pagesOf(collection.segments[index]);
       if (foreground && relevant.length) cursor = (relevant[relevant.length - 1] + 1) % pdf.numPages;
       const missing = relevant.filter(p => !pages.has(p) && p >= 0 && p < pdf.numPages);
       if (missing.length) return Promise.all(missing.map(load)).then(() => { background(); });

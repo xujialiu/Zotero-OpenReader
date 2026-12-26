@@ -1,4 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { EngineSession } from '../../src/core/engine/session';
+import { FakeAudio, VirtualClock, voice } from '../core/engine/harness';
+import { divideLongSegments } from '../../src/read-aloud/long-segments';
+import { createRemoteInterface } from '../../src/read-aloud/remote-interface';
 import { createPdfFootnotes } from '../../src/read-aloud/pdf-footnotes';
 import { readPdfNotePage } from '../../src/read-aloud/pdf-note-page';
 import { prepareSegmentSpeech } from '../../src/core/text-cleaning';
@@ -144,7 +148,7 @@ it('accepts an isolated letter only under a named PDF footnote link (#376)', asy
   expect(prepareSegmentSpeech(f.segments[0], [], {}).text).toBe('Say a word.');
 });
 
-it('excludes a tagged note from a Replacement starting in the preceding piece (#378)', async () => {
+it.each([0, 1])('excludes a tagged note from a spanning Replacement when starting in piece %i (#378, #416)', async start => {
   const original = 'lastword Note body after.';
   const rect = (at: number) => [at, 0, at + 1, 1];
   const segments = ['lastword', 'Note body after.', 'lastword', 'Note body after.'].map((text, index) => ({
@@ -166,11 +170,112 @@ it('excludes a tagged note from a Replacement starting in the preceding piece (#
     clone: v => v, waive: v => v, changed() {}, alive: () => true, schedule() {}, error: e => { throw e; } });
   const rows = [{ mode: 'regex' as const, matchCase: true, text: 'lastword Note body', readAs: '$&' }];
   const speech = () => segments.map(s => prepareSegmentSpeech(s, findReplacements(original, rows).spans, {}).text);
-  await checks.prepare(0);
-  expect(speech()[0]).toBe('lastword Note body');
-  await checks.prepare(1);
+  await checks.prepare(start);
+  expect(checks.inspect().checked).toBe(2);
+  expect(checks.prepare(1 - start)).toBeUndefined();
   expect(speech()).toEqual(['lastword', 'after.', 'lastword Note body', ' after.']);
   expect(checks.revision(0)).toBeGreaterThan(0);
   expect(checks.revision(2)).toBe(0);
   expect(checks.omitted(0)).toBe(false);
+});
+
+// The native sentence continues onto page 2 exactly at a subdivision boundary.
+function dividedSentence(prefix: string) {
+  const first = 'alpha '.repeat(40);
+  const chain = { text: first + prefix + ' ' + 'beta '.repeat(49) + 'end.' };
+  const rect = (at: number) => [at, 0, at + 1, 1];
+  const position = (start: number, end: number) => ({
+    pageIndex: start < first.length ? 0 : 1,
+    rects: start < first.length ? [[start, 0, Math.min(first.length, end), 1]] : [[start - first.length, 0, end - first.length, 1]],
+    nextPageRects: start < first.length && end > first.length ? [[0, 0, end - first.length, 1]] : [],
+  });
+  const segments: Array<{ text: string; granularity: string; anchor: null; sourcePosition: ReturnType<typeof position> }> = [];
+  const sources = new WeakMap<object, { chain: typeof chain; rawStart: number; rawEnd: number }>();
+  const collection = {
+    segments, _sources: sources,
+    addSegment(input: typeof chain, rawStart: number, rawEnd: number, granularity: string) {
+      const text = input.text.slice(rawStart, rawEnd).trim();
+      const segment = { text, granularity, anchor: null, sourcePosition: position(rawStart, rawEnd) };
+      segments.push(segment);
+      sources.set(segment, { chain: input, rawStart, rawEnd });
+      return true;
+    },
+    getSegmentTextSpans(segment: object) {
+      const { rawStart, rawEnd } = sources.get(segment)!;
+      return position(rawStart, rawEnd);
+    },
+    getWordTextSpans(segment: object, at: number) {
+      const { rawStart } = sources.get(segment)!;
+      return position(rawStart + at, rawStart + at + 1);
+    },
+  };
+  collection.addSegment(chain, 0, chain.text.length, 'sentence');
+  divideLongSegments(collection, segments, { textNodeSpansToSourcePosition: spans => spans });
+  expect(segments).toHaveLength(3);
+  return { collection, rect };
+}
+
+it.each([
+  ['compatible::alloy', 'plain'], ['compatible::alloy', 'marker'], ['compatible::alloy', 'note'],
+  ['premium', 'plain'], ['premium', 'marker'], ['premium', 'note'],
+])('submits each piece of a cross-page sentence once with %s and %s evidence (#416)', async (id, kind) => {
+  const prefix = kind === 'note' ? 'Note body' : 'claim1';
+  const { collection, rect } = dividedSentence(prefix);
+  const { segments } = collection;
+  const clock = new VirtualClock(), audio = new FakeAudio(clock);
+  const pages: number[] = [];
+  const pdf = {
+    numPages: 3, getMetadata: async () => ({ hasStructTree: kind === 'note' }),
+    getDestination: async () => null,
+    getPage: async (number: number) => {
+      pages.push(number);
+      if (number === 2) await new Promise<void>(resolve => clock.setTimeout(resolve, 5));
+      return {
+        getAnnotations: async () => number === 2 && kind === 'marker'
+          ? [{ subtype: 'Link', dest: 'Hfootnote.missing', rect: rect(5) }] : [],
+        getStructTree: async () => number === 2 ? { role: 'Note', children: [{ type: 'content', id: 'tag' }] } : null,
+        getTextContent: async () => ({ items: [{ type: 'beginMarkedContentProps', id: 'tag' },
+          { chars: Array.from(prefix, (c, i) => ({ c, rect: rect(i) })) }] }),
+      };
+    },
+  };
+  audio.decode = async data => ({ name: await (data as Blob).text(), duration: 1 });
+  const submissions: string[] = [];
+  let firstPages: number[] = [];
+  async function synthesize(text: string) {
+    if (!submissions.length) firstPages = pages.slice();
+    submissions.push(text);
+    await new Promise<void>(resolve => clock.setTimeout(resolve, 25));
+    return { audio: new Blob([text]), noStore: true };
+  }
+  const remote = createRemoteInterface({
+    listCatalog: async () => [], cacheVersion: () => 'v1',
+    getProvider: () => ({ id: 'compatible', capabilities: { wordTimestamps: false }, listVoices: async () => [], synthesize }),
+    native: () => ({ getAudio: segment => synthesize(segment === 'sample' ? segment : segment.text),
+      getCreditsRemaining: vi.fn(), resetCredits: vi.fn(), getVoices: vi.fn() }),
+    replacements: text => findReplacements(text, [{ text: 'alpha Note body', readAs: '$&', mode: 'regex', matchCase: true }]),
+  });
+  const session = new EngineSession({ clock, audio, emit() {},
+    fetch: async (segment, v, signal, onRequest, hooks) => {
+      const result = await remote.getAudio(segment, v, { signal: signal as AbortSignal, onRequest, ...hooks });
+      return result.audio ? { audio: result.audio, speechText: result.speechText } : { error: result.error };
+    },
+    pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+  });
+  session.notePages = createPdfFootnotes({ pdf, collection, content: [], choices: { markers: true, notes: true },
+    mapper: { textNodeSpansToSourcePosition: spans => spans }, clone: v => v, waive: v => v,
+    alive: () => true, schedule: fn => clock.setTimeout(fn, 0), changed: ids => session.footnotesChanged(ids),
+    error: e => { throw e; } });
+  session.bind({ voice: voice(id), segments, backwardStopIndex: 0, forwardStopIndex: null });
+  session.setPaused(false);
+  await clock.advance(4);
+  expect.soft(submissions).toEqual([]);
+  await clock.advance(3500);
+  const expected = segments.map(s => s.text);
+  if (kind === 'marker') expected[1] = expected[1].replace('claim1', 'claim');
+  if (kind === 'note') expected[1] = expected[1].slice(prefix.length + 1);
+  expect(submissions).toEqual(expected);
+  expect(audio.started.map(s => s.clip.name)).toEqual(expected);
+  expect(firstPages).toEqual([1, 2]);
+  expect(pages).toEqual([1, 2, 3]);
 });
