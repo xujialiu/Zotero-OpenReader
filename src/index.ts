@@ -1,4 +1,5 @@
 import { displayVoiceId } from './core/providers/compatible-voice';
+import { openRouterPublicReference } from './core/providers/openrouter';
 import { createDocumentVoices, documentVoiceSettings, isDocumentVoiceKey, readDefaultVoice, DOCUMENT_VOICE_CHANGED } from './core/document-voices';
 import { createLiveVoiceList } from './read-aloud/live-voice-list';
 import { createReadingStart, listingProblem, voiceSource, type StartProblem } from './read-aloud/reading-start';
@@ -303,6 +304,7 @@ function catalogProblem(reader: unknown): StartProblem | null {
 let requestVoiceListRefresh: (() => void) | null = null;
 let liveListObservers: unknown[] = [];
 const readingImpact = createReadingImpact({
+  publicReference: id => openRouterPublicReference(fetch, id),
   values: () => flattenSettings(loadSettings(prefs)),
   readers: () => Zotero.Reader._readers ?? [],
   pending: reader => {

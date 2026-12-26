@@ -4,6 +4,8 @@ import { decodeVoiceId } from './voice-catalog';
 import { sectionOf } from '../core/settings-sync';
 import { SWITCH_IDS } from '../core/settings';
 import { isPlayerOpen } from './player-stop';
+import { isOpenRouterFishModel, openRouterChoice } from '../core/providers/openrouter';
+import { fishVoiceIds } from '../core/providers/fish';
 
 // Direct playback controls remain usable. These keys are checked when a
 // restore or background sync would change playback as a side effect.
@@ -38,11 +40,21 @@ export function affectedReading(current: FlatSettings, changes: FlatSettings, se
 }
 
 function affectedSessions<S extends ReadingSession>(current: FlatSettings, changes: FlatSettings, sessions: readonly S[],
-  listings?: (reader: unknown) => FavoriteListings | null): S[] {
+  listings?: (reader: unknown) => FavoriteListings | null, publicReference?: (id: string) => boolean): S[] {
   const changed = Object.keys(changes).filter(key => changes[key] !== current[key]);
   const next = { ...current, ...changes };
   const providerKeys = changed.filter(key => (SWITCH_IDS as readonly string[]).includes(sectionOf(key)));
   const protectedProviders = new Set(providerKeys.filter(key => !turnsOn(key, changes[key])).map(sectionOf));
+  const fishKeyChanged = changed.includes('fish.apiKey') && current['openrouter.includeOwn'] === true &&
+    !!String(current['fish.apiKey'] ?? '').trim();
+  const needsFishKey = (id: string) => {
+    const decoded = decodeVoiceId(id);
+    if (decoded?.provider !== 'openrouter') return false;
+    const choice = openRouterChoice(decoded.voiceId);
+    if (!choice?.voice || !isOpenRouterFishModel(choice.model) || !/^[a-f0-9]{32}$/i.test(choice.voice)) return false;
+    if (current['openrouter.includeManual'] && fishVoiceIds(String(current['openrouter.voices'] ?? '')).includes(choice.voice)) return false;
+    return !publicReference?.(decoded.voiceId);
+  };
   const playbackChanged = changed.some(key => PLAYBACK_SETTINGS.has(key));
   const epubReadingChanged = changed.some(key => key === 'readAloud.skipEpubFootnoteMarkers'
     || key === 'readAloud.skipEpubFootnotes' || key === 'readAloud.skipEpubTables' || key === 'readAloud.skipEpubFigures');
@@ -55,6 +67,7 @@ function affectedSessions<S extends ReadingSession>(current: FlatSettings, chang
     if ((epubReadingChanged && session.documentType === 'epub') || (pdfReadingChanged && session.documentType === 'pdf')) return true;
     if (playbackChanged || (session.uncertain && protectedProviders.size > 0)) return true;
     if (session.voices.some(voice => protectedProviders.has(voice.provider))) return true;
+    if (fishKeyChanged && session.voices.some(voice => needsFishKey(voice.id))) return true;
     if (!favorites.size || !session.voices.some(voice => !favorites.has(voice.id))) return false;
     // A simultaneous provider edit can invalidate what this catalog knows.
     const catalog = providerKeys.length ? null : listings?.(session.reader);
@@ -67,6 +80,7 @@ export function createReadingImpact(deps: {
   readers(): readonly any[];
   pending(reader: any): readonly string[];
   listings?(reader: unknown): FavoriteListings | null;
+  publicReference?(id: string): boolean;
   title(reader: any): string;
 }) {
   function protectedVoices(reader: any): string[] {
@@ -91,7 +105,7 @@ export function createReadingImpact(deps: {
     }
     return out;
   }
-  const affected = (changes: FlatSettings) => affectedSessions(deps.values(), changes, sessions(), deps.listings);
+  const affected = (changes: FlatSettings) => affectedSessions(deps.values(), changes, sessions(), deps.listings, deps.publicReference);
   return {
     sessions,
     protectedVoices,

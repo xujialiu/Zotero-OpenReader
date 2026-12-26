@@ -259,6 +259,28 @@ export function initProviderRows(
     if (outcome.ok && enabled(id)) deps.onVoicesChanged();
   }
 
+  // A disabled Fish section can still supply an active OpenRouter voice.
+  // An automatic preference binding would write before the guard runs.
+  const fishKey = doc.getElementById('ztts-fish-api-key');
+  if (fishKey) {
+    const name = PREF_PREFIX + 'fish.apiKey';
+    const current = () => String(deps.prefs.get(name) ?? '');
+    let revision = 0;
+    const refreshKey = () => { ++revision; fishKey.value = current(); };
+    const edit = async () => {
+      const before = current(), value = fishKey.value, request = ++revision;
+      if (locked('fish') || value === before) { refreshKey(); return; }
+      const refused = await refuseWhileReading(deps, { 'fish.apiKey': value });
+      if (disposed || request !== revision) return;
+      if (!refused && !locked('fish') && current() === before) deps.prefs.set(name, value);
+      refreshKey();
+    };
+    refreshKey();
+    fishKey.addEventListener('input', edit);
+    const stop = deps.watch?.('zotero-tts.fish.apiKey', refreshKey);
+    stops.push(() => { stop?.(); fishKey.removeEventListener?.('input', edit); });
+  }
+
   const fishVoiceSources = initFishVoiceSources(doc, {
     prefs: deps.prefs,
     locked: () => locked('fish'),

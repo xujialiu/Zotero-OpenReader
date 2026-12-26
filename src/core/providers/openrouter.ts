@@ -32,6 +32,12 @@ type Catalog = Map<string, Choice>;
 // A provider instance is built per operation. Keep only public speech metadata
 // here so generation can resolve the chosen voice without listing every Segment.
 const catalogs = new WeakMap<typeof fetch, Catalog>();
+const publicSpeakers = new WeakMap<typeof fetch, Set<string>>();
+
+/** A published speaker or a public Fish reference needs no personal key. */
+export function openRouterPublicReference(fetch: typeof globalThis.fetch, id: string): boolean {
+  return !!catalogs.get(fetch)?.has(id) || !!publicSpeakers.get(fetch)?.has(openRouterChoice(id)?.voice ?? '');
+}
 
 export function openRouterChoice(id: string) {
   const boundary = id.indexOf('#');
@@ -135,7 +141,7 @@ export async function openRouterModels(fetch: typeof globalThis.fetch): Promise<
   }).sort(compareModels);
 }
 
-export function createOpenRouterProvider(config: { apiKey: string; model?: string; voices?: string; includeManual?: boolean }, deps: { fetch: typeof fetch; libraries?: FishVoiceLibrary[] }): TTSProvider {
+export function createOpenRouterProvider(config: { apiKey: string; model?: string; voices?: string; includeManual?: boolean; includeOfficial?: boolean }, deps: { fetch: typeof fetch; libraries?: FishVoiceLibrary[] }): TTSProvider {
   function key(): string {
     const value = config.apiKey.trim();
     if (!value) throw new SynthesisError('no-key', 'OpenRouter API key is required');
@@ -173,6 +179,13 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
       }
     }
     if (options.signal?.aborted) throw new SynthesisError('network', 'OpenRouter voice listing cancelled');
+    // The factory puts the anonymous library first when public discovery is on.
+    // Keep that source separate even if a personal row replaced its label.
+    if (!config.includeOfficial) publicSpeakers.delete(deps.fetch);
+    else if (results[0]?.status === 'fulfilled') {
+      const ids = results[0].value.map(v => decodeFishVoice(v.id)?.id.toLowerCase() ?? '');
+      publicSpeakers.set(deps.fetch, new Set(ids.filter(Boolean)));
+    }
     // A public metadata failure need not hide an ID the reader supplied.
     if (config.includeManual) for (const id of fishVoiceIds(config.voices ?? '')) {
       if (!speakers.has(id)) speakers.set(id, { id, label: id, locale: MULTILINGUAL });

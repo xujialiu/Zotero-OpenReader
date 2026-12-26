@@ -664,6 +664,20 @@ describe('settings sync during reading', () => {
     expect(h.store['readAloud.favoriteVoices']).toBe('[]');
     expect(h.transport.stats().deferred).toBe(0);
   });
+  it('defers a Fish key change during OpenRouter personal speech and adopts it after closure (#466)', async () => {
+    const h = harness({ state: { stamps: {}, held: {}, seeded: true }, values: {
+      'fish.apiKey': 'current', 'openrouter.enabled': true, 'openrouter.includeOwn': true,
+    }, remote: file(item({ key: 'fish.apiKey', value: 'next' })) });
+    const sessions = [{ title: 'Paper', voices: [{ provider: 'openrouter', id: 'openrouter::fish-audio/s3-pro#' + 'a'.repeat(32) }] }];
+    h.deps.affectedTabs = changes => affectedReading(h.store, changes, sessions);
+    h.transport.poke('test'); await settle();
+    expect(h.store['fish.apiKey']).toBe('current');
+    expect(h.transport.stats().deferred).toBe(1);
+    sessions.pop();
+    h.transport.poke('player-close'); await settle();
+    expect(h.store['fish.apiKey']).toBe('next');
+  });
+
   it('applies unused-provider changes and defers only changes affecting a paused session', async () => {
     let reading = true;
     const h = harness({ state: { stamps: {}, held: {}, seeded: true },

@@ -22,7 +22,12 @@ describe('addon/content/preferences.xhtml', () => {
   const xhtml = readFileSync(new URL('../../addon/content/preferences.xhtml', import.meta.url), 'utf8');
   const inputs = [...xhtml.matchAll(/<html:input\b[^>]*>/g)].map((match) => match[0]);
   const attr = (markup: string, name: string) => markup.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
-  const prefOf = (markup: string) => attr(markup, 'preference')?.replace(/^extensions\.zotero\.zotero-tts\./, '');
+  const prefOf = (markup: string) => attr(markup, 'id') === 'ztts-fish-api-key' ? 'fish.apiKey'
+    : attr(markup, 'preference')?.replace(/^extensions\.zotero\.zotero-tts\./, '');
+
+  it('leaves Fish key writes to the Reading guard (#466)', () => {
+    expect(inputs.find(input => attr(input, 'id') === 'ztts-fish-api-key')).not.toContain('preference=');
+  });
 
   /** Every field of the pane whose value is a secret: the keys, the gateway headers, the WebDAV password. */
   const SECRETS = ['mimo.apiKey', 'openrouter.apiKey', 'compatible.apiKey', 'compatible.headers', 'azure.apiKey', 'cloudflare.apiToken', 'speechify.apiKey', 'fish.apiKey', 'fishspeech.headers', 'local.headers', 'webdav.password'];
