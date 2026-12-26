@@ -1,5 +1,5 @@
 import { SynthesisError } from './errors';
-import { compatibleVoicePrefix, officialAddress } from './compatible-voice';
+import { compatibleSpeakerId, compatibleSpeakerName, compatibleVoicePrefix, officialAddress } from './compatible-voice';
 import { createOpenAICompatibleProvider } from './openai-compatible';
 import type { TTSProvider } from './types';
 
@@ -73,12 +73,15 @@ export function createCompatibleCatalogProvider(cfg: CompatibleConfig & { offici
   const prefix = compatibleVoicePrefix(cfg.baseURL);
   const raw = (voice: string) => {
     if (!voice.startsWith(prefix)) throw new SynthesisError('unknown', 'Choose a voice on the current OpenAI Compatible server.');
-    return voice.slice(prefix.length);
+    const id = voice.slice(prefix.length);
+    const name = compatibleSpeakerName(id);
+    if (compatibleSpeakerId(name) !== id) throw new SynthesisError('unknown', 'Choose a voice on the current Model.');
+    return name;
   };
   return {
     ...server,
     async listVoices(options) {
-      return (await server.listVoices(options)).map(v => ({ ...v, id: prefix + v.id }));
+      return (await server.listVoices(options)).map(v => ({ ...v, id: prefix + compatibleSpeakerId(v.id) }));
     },
     async checkSynthesis(voice, signal) { return server.checkSynthesis!(raw(voice), signal); },
     async synthesize(text, options) { return server.synthesize(text, { ...options, voice: raw(options.voice) }); },

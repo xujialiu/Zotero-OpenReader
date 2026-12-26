@@ -1,5 +1,5 @@
 import { DEFAULT_VOICE_KEY, DOCUMENT_VOICE_BRANCH, isDocumentVoiceKey } from './document-voices';
-import { compatibleVoicePrefix, OFFICIAL_ADDRESS, scopedVoice } from './providers/compatible-voice';
+import { compatibleSpeakerId, compatibleVoicePrefix, OFFICIAL_ADDRESS, scopedVoice } from './providers/compatible-voice';
 import { COMPATIBLE_MIGRATION, DEFAULTS, PREF_PREFIX as P, type PrefsBackend } from './settings';
 import { compatibleKeys, section, writeCompatible, type CompatibleSetup } from './compatible-settings';
 import { readSyncState, writeSyncState } from './settings-sync';
@@ -35,7 +35,7 @@ function convertChoices(source: Record<string, unknown>, report: MigrationReport
     const match = /^(openai-official|compatible)::([\s\S]+)$/.exec(id);
     if (!match) return id;
     const keep = setup.baseURL.trim() && report.official === (match[1] === 'openai-official');
-    return 'compatible::' + (keep ? prefix : '@unavailable:') + match[2];
+    return 'compatible::' + (keep ? prefix : '@unavailable:') + compatibleSpeakerId(match[2]);
   };
   for (const [key, raw] of Object.entries(source)) {
     if (typeof raw !== 'string' || !raw || !(key === favorites || key === DEFAULT_VOICE_KEY || key === memory || isDocumentVoiceKey(key))) continue;

@@ -226,6 +226,36 @@ function fixture(options: { primary?: CatalogEntry; slowAzure?: boolean; favorit
   };
 }
 
+it.each([true, false])('requires a fresh Compatible pick when a literal name resembles a pair (favorites %s, #468)', async only => {
+  const settings = structuredClone(DEFAULTS);
+  Object.assign(settings.compatible, { model: 'main-tts', baseURL: 'https://fixture.invalid', voices: 'amy,@model/other-tts/amy' });
+  const fetch = async () => Response.json({ data: [{ id: 'other-tts' }] });
+  const list = () => createProvider('compatible', settings, { fetch, getWebSocket: () => WebSocket, newRequestId: () => '' }).listVoices();
+  const primary: CatalogEntry = { provider: 'compatible', voices: await list() };
+  const saved = 'compatible::' + primary.voices[1].id;
+  const f = fixture({ primary, keepNativeVoice: true, saved, favorites: only ? [saved] : undefined });
+  try {
+    f.pendingZotero.resolve({ voices: {} });
+    await f.clock.advance(1);
+    await f.play();
+    expect(f.requests[0]).toBe(saved);
+    await f.stop();
+    f.requests.length = 0;
+    settings.compatible.model = '';
+    primary.voices = await list();
+    f.lists.invalidate();
+    await f.play();
+    expect(f.requests).toEqual([]);
+    expect(f.memory?.choice(f.reader)?.id).toBe(saved);
+    await f.stop();
+    settings.compatible.model = 'main-tts';
+    primary.voices = await list();
+    f.lists.invalidate();
+    await f.play();
+    expect(f.requests[0]).toBe(saved);
+  } finally { await f.close(); }
+});
+
 it.each([2025, 2026])('reopens the chosen Compatible speaker with %i characters in All models (#467)', async length => {
   const provider = createProvider('compatible', { ...DEFAULTS, compatible: { ...DEFAULTS.compatible,
     baseURL: 'https://fixture.invalid', voices: 'x'.repeat(length) } }, {

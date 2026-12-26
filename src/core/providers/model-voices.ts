@@ -1,5 +1,5 @@
 import { SynthesisError } from './errors';
-import { compatibleVoicePrefix, scopedVoice } from './compatible-voice';
+import { compatibleSpeakerId, compatibleSpeakerName, compatibleVoicePrefix, DISTINCT_PAIR, LITERAL_SPEAKER, scopedVoice } from './compatible-voice';
 import { ALL_MODELS } from './model-list';
 import type { ListVoicesOptions, ProviderId, TTSProvider, VoiceInfo } from './types';
 
@@ -14,7 +14,15 @@ const MODEL_LIMIT = 2048;
 /** The server and Model qualifiers each have their own budget. A literal
  * speaker still has the original limit including the Provider prefix. */
 export function validVoiceId(id: string): boolean {
-  const unscoped = id.replace(scopedVoice, 'compatible::');
+  let unscoped = id.replace(scopedVoice, 'compatible::');
+  if (scopedVoice.test(id)) {
+    const speaker = unscoped.slice('compatible::'.length);
+    if (speaker.startsWith(LITERAL_SPEAKER)) {
+      const name = compatibleSpeakerName(speaker);
+      return compatibleSpeakerId(name) === speaker && 'compatible::'.length + name.length <= VOICE_LIMIT;
+    }
+    if (speaker.startsWith(DISTINCT_PAIR)) unscoped = 'compatible::@model/' + speaker.slice(DISTINCT_PAIR.length);
+  }
   if (unscoped.length <= VOICE_LIMIT) return !!id;
   if (unscoped.length > VOICE_LIMIT + MODEL_LIMIT + '@model//'.length) return false;
   const match = /^(compatible|mimo|fish)::@model\/([^/]+)\/([\s\S]+)$/.exec(unscoped);
@@ -42,7 +50,8 @@ export function withModelVoices(
 ): TTSProvider {
   const base = make(config.model);
   const serverPrefix = base.id === 'compatible' ? compatibleVoicePrefix(config.baseURL ?? '') : '';
-  const fits = (speaker: VoiceInfo) => base.id.length + 2 + speaker.id.length - serverPrefix.length <= VOICE_LIMIT;
+  const speakerName = (speaker: VoiceInfo) => serverPrefix ? compatibleSpeakerName(speaker.id.slice(serverPrefix.length)) : speaker.id;
+  const fits = (speaker: VoiceInfo) => base.id.length + 2 + speakerName(speaker).length <= VOICE_LIMIT;
   const settings = JSON.stringify(config);
   const byProvider = sessions.get(fetch) ?? new Map<ProviderId, Catalog>();
   sessions.set(fetch, byProvider);
@@ -84,6 +93,7 @@ export function withModelVoices(
     if (!ids.length) throw new SynthesisError('unknown', 'No speech Models were listed. Choose a specific Model in Settings.');
     const voices: VoiceInfo[] = [];
     const targets = new Map<string, Target>();
+    const literals = serverPrefix ? new Set(speakers.map(speakerName)) : undefined;
     for (const model of ids) {
       if (!model || model === ALL_MODELS || model.length > MODEL_LIMIT) continue;
       let encoded: string;
@@ -92,7 +102,9 @@ export function withModelVoices(
       for (const speaker of speakers) {
         if (!fits(speaker)) continue;
         // Preserve the server prefix used by Compatible backup and sync.
-        const id = serverPrefix + '@model/' + encoded + '/' + speaker.id.slice(serverPrefix.length);
+        const pair = encoded + '/' + speakerName(speaker);
+        const tag = literals?.has('@model/' + pair) ? DISTINCT_PAIR : '@model/';
+        const id = serverPrefix + tag + pair;
         targets.set(id, { model, voice: speaker.id });
         voices.push({ ...speaker, id, label: model + ' · ' + speaker.label });
       }

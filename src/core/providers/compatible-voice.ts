@@ -12,4 +12,16 @@ export function compatibleVoicePrefix(address: string): string {
 }
 
 export const scopedVoice = /^compatible::@(?:[a-f0-9]{24}|unavailable):/;
+
+// An empty encoded Model is impossible in an aggregate row. Reserve it
+// for literal speakers and pairs whose legacy spelling is also a speaker.
+export const LITERAL_SPEAKER = '@model//v/';
+export const DISTINCT_PAIR = '@model//p/';
+export function compatibleSpeakerId(name: string): string {
+  return /^@model\/(?:[^/]+\/[\s\S]+|\/(?:v|p)\/)/.test(name) ? LITERAL_SPEAKER + name : name;
+}
+
+export function compatibleSpeakerName(id: string): string {
+  return id.startsWith(LITERAL_SPEAKER) ? id.slice(LITERAL_SPEAKER.length) : id;
+}
 export const displayVoiceId = (id: string) => id.replace(scopedVoice, '');
