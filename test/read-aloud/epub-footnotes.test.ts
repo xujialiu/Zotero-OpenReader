@@ -1,11 +1,11 @@
 import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { epubNotePaths, inspectEpubSegments, type NotePaths } from '../../src/read-aloud/epub-footnotes';
 import { prepareSegmentSpeech, snapshotSpeechSegment } from '../../src/core/text-cleaning';
 
 const base = '/6/2!/4/2';
 const paths: NotePaths = { notes: new Set(['/6/4!/4/4']), markers: new Set([base + '/2']) };
-function sample(label = '1') {
+function sample(label = '1', targetText = 'ARIA endnote.') {
   const content = [
     { type: 'paragraph', anchor: { selectorMap: base }, content: [
       { text: 'Keep 1   then ', anchor: { selectorMap: '/1' } },
@@ -13,7 +13,7 @@ function sample(label = '1') {
       { text: ' here.', anchor: { selectorMap: '/3' } },
     ] },
     { type: 'note', content: [{ type: 'paragraph', content: [{ text: 'First note.' }] }] },
-    { type: 'paragraph', anchor: { selectorMap: '/6/4!/4/4' }, content: [{ text: 'ARIA endnote.' }] },
+    { type: 'paragraph', anchor: { selectorMap: '/6/4!/4/4' }, content: [{ text: targetText }] },
     { type: 'paragraph', content: [{ text: 'Math x² and [1].' }] },
   ];
   const sources = new WeakMap<object, any>();
@@ -114,8 +114,7 @@ describe('EPUB footnotes (#267)', () => {
 });
 
 
-it('uses original coordinates for an omitted selection, jumps and an all-note document', () => {
-  const f = sample();
+function navigation(f: ReturnType<typeof sample>, book?: Parameters<typeof epubNotePaths>[0]) {
   class Manager {
     active = true;
     segmentGranularity = 'sentence';
@@ -125,6 +124,7 @@ it('uses original coordinates for an omitted selection, jumps and an all-note do
   }
   class Reader {
     _type = 'epub';
+    _primaryView = { book };
     _sdt = { structure: { content: f.content } };
     _readAloudManager = new Manager();
     _readAloudSegments = f.collection;
@@ -137,8 +137,47 @@ it('uses original coordinates for an omitted selection, jumps and an all-note do
     toggleReadAloudPopup(open: boolean) { this._readAloudManager.active = open; }
   }
   const reader = new Reader();
-  const patch = createSegmentPreparation({ epubChoices: () => ({ markers: false, notes: true }), error: e => { throw e; } });
+  const patch = createSegmentPreparation({ epubChoices: () => ({ markers: !!book, notes: true }), error: e => { throw e; } });
   patch.attach({ _internalReader: reader });
+  return { reader, patch };
+}
+
+it.each([
+  ' https://example.org/ch1.xhtml#n', ' //example.org/ch1.xhtml#n', 'https://example.org/ch1.xhtml#n',
+  ' https://example.org/ch2.xhtml#n', ' https://epub.invalid/ch1.xhtml#n', '\\\\example.org/ch1.xhtml#n',
+])('keeps the local paragraph and start for external note reference %s (#435)', href => {
+  const section = chapter('<p>Keep 1 then <a role="doc-noteref" href="' + href + '">1</a> here.</p>' +
+    '<aside role="doc-footnote">First note.</aside><p id="n">Ordinary paragraph.</p><p>Math x² and [1].</p>');
+  const f = sample('1', 'Ordinary paragraph.');
+  f.content[2].anchor = { selectorMap: '/6/2!/4/6' };
+  const get = vi.fn(() => undefined);
+  const { reader, patch } = navigation(f, { spine: { spineItems: [section], get }, path: { relative: p => p } });
+  const list = f.collection.segments;
+  const manager = reader._readAloudManager;
+  reader._materializeSourcePositions(list);
+  manager.setSegments(list, reader._findReadAloudStartIndex(list, 2));
+  expect(list[manager.start!].text).toBe('Ordinary paragraph.');
+  expect(list[reader._findReadAloudStartIndex(list, 2)].text).toBe('Ordinary paragraph.');
+  expect(prepareSegmentSpeech(snapshotSpeechSegment(list[0]), [], {}).text).toBe('Keep 1 then 1 here.');
+  expect(get).not.toHaveBeenCalled();
+  patch.dispose();
+});
+
+it('resolves padded local and encoded chapter references by file and fragment only (#435)', () => {
+  const first = chapter('<p><a href=" #n ">1</a><a href=" https://example.org/ch1.xhtml#n">2</a>' +
+    '<a href=" ch2.xhtml#%6E ">3</a><a href="ch2.xhtml#%66">4</a><a href=" //example.org/ch2.xhtml#f">5</a></p>' +
+    '<p id="n" role="doc-footnote">Local note.</p>');
+  const second = chapter('<p id="n">Ordinary paragraph.</p><p id="f" role="doc-footnote">Other note.</p>', '/ch2.xhtml', '/6/4');
+  const paths = epubNotePaths({
+    spine: { spineItems: [first, second], get: path => path === '/ch2.xhtml' ? second : undefined },
+    path: { relative: p => p },
+  });
+  expect([...paths.markers]).toEqual([base + '/2', base + '/8']);
+});
+
+it('uses original coordinates for an omitted selection, jumps and an all-note document', () => {
+  const f = sample();
+  const { reader, patch } = navigation(f);
   const list = f.collection.segments;
   // The typed note is between two paragraphs here; the final paragraph becomes a trailing note.
   f.content[3].type = 'note';

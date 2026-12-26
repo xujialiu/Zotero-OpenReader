@@ -31,10 +31,13 @@ interface Book {
 
 /** Resolve the file and fragment together. A duplicate ID in another chapter cannot satisfy a broken link. */
 function noteTarget(book: Book, section: Section, href: string): Element | null {
-  if (!href.includes('#') || /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(href)) return null;
+  // Check the same prefix the URL parser sees, even for a padded scheme or authority.
+  href = href.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+/, '');
+  if (!href.includes('#') || /^(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(href)) return null;
   try {
     const base = new URL(section.canonical, 'https://epub.invalid/');
     const url = new URL(href, base);
+    if (url.origin !== base.origin) return null;
     const dest = url.pathname === base.pathname ? section : book.spine.get(book.path.relative(decodeURI(url.pathname)));
     return dest?.document?.getElementById(decodeURIComponent(url.hash.slice(1))) ?? null;
   } catch { return null; }
