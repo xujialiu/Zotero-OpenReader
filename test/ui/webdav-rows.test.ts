@@ -120,6 +120,16 @@ function setup(
 }
 
 describe('Upload settings now', () => {
+  it('leaves the previous server backup alone when the current settings exceed the restore limit (#452)', async () => {
+    const t = setup();
+    await t.el(WEBDAV_IDS.upload).fire('command');
+    expect(t.client.upload.mock.calls.length).toBe(1);
+    t.prefs.set(PREF_PREFIX + 'readAloud.replacements', '字'.repeat(3_500_000));
+    await t.el(WEBDAV_IDS.upload).fire('command');
+    expect(t.client.upload.mock.calls.length).toBe(1);
+    expect(t.message()).toMatch(/Upload failed.*10 MiB/);
+  });
+
   it.each(['edit', 'disable', 'rename'])('rechecks the destination and snapshots after waiting for an automatic backup: %s (#449)', async action => {
     const t = setup();
     let release!: () => void;

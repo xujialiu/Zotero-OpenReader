@@ -1,4 +1,5 @@
 import { WebDAVError } from './webdav';
+import { BackupError } from './settings-backup';
 
 /**
  * Keeps this machine's settings file on the server fresh (#41): observe
@@ -169,9 +170,8 @@ export function createSettingsAutoUpload(deps: SettingsAutoUploadDeps): Settings
         lastAt = deps.now();
         lastError = String(e);
         reportGated(e);
-        // An unusable configuration retries on the next change, not on a
-        // timer — otherwise a blank URL logs an error a minute forever
-        if (!stopped && !(e instanceof WebDAVError && e.kind === 'config')) {
+        // A blank URL or oversized snapshot can recover on the next edit.
+        if (!stopped && !(e instanceof BackupError) && !(e instanceof WebDAVError && e.kind === 'config')) {
           pending = true;
           arm(AUTO_UPLOAD_RETRY_MS);
         }

@@ -285,7 +285,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     const write = async () => {
       if (!current() || !enabled() || id !== deps.machineId.get()) return '';
       const backup = createBackup(deps.prefs, { pluginVersion: deps.pluginVersion, exportedAt: deps.now?.(), machine: id });
-      await client.upload(name, serializeBackup(backup));
+      await client.upload(name, serializeBackup(backup, 'server'));
       return t('ztts-webdav-uploaded', { count: Object.keys(backup.settings).length, file });
     };
     return deps.queueUpload ? deps.queueUpload(file, write) : write();

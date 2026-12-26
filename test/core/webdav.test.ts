@@ -1,7 +1,19 @@
 import { describe, expect, it, vi } from 'vitest';
+import { BACKUP_FORMAT, serializeBackup, type SettingsBackup } from '../../src/core/settings-backup';
 import { basicAuthHeader, createWebDAVClient, isPlainHttpURL, normalizeWebDAVURL, parseMultistatus, WEBDAV_MAX_REPLY_BYTES, WebDAVError } from '../../src/core/webdav';
 
 const cfg = { url: 'https://dav.example.com/zotero-tts', username: 'ann', password: 'pw' };
+
+it('bounds only server snapshots by the exact UTF-8 restore limit (#452)', () => {
+  const key = 'readAloud.replacements';
+  const backup: SettingsBackup = { format: BACKUP_FORMAT, version: 1, settings: { [key]: '字' } };
+  const remaining = WEBDAV_MAX_REPLY_BYTES - new TextEncoder().encode(serializeBackup(backup)).length;
+  backup.settings[key] += 'x'.repeat(remaining);
+  expect(new TextEncoder().encode(serializeBackup(backup, 'server')).length).toBe(WEBDAV_MAX_REPLY_BYTES);
+  backup.settings[key] += 'x';
+  expect(() => serializeBackup(backup, 'server')).toThrow(/10 MiB/);
+  expect(new TextEncoder().encode(serializeBackup(backup)).length).toBe(WEBDAV_MAX_REPLY_BYTES + 1);
+});
 
 function client(fetchImpl: unknown, overrides: Partial<typeof cfg> = {}, timeoutMs?: number) {
   return createWebDAVClient({ ...cfg, ...overrides }, { fetch: fetchImpl as typeof fetch, timeoutMs });

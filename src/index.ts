@@ -2388,7 +2388,7 @@ function startSettingsAutoUpload(): void {
       return settingsUploads.run(webDAVResourceURL(client.url, name), async () => {
         if (!current()) throw new WebDAVError('config', 'Backup destination changed.');
         const backup = createBackup(prefs, { pluginVersion, exportedAt: new Date().toISOString(), machine: id });
-        await client.upload(name, serializeBackup(backup));
+        await client.upload(name, serializeBackup(backup, 'server'));
         return { name, count: Object.keys(backup.settings).length };
       });
     },

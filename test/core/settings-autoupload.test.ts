@@ -7,6 +7,7 @@ import {
   type SettingsAutoUploadDeps,
 } from '../../src/core/settings-autoupload';
 import { createWebDAVClient, WebDAVError } from '../../src/core/webdav';
+import { BACKUP_FORMAT, serializeBackup } from '../../src/core/settings-backup';
 
 function harness(over: Partial<SettingsAutoUploadDeps> = {}) {
   let clock = 0;
@@ -78,6 +79,26 @@ function harness(over: Partial<SettingsAutoUploadDeps> = {}) {
 }
 
 describe('createSettingsAutoUpload', () => {
+  it('keeps the prior backup without retrying an oversized snapshot until the settings change (#452)', async () => {
+    let body = 'previous', value = '字'.repeat(3_500_000);
+    const upload = vi.fn(async () => {
+      body = serializeBackup({ format: BACKUP_FORMAT, version: 1, settings: { 'readAloud.replacements': value } }, 'server');
+      return { name: 'desktop', count: 1 };
+    });
+    const h = harness({ upload });
+    h.auto.changed();
+    await h.auto.flush();
+    expect(h.auto.stats()).toMatchObject({ lastOutcome: 'error', pending: false, uploads: 0 });
+    expect(body === 'previous').toBe(true);
+    await h.advance(AUTO_UPLOAD_RETRY_MS * 2);
+    expect(upload).toHaveBeenCalledOnce();
+    value = '[]';
+    h.auto.changed();
+    await h.advance(AUTO_UPLOAD_DEBOUNCE_MS);
+    expect(h.auto.stats()).toMatchObject({ lastOutcome: 'ok', uploads: 1 });
+    expect(JSON.parse(body).settings['readAloud.replacements']).toBe('[]');
+  });
+
   it('queues a backup after a failed same-file write and leaves other names independent (#449)', async () => {
     const queue = createSettingsUploadQueue();
     let reject!: (e: Error) => void;

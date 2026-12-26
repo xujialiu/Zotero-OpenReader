@@ -6,6 +6,7 @@ import { documentReplacementSettings, isDocumentReplacementsKey } from './docume
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
 import { DEFAULTS, fishModelOfFreeOnly, loadSettings, PREF_PREFIX, WEBDAV_ENABLED_PREF, type PrefsBackend } from './settings';
+import { WEBDAV_MAX_REPLY_BYTES } from './webdav';
 
 export { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings, type SettingValue } from './settings-values';
 
@@ -54,8 +55,14 @@ export function createBackup(prefs: PrefsBackend, meta: { pluginVersion?: string
   return { format: BACKUP_FORMAT, version: BACKUP_VERSION, ...meta, settings: { ...flattenSettings(loadSettings(prefs)), ...documentVoiceSettings(prefs), ...documentReplacementSettings(prefs) } };
 }
 
-export function serializeBackup(backup: SettingsBackup): string {
-  return JSON.stringify(backup, null, 2) + '\n';
+export function serializeBackup(backup: SettingsBackup, target: 'file' | 'server' = 'file'): string {
+  const text = JSON.stringify(backup, null, 2) + '\n';
+  // A successful PUT replaces the last restorable copy. Match the GET limit
+  // in bytes, including indentation and the final newline (#452).
+  if (target === 'server' && new TextEncoder().encode(text).length > WEBDAV_MAX_REPLY_BYTES) {
+    throw new BackupError(`This backup exceeds the ${WEBDAV_MAX_REPLY_BYTES / 1024 / 1024} MiB server restore limit. Save it to a file instead.`);
+  }
+  return text;
 }
 
 export class BackupError extends Error {}
