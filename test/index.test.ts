@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import AdmZip from 'adm-zip';
+import { documentIdOf } from '../src/core/document-id/identity';
+import { bytesAsArchive } from '../src/core/document-id/zip';
 import { POSITIONS_FILENAMES, serializePositions } from '../src/read-aloud/position-file';
 import { SHARED_POSITIONS_FILENAMES, serializeSharedPositions } from '../src/read-aloud/xujialiu-positions-file';
 import { englishBundle } from './setup';
@@ -128,7 +131,7 @@ const ADDON_UPGRADE = 7;
 let running: any = null;
 
 /** A fresh bundle, started as Zotero starts it, with `readers` open; `setup` adds prefs and Zotero members. */
-async function start(readers: unknown[], setup: { prefs?: Record<string, unknown>; zotero?: Record<string, unknown> } = {}) {
+async function start(readers: unknown[], setup: { prefs?: Record<string, unknown>; zotero?: Record<string, unknown>; read?: () => Promise<Uint8Array> } = {}) {
   vi.resetModules();
   const prefs = new Map<string, unknown>(Object.entries(setup.prefs ?? {}));
   const listeners: string[] = [];
@@ -164,7 +167,7 @@ async function start(readers: unknown[], setup: { prefs?: Record<string, unknown
     }),
     Services: stub({ wm: stub({ getEnumerator: () => ({ hasMoreElements: () => false }), getMostRecentWindow: () => null }) }),
     ChromeUtils: anything(),
-    IOUtils: anything(),
+    IOUtils: setup.read ? stub({ read: setup.read }) : anything(),
     PathUtils: anything(),
     Localization,
     ADDON_DISABLE: 4,
@@ -972,27 +975,40 @@ describe('the positions sync across a group library numbered per computer, and t
     'extensions.zotero.zotero-tts.webdav.syncPositions': true,
   };
 
-  it('pulls the first desktop Position on Shift+Space in an already open PDF (#295)', async () => {
+  it.each(['desktop', 'empty', 'shared'])('starts once on Shift+Space after a %s pull (#295, #485)', async mode => {
     vi.useFakeTimers();
     const files = new Map<string, string>();
     serve(files);
-    const item = { id: 5, libraryID: 1, key: KEY, attachmentContentType: 'application/pdf' };
+    const epub = mode === 'shared';
+    const archive = new AdmZip();
+    archive.addFile('chapter.xhtml', Buffer.from('<p>Target.</p>'));
+    const bytes = archive.toBuffer();
+    const item = { id: 5, libraryID: 1, key: KEY, attachmentContentType: epub ? 'application/epub+zip' : 'application/pdf',
+      getFilePathAsync: async () => 'fixture.epub' };
     const frame = new EventTarget();
     const startAt = vi.fn();
-    const reader = readerInstance({ _item: item, _type: 'pdf', _iframeWindow: frame,
-      _internalReader: { _readAloudManager: { active: false }, startReadAloudAtPosition: startAt } });
-    await start([reader], { prefs: syncOn, zotero: {
+    const reader = readerInstance({ _item: item, _type: epub ? 'epub' : 'pdf', _iframeWindow: frame,
+      _internalReader: { _readAloudManager: { active: false }, startReadAloudAtPosition: startAt,
+        _loadSDT: async () => ({ structure: { content: [
+          { anchor: { selectorMap: '/6/2!/4/2' }, content: [{ text: 'Target.' }] },
+        ] } }) } });
+    await start([reader], { prefs: syncOn, read: async () => bytes, zotero: {
       Items: stub({ get: () => item, getIDFromLibraryAndKey: () => item.id }),
       Libraries: stub({ exists: () => true, userLibraryID: 1, getAll: () => [{ libraryID: 1, libraryType: 'user' }] }),
     } });
     await vi.advanceTimersByTimeAsync(5000);
-    files.set('zotero-openreader-positions.json', JSON.stringify({ format: 'zotero-tts-positions', version: 1,
+    if (epub) files.set('openreader-positions.json', JSON.stringify({ format: 'xujialiu-positions', version: 1, items: [{
+      id: documentIdOf(bytesAsArchive(bytes)), publicationId: null, format: 'epub', locator: 'epubcfi(/6/2!/4/2)',
+      anchor: { exact: 'Target.', prefix: '', suffix: '' }, stamp: { at: Date.now(), device: 'Phone' },
+    }] }));
+    if (mode === 'desktop') files.set('zotero-openreader-positions.json', JSON.stringify({ format: 'zotero-tts-positions', version: 1,
       items: [{ lib: 1, key: KEY, pos: { pageIndex: 8, rects: [[4, 4, 4, 4]] }, ts: Date.now() }] }));
     frame.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), {
       key: ' ', code: 'Space', shiftKey: true, ctrlKey: false, altKey: false, metaKey: false,
     }));
     await vi.advanceTimersByTimeAsync(50);
-    expect(startAt).toHaveBeenCalledWith(expect.objectContaining({ pageIndex: 8 }));
+    const expected = epub ? [{ start: [0, 0, 0], end: [0, 0, 7] }] : mode === 'desktop' ? [expect.objectContaining({ pageIndex: 8 })] : [];
+    expect(startAt.mock.calls).toEqual([expected]);
   });
 
   it.each([

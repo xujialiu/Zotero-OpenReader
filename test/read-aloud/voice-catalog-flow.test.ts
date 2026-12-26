@@ -319,6 +319,25 @@ describe('using voices while other Providers are still loading (#261)', () => {
     } finally { await f.close(); }
   });
 
+  it.each([true, false])('only starts the later native target during a Position pull, slow Voice %s (#485)', async slowAzure => {
+    const setup = world();
+    const f = fixture({ keepNativeVoice: true, slowAzure, saved: slowAzure ? 'azure::ava' : 'system::sam' }, setup);
+    try {
+      await f.clock.advance(0);
+      setup.start.prepare(f.reader);
+      const token = setup.start.token(f.reader);
+      const ir = f.reader._internalReader;
+      ir.startReadAloudAtPosition(1);
+      await f.clock.advance(1);
+      if (setup.start.current(f.reader, token)) setup.start.continueAt(f.reader, () => ir.startReadAloudAtPosition(2));
+      f.pendingAzure.resolve(azure);
+      await f.clock.advance(1);
+      expect(f.positions).toEqual([1]);
+      expect(setup.start.current(f.reader, token)).toBe(false);
+      expect(f.errors).toEqual([]);
+    } finally { await f.close(); }
+  });
+
   it('honors one Play at the position chosen before waiting for the exact saved voice', async () => {
     const f = fixture({ keepNativeVoice: true, slowAzure: true, saved: 'azure::ava' });
     try {

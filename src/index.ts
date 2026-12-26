@@ -1515,7 +1515,7 @@ function startReadAloudShortcuts(pluginID: string): void {
     hasSelection: (reader: any) => !!reader?._internalReader?.getSelectionPosition?.(),
     // Zotero's own start: selection > near-view saved position > first
     // visible segment; an idle reader opens the popup and auto-plays
-    startReadAloud: (reader: any) => reader?._internalReader?.startReadAloudAtPosition?.(),
+    startReadAloud: reader => deliverReadingStart(reader),
     // Native resume handles primary selections. The secondary pane needs an explicit Jump.
     togglePaused: togglePlayerPaused,
     // No voice chosen in the Player after an entry or language pick (issue #224)
@@ -1864,6 +1864,13 @@ function blocksSnapshotOf(reader: any, structure: any, wantPath: string | null):
   return snapshotBlocks(structure, wantPath);
 }
 
+/** Deliver a start already authorized by Play without superseding its own token. */
+function deliverReadingStart(reader: any, ...args: [] | [unknown]): void {
+  const go = () => reader?._internalReader?.startReadAloudAtPosition?.(...args);
+  if (readingStart) readingStart.continueAt(reader, go);
+  else go();
+}
+
 /**
  * Resume from a Positions File item newer than this machine's own row (spec
  * 6.5, 6.9): the sentence found by its text in the loaded SDT — the
@@ -1872,8 +1879,7 @@ function blocksSnapshotOf(reader: any, structure: any, wantPath: string | null):
  * never as the locator itself. False when the sentence is not in this copy
  * or two places tie, which the caller says and falls back on.
  */
-async function resumeFromShared(reader: any, item: SharedItem, current: () => boolean,
-  continueAt: (start: () => void) => void = start => start()): Promise<boolean> {
+async function resumeFromShared(reader: any, item: SharedItem, current: () => boolean): Promise<boolean> {
   const internal = reader?._internalReader;
   if (!internal || typeof internal._loadSDT !== 'function') return false;
   const sdt = await internal._loadSDT();
@@ -1890,7 +1896,7 @@ async function resumeFromShared(reader: any, item: SharedItem, current: () => bo
   const position = sdtPositionAt(resolution.block, resolution.start, resolution.end);
   if (!position) return false;
   const win = reader?._iframeWindow;
-  continueAt(() => internal.startReadAloudAtPosition(win ? Components.utils.cloneInto(position, win) : position));
+  deliverReadingStart(reader, win ? Components.utils.cloneInto(position, win) : position);
   Zotero.debug(`[zotero-tts] resumed from the shared position of ${item.stamp.device}: ${resolution.agreement}${resolution.moved ? ', ' + resolution.moved : ''}`);
   return true;
 }
@@ -1919,7 +1925,7 @@ async function resumeAfterPull(reader: any, attachment: { lib: number; key: stri
   }
   if (!entry) {
     // Nothing of this machine's own either: Zotero's own start
-    reader?._internalReader?.startReadAloudAtPosition?.();
+    deliverReadingStart(reader);
     return;
   }
   startAtNativePosition(reader, entry);
@@ -1938,7 +1944,7 @@ function startAtNativePosition(reader: any, entry: PositionEntry): void {
   const win = reader?._iframeWindow;
   const stored = win ? Components.utils.cloneInto(target, win) : target;
   selectionStart?.markStoredTarget(stored);
-  reader._internalReader.startReadAloudAtPosition(stored);
+  deliverReadingStart(reader, stored);
 }
 
 /**
@@ -1983,7 +1989,7 @@ function pullBeforePlay(reader: any, control: { resume(): void; release(): void 
       if (shared && shared.stamp.at > (entry?.ts ?? Number.NEGATIVE_INFINITY)) {
         let resolved = false;
         try {
-          resolved = await resumeFromShared(reader, shared, current, go => start ? start.continueAt(reader, go) : go());
+          resolved = await resumeFromShared(reader, shared, current);
         } catch (e) {
           Zotero.logError(e);
         }
@@ -2001,9 +2007,7 @@ function pullBeforePlay(reader: any, control: { resume(): void; release(): void 
         // paused on the previous sentence (#344).
         const incoming = sync.incoming(reader);
         if (incoming) {
-          const jump = () => startAtNativePosition(reader, incoming);
-          if (start) start.continueAt(reader, jump);
-          else jump();
+          startAtNativePosition(reader, incoming);
           started = !readAloudManager(reader)?.paused;
         }
       }

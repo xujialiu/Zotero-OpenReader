@@ -77,6 +77,37 @@ it('allows Stop while the Position lookup has no open popup (#323)', () => {
   expect(t.start.current(t.reader, token)).toBe(false);
   expect(t.start.hasPending()).toBe(false);
 });
+it.each([true, false])('a native start cancels an earlier pull in the same tab, ready Voice %s (#485)', async ready => {
+  const t = starting();
+  if (ready) t.publish();
+  t.start.prepare(t.reader);
+  const token = t.start.token(t.reader);
+  const ir = t.reader._internalReader;
+  const pull = Promise.resolve(8).then(index => {
+    if (t.start.current(t.reader, token)) t.start.continueAt(t.reader, () => ir.startReadAloudAtPosition(index));
+  });
+  ir.startReadAloudAtPosition(4);
+  await pull;
+  if (!ready) t.publish();
+  expect(t.startReadAloudAtPosition.mock.calls).toEqual([[4]]);
+  expect(t.start.current(t.reader, token)).toBe(false);
+  expect(t.start.mayActivate(t.reader, t.v)).toBe(true);
+});
+
+it('keeps the same reservation when delivering the requested Position and a paused Jump (#485)', () => {
+  const t = starting();
+  t.publish();
+  t.start.prepare(t.reader);
+  const token = t.start.token(t.reader);
+  const ir = t.reader._internalReader;
+  t.start.continueAt(t.reader, () => ir.startReadAloudAtPosition(8));
+  expect(t.start.current(t.reader, token)).toBe(true);
+  expect(t.start.mayActivate(t.reader, t.v)).toBe(true);
+  Object.assign(ir._readAloudManager, { active: true, paused: true });
+  t.start.continueAt(t.reader, () => ir.startReadAloudAtPosition(9));
+  expect(t.start.current(t.reader, token)).toBe(true);
+  expect(t.startReadAloudAtPosition.mock.calls).toEqual([[8], [9]]);
+});
 it('consumes a changed selection on delayed activation to prevent a second native start (#386)', () => {
   const t = starting();
   t.reader._internalReader.startReadAloudAtPosition();

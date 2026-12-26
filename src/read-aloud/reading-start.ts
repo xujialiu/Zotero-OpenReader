@@ -184,7 +184,9 @@ export function createReadingStart(deps: ReadingStartDeps) {
         if (continuing !== reader) takeOver(reader);
         return Reflect.apply(original, self, args);
       }
-      if (!pending || pending.reader !== reader || pending.armed) reserve(reader);
+      // A native command in this tab supersedes even an unarmed Position
+      // pull. Only delivery of that Play may reuse its reservation (#485).
+      if (continuing !== reader || !pending || pending.reader !== reader || pending.armed) reserve(reader);
       const attempt = pending;
       delete entry.captured;
       if (attempt) {
