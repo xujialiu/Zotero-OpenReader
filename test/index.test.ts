@@ -1442,7 +1442,7 @@ it.each([
     const last = tabs.at(-1)!;
     if (!concrete) expect(tabs[0].manager.paused).toBe(true);
     expect(last.manager.paused).toBe(false);
-    expect(posts).toEqual([]);
+    expect(posts).toHaveLength(mode === 'background first' ? 1 : 0);
     if (mode === 'close first') tabs[0].internal.toggleReadAloudPopup(false);
     first.resolve();
     if (mode !== 'together') await flush();
@@ -1466,6 +1466,123 @@ it.each([
     wire.mockRestore();
   }
 });
+
+it.each([
+  ['published', 'stall', 'different'],
+  ['published', 'stall', 'same'],
+  ['published', 'delayed', 'different'],
+  ['published', '503', 'different'],
+  ['removed', 'stall', 'different'],
+  ['published', 'stall', 'retry'],
+  ['closed', 'stall', 'different'],
+  ['closed', '503', 'different'],
+  ['closed', 'stall', 'same'],
+  ['paused', 'stall', 'different'],
+  ['paused', '503', 'different'],
+])('resumes a retained Compatible reader after %s with a %s listing and %s speech (#527)',
+  async (state, response, speech) => {
+    const closed = state === 'closed', removed = state === 'removed';
+    const published = state === 'published' || removed;
+    const a = retainedReader(1), b = retainedReader(2);
+    const address = 'https://fixture.invalid', prefix = 'extensions.zotero.zotero-tts.';
+    const id = 'compatible::' + compatibleVoicePrefix(address) + '@model/demo-tts/Eve';
+    const host = {
+      prefs: {
+        [prefix + 'compatible.enabled']: true, [prefix + 'compatible.baseURL']: address,
+        [prefix + 'compatible.model']: '', [prefix + 'compatible.voices']: 'Eve',
+        [prefix + 'compatibleMigration']: 'done',
+        [prefix + 'cacheAudio']: speech !== 'same',
+        [prefix + 'readAloud.defaultVoice']: JSON.stringify({ id, lang: 'mul' }),
+      },
+      zotero: { ...readerSetup().zotero, getMainWindow: () => stub({ Blob, AbortController }) },
+    };
+    const first = 'The first reader is waiting.';
+    const second = speech === 'same' ? first : 'An independent second sentence.';
+    const background = deferredStep(), foreground = deferredStep();
+    const posts: string[] = [];
+    let phase = 'setup', lookups = 0;
+    const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (url === address + '/v1/models') {
+        if (phase === 'background') {
+          await background.promise;
+          if (removed) return Response.json({ data: [{ id: 'other-tts' }] });
+        } else if (phase === 'play' && ++lookups === 1) {
+          await foreground.promise;
+          if (response === '503') return new Response(null, { status: 503 });
+        }
+        return Response.json({ data: [{ id: 'demo-tts' }] });
+      }
+      if (url === address + '/v1/audio/speech' && init?.method === 'POST') {
+        const { model, voice, input } = JSON.parse(String(init.body));
+        if (model !== 'demo-tts' || voice !== 'Eve') throw Error('Unexpected choice');
+        posts.push(input);
+        if (speech === 'retry' && posts.length === 1) return new Response(null, { status: 503 });
+        return new Response(new Float64Array([60]).buffer, { headers: { 'Content-Type': 'audio/mpeg' } });
+      }
+      throw Error('Unexpected request');
+    });
+    try {
+      const old = await start([a.reader, b.reader], host);
+      for (const tab of [a, b]) {
+        tab.internal.startReadAloudAtPosition({ pageIndex: 0 });
+        await flush();
+        tab.manager.pause();
+        tab.internal._captureReadAloudStart();
+        tab.manager.setSegments([{ text: tab === a ? first : second }], 0, null);
+        await flush();
+        expect(tab.manager._controller).toBeTruthy();
+      }
+      await running.shutdown(ADDON_UPGRADE);
+      running = null;
+      phase = 'background';
+      await start([a.reader, b.reader], { ...host, prefs: Object.fromEntries(old.prefs) });
+      await flush();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      phase = 'play';
+      a.internal.toggleReadAloudPaused();
+      await flush();
+      await vi.advanceTimersByTimeAsync(100);
+      if (published) background.resolve();
+      if (closed) a.internal.toggleReadAloudPopup(false);
+      await flush();
+      expect(a.manager.active).toBe(!closed);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(lookups).toBe(1);
+      expect(posts).toEqual([]);
+      b.internal.toggleReadAloudPaused();
+      await flush();
+      if (!closed) expect(a.manager.paused).toBe(true);
+      expect.soft(lookups).toBe(published ? 1 : 2);
+      expect.soft(posts).toEqual(removed ? [] : [second]);
+      if (speech === 'retry') {
+        expect.soft(b.manager.error).toBe('unknown');
+        b.manager.retry();
+        await flush();
+      }
+      if (response !== 'stall') foreground.resolve();
+      await vi.advanceTimersByTimeAsync(30_001);
+      await flush();
+      const expected = removed ? [] : speech === 'retry' ? [second, second] : [second];
+      if (response === 'delayed' && !closed) expected.push(first);
+      expect(posts).toEqual(expected);
+      expect(b.manager.active).toBe(true);
+      expect(b.manager.error).toBe(removed ? 'unknown' : null);
+      expect(b.manager.paused).toBe(removed);
+      foreground.resolve();
+      background.resolve();
+      await flush();
+      expect(lookups).toBe(published ? 1 : 2);
+      expect(posts).toEqual(expected);
+    } finally {
+      vi.useRealTimers();
+      foreground.resolve();
+      background.resolve();
+      a.internal.toggleReadAloudPopup(false);
+      b.internal.toggleReadAloudPopup(false);
+      wire.mockRestore();
+    }
+  },
+);
 
 function accountEvents(...tabs: ReturnType<typeof retainedReader>[]) {
   let notify!: () => void;

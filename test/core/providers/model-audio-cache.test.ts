@@ -26,6 +26,7 @@ function fixture(id: keyof typeof models, newAbortController?: () => AbortContro
   let delay: Promise<void> | undefined;
   const listings: (AbortSignal | undefined)[] = [];
   let discovery: Promise<void | number> | undefined;
+  let foreground: Promise<unknown> | undefined;
   const fetch: typeof globalThis.fetch = async (url, init) => {
     if (init?.method !== 'POST') {
       const status = await discovery;
@@ -52,14 +53,15 @@ function fixture(id: keyof typeof models, newAbortController?: () => AbortContro
   const pendingAudio: PendingAudio = new Map();
   const identity = (provider: ProviderId, voice: string) => audioIdentity(settings, provider, voice, fetch);
   const reader = (version = 'v1', catalogTimeoutMs?: number) => createRemoteInterface({
-    listCatalog: async () => [], cache: () => cache, pendingAudio, catalogTimeoutMs,
+    listCatalog: async () => [], cache: () => settings.cacheAudio ? cache : undefined, pendingAudio, catalogTimeoutMs,
     newAbortController,
     getProvider() {
       const provider = make();
       return {
         ...provider,
-        listVoices(options) {
+        async listVoices(options) {
           listings.push(options?.signal);
+          if (foreground) await foreground;
           return provider.listVoices(options);
         },
       };
@@ -68,6 +70,7 @@ function fixture(id: keyof typeof models, newAbortController?: () => AbortContro
     audioIdentity: (provider, voice) => version + '|' + identity(provider, voice),
   });
   return { make, reader, pick, settings, posts, identity, cache, listings,
+    holdForeground: (gate: Promise<unknown>) => { foreground = gate; },
     holdDiscovery: (gate: Promise<void | number>) => { discovery = gate; },
     setModels: (next: string[]) => { listed = next; }, hold: (gate: Promise<void>) => { delay = gate; } };
 }
@@ -183,6 +186,107 @@ it('ignores a late list after the last wait expires without a chrome AbortContro
   expect((await f.reader().getAudio(sentence, saved)).audio).toBeNull();
   expect(f.listings).toHaveLength(2);
   expect(f.posts).toEqual([]);
+});
+
+it.each(['compatible', 'mimo', 'fish'] as const)('plays an already listed %s choice before a slower validation ends (#527)', async id => {
+  const saved = await fixture(id).pick(ALL_MODELS);
+  const f = fixture(id), gate = delayedList();
+  f.settings[id].model = ALL_MODELS;
+  f.settings.cacheAudio = false;
+  // Fish shares its transport with the background list. Hold the foreground
+  // caller alone so the other list can publish with every Provider.
+  f.holdForeground(gate.wait);
+  const submitted = vi.fn();
+  const first = f.reader().getAudio(sentence, saved, { onRequest: submitted });
+  await f.make().listVoices();
+  const second = f.reader().getAudio(sentence, saved, { onRequest: submitted });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  expect.soft(f.posts).toEqual([models[id][0]]);
+  gate.release();
+  const [a, b] = await Promise.all([first, second]);
+  expect(b.audio).toBeTruthy();
+  expect(a.audio).toBe(b.audio);
+  expect(submitted).toHaveBeenCalledTimes(2);
+  expect(f.posts).toHaveLength(1);
+  // The overlapping answer does not turn caching back on for a replay.
+  await f.reader().getAudio(sentence, saved);
+  expect(f.posts).toHaveLength(2);
+});
+
+it.each(['cache hit', 'removed', 'canceled', 'discarded', 'forgotten', 'new version'])(
+  'rechecks overlapping audio after cold discovery: %s (#527)', async mode => {
+    const saved = await fixture('compatible').pick(ALL_MODELS);
+    const f = fixture('compatible'), gate = delayedList();
+    f.settings.cacheAudio = mode === 'cache hit';
+    if (mode === 'cache hit') {
+      const raw = await f.pick(models.compatible[0]);
+      await f.reader().getAudio(sentence, raw);
+      f.settings.compatible.model = ALL_MODELS;
+    }
+    f.holdDiscovery(gate.wait);
+    let wanted = true;
+    const a = f.reader().getAudio(sentence, saved, { shouldSubmit: () => wanted });
+    f.holdDiscovery(Promise.resolve());
+    await f.make().listVoices();
+    const b = f.reader(mode === 'new version' ? 'v2' : 'v1').getAudio(sentence, saved, { withDiscard: true });
+    let ready = false;
+    void b.then(() => { ready = true; });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    expect.soft(ready).toBe(true);
+    expect.soft(f.posts).toHaveLength(1);
+    if (mode === 'removed') {
+      f.setModels([models.compatible[1]]);
+      await f.make().listVoices();
+    }
+    if (mode === 'canceled') wanted = false;
+    if (mode === 'discarded' && ready) (await b).discard!();
+    if (mode === 'forgotten') await f.reader().forget(sentence, saved);
+    gate.release();
+    const [first, second] = await Promise.all([a, b]);
+    expect(second.audio).toBeTruthy();
+    if (mode === 'removed' || mode === 'canceled') expect(first.audio).toBeNull();
+    else if (mode === 'cache hit') expect(first.audio).toBe(second.audio);
+    else expect(first.audio).not.toBe(second.audio);
+    expect(f.posts).toHaveLength(['discarded', 'forgotten', 'new version'].includes(mode) ? 2 : 1);
+  },
+);
+
+it('keeps the exact overlapping speech across an unrelated version and preparation (#527)', async () => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible'), gate = delayedList();
+  f.settings.cacheAudio = false;
+  f.holdDiscovery(gate.wait);
+  const first = f.reader().getAudio(sentence, saved);
+  f.holdDiscovery(Promise.resolve());
+  await f.make().listVoices();
+  const current = await f.reader().getAudio(sentence, saved);
+  const other = await f.reader('v2').getAudio(sentence, saved);
+  const preparing = await f.reader().getAudio(sentence, saved, { signal: new AbortController().signal });
+  expect(other.audio).not.toBe(current.audio);
+  expect(preparing.audio).not.toBe(current.audio);
+  gate.release();
+  expect((await first).audio).toBe(current.audio);
+  expect(f.posts).toHaveLength(3);
+});
+
+it.each([false, true])('checks remaining demand before joining a cold request, another reader waiting: %s (#527)', async live => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible', () => new AbortController()), gate = delayedList();
+  f.holdDiscovery(gate.wait);
+  let wanted = true;
+  const first = f.reader().getAudio(sentence, saved, { shouldSubmit: () => wanted });
+  const second = live ? f.reader().getAudio(sentence, saved) : undefined;
+  wanted = false;
+  f.holdDiscovery(Promise.resolve());
+  const third = f.reader().getAudio(sentence, saved);
+  expect(f.listings[0]?.aborted).toBe(!live);
+  expect(f.listings).toHaveLength(live ? 1 : 2);
+  gate.release();
+  expect((await first).audio).toBeNull();
+  const result = await third;
+  expect(result.audio).toBeTruthy();
+  if (second) expect((await second).audio).toBe(result.audio);
+  expect(f.posts).toHaveLength(1);
 });
 
 it('keeps a published choice usable if the outstanding foreground list fails (#470, #527)', async () => {

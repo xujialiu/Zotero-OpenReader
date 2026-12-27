@@ -66,11 +66,17 @@ function pendingFor(jobs: PendingAudio, key: string) {
 // Foreground validation only. Background catalog refreshes publish independently.
 type PendingListing = {
   scope: ModelCatalogScope;
+  choice: string;
+  text: string;
+  languageHint: string;
   promise: Promise<unknown>;
   controller: Pick<AbortController, 'signal' | 'abort'>;
-  waiters: number;
+  waiters: Set<() => boolean>;
+  // Only the callers already validating this speech can reuse a submission
+  // that finishes before their listing. Preparations keep their own group.
+  submitted: Map<string, WeakMap<PendingAudio, Promise<SynthesisResult>>>;
 };
-const coldListings = new WeakMap<PendingAudio, Map<string, PendingListing>>();
+const coldListings = new WeakMap<PendingAudio, Set<PendingListing>>();
 
 type ZoteroSegment = SpeechSegment | 'sample';
 type ZoteroVoice = { id: string; locale?: string; cacheVersion?: string | number };
@@ -463,37 +469,29 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
   };
 
   const pending: PendingAudio = deps.pendingAudio ?? new Map();
-  const listings = coldListings.get(pending) ?? new Map<string, PendingListing>();
+  const listings = coldListings.get(pending) ?? new Set<PendingListing>();
   coldListings.set(pending, listings);
 
-  /** Share discovery across readers, but give each its own cancellation and deadline. */
-  async function discoverChoice(
-    scope: ModelCatalogScope, providerId: ProviderId, choice: string, required: boolean, signal?: AbortSignal,
-  ) {
-    let job = listings.get(choice);
-    if (job?.scope !== scope) {
-      const controller = deps.newAbortController?.() ?? passiveController();
-      const promise = deps.getProvider(providerId).listVoices({ signal: controller.signal }).finally(() => {
-        if (listings.get(choice) === job) listings.delete(choice);
-      });
-      job = { scope, promise, controller, waiters: 0 };
-      listings.set(choice, job);
-    }
-    job.waiters++;
-    let waiting = true;
-    const leave = () => {
-      if (!waiting) return;
-      waiting = false;
-      if (--job.waiters === 0) {
-        if (listings.get(choice) === job) listings.delete(choice);
-        job.controller.abort();
-      }
+  function startListing(scope: ModelCatalogScope, providerId: ProviderId, choice: string, text: string, languageHint: string) {
+    const controller = deps.newAbortController?.() ?? passiveController();
+    const promise = deps.getProvider(providerId).listVoices({ signal: controller.signal }).finally(() => listings.delete(job));
+    const job: PendingListing = {
+      scope, choice, text, languageHint, controller, promise, waiters: new Set(), submitted: new Map(),
     };
-    // A reader with a published choice waits only for ordering. A failed
-    // refresh cannot supersede that mapping (#470). Recheck it after waiting.
-    const listing = required ? job.promise : job.promise.catch(() => {});
+    listings.add(job);
+    return job;
+  }
+
+  /** Each reader has its own deadline. Stop also withdraws ordinary playback
+   * demand through shouldSubmit, without an AbortSignal. */
+  async function waitForListing(job: PendingListing, shouldSubmit: () => boolean, signal?: AbortSignal) {
+    const wanted = () => shouldSubmit();
+    job.waiters.add(wanted);
+    const leave = () => {
+      if (job.waiters.delete(wanted) && !job.waiters.size && listings.delete(job)) job.controller.abort();
+    };
     await withTimeout(
-      abortable(listing, signal, leave),
+      abortable(job.promise, signal, leave),
       deps.catalogTimeoutMs ?? DEFAULT_CATALOG_TIMEOUT_MS,
       () => new SynthesisError('network', 'Voice listing timed out'),
       leave,
@@ -507,7 +505,13 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
    * synthesized (and billed) more than once. Registered synchronously, before the cache is consulted,
    * so two calls interleaving at the await cannot both start a synthesis.
    */
-  const preparations = new WeakMap<AbortSignal, typeof pending>();
+  const preparations = new WeakMap<AbortSignal, PendingAudio>();
+  function requestGroup(signal?: AbortSignal): PendingAudio {
+    if (!signal) return pending;
+    if (!preparations.has(signal)) preparations.set(signal, new Map());
+    return preparations.get(signal)!;
+  }
+
   async function ensureAudio(
     providerId: ProviderId,
     voiceId: string,
@@ -535,26 +539,35 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     try {
       knownKey = keyForChoice();
       if (held) return heldAudio(knownKey, keyForChoice);
-      // A background listing can publish between two Plays. The second
-      // still overlaps the first lookup, even if it now knows the audio key.
-      const active = listings.get(choice);
-      if (active?.scope.current()) scope = active.scope;
     } catch (error) {
       if (!(error instanceof ModelCatalogRequired)) throw error;
       if (held) throw new NotHeld();
       scope = error.scope;
     }
-    if (scope) {
-      await discoverChoice(scope, providerId, choice, knownKey === undefined, signal);
+
+    // A different sentence must not inherit a stalled lookup. A paused
+    // reader may still need its sentence, but a closed one cannot keep it.
+    let listing: PendingListing | undefined;
+    for (const active of listings) {
+      if (active.choice !== choice || !active.scope.current()) continue;
+      if (![...active.waiters].some(wanted => wanted())) {
+        listings.delete(active);
+        active.controller.abort();
+        continue;
+      }
+      scope ??= active.scope;
+      if (active.scope === scope && active.text === text && active.languageHint === languageHint) listing = active;
+    }
+    // A Handoff can take over during discovery. Retain its original group
+    // for completed submissions even after new requests join ordinary playback.
+    const initialGroup = requestGroup(signal);
+    if (knownKey === undefined && scope) {
+      listing ??= startListing(scope, providerId, choice, text, languageHint);
+      await waitForListing(listing, shouldSubmit, signal);
       if (signal?.aborted || !shouldSubmit() || !current()) throw cancelled();
-      knownKey = undefined;
     }
     const key = knownKey ?? keyForChoice();
-    let jobs = pending;
-    if (signal) {
-      if (!preparations.has(signal)) preparations.set(signal, new Map());
-      jobs = preparations.get(signal)!;
-    }
+    const jobs = knownKey === undefined ? requestGroup(signal) : initialGroup;
     let job = pendingFor(jobs, key);
     if (!job) {
       const consumers = [shouldSubmit];
@@ -563,16 +576,32 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       let notify!: () => void;
       const submitted = new Promise<void>(resolve => { notify = resolve; });
       const answer = (async () => {
-        const hit = await deps.cache?.()?.match(key);
+        // Another reader may have had a published mapping while this one
+        // was validating. Only a fresh match of the full audio key admits it.
+        const submissions = knownKey === undefined ? listing?.submitted.get(key) : undefined;
+        const shared = submissions?.get(initialGroup) ?? submissions?.get(jobs);
+        if (shared) notify();
+        // A separate preparation may have cached a repair after the original
+        // request failed or its bytes were discarded. Never join it in flight.
+        const prior = shared && await shared.then(result => ({ result }), error => ({ error }));
+        const usable = prior && 'result' in prior && !undecodable.has(prior.result);
+        const hit = usable ? prior.result : await deps.cache?.()?.match(key);
         // A listing may have removed this pair while the cache was being read.
         if (signal?.aborted || (deps.audioIdentity && keyForChoice() !== key)) throw cancelled();
-        if (hit && !undecodable.has(hit)) return { result: hit, cached: true };
+        if (hit && !undecodable.has(hit)) return { result: hit, cached: !usable };
+        // Without a replacement, a rejected request still needs explicit Retry.
+        if (prior && 'error' in prior) throw prior.error;
         // Readers share the cache lookup. A closed reader must not cancel a live one.
         if (!stillNeeded()) throw cancelled();
         if (languageHint) deps.debug?.(`fish: language hint ${languageHint.trim()} for short speech`);
         // Once submitted, the resolved Model and speaker identify shared audio (#429).
         scope = undefined;
         const audio = synthesize(providerId, voiceId, text, key, languageHint, stillNeeded, signal);
+        if (listing && listings.has(listing)) {
+          const group = listing.submitted.get(key) ?? new WeakMap<PendingAudio, Promise<SynthesisResult>>();
+          group.set(jobs, audio);
+          listing.submitted.set(key, group);
+        }
         notify();
         return { result: await audio, cached: false };
       })();
@@ -934,6 +963,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       const spans = (await deps.replacements?.(input.openReaderOriginal ?? input.text))?.spans ?? [];
       const prepared = prepareSegmentSpeech(input, spans, { stripBrackets: strip, bracketPairs: pairs, context });
       const key = cacheKeyFor(decoded.provider, decoded.voiceId, prepared.text, hintFor(decoded.provider, prepared.text, locale));
+      for (const listing of listings) listing.submitted.delete(key);
       await deps.cache?.()?.delete?.(key);
       deps.debug?.(`${decoded.provider}: forgot the cached audio of ${prepared.text.length} chars, which would not decode`);
     },
