@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDocumentReplacements } from '../../src/core/document-replacements';
 import { createDocumentVoices } from '../../src/core/document-voices';
 import { DEFAULTS, loadSettings, PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
@@ -21,6 +21,54 @@ function fakePrefs(initial: Record<string, unknown> = {}): PrefsBackend & { stor
 const everyKey = Object.keys(flattenSettings(DEFAULTS)).sort();
 
 describe('createBackup', () => {
+  it.each([
+    8_640_000_000_000_000, 8_639_999_999_999_999, Number.MAX_SAFE_INTEGER, 2 ** 53, Date.UTC(10000, 0, 1) - 1,
+  ])('keeps local content but ignores an exhausted stamp at %s on every import (#453)', ts => {
+    const doc = 'user/ABCD2345', voice = 'documentVoices.' + doc, rules = 'documentReplacements.' + doc;
+    const row = { text: 'IL', readAs: 'z', mode: 'exact' as const, matchCase: true };
+    const original = { [voice]: JSON.stringify({ voice: { id: 'local::z', lang: 'en' }, manual: true, ts }),
+      [rules]: JSON.stringify({ rows: [row], ts }) };
+    const p = fakePrefs({ [PREF_PREFIX + voice]: original[voice], [PREF_PREFIX + rules]: original[rules] });
+    p.keys = prefix => Object.keys(p.store).filter(key => key.startsWith(prefix));
+    const voices = createDocumentVoices(p, () => 100), replacements = createDocumentReplacements(p, () => 100);
+    expect(voices.open(doc)).toMatchObject({ manual: true, voice: { id: 'local::z' } });
+    expect(replacements.rows(doc)).toEqual([row]);
+    const backup = JSON.stringify({ format: BACKUP_FORMAT, settings: { ...original, 'readAloud.volume': 75 } });
+    for (const name of 'zyxwvutsrqpon') {
+      const chosen = voices.choose(doc, { id: 'local::' + name, lang: 'en' });
+      const saved = replacements.save(doc, name === 'n' ? [] : [{ ...row, readAs: name }]);
+      const input = parseBackup(backup);
+      expect(applyBackup(p, input, 100)).toBe(1);
+      expect(input.ignored).toEqual([voice, rules]);
+      const values = parseBackup(serializeBackup(createBackup(p))).settings;
+      expect(values).toMatchObject({ [voice]: JSON.stringify(chosen), [rules]: JSON.stringify(saved), 'readAloud.volume': 75 });
+      const plan = mergeSharedSettings({ values, machine: 'here', stamps: {} },
+        Object.entries(original).map(([key, value]) => ({ key, value, ts: 500, by: 'other' })));
+      expect(plan.adopt).toEqual([]);
+      expect(plan.pushed).toEqual(expect.arrayContaining([voice, rules]));
+    }
+  });
+
+  it('restores a backup made during a burst at the peer clock limit (#453)', () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      const p = fakePrefs(), target = fakePrefs(), doc = 'user/ABCD2345';
+      p.keys = prefix => Object.keys(p.store).filter(key => key.startsWith(prefix));
+      const now = () => Date.now() + 366 * 86_400_000;
+      const voices = createDocumentVoices(p, now);
+      const rules = createDocumentReplacements(p, now);
+      for (const name of 'zyxwvutsrqpon') {
+        voices.choose(doc, { id: 'local::' + name, lang: 'en' });
+        rules.save(doc, [{ text: 'IL', readAs: name, mode: 'exact', matchCase: true }]);
+      }
+      const parsed = parseBackup(serializeBackup(createBackup(p)));
+      expect(parsed.ignored).toEqual([]);
+      applyBackup(target, parsed);
+      expect(createDocumentVoices(target).get(doc)).toEqual(voices.get(doc));
+      expect(createDocumentReplacements(target).get(doc)).toEqual(rules.get(doc));
+    } finally { clock.mockRestore(); }
+  });
+
   it.each([1_700_023_123_432, Number.MAX_SAFE_INTEGER])('round trips both document edits after a backup at %s (#453)', ts => {
     const p = fakePrefs();
     p.keys = prefix => Object.keys(p.store).filter(key => key.startsWith(prefix));

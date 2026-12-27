@@ -376,6 +376,9 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       // counts as set now, what is still at its default takes the file's
       const values = deps.values();
       let state = deps.readState();
+      // Retire the damaged time even if the file has no switch yet. The
+      // moving clock window must not make it authoritative on a later run.
+      if (state.undatedDisables?.length) deps.writeState(state);
       if (!state.seeded) {
         const now = deps.now();
         state = updateState((s) => {
@@ -386,6 +389,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
 
       const plan = mergeSharedSettings({
         values, stamps: state.stamps, machine: deps.machine(), compatibleHeld: !!state.held.compatible,
+        undatedDisables: state.undatedDisables,
       }, remote);
 
       // A section the address rule keeps here takes nothing from the file,
@@ -488,7 +492,8 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
           if (!isSwitchId(section, providerIds)) continue;
           const enabledKey = `${section}.enabled`;
           let on = after[enabledKey] === true;
-          if (!on && state.held[section] && remoteByKey.get(enabledKey)?.value === true) {
+          if (!on && state.held[section] && remoteByKey.get(enabledKey)?.value === true
+            && !state.undatedDisables?.includes(section)) {
             // Held here since a failed check, and its section just changed: try it again
             try {
               silently(() => deps.write(enabledKey, true));

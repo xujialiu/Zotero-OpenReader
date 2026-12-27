@@ -94,13 +94,13 @@ export function parseBackup(text: string): ParsedBackup {
   if (!validSetup(compatibleSetup(converted.settings))) throw new BackupError('The OpenAI key requires the official address.');
   for (const [key, raw] of Object.entries(converted.settings)) {
     if (isDocumentVoiceKey(key)) {
-      const record = parseDocumentVoice(raw);
+      const record = parseDocumentVoice(raw, 'backup');
       if (record) settings[key] = JSON.stringify(record);
       else ignored.push(key);
       continue;
     }
     if (isDocumentReplacementsKey(key)) {
-      const record = parseDocumentReplacements(raw);
+      const record = parseDocumentReplacements(raw, 'backup');
       if (record) settings[key] = serializeDocumentReplacements(record);
       else ignored.push(key);
       continue;
@@ -171,11 +171,11 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
       const voice = isDocumentVoiceKey(key);
       if (voice || isDocumentReplacementsKey(key)) {
         const parse = voice ? parseDocumentVoice : parseDocumentReplacements;
-        const record = parse(value);
+        const record = parse(value, 'backup');
         if (!record) continue;
         // The sync compares these embedded times. Restoring an old backup is
         // a new edit even when this machine's clock trails the last known edit.
-        const previous = parse(prefs.get(full));
+        const previous = parse(prefs.get(full), 'local');
         record.ts = Math.max(record.ts, nextSettingTime(restoredAt, previous?.ts));
         restored = JSON.stringify(record);
         pulses.add(voice ? 'documentVoiceChanged' : 'documentReplacementsChanged');

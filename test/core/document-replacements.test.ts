@@ -111,9 +111,10 @@ describe('document replacements', () => {
   it('keeps a cleared list readable at the upper epoch boundary (#453)', () => {
     const p = prefs(), doc = 'user/ABCD2345';
     const records = createDocumentReplacements(p, () => 8_640_000_000_000_000);
-    records.save(doc, [row('IL', 'one')]);
-    records.save(doc, []);
-    expect(records.get(doc)).toEqual({ rows: [], ts: 8_640_000_000_000_000 });
+    const first = records.save(doc, [row('IL', 'one')]);
+    const second = records.save(doc, []);
+    expect(second.ts).toBeGreaterThan(first.ts);
+    expect(records.get(doc)).toEqual(second);
   });
 
   it('keep one record per document, timed, and pulse the sync on a save', () => {

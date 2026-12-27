@@ -4,17 +4,33 @@ export type SettingValue = string | number | boolean;
 /** `{ 'openai.apiKey': … }`: the pref names without their prefix, as in prefs.js. */
 export type FlatSettings = Record<string, SettingValue>;
 
-// The range of nonnegative integer epoch milliseconds representable by Date.
-// This leaves room below Number.MAX_SAFE_INTEGER for the increment itself.
-const MAX_SETTING_TIME = 8_640_000_000_000_000;
+// Ignore impossible clocks in incoming files without moving a fixed
+// saturation point down to another year. Keep a minute of local headroom
+// for successive edits at the edge of the one-year skew allowance (#453).
+const CLOCK_SKEW_MS = 366 * 86_400_000;
+const LOCAL_HEADROOM_MS = 60_000;
 
-export function validSettingTime(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= MAX_SETTING_TIME;
+export function validSettingTime(value: unknown, source: 'incoming' | 'local' = 'incoming'): value is number {
+  const headroom = source === 'local' ? LOCAL_HEADROOM_MS : 0;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0
+    && value <= Math.min(Date.now() + CLOCK_SKEW_MS + headroom, 8_640_000_000_000_000);
+}
+
+// Preserve the choice or list a previous build already wrote locally.
+// Discard the damaged clock's priority without importing an invalid record.
+export type DocumentTimeSource = 'local' | 'incoming' | 'backup';
+
+export function documentTime(ts: unknown, source: DocumentTimeSource): number | null {
+  // A backup can be reopened before even a burst of edits has aged.
+  if (validSettingTime(ts, source === 'incoming' ? 'incoming' : 'local') && ts > 0) return ts;
+  return source === 'local' && typeof ts === 'number' && Number.isInteger(ts) && ts > 0 && ts <= 2 ** 53 ? 1 : null;
 }
 
 export function nextSettingTime(now: number, previous = 0): number {
-  const next = validSettingTime(previous) ? previous + 1 : 1;
-  return Math.min(MAX_SETTING_TIME, Math.max(validSettingTime(now) ? now : 0, next));
+  const clock = validSettingTime(now) ? Math.max(now, 1) : 1;
+  // If even the local reserve is spent, the previous value is already
+  // outside the incoming window. Resume with this edit's own clock.
+  return validSettingTime(previous + 1, 'local') ? Math.max(clock, previous + 1) : clock;
 }
 
 export function flattenSettings(s: Settings): FlatSettings {

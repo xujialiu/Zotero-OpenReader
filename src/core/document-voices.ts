@@ -1,6 +1,6 @@
 import { validVoiceId } from './providers/model-voices';
 import { PREF_PREFIX, type PrefsBackend } from './settings';
-import { nextSettingTime, validSettingTime } from './settings-values';
+import { nextSettingTime, documentTime, type DocumentTimeSource } from './settings-values';
 
 export interface VoiceChoice { id: string; lang: string }
 export interface DocumentVoice { voice: VoiceChoice; manual: boolean; ts: number }
@@ -33,12 +33,13 @@ export function isDocumentVoiceKey(key: string): boolean {
   return /^documentVoices\.(?:user|group-[1-9]\d*)\/[A-Z0-9]{8}$/.test(key);
 }
 
-export function parseDocumentVoice(value: unknown): DocumentVoice | null {
+export function parseDocumentVoice(value: unknown, source: DocumentTimeSource = 'incoming'): DocumentVoice | null {
   const raw = json(value);
   if (!raw || typeof raw !== 'object') return null;
-  const { voice, manual, ts } = raw as Record<string, unknown>;
+  const { voice, manual, ts: time } = raw as Record<string, unknown>;
+  const ts = documentTime(time, source);
   const choice = parseVoice(voice);
-  return choice && typeof manual === 'boolean' && validSettingTime(ts) && ts > 0
+  return choice && typeof manual === 'boolean' && ts !== null
     ? { voice: choice, manual, ts } : null;
 }
 
@@ -52,7 +53,7 @@ export function documentVoiceSettings(prefs: PrefsBackend): Record<string, strin
   const values: Record<string, string> = {};
   for (const full of prefs.keys?.(PREF_PREFIX + DOCUMENT_VOICE_BRANCH) ?? []) {
     const key = full.slice(PREF_PREFIX.length);
-    const record = parseDocumentVoice(prefs.get(full));
+    const record = parseDocumentVoice(prefs.get(full), 'local');
     if (isDocumentVoiceKey(key) && record) values[key] = JSON.stringify(record);
   }
   return values;
@@ -64,7 +65,7 @@ export function createDocumentVoices(prefs: PrefsBackend, now = Date.now) {
     if (!isDocumentVoiceKey(name)) throw new Error('Invalid document voice identity');
     return PREF_PREFIX + name;
   }
-  function get(document: string): DocumentVoice | null { return parseDocumentVoice(prefs.get(key(document))); }
+  function get(document: string): DocumentVoice | null { return parseDocumentVoice(prefs.get(key(document)), 'local'); }
   function save(document: string, voice: VoiceChoice, manual: boolean): DocumentVoice {
     if (!parseVoice(voice)) throw new Error('Invalid document voice');
     const record = { voice, manual, ts: nextSettingTime(now(), get(document)?.ts) };

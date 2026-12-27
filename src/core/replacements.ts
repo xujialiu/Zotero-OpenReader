@@ -1,5 +1,5 @@
 import type { Timestamp } from './providers/types';
-import { validSettingTime } from './settings-values';
+import { documentTime, type DocumentTimeSource } from './settings-values';
 
 /**
  * Replacements (issue #237): rules that change the text a voice is given
@@ -165,11 +165,12 @@ export function serializeReplacements(rows: readonly Replacement[]): string {
 }
 
 /** A document's record, `{ rows, ts }`; an empty list with its time is a record too (all rows deleted). */
-export function parseDocumentReplacements(value: unknown): DocumentReplacements | null {
+export function parseDocumentReplacements(value: unknown, source: DocumentTimeSource = 'incoming'): DocumentReplacements | null {
   const record = json(value);
   if (!record || typeof record !== 'object') return null;
-  const { rows, ts } = record as Record<string, unknown>;
-  if (!Array.isArray(rows) || !validSettingTime(ts) || ts <= 0) return null;
+  const { rows, ts: time } = record as Record<string, unknown>;
+  const ts = documentTime(time, source);
+  if (!Array.isArray(rows) || ts === null) return null;
   return { rows: parseReplacements(rows), ts };
 }
 

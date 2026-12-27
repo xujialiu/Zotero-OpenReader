@@ -2,11 +2,15 @@ import { createDocumentVoices } from '../../src/core/document-voices';
 import { compatibleVoicePrefix } from '../../src/core/providers/compatible-voice';
 import { createDocumentReplacements } from '../../src/core/document-replacements';
 import { affectedReading } from '../../src/read-aloud/settings-impact';
-import { describe, expect, it } from 'vitest';
-import { DEFAULTS, PREF_PREFIX, type PrefsBackend, type SwitchId } from '../../src/core/settings';
+import { describe, expect, it, vi } from 'vitest';
+import { DEFAULTS, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from '../../src/core/settings';
 import { applyBackup, createBackup, flattenSettings, parseBackup, serializeBackup, type SettingValue } from '../../src/core/settings-backup';
 import {
+  COMPATIBLE_ACCOUNT,
+  mergeSharedSettings,
   parseSharedSettings,
+  readSyncState,
+  writeSyncState,
   serializeSharedSettings,
   SHARED_SETTINGS_FILENAME,
   SHARED_SETTINGS_FORMAT,
@@ -168,6 +172,197 @@ function harness(opts: { values?: Record<string, SettingValue>; state?: SyncStat
     },
   };
 }
+
+describe('a disabled Provider with an unreadable local switch time (#453)', () => {
+  const exhausted = 8_640_000_000_000_000;
+
+  // Use the real persisted stamp filter on every read, including after restart.
+  function setup(values: Record<string, SettingValue>, remote: string, state: SyncState) {
+    const h = harness({ values, remote });
+    const data = new Map<string, unknown>();
+    const prefs: PrefsBackend = {
+      get: key => data.get(key) ?? h.store[key.slice(PREF_PREFIX.length)],
+      set: (key, value) => { data.set(key, value); },
+    };
+    writeSyncState(prefs, state);
+    h.deps.readState = () => readSyncState(prefs);
+    h.deps.writeState = next => writeSyncState(prefs, next);
+    return { ...h, prefs };
+  }
+
+  it.each([exhausted, exhausted - 1, 2 ** 53])('never checks a retained OpenRouter key after losing time %s', async ts => {
+    const enabled = 'openrouter.enabled';
+    const h = setup({ [enabled]: false, 'openrouter.apiKey': 'fixture' },
+      file(item({ key: enabled, value: true }), item({ key: 'readAloud.volume', value: 75 })),
+      { stamps: { [enabled]: ts, 'openrouter.apiKey': ts }, seeded: true, held: {} });
+    const requests: string[] = [];
+    h.deps.checkProvider = id => runConnectionCheck(h.prefs, id, {
+      fetch: async url => { requests.push(new URL(String(url)).pathname); return Response.json({ data: { label: 'fixture' } }); },
+      newRequestId: () => '', getWebSocket: () => WebSocket,
+    });
+    await h.transport.flush('startup');
+    await h.transport.flush('again');
+    expect(requests).toEqual([]);
+    expect(h.store).toMatchObject({ [enabled]: false, 'readAloud.volume': 75 });
+    expect(h.writes.some(write => write.key === enabled)).toBe(false);
+    expect(h.remoteItems().find(row => row.key === enabled)?.value).toBe(true);
+  });
+
+  it.each(SWITCH_IDS.filter(id => id !== 'system' && id !== 'compatible'))('keeps %s off across restart until a local decision', async id => {
+    const enabled = id + '.enabled';
+    const values: Record<string, SettingValue> = { [enabled]: false };
+    if (id === 'local' || id === 'fishspeech') values[id + '.baseURL'] = 'https://fixture.example';
+    const remote = item({ key: enabled, value: true, ts: 500 });
+    const h = setup(values, file(remote), { stamps: { [enabled]: exhausted }, held: {}, seeded: true });
+    h.userSets('readAloud.volume', 65);
+    await h.transport.flush('startup');
+    expect(h.store[enabled]).toBe(false);
+    expect(h.checks).toEqual([]);
+    expect(h.remoteItems()).toContainEqual(remote);
+    h.transport.stop();
+    const b = setup(h.store, file(...h.remoteItems()), h.deps.readState());
+    await b.transport.flush('restart');
+    await b.transport.flush('repeat');
+    expect(b.store[enabled]).toBe(false);
+    expect(b.checks).toEqual([]);
+    // Enable has passed its own check. The following Disable is a new decision.
+    b.userSets(enabled, true);
+    b.userSets(enabled, false);
+    await b.transport.flush('disable');
+    expect(b.remoteItems().find(row => row.key === enabled)?.value).toBe(false);
+    b.setRemote(file(item({ key: enabled, value: true, ts: b.now() + 100 })));
+    await b.transport.flush('newer edit');
+    expect(b.store[enabled]).toBe(true);
+    expect(b.checks).toEqual([id]);
+  });
+
+  it('keeps the whole Compatible account on each side and never runs a stale check', async () => {
+    const key = 'compatible.enabled';
+    const account = { ...DEFAULTS.compatible, enabled: true, baseURL: 'https://peer.example', model: 'peer-tts' };
+    const remote = item({ key: COMPATIBLE_ACCOUNT, value: JSON.stringify(
+      Object.fromEntries(Object.entries(account).map(([field, value]) => ['compatible.' + field, value]))) });
+    const values = { [key]: false, 'compatible.baseURL': 'https://here.example', 'compatible.model': 'here-tts' };
+    const h = setup(values, file(remote), { seeded: true, held: {}, stamps: { [key]: exhausted } });
+    await h.transport.flush('startup');
+    expect(h.store).toMatchObject(values);
+    expect(h.checks).toEqual([]);
+    h.userSets('compatible.model', 'edited-tts');
+    h.userSets('readAloud.volume', 65);
+    await h.transport.flush('edited');
+    expect(h.remoteItems()).toContainEqual(remote);
+    const b = setup(h.store, file(...h.remoteItems()), h.deps.readState());
+    await b.transport.flush('restart');
+    expect(b.checks).toEqual([]);
+    expect(b.store[key]).toBe(false);
+    b.userSets(key, true);
+    await b.transport.flush('enable');
+    const sent = b.remoteItems().find(row => row.key === COMPATIBLE_ACCOUNT);
+    expect(JSON.parse(String(sent?.value))).toMatchObject({ ...values, [key]: true, 'compatible.model': 'edited-tts' });
+  });
+
+  it('does not revive a failed or pending check on a later Model edit', async () => {
+    const key = 'openrouter.enabled';
+    const h = setup({ [key]: false }, file(item({ key, value: true }), item({ key: 'openrouter.model', value: 'other' })),
+      { seeded: true, held: { openrouter: { ts: 100, reason: 'offline' } }, pendingChecks: ['openrouter'], stamps: { [key]: exhausted } });
+    await h.transport.flush('startup');
+    await h.transport.flush('repeat');
+    expect(h.checks).toEqual([]);
+    expect(h.store).toMatchObject({ [key]: false, 'openrouter.model': 'other' });
+    expect(h.deps.readState().pendingChecks).toBeUndefined();
+  });
+
+  it('keeps an explicit Enable and Disable ahead of a fast peer after the blocked sync', async () => {
+    const key = 'openrouter.enabled';
+    const h = setup({ [key]: false }, file(item({ key, value: true, ts: 1_060_000 })),
+      { seeded: true, held: {}, stamps: { [key]: exhausted } });
+    await h.transport.flush('startup');
+    expect(h.store[key]).toBe(false);
+    h.userSets(key, true);
+    h.userSets(key, false);
+    await h.transport.flush('disable');
+    expect(h.store[key]).toBe(false);
+    expect(h.remoteItems().find(row => row.key === key)).toMatchObject({ value: false, ts: 1_060_002 });
+    expect(h.checks).toEqual([]);
+  });
+
+  it('guards a disabled Compatible account when an account field supplied its previous time', async () => {
+    const key = 'compatible.enabled';
+    const peer = harness({ values: { [key]: true, 'compatible.baseURL': 'https://peer.example' } });
+    await peer.transport.flush('startup');
+    const h = setup({ [key]: false, 'compatible.baseURL': 'https://here.example' }, file(...peer.remoteItems()),
+      { seeded: true, held: {}, stamps: { [key]: 200, 'compatible.model': exhausted } });
+    await h.transport.flush('startup');
+    expect(h.checks).toEqual([]);
+    expect(h.store).toMatchObject({ [key]: false, 'compatible.baseURL': 'https://here.example' });
+    expect(h.remoteItems()).toEqual(peer.remoteItems());
+  });
+
+  it('does not turn a rejected switch time into a shared Disable as the clock catches up', async () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      const key = 'openrouter.enabled', ts = Date.now() + 366 * 86_400_000 + 60_001;
+      const h = setup({ [key]: false }, file(), { seeded: true, held: {}, stamps: { [key]: ts } });
+      await h.transport.flush('startup');
+      clock.mockReturnValue(Date.now() + 60_002);
+      const original = item({ key, value: true });
+      h.setRemote(file(original));
+      await h.transport.flush('repeat');
+      expect(h.remoteItems()).toEqual([original]);
+      expect(h.store[key]).toBe(false);
+      expect(h.checks).toEqual([]);
+    } finally { clock.mockRestore(); }
+  });
+
+  it('does not let a damaged local clock replace a valid shared Enable in a direct merge', () => {
+    const key = 'openrouter.enabled';
+    const remote = item({ key, value: true });
+    const plan = mergeSharedSettings({ values: defaults, stamps: { [key]: exhausted }, machine: 'here' }, [remote]);
+    expect(plan.items).toEqual([remote]);
+    expect(plan.adopt).toEqual([]);
+    expect(plan.changed).toBe(false);
+  });
+
+  it('keeps first-sync nondefault settings and server pairs without publishing the local Disable', async () => {
+    const key = 'fishspeech.enabled', url = 'fishspeech.baseURL', headers = 'fishspeech.headers';
+    const original = item({ key, value: true });
+    const values = { [key]: false, [url]: 'https://fixture.example', [headers]: 'X-Option: test', 'readAloud.volume': 75 };
+    const h = setup(values, file(original), { seeded: false, held: {}, stamps: { [key]: exhausted } });
+    h.setEnabled(false);
+    await h.transport.flush('startup');
+    expect(h.downloads).toEqual([]);
+    expect(h.uploads).toEqual([]);
+    h.setEnabled(true);
+    await h.transport.flush('switch-on');
+    await h.transport.flush('repeat');
+    expect(h.store[key]).toBe(false);
+    expect(h.checks).toEqual([]);
+    expect(h.remoteItems()).toContainEqual(original);
+    for (const field of [url, headers, 'readAloud.volume'] as const) {
+      expect(h.remoteItems()).toContainEqual({ key: field, value: values[field], by: 'desktop', ts: h.now() });
+    }
+    expect(h.uploads).toHaveLength(1);
+    expect(h.uploads[0].text).not.toContain('undatedDisables');
+    expect(serializeBackup(createBackup(h.prefs))).not.toContain('undatedDisables');
+  });
+
+  it('adopts a normal remote Disable when the Provider is on', async () => {
+    const key = 'openrouter.enabled';
+    const h = setup({ [key]: true }, file(item({ key, value: false })),
+      { seeded: true, held: {}, stamps: { [key]: exhausted } });
+    await h.transport.flush('startup');
+    expect(h.store[key]).toBe(false);
+    expect(h.checks).toEqual([]);
+    expect(h.uploads).toEqual([]);
+  });
+
+  it.each([undefined, 0, 100])('still adopts a valid newer switch over a default or time %s', async ts => {
+    const key = 'openrouter.enabled';
+    const h = setup({}, file(item({ key, value: true })), { seeded: true, held: {}, stamps: ts === undefined ? {} : { [key]: ts } });
+    await h.transport.flush('startup');
+    expect(h.store[key]).toBe(true);
+    expect(h.checks).toEqual(['openrouter']);
+  });
+});
 
 describe('createSettingsSyncTransport', () => {
   it.each([false, true])('retains only the actual local change through retry, failed PUT=%s (#454)', async fail => {
@@ -883,6 +1078,45 @@ describe('a provider the settings sync held off, then enabled by hand', () => {
 // Issue #205: an adopted item keeps the other computer's stamp, which may be
 // ahead of this computer's clock; a change made here must still outrank it
 describe('a setting changed here right after it was adopted from a computer whose clock runs ahead', () => {
+  it.each([
+    8_640_000_000_000_000, 8_639_999_999_999_999, Date.UTC(10000, 0, 1) - 1,
+    1_700_086_400_000,
+  ])('keeps consecutive edits after a peer clock at %s and a restart (#453)', async ts => {
+    const key = 'readAloud.volume';
+    let h = harness({ remote: file(item({ key, value: 60, ts }), item({ key: 'readAloud.speedPercent', value: 125 })) });
+    await h.transport.flush('startup');
+    expect(h.store['readAloud.speedPercent']).toBe(125);
+    for (const value of [75, 85, 65]) {
+      h.userSets(key, value);
+      await h.transport.flush('change');
+      const rows = h.remoteItems();
+      expect(rows.find(i => i.key === key)?.value).toBe(value);
+      h.transport.stop();
+      h = harness({ state: h.state(), values: h.store, remote: file(...rows) });
+      await h.transport.flush('restart');
+      expect(h.store[key]).toBe(value);
+    }
+  });
+
+  it('keeps a burst of edits at the future clock limit through restart until the receiving clock catches up (#453)', async () => {
+    const time = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      const key = 'readAloud.volume', ts = Date.now() + 366 * 86_400_000;
+      const h = harness({ remote: file(item({ key, value: 60, ts })) });
+      await h.transport.flush('startup');
+      expect(h.store[key]).toBe(60);
+      for (let i = 1; i <= 13; i++) h.userSets(key, 60 + i);
+      expect(h.errors).toEqual([]);
+      const data = new Map<string, unknown>();
+      const prefs: PrefsBackend = { get: k => data.get(k), set: (k, v) => { data.set(k, v); } };
+      writeSyncState(prefs, h.state());
+      const restart = harness({ values: h.store, state: readSyncState(prefs), remote: file(...h.remoteItems()) });
+      time.mockReturnValue(Date.now() + 13);
+      await restart.transport.flush('restart');
+      expect(restart.remoteItems().find(i => i.key === key)).toMatchObject({ value: 73, ts: ts + 13 });
+    } finally { time.mockRestore(); }
+  });
+
   it.each([Number.MAX_SAFE_INTEGER, 2 ** 53, 1e100, 1.5, -1])('rejects unusable stamp %s without blocking the next edit (#453)', async ts => {
     const key = 'readAloud.volume';
     const h = harness({ remote: file(item({ key, value: 60, ts }), item({ key: 'readAloud.speedPercent', value: 125 })) });

@@ -39,7 +39,7 @@ export function documentReplacementSettings(prefs: PrefsBackend): Record<string,
   const values: Record<string, string> = {};
   for (const full of prefs.keys?.(PREF_PREFIX + DOCUMENT_REPLACEMENTS_BRANCH) ?? []) {
     const key = full.slice(PREF_PREFIX.length);
-    const record = parseDocumentReplacements(prefs.get(full));
+    const record = parseDocumentReplacements(prefs.get(full), 'local');
     if (isDocumentReplacementsKey(key) && record) values[key] = serializeDocumentReplacements(record);
   }
   return values;
@@ -58,7 +58,7 @@ export function createDocumentReplacements(prefs: PrefsBackend, now = Date.now) 
     return PREF_PREFIX + name;
   }
   function get(document: string): DocumentReplacements | null {
-    return parseDocumentReplacements(prefs.get(key(document)));
+    return parseDocumentReplacements(prefs.get(key(document)), 'local');
   }
   return {
     get,

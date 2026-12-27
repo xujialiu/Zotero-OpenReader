@@ -261,6 +261,8 @@ export interface HeldProvider {
 }
 
 export interface SyncState {
+  /** Machine-local only. An invalid clock cannot undo a Disable or send it to peers (#453). */
+  undatedDisables?: SwitchId[];
   /** Adopted Providers still awaiting a verdict for the configuration in stamps. */
   pendingChecks?: SwitchId[];
   /** Per setting, when this machine last changed it; absent means never since the stamps began, and the file's value is taken. */
@@ -273,6 +275,33 @@ export interface SyncState {
 
 const emptyState = (): SyncState => ({ stamps: {}, held: {}, seeded: false });
 
+// Both persisted state and a direct merge may contain invalid clocks.
+// A missing time is ordinary on a fresh installation. An unreadable time
+// for a local Disable cannot authorize a remote Enable, or vice versa.
+function localHistory(raw: unknown, previous: unknown, value: (key: string) => unknown): Pick<SyncState, 'stamps' | 'undatedDisables'> {
+  const stamps: Record<string, number> = {};
+  const uncertain = new Set<SwitchId>();
+  if (Array.isArray(previous)) {
+    for (const id of SWITCH_IDS) if (previous.includes(id) && !neverSynced(id + '.enabled')) uncertain.add(id);
+  }
+  if (raw && typeof raw === 'object') {
+    for (const [key, ts] of Object.entries(raw)) {
+      if (validSettingTime(ts, 'local')) stamps[key] = ts;
+      // The entire Compatible account shares one time (#306).
+      else if (compatibleKeys.includes(key)) uncertain.add('compatible');
+      else {
+        const id = sectionOf(key);
+        if (isSwitchId(id) && key === id + '.enabled' && !neverSynced(key)) uncertain.add(id);
+      }
+    }
+  }
+  const off = [...uncertain].filter(id => {
+    const key = id + '.enabled';
+    return (value(key) ?? KNOWN_DEFAULTS[key]) === false;
+  });
+  return { stamps, undatedDisables: off.length ? off : undefined };
+}
+
 export function readSyncState(prefs: PrefsBackend): SyncState {
   const raw = prefs.get(SYNC_STATE_PREF);
   if (typeof raw !== 'string' || !raw) return emptyState();
@@ -283,16 +312,14 @@ export function readSyncState(prefs: PrefsBackend): SyncState {
     return emptyState();
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return emptyState();
-  const { stamps, held, seeded, pendingChecks } = data as Record<string, unknown>;
-  const state = emptyState();
+  const { stamps, held, seeded, pendingChecks, undatedDisables } = data as Record<string, unknown>;
+  const state: SyncState = {
+    ...localHistory(stamps, undatedDisables, key => prefs.get(PREF_PREFIX + key)),
+    held: {}, seeded: !!seeded,
+  };
   if (Array.isArray(pendingChecks)) {
     const ids = SWITCH_IDS.filter(id => !neverSynced(id + '.enabled') && pendingChecks.includes(id));
     if (ids.length) state.pendingChecks = ids;
-  }
-  if (stamps && typeof stamps === 'object') {
-    for (const [key, ts] of Object.entries(stamps as Record<string, unknown>)) {
-      if (validSettingTime(ts)) state.stamps[key] = ts;
-    }
   }
   if (held && typeof held === 'object') {
     for (const [id, entry] of Object.entries(held as Record<string, unknown>)) {
@@ -301,12 +328,12 @@ export function readSyncState(prefs: PrefsBackend): SyncState {
       if (validSettingTime(ts) && typeof reason === 'string') state.held[id] = { ts, reason };
     }
   }
-  state.seeded = !!seeded;
   return state;
 }
 
 export function writeSyncState(prefs: PrefsBackend, state: SyncState): void {
-  prefs.set(SYNC_STATE_PREF, JSON.stringify({ stamps: state.stamps, held: state.held, seeded: state.seeded, pendingChecks: state.pendingChecks }));
+  const { stamps, held, seeded, pendingChecks, undatedDisables } = state;
+  prefs.set(SYNC_STATE_PREF, JSON.stringify({ stamps, held, seeded, pendingChecks, undatedDisables }));
 }
 
 /**
@@ -320,14 +347,14 @@ export function writeSyncState(prefs: PrefsBackend, state: SyncState): void {
 export function seedStamps(values: FlatSettings, stamps: Record<string, number>, now: number): Record<string, number> {
   const out = { ...stamps };
   for (const key of SYNCABLE_KEYS) {
-    if (out[key] === undefined && values[key] !== KNOWN_DEFAULTS[key]) out[key] = now;
+    if (out[key] === undefined && values[key] !== KNOWN_DEFAULTS[key]) out[key] = nextSettingTime(now);
   }
   return out;
 }
 
 // ---- The merge --------------------------------------------------------------
 
-export interface MergeInput {
+export interface MergeInput extends Pick<SyncState, 'undatedDisables'> {
   /** A failed check left the local switch off without changing the shared choice. */
   compatibleHeld?: boolean;
   /** This machine's settings, every key (flattenSettings(loadSettings(prefs))). */
@@ -423,6 +450,15 @@ function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Om
     plan.skipped.push(theirs.key);
     return;
   }
+  // An account cannot be merged without its switch. Keep both copies
+  // intact and remember the peer clock for the next explicit local edit.
+  if (local.undatedDisables?.includes('compatible')) {
+    if (theirs) {
+      plan.skipped.push(theirs.key);
+      if (theirs.ts > ts) plan.restamp['compatible.enabled'] = theirs.ts;
+    }
+    return;
+  }
   if (theirs && incoming && theirs.ts > ts) {
     // Deliver the entire group to the guarded writer, even unchanged fields.
     if (compatibleKeys.some(key => incoming[key] !== local.values[key])) {
@@ -477,7 +513,8 @@ function reconcileShortcuts(local: MergeInput, next: Map<string, SharedItem>, pl
   }
 }
 
-export function mergeSharedSettings(local: MergeInput, remote: readonly SharedItem[]): MergePlan {
+export function mergeSharedSettings(input: MergeInput, remote: readonly SharedItem[]): MergePlan {
+  const local = { ...input, ...localHistory(input.stamps, input.undatedDisables, key => input.values[key]) };
   const remoteByKey = new Map<string, SharedItem>();
   const remoteValues: Partial<FlatSettings> = {};
   for (const item of remote) {
@@ -523,6 +560,13 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
       if (theirs) skipped.push(key);
       continue;
     }
+    if (key === section + '.enabled' && isSwitchId(section) && local.undatedDisables?.includes(section)) {
+      if (theirs) {
+        skipped.push(key);
+        if (theirs.ts > myTs) restamp[key] = theirs.ts;
+      }
+      continue;
+    }
     const pair = SERVER_PAIRS.find(([url, headers]) => key === url || key === headers);
     if (pair) {
       if (key === pair[0]) mergeServerPair(pair, local, next, { adopt, restamp, pushed, skipped });
@@ -558,13 +602,12 @@ export function mergeSharedSettings(local: MergeInput, remote: readonly SharedIt
   const documentKeys = new Set([...Object.keys(local.values), ...remoteKeys].filter(key => kinds.some(kind => kind.is(key))));
   for (const key of documentKeys) {
     const kind = kinds.find((k) => k.is(key))!;
-    const parse = kind.parse as (value: unknown) => ({ ts: number } | null);
     const compare = kind.compare as (a: unknown, b: unknown) => number;
     const write = kind.write as (record: unknown) => string;
-    const mine = parse(local.values[key]);
+    const mine = kind.parse(local.values[key], 'local');
     const wire = wireKey(key);
     const theirs = incomingItem(key, wire);
-    const other = parse(theirs?.value);
+    const other = kind.parse(theirs?.value);
     if (mine && (!other || compare(mine, other) > 0)) {
       next.set(wire, { key: wire, value: write(mine), ts: mine.ts, by: local.machine });
       pushed.push(key);
