@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_VOICE,
   FISH_API,
@@ -454,22 +454,58 @@ describe('listVoices', () => {
     expect(p.voiceListNotices?.()).toEqual([{ kind: 'stale', detail: expect.stringContaining('cannot reach') }]);
   });
 
-  it('keeps cached manual voices after an official refresh consumes the deadline, without starting uncached lookups', async () => {
-    const cache = new FishVoiceCache();
-    const fetchImpl = vi.fn(async (url: string) => {
-      if (url.includes('self=true')) return page([]);
-      if (url.includes('author_id=')) return new Promise<Response>(() => {});
-      if (url.endsWith(`/model/${ID_C}`)) return Response.json(model(ID_C, 'Saved manual'));
-      throw new Error(`Unexpected lookup: ${url}`);
+  describe('manual voice refresh deadline', () => {
+    beforeEach(() => {
+      // The timeout and the remaining budget read the same clock.
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
     });
-    await provider(fetchImpl, { includeOfficial: false, includeOwn: false, voices: ID_C }, { cache, timeoutMs: 20 }).listVoices();
-    const refreshing = provider(fetchImpl, { includeOwn: false, voices: `${ID_C} ${ID_B}` }, { cache, timeoutMs: 20 });
-    expect(await refreshing.listVoices({ refresh: true })).toEqual([
-      { id: `en/${ID_C}`, label: 'Saved manual', locale: 'en' },
-    ]);
-    expect(refreshing.voiceListNotices?.()).toEqual([expect.objectContaining({ kind: 'stale' })]);
-    expect(fetchImpl.mock.calls.filter(([url]) => url.endsWith(`/model/${ID_C}`))).toHaveLength(1);
-    expect(fetchImpl.mock.calls.some(([url]) => url.endsWith(`/model/${ID_B}`))).toBe(false);
+
+    afterEach(() => {
+      const remaining = vi.getTimerCount();
+      vi.useRealTimers();
+      expect(remaining).toBe(0);
+    });
+
+    async function pendingRefresh() {
+      const deps = { cache: new FishVoiceCache(), timeoutMs: 20 };
+      const official = deferred<Response>();
+      const fetchImpl = vi.fn(async (url: string) => {
+        if (url.includes('author_id=')) return official.promise;
+        if (url.endsWith(`/model/${ID_C}`)) return Response.json(model(ID_C, 'Saved manual'));
+        if (url.endsWith(`/model/${ID_B}`)) return Response.json(model(ID_B, 'New manual'));
+        throw new Error(`Unexpected lookup: ${url}`);
+      });
+      await provider(fetchImpl, { includeOfficial: false, includeOwn: false, voices: ID_C }, deps).listVoices();
+      const refreshing = provider(fetchImpl, { includeOwn: false, voices: `${ID_C} ${ID_B}` }, deps);
+      const settled = vi.fn();
+      const listing = refreshing.listVoices({ refresh: true }).finally(settled);
+      await vi.advanceTimersByTimeAsync(deps.timeoutMs - 1);
+      expect(settled).not.toHaveBeenCalled();
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([`${FISH_API}/model/${ID_C}`, expect.stringContaining('author_id=')]);
+      const lookups = (id: string) => fetchImpl.mock.calls.filter(([url]) => url.endsWith(`/model/${id}`));
+      return { official, refreshing, listing, lookups };
+    }
+
+    it('keeps cached manual voices after an official refresh consumes the deadline, without starting uncached lookups', async () => {
+      const { refreshing, listing, lookups } = await pendingRefresh();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(await listing).toEqual([{ id: `en/${ID_C}`, label: 'Saved manual', locale: 'en' }]);
+      expect(refreshing.voiceListNotices?.()).toEqual([expect.objectContaining({ kind: 'stale' })]);
+      expect(lookups(ID_C)).toHaveLength(1);
+      expect(lookups(ID_B)).toHaveLength(0);
+    });
+
+    it('refreshes cached and uncached manual voices when the official list arrives one millisecond before the deadline', async () => {
+      const { official, refreshing, listing, lookups } = await pendingRefresh();
+      official.resolve(publicPage([]));
+      expect(await listing).toEqual([
+        { id: `en/${ID_C}`, label: 'Saved manual', locale: 'en' },
+        { id: `en/${ID_B}`, label: 'New manual', locale: 'en' },
+      ]);
+      expect(refreshing.voiceListNotices?.()).toEqual([]);
+      expect(lookups(ID_C)).toHaveLength(2);
+      expect(lookups(ID_B)).toHaveLength(1);
+    });
   });
 
   it('expires a shared pasted lookup at the listing deadline so it cannot poison a later listing', async () => {
