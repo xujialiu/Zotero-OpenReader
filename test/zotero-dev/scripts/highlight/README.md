@@ -54,6 +54,12 @@
   profile, then gate and audit. Read errors, reset and remove the
   runner between passes.
 
+**Repeat** · 2026-12-27, 1.17.10-beta11, Zotero 10.0.11.
+[#530](https://github.com/xujialiu/Zotero-OpenReader/issues/530#issuecomment-8112055313)
+515/pdf setup PASS. Gate, baseline, `hl-stage.js` (local, bad 0),
+standalone teardown, idle, same-XPI gate and audit passed. One listing,
+no import or playback. All 44 prefs and flags matched. Delays stay in VM.
+
 # Scripts: The highlight and its colors
 
 [Case](../../cases/highlight.md) · [Checklist index](../../README.md) · [All scripts](../README.md)
@@ -82,6 +88,7 @@ claimed here — see the case file's own history for when those last ran.
 
 ## Limits
 
+- The first pass stopped at the #529 control before #530 ran.
 - On beta9 a null range broke the first comparison. Skip unresolved
   selectors as in the successful retry. A scratch wrapper also misread
   a successful reset and was corrected. Static frames cannot establish

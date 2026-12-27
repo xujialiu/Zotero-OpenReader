@@ -28,14 +28,19 @@
   Run `flw-teardown.js` directly. Verify parent ID gone before idle.
   Retain state on failure. Remove the copy after audit. Keep erase failures
   in [VM tests](../../../player-following-cleanup.test.ts).
-- **Limits.** Shift+M restores A. The probe adjusts the Floating panel
-  margin. On 10.0.11 an empty directory produced attachment 43 before SDT
-  failed. After verified child removal, teardown erased parent 42. Audit
-  found zero items and no pref differences. Controlled rejection untested.
-- **Run** · 2026-12-27, 1.17.10-beta11, Zotero 10.0.11.
-  [#529](https://github.com/xujialiu/Zotero-OpenReader/issues/529#issuecomment-8111888631)
-  item 10 PASS through audit except gap probe (out of scope).
-  Empty-directory control FAIL.
+- **Limits.** Shift+M restores A. The probe adjusts the right margin.
+  First control FAIL. Zotero copied the empty directory and saved
+  attachment 43 before SDT failed. After verified child removal, teardown
+  erased parent 42. Audit found zero items and no pref differences.
+- **Runs** · 2026-12-27, 1.17.10-beta11, Zotero 10.0.11.
+  [#529] Normal item 10 passed twice. The revised control passed on
+  repeat. Native start and three returns passed. One matching rejection
+  left only parent 46. The method was restored and teardown erased the
+  parent. Both audits matched all 49 and 48 prefs respectively. The gap
+  probe was outside scope.
+
+[#529]: https://github.com/xujialiu/Zotero-OpenReader/issues/529#issuecomment-8112054862
+
 - **Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All beta9 steps ran.
   [#517] PASS, both clamped ends visible.
   [#526] PASS, first motion 43/48 ms after gap start.

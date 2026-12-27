@@ -32,10 +32,17 @@
   list/install/list the same verified XPI with the full profile guard.
   Run gate and audit, read errors, then reset and remove the runner.
 
-**Limits.** The first EPUB sample with secondary focus showed zero
+**Limits.** The first pass stopped at the #529 control before #530 ran.
+The first EPUB sample with secondary focus showed zero
 cover. Refocusing the primary gave a 34 px inset on repeat. A local JSON
 typo and failed sed edit left Zotero unchanged. Motion quality was
 outside scope.
+
+**Repeat** · 2026-12-27, 1.17.10-beta11, Zotero 10.0.11.
+[#530](https://github.com/xujialiu/Zotero-OpenReader/issues/530#issuecomment-8112055313)
+516/pdf setup PASS. Gate, baseline, `_shared/flw-stage.js` (local, bad 0),
+standalone teardown, idle, same-XPI gate and audit passed. One listing,
+no import or playback. All 48 prefs and flags matched. Delays stay in VM.
 
 **Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All beta9 steps ran.
 [#516] PASS, 3668→3798 and 414→544.
