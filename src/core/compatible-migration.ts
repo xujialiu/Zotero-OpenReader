@@ -1,5 +1,7 @@
 import { DEFAULT_VOICE_KEY, DOCUMENT_VOICE_BRANCH, isDocumentVoiceKey } from './document-voices';
+import { sha256Hex } from './document-id/sha256';
 import { compatibleSpeakerId, compatibleVoicePrefix, OFFICIAL_ADDRESS, scopedVoice } from './providers/compatible-voice';
+import { validVoiceId } from './providers/model-voices';
 import { COMPATIBLE_MIGRATION, DEFAULTS, PREF_PREFIX as P, type PrefsBackend } from './settings';
 import { compatibleKeys, section, writeCompatible, type CompatibleSetup } from './compatible-settings';
 import { readSyncState, writeSyncState } from './settings-sync';
@@ -11,6 +13,9 @@ const favorites = 'readAloud.favoriteVoices';
 const memory = 'readAloud.memory';
 const oldKeys = Object.keys(oldDefaults).map(field => old + field);
 export type MigrationReport = { official: boolean; conflict: boolean };
+type TagStatus = 'raw' | 'scoped';
+type TaggedRows = Partial<Record<string, TagStatus>>;
+type Checkpoint = MigrationReport & { stamp: number; cleanup?: boolean; prefix?: string; tags?: TaggedRows };
 
 function select(source: Record<string, unknown>): MigrationReport {
   const a = section(source, old, oldDefaults);
@@ -27,36 +32,58 @@ function selectedSetup(source: Record<string, unknown>, report: MigrationReport)
   return { ...a, baseURL: OFFICIAL_ADDRESS, headers: '', officialKey: !!a.apiKey };
 }
 
-function convertChoices(source: Record<string, unknown>, report: MigrationReport, setup: CompatibleSetup,
-  scoped = 'compatible.officialKey' in source): FlatSettings {
-  const converted: FlatSettings = {};
-  const prefix = compatibleVoicePrefix(setup.baseURL);
-  const idFor = (id: unknown) => {
+function voicePrefix(setup: CompatibleSetup): string {
+  return setup.baseURL.trim() ? compatibleVoicePrefix(setup.baseURL) : '';
+}
+
+function tagged(id: unknown): boolean {
+  const tag = typeof id === 'string' && scopedVoice.exec(id)?.[1];
+  return tag === '!' || tag === '~';
+}
+
+// A preference is written as a unit, including the whole favorites array.
+// Identical bytes in another row may still mean a different speaker (#468).
+function fingerprint(key: string, value: string): string {
+  return sha256Hex(new TextEncoder().encode(JSON.stringify([key, value])));
+}
+
+function convertChoices(source: Record<string, unknown>, report: MigrationReport, prefix: string,
+  migration?: { fresh: boolean; tags: TaggedRows }): FlatSettings {
+  const converted: Record<string, string> = {};
+  const idFor = (id: unknown, status: TagStatus | undefined) => {
     if (typeof id !== 'string') return id;
-    // Full backups have carried officialKey since server scoping (#306).
-    // Before then, even a whole new tagged ID could be a raw speaker (#468).
     const scope = scopedVoice.exec(id);
-    if (scope && (scoped || !scope[1] || scope[1] === ':')) return id;
+    if (scope && (status === 'scoped' || !scope[1] || scope[1] === ':')) return id;
     const match = /^(openai-official|compatible)::([\s\S]+)$/.exec(id);
     if (!match) return id;
-    const keep = setup.baseURL.trim() && report.official === (match[1] === 'openai-official');
+    if (scope && !status) {
+      // Older checkpoints cannot distinguish a raw name from a completed
+      // write. Only a name too long to have been raw proves it was scoped.
+      const unavailable = 'compatible::@unavailable:' + match[2];
+      return validVoiceId(unavailable) ? unavailable : id;
+    }
+    const keep = prefix && report.official === (match[1] === 'openai-official');
     return 'compatible::' + (keep ? compatibleSpeakerId(prefix, match[2]) : '@unavailable:' + match[2]);
   };
   for (const [key, raw] of Object.entries(source)) {
     if (typeof raw !== 'string' || !raw || !(key === favorites || key === DEFAULT_VOICE_KEY || key === memory || isDocumentVoiceKey(key))) continue;
     let parsed;
     try { parsed = JSON.parse(raw); } catch { continue; }
-    if (key === favorites) {
-      if (!Array.isArray(parsed)) continue;
-      const ids = parsed.map(idFor);
-      if (ids.some((id, i) => id !== parsed[i])) converted[key] = JSON.stringify(ids);
-    } else {
-      const voice = key === DEFAULT_VOICE_KEY ? parsed : parsed?.voice;
-      if (voice?.id && voice.id !== idFor(voice.id)) {
-        voice.id = idFor(voice.id);
-        converted[key] = JSON.stringify(parsed);
-      }
+    const voice = key === DEFAULT_VOICE_KEY ? parsed : parsed?.voice;
+    const ids: unknown[] = key === favorites ? parsed : [voice?.id];
+    if (!Array.isArray(ids)) continue;
+    // Full backups have carried officialKey since server scoping (#306).
+    let status: TagStatus | undefined = 'compatible.officialKey' in source ? 'scoped' : 'raw';
+    if (migration && ids.some(tagged)) {
+      const before = fingerprint(key, raw);
+      if (migration.fresh) migration.tags[before] = 'raw';
+      status = migration.tags[before];
     }
+    const next = ids.map(id => idFor(id, status));
+    if (next.every((id, i) => id === ids[i])) continue;
+    if (key !== favorites) voice.id = next[0];
+    converted[key] = JSON.stringify(key === favorites ? next : parsed);
+    if (migration && next.some(tagged)) migration.tags[fingerprint(key, converted[key])] = 'scoped';
   }
   return converted;
 }
@@ -65,7 +92,7 @@ function convertChoices(source: Record<string, unknown>, report: MigrationReport
 export function convertCompatibleBackup(source: FlatSettings) {
   const report = select(source);
   const setup = selectedSetup(source, report);
-  const result = { ...source, ...convertChoices(source, report, setup) };
+  const result = { ...source, ...convertChoices(source, report, voicePrefix(setup)) };
   if (oldKeys.some(key => key in source) || compatibleKeys.some(key => key in source)) {
     for (const key of oldKeys) delete result[key];
     for (const [field, value] of Object.entries(setup)) result['compatible.' + field] = value;
@@ -74,9 +101,8 @@ export function convertCompatibleBackup(source: FlatSettings) {
 }
 
 /**
- * ADR 0031. The checkpoint stores only the decision. The source remains
- * authoritative until every destination readback succeeds. The cleanup
- * phase can resume without consulting a partially cleared official account.
+ * ADR 0031. Checkpoint the decision and fingerprints of ambiguous choices
+ * before writing any of them. Cleanup needs only the original decision.
  */
 export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
   const state = prefs.get(COMPATIBLE_MIGRATION);
@@ -92,7 +118,7 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
   const sync = readSyncState(prefs);
   // The losing server's timestamps must not make the retained account
   // win a sync. Store the original time in the checkpoint for retries.
-  const pending: MigrationReport & { stamp: number; cleanup?: boolean } = typeof state === 'string' && state
+  const pending: Checkpoint = typeof state === 'string' && state
     ? JSON.parse(state)
     : { ...select(source), stamp: Math.max(1, ...oldKeys.map(key => sync.stamps[key] ?? 0)) };
   const report = { official: pending.official, conflict: pending.conflict };
@@ -104,8 +130,10 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
   };
   if (!pending.cleanup) {
     const setup = selectedSetup(source, report);
-    // A resumed transfer can already contain choices written by this step.
-    const choices = convertChoices(source, report, setup, !!state);
+    // A change of address before retry must not move unwritten choices.
+    pending.prefix ??= voicePrefix(setup);
+    pending.tags ??= {};
+    const choices = convertChoices(source, report, pending.prefix, { fresh: !state, tags: pending.tags });
     if (!state && !oldKeys.some(held) && !Object.keys(choices).length) {
       prefs.set(COMPATIBLE_MIGRATION, 'done');
       return null;
@@ -121,7 +149,7 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
     }
     for (const key of oldKeys) delete sync.stamps[key];
     writeSyncState(prefs, sync);
-    const cleanup = JSON.stringify({ ...pending, cleanup: true });
+    const cleanup = JSON.stringify({ ...report, stamp: pending.stamp, cleanup: true });
     prefs.set(COMPATIBLE_MIGRATION, cleanup);
     if (prefs.get(COMPATIBLE_MIGRATION) !== cleanup) throw Error('Cannot finish the OpenAI migration.');
   }
