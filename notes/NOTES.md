@@ -999,3 +999,8 @@ then) and is in the git history before that day.
 - Two readers waiting for the same Model list (issue #527)
 - A checkpoint before the first voice write (issue #468)
 - Counting PDF Highlights on one line (issues #515, #518)
+- Word timing after the first tab closes (issue #439)
+- Player state at the Fish key notification (issue #466)
+- Reusing repaired audio after Model discovery (issue #527)
+- Account flags during catalog refresh (issue #523)
+- Stale and fresh Premium refusals (issue #524)
