@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeAudio, loadZoteroReadAloud, readerWindow, voicesResponse } from './read-aloud/engine/zotero';
+import { fakeAudio, FakeAudioContext as TestAudioContext, loadZoteroReadAloud, readerWindow, voicesResponse } from './read-aloud/engine/zotero';
 import { flush, VirtualClock } from './core/engine/harness';
 import AdmZip from 'adm-zip';
 import { documentIdOf } from '../src/core/document-id/identity';
@@ -1638,6 +1638,121 @@ it('plays a new System pick and the unchanged neighbor after an interrupted tran
     vi.doUnmock('../src/core/providers/system');
   }
 });
+
+it.each(['withdrawn', 'withdrawn with cache', 'failed after send', 'sent', 'keep edit', 'stop'])(
+  'prefetches Azure speech after a Replacement toggle (%s, #421)', async mode => {
+    const { clock, made } = TestAudioContext;
+    const tab = retainedReader();
+    const prefix = 'extensions.zotero.zotero-tts.';
+    const enabled = prefix + 'readAloud.globalReplacementsEnabled';
+    const values = new Map<string, unknown>(Object.entries({
+      [prefix + 'azure.enabled']: true, [prefix + 'azure.apiKey']: 'fixture', [prefix + 'azure.region']: 'fixture',
+      [prefix + 'cacheAudio']: mode === 'withdrawn with cache',
+      [prefix + 'readAloud.defaultVoice']: JSON.stringify({ id: 'azure::en-US-AvaNeural', lang: 'en-US' }),
+      [prefix + 'readAloud.replacements']: JSON.stringify([{ text: 'Fourth', readAs: 'Updated', mode: 'exact', matchCase: true }]),
+      [enabled]: false,
+    }));
+    const observers = new Set<() => void>();
+    const prefs = stub({
+      get: (key: string) => values.get(key),
+      prefHasUserValue: (key: string) => values.has(key),
+      set(key: string, value: unknown) {
+        if (values.get(key) === value) return;
+        values.set(key, value);
+        if (key === enabled) observers.forEach(fn => fn());
+      },
+      registerObserver(key: string, fn: () => void) {
+        if ('extensions.zotero.' + key === enabled) observers.add(fn);
+        return fn;
+      },
+      unregisterObserver: (fn: () => void) => observers.delete(fn),
+    });
+    const sent = mode === 'failed after send' || mode === 'sent';
+    const frames: [string, number, number][] = [];
+    const durations: Record<string, number> = { 'Opening.': 4, 'Middle.': 4.125, 'Third.': 4.25, 'Fourth.': 4.75, 'Updated.': 5 };
+    let startAt = 0, connections = 0;
+    class Socket {
+      id = ++connections;
+      closed = false;
+      onopen?: () => void;
+      onerror?: () => void;
+      onmessage?: (event: { data: string | ArrayBuffer }) => void;
+      constructor() { setTimeout(() => this.onopen?.(), this.id === 4 && !sent ? 2500 : 0); }
+      close() { this.closed = true; }
+      send(frame: string) {
+        if (!frame.startsWith('Path: ssml\r\n')) return;
+        const text = frame.match(/<voice name="[^"]+">([^<]+)<\/voice>/)?.[1];
+        if (!text || !durations[text]) throw new Error('Unexpected speech');
+        frames.push([text, Date.now() - startAt, this.id]);
+        setTimeout(() => {
+          if (this.closed) return;
+          if (this.id === 4 && mode === 'failed after send') return this.onerror?.();
+          const header = new TextEncoder().encode('Path: audio\r\n');
+          const bytes = new Uint8Array(new Float64Array([durations[text]]).buffer);
+          this.onmessage?.({ data: Uint8Array.of(0, header.length, ...header, ...bytes).buffer });
+          this.onmessage?.({ data: 'Path: turn.end\r\n\r\n{}' });
+        }, this.id === 4 && sent ? 2500 : this.id > 3 ? 1200 : 0);
+      }
+    }
+    const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async url => {
+      if (!String(url).endsWith('/voices/list')) throw new Error('Unexpected request');
+      return Response.json([{ ShortName: 'en-US-AvaNeural', DisplayName: 'Test', Locale: 'en-US' }]);
+    });
+    try {
+      const host = await start([tab.reader], { zotero: {
+        ...readerSetup().zotero, Prefs: prefs, Utilities: stub({ randomString: () => 'test' }),
+        getMainWindow: () => stub({ Blob, AbortController, WebSocket: Socket }),
+      } });
+      await flush();
+      expect(host.report.failed).toEqual([]);
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+      TestAudioContext.made = [];
+      TestAudioContext.clock = Object.assign(new VirtualClock(), { now: Date.now, setTimeout, clearTimeout });
+      tab.internal.startReadAloudAtPosition({ pageIndex: 0 });
+      await flush();
+      tab.internal._captureReadAloudStart();
+      startAt = Date.now();
+      tab.manager.setSegments(['Opening.', 'Middle.', 'Third.', 'Fourth.'].map(text => ({ text })), 0, null);
+      const until = async (ms: number) => {
+        await flush();
+        await vi.advanceTimersByTimeAsync(startAt + ms - Date.now());
+        await flush();
+      };
+      await until(1500);
+      tab.manager.pause();
+      expect(connections).toBe(4);
+      await until(2000);
+      prefs.set(enabled, true);
+      await until(2600); // The old socket has opened while the correction is in effect.
+      if (mode !== 'keep edit') prefs.set(enabled, false);
+      await until(3000);
+      if (mode === 'stop') tab.internal.toggleReadAloudPopup(false);
+      else tab.manager.play();
+      await until(14800);
+      const failed = mode === 'failed after send';
+      if (mode !== 'stop') expect.soft(tab.manager.buffering).toBe(failed);
+      await until(24000);
+      const sources = TestAudioContext.made.flatMap(context => context.sources);
+      const fourth = mode === 'keep edit' ? 'Updated.' : 'Fourth.';
+      if (!sent) expect(frames.some(([, , id]) => id === 4)).toBe(false);
+      if (mode === 'stop') {
+        expect(frames).toHaveLength(3);
+        expect(sources).toHaveLength(1);
+        return;
+      }
+      expect.soft(frames.slice(3).map(([text, at]) => [text, at])).toEqual(
+        failed ? [['Fourth.', 2], ['Fourth.', 14475]] : [[fourth, sent ? 2 : 3000]],
+      );
+      expect(sources.at(-1)).toMatchObject({ buffer: { duration: durations[fourth] }, at: failed ? 15.675 : 14.474, offset: 0 });
+      expect(tab.manager.error).toBeNull();
+    } finally {
+      tab.internal.toggleReadAloudPopup(false);
+      Object.assign(TestAudioContext, { clock, made });
+      vi.useRealTimers();
+      wire.mockRestore();
+    }
+  },
+);
 
 it.each(['ready', 'delayed'])('shares a retained Compatible sentence after an upgrade with discovery %s (#527)', async phase => {
   const a = retainedReader(1), b = retainedReader(2);

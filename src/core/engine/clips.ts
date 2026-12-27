@@ -18,7 +18,7 @@
  * reaches a provider, and `null` otherwise.
  */
 
-import { mapTimestampsToDocument, type SpeechPiece } from '../replacements';
+import { mapTimestampsToDocument, type SpeechPiece, type SpeechText } from '../replacements';
 import { RemainingTime } from './remaining-time';
 import { LruMap } from './lru';
 import { FetchTimer } from './prefetch';
@@ -27,8 +27,38 @@ import type { EngineClip, EngineClock, EngineSegment, EngineVoice, FetchResult, 
 /** Read Aloud keeps 32 decoded clips (reader.js 39901). */
 export const CLIP_CACHE_CAPACITY = 32;
 
-interface ClipRequest {
+/** Audio and its original timings. Each store applies its own revision
+ * check and document mapping before keeping the result. */
+export interface Decoding<Clip> {
+  clip: Promise<Clip>;
+  speechText?: string | null;
+  timings?: ArrayLike<WordTiming> | null;
   rawTimings?: ArrayLike<WordTiming>;
+  silent: boolean;
+}
+
+interface PriorSpeech<Clip> {
+  index: number;
+  /** A failed speculative attempt has no reusable audio. */
+  audio?: Decoding<Clip>;
+}
+
+/** One submission and one decode, even if a text Handoff replaces the
+ * originating store before the Provider replies (#421). */
+class ClipRequest<Clip extends EngineClip> implements Decoding<Clip> {
+  /** Stores counting this job. Only a matching pending entry can use it. */
+  readonly stores = new Set<ClipStore<Clip>>();
+  readonly clip: Promise<Clip>;
+  stage: 'preparing' | 'submitted' | 'decoding' = 'preparing';
+  withdrawn = false;
+  speechText?: string | null;
+  timings?: ArrayLike<WordTiming> | null;
+  rawTimings?: ArrayLike<WordTiming>;
+  silent = false;
+
+  constructor(start: (request: ClipRequest<Clip>) => Promise<Clip>) {
+    this.clip = start(this);
+  }
 }
 
 /** A fetch or decode that produced no clip; `code` is the error word the manager shows. */
@@ -48,7 +78,7 @@ export interface ClipStoreDeps<Clip extends EngineClip> {
   segments: ArrayLike<EngineSegment>;
   voice: EngineVoice;
   clock: EngineClock;
-  fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown, hooks?: SpeechRequest): Promise<FetchResult>;
+  fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown, hooks?: SpeechRequest, onRequest?: () => void): Promise<FetchResult>;
   maySubmit?(): boolean;
   readabilityChanged?(store: ClipStore<Clip>, index: number): void;
   copyTimings?(times: ArrayLike<WordTiming>): ArrayLike<WordTiming>;
@@ -65,8 +95,13 @@ export class ClipStore<Clip extends EngineClip> {
   readonly clips = new LruMap<number, Clip>(CLIP_CACHE_CAPACITY);
   readonly timings = new Map<number, ArrayLike<WordTiming>>();
   readonly inflight = new Map<number, Promise<Clip>>();
-  /** A speech edit removes reuse by index but the old job still occupies a slot (#477). */
-  readonly unsettled = new Set<Promise<Clip>>();
+  private readonly pending = new Map<number, Decoding<Clip>>();
+  /** Displaced wording during edits of the same passage. Text Handoffs
+   * share this space. Current clips always have first claim on the 32 slots. */
+  private undo = new LruMap<string, PriorSpeech<Clip>>(CLIP_CACHE_CAPACITY);
+  /** One slot per underlying operation, independent of reuse by index (#477). */
+  private readonly jobs = new Set<Decoding<Clip>>();
+
   /** One speculative attempt per speech revision, cleared on success or foreground use. */
   private readonly prefetchAttempts = new Set<number>();
   /** Last failed wording until a replacement succeeds or playback takes over.
@@ -112,6 +147,10 @@ export class ClipStore<Clip extends EngineClip> {
     return this.deps.segments;
   }
 
+  get unsettled(): Iterable<Promise<Clip>> {
+    return Array.from(this.jobs, job => job.clip);
+  }
+
   needsPrefetch(index: number): boolean {
     return !this.clips.has(index) && !this.inflight.has(index) && !this.prefetchAttempts.has(index);
   }
@@ -137,6 +176,15 @@ export class ClipStore<Clip extends EngineClip> {
   /** A Skip drops unsent work. Previously submitted audio still fills this store. */
   leavePosition(): void {
     this.wanted.clear();
+    this.undo.clear();
+  }
+
+  /** A text Handoff follows a Skip. Retire unsent preparations so their
+   * cancellation cannot fail the new landing. Submitted work stays usable. */
+  withdrawUnsent(): void {
+    for (const [index, job] of this.pending) {
+      if (job instanceof ClipRequest && job.stage === 'preparing') this.forget([index]);
+    }
   }
 
   /** The new window can still need a pending clip from the previous location. */
@@ -172,19 +220,43 @@ export class ClipStore<Clip extends EngineClip> {
     this.wanted.add(index);
     const inflight = this.inflight.get(index);
     if (inflight) return inflight;
-    const segment = this.deps.segments[index];
+    const request = new ClipRequest<Clip>(job => this.fetchAndDecode(index, this.deps.segments[index], job));
+    return this.track(index, request);
+  }
+
+  private release(index: number): void {
+    const request = this.pending.get(index);
+    if (request instanceof ClipRequest && request.stage === 'preparing') this.releaseSlot(request);
+    this.pending.delete(index);
+    this.inflight.delete(index);
+    this.wanted.delete(index);
+    this.preparingText.delete(index);
+  }
+
+  private count(request: Decoding<Clip>): void {
+    if (this.jobs.has(request)) return;
+    this.jobs.add(request);
+    if (request instanceof ClipRequest) request.stores.add(this);
+    const settled = () => this.releaseSlot(request);
+    void request.clip.then(settled, settled);
+  }
+
+  private releaseSlot(request: Decoding<Clip>): void {
+    this.jobs.delete(request);
+    if (request instanceof ClipRequest) request.stores.delete(this);
+  }
+
+  private track(index: number, request: Decoding<Clip>): Promise<Clip> {
+    this.pending.set(index, request);
+    this.count(request);
     // A request `forget` let go of must not take a newer one's place with it
-    const job: Promise<Clip> = this.fetchAndDecode(index, segment).finally(() => {
-      this.unsettled.delete(job);
+    const job: Promise<Clip> = this.acceptDecode(index, this.revision(index), request).finally(() => {
       if (this.inflight.get(index) !== job) return;
+      this.release(index);
       const text = this.speech.get(index);
       if (this.prefetchAttempts.has(index) && text !== undefined) this.failedSpeech.set(index, text);
-      this.inflight.delete(index);
-      this.wanted.delete(index);
-      this.preparingText.delete(index);
     });
     this.inflight.set(index, job);
-    this.unsettled.add(job);
     return job;
   }
 
@@ -202,7 +274,8 @@ export class ClipStore<Clip extends EngineClip> {
     if (!lookup || this.closed) return Promise.resolve(null);
     this.lookups++;
     const segment = this.deps.segments[index];
-    return this.decodeInto(index, segment, () => lookup(segment, this.deps.voice)).catch(() => null);
+    const request = new ClipRequest<Clip>(job => this.decodeReply(segment, () => lookup(segment, this.deps.voice), job));
+    return this.acceptDecode(index, this.revision(index), request).catch(() => null);
   }
 
   /** The clip of segment `index` if it is decoded and kept; refreshes it, as Read Aloud's `get` does. */
@@ -217,7 +290,7 @@ export class ClipStore<Clip extends EngineClip> {
   }
 
   /**
-   * A handoff's store, now the reading's (session.ts `swapVoice`): its
+   * A handoff's store, now the reading's (session.ts `adoptStore`): its
    * requests from here on are the reading's own, no longer a preparation's
    * that can be called off (issue #162).
    */
@@ -250,18 +323,80 @@ export class ClipStore<Clip extends EngineClip> {
     for (const index of indices) {
       this.clips.delete(index);
       this.timings.delete(index);
-      this.preparingText.delete(index);
+      this.release(index);
       this.silent.delete(index);
       this.rawTimings.delete(index);
       this.remapping.delete(index);
       this.speech.delete(index);
       this.durations.delete(index);
-      this.inflight.delete(index);
-      this.wanted.delete(index);
       this.prefetchAttempts.delete(index);
       this.epochs.set(index, (this.epochs.get(index) ?? 0) + 1);
     }
     this.timeModel = null;
+  }
+
+  clearEdits(): void {
+    this.undo.clear();
+  }
+
+  /** During a pause an edit may leave only the previous wording to compare. */
+  *editedIndices(): Iterable<number> {
+    for (const entry of this.undo.values()) yield entry.index;
+  }
+
+  /** Keep the speech and original word timings with the audio the source
+   * actually started, even if the next visit gets a different store. */
+  snapshot(index: number, clip: Clip): Decoding<Clip> {
+    return {
+      clip: Promise.resolve(clip), speechText: this.speech.get(index), timings: this.timings.get(index),
+      rawTimings: this.rawTimings.get(index), silent: this.silent.has(index),
+    };
+  }
+
+  /** Keep an already submitted result for an exact reversal. This entry
+   * alone never authorizes a submission or publishes a clip. */
+  rememberEdits(indices: Iterable<number>): void {
+    const undo = this.undo;
+    for (const index of indices) {
+      const speechText = this.speech.get(index);
+      if (speechText === undefined) continue;
+      const clip = this.clips.get(index);
+      const audio = clip ? this.snapshot(index, clip) : this.pending.get(index);
+      if (!audio || (audio instanceof ClipRequest && audio.stage === 'preparing')) continue;
+      const key = index + ':' + speechText;
+      const entry: PriorSpeech<Clip> = { index, audio };
+      undo.set(key, entry);
+      const speculative = this.prefetchAttempts.has(index);
+      if (!clip) void audio.clip.catch(() => {
+        if (undo.get(key) !== entry) return;
+        // Opening a connection can precede the first billable frame (#421).
+        if (speculative && !(audio instanceof ClipRequest && audio.withdrawn)) entry.audio = undefined;
+        else undo.delete(key);
+      });
+    }
+    this.trimEdits();
+  }
+
+  private trimEdits(): void {
+    while (this.undo.size + this.clips.size > CLIP_CACHE_CAPACITY) this.undo.delete(this.undo.keys().next().value!);
+  }
+
+  restoreEdits(prepared: ReadonlyMap<number, string | SpeechText> | undefined, position: number, source?: Decoding<Clip>): void {
+    if (!prepared || (!source && !this.undo.size)) return;
+    for (const [index, value] of prepared) {
+      if (!this.needsPrefetch(index)) continue;
+      const text = typeof value === 'string' ? value : value.text;
+      const key = index + ':' + text;
+      const prior = this.undo.get(key);
+      const audio = index === position && source?.speechText === text ? source : prior?.audio;
+      if (!prior && !audio) continue;
+      this.undo.delete(key);
+      if (audio) this.joinDecode(index, audio, index !== position, typeof value === 'string' ? undefined : value.pieces);
+      else {
+        this.failedSpeech.set(index, text);
+        this.restoreFailedPrefetch(index);
+      }
+    }
   }
 
   /** Only the decoded clip determines eviction. Reading or remapping timings
@@ -269,6 +404,7 @@ export class ClipStore<Clip extends EngineClip> {
   private keep(index: number, clip: Clip, mapped?: ArrayLike<WordTiming> | null, raw?: ArrayLike<WordTiming>): void {
     const oldest = this.clips.keys().next().value;
     this.clips.set(index, clip);
+    this.trimEdits();
     if (oldest !== undefined && !this.clips.has(oldest)) {
       this.timings.delete(oldest);
       this.rawTimings.delete(oldest);
@@ -280,25 +416,30 @@ export class ClipStore<Clip extends EngineClip> {
   }
 
   /** Take over another store's kept clips of the same voice and sentences, except `except` (issue #237). */
-  seed(from: ClipStore<Clip>, except: ReadonlySet<number>): void {
+  seed(from: ClipStore<Clip>, except: ReadonlySet<number> = new Set()): void {
+    this.undo = from.undo;
+    // Superseded submissions still occupy slots until they settle. Only
+    // matching speech below can contribute audio or a failed attempt.
+    for (const job of from.jobs) {
+      if (job instanceof ClipRequest && job.stage !== 'preparing') this.count(job);
+    }
     // A same-Voice edit must not grant unchanged failures another attempt.
-    const inheritFailure = (index: number) => {
-      const text = from.failedSpeech.get(index);
-      if (text === undefined || from.speech.get(index) !== text || !from.prefetchFailed(index) || except.has(index)) return;
+    for (const [index, text] of from.failedSpeech) {
+      if (except.has(index) || !this.needsPrefetch(index)) continue;
+      if (from.speech.get(index) !== text || !from.prefetchFailed(index)) continue;
       this.failedSpeech.set(index, text);
       this.restoreFailedPrefetch(index);
-    };
-    for (const index of from.failedSpeech.keys()) inheritFailure(index);
-    // A pending attempt can fail between the edit and the first Handoff poll.
-    for (const [index, job] of from.inflight) {
-      if (!from.prefetchAttempts.has(index) || except.has(index)) continue;
-      const revision = this.revision(index);
-      void job.catch(() => {
-        if (!this.closed && this.revision(index) === revision && this.needsPrefetch(index)) inheritFailure(index);
-      });
+    }
+    for (const [index, request] of from.pending) {
+      if (except.has(index) || !this.needsPrefetch(index)) continue;
+      // An outstanding worker or cache lookup has not submitted anything.
+      // Its old demand cannot authorize a new request in the receiving store.
+      if (request instanceof ClipRequest && request.stage === 'preparing') continue;
+      this.joinDecode(index, request, from.prefetchAttempts.has(index), from.remapping.get(index));
     }
     for (const [index, clip] of from.clips) {
-      if (except.has(index)) continue;
+      if (except.has(index) || !this.needsPrefetch(index)) continue;
+      this.failedSpeech.delete(index);
       this.keep(index, clip, from.timings.get(index), from.rawTimings.get(index));
       if (from.silent.has(index)) this.silent.add(index);
       const speech = from.speech.get(index);
@@ -308,13 +449,25 @@ export class ClipStore<Clip extends EngineClip> {
     this.timeModel = null;
   }
 
+  private joinDecode(index: number, decoding: Decoding<Clip>, speculative: boolean, pieces?: readonly SpeechPiece[]): void {
+    if (typeof decoding.speechText !== 'string') return;
+    this.speech.set(index, decoding.speechText);
+    if (speculative) this.prefetchAttempts.add(index);
+    if (decoding.silent) this.silent.add(index);
+    if (pieces) this.remapping.set(index, pieces);
+    // The new store may never ask for this speculative result.
+    void this.track(index, decoding).catch(() => {});
+  }
+
   /** Stop keeping anything; answers on their way are decoded no more. */
   close(): void {
     this.closed = true;
+    // A surviving text Handoff can still be using the shared edit history.
+    this.undo = new LruMap(CLIP_CACHE_CAPACITY);
     this.clips.clear();
     this.timings.clear();
-    this.inflight.clear();
-    this.unsettled.clear();
+    for (const index of this.pending.keys()) this.release(index);
+    for (const request of this.jobs) this.releaseSlot(request);
     this.wanted.clear();
     this.prefetchAttempts.clear();
     this.failedSpeech.clear();
@@ -327,7 +480,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.timeModel = null;
   }
 
-  private fetchAndDecode(index: number, segment: EngineSegment): Promise<Clip> {
+  private fetchAndDecode(index: number, segment: EngineSegment, request: ClipRequest<Clip>): Promise<Clip> {
     this.requests++;
     this.preparingText.delete(index);
     this.silent.delete(index);
@@ -335,15 +488,21 @@ export class ClipStore<Clip extends EngineClip> {
     this.remapping.delete(index);
     const epoch = this.revision(index);
     const current = () => !this.closed && this.revision(index) === epoch;
-    const request: ClipRequest = {};
+    // A native fetch can check demand synchronously, before track returns.
+    this.pending.set(index, request);
+    request.stores.add(this);
     const hooks: SpeechRequest = {
       shouldSubmit: () => {
-        if (!current()) return false;
-        if (this.wanted.has(index) && (this.deps.maySubmit?.() ?? true)) return true;
+        for (const store of request.stores) {
+          if (store.pending.get(index) === request && store.wanted.has(index) && (store.deps.maySubmit?.() ?? true)) return true;
+        }
         // No synthesis was attempted, so a later window may still ask (#421).
-        this.prefetchAttempts.delete(index);
+        for (const store of request.stores) {
+          if (store.pending.get(index) === request) store.prefetchAttempts.delete(index);
+        }
         return false;
       },
+      onWithdrawn: () => { request.withdrawn = true; },
       onPreparingText: () => {
         if (!current()) return;
         this.preparingText.add(index);
@@ -351,35 +510,43 @@ export class ClipStore<Clip extends EngineClip> {
       },
       onPrepared: text => {
         if (!current()) return;
+        request.speechText = text;
         this.speech.set(index, text);
         if (this.preparingText.delete(index)) this.deps.readabilityChanged?.(this, index);
       },
       onTimings: times => { request.rawTimings = times; },
       onSilence: () => {
-        if (!current()) return;
-        this.silent.add(index);
-        this.deps.readabilityChanged?.(this, index);
+        request.silent = true;
+        for (const store of request.stores) {
+          if (store.pending.get(index) !== request) continue;
+          store.silent.add(index);
+          store.deps.readabilityChanged?.(store, index);
+        }
       },
     };
-    return this.decodeInto(index, segment, () => this.deps.fetch(segment, this.deps.voice, this.deps.signal, hooks), request);
+    const submitted = () => {
+      if (request.stage === 'preparing') request.stage = 'submitted';
+    };
+    return this.decodeReply(segment, () => this.deps.fetch(segment, this.deps.voice, this.deps.signal, hooks, submitted), request);
   }
 
-  /** A held lookup has no request and does not feed the fetch timer. */
-  private async decodeInto(index: number, segment: EngineSegment, source: () => Promise<FetchResult>, request?: ClipRequest): Promise<Clip> {
+  private async decodeReply(segment: EngineSegment, source: () => Promise<FetchResult>, request: ClipRequest<Clip>): Promise<Clip> {
     const started = this.deps.clock.now();
-    const epoch = this.epochs.get(index) ?? 0;
     let result: FetchResult;
     try {
       result = await source();
     } catch (e) {
       throw new ClipError('unknown', 'fetch', e);
     }
-    if (this.closed) throw new ClipError('unknown', 'closed');
+    // An open store still checks superseded bytes for cache discard (#426).
+    if (this.closed && !request.stores.size) throw new ClipError('unknown', 'closed');
     if (!result?.audio) throw new ClipError(result?.error || 'unknown', 'fetch');
-    if (request) this.timer.record(segment, this.deps.clock.now() - started);
-    let clip: Clip;
+    for (const store of request.stores) store.timer.record(segment, this.deps.clock.now() - started);
+    request.stage = 'decoding';
+    request.timings = result.timestamps;
+    if ('speechText' in result) request.speechText = result.speechText;
     try {
-      clip = await this.deps.decode(result.audio);
+      return await this.deps.decode(result.audio);
     } catch (e) {
       // Retry must not be answered with the same bytes again
       try {
@@ -390,12 +557,16 @@ export class ClipStore<Clip extends EngineClip> {
       }
       throw new ClipError('unknown', 'decode', e);
     }
+  }
+
+  private async acceptDecode(index: number, epoch: number, decoding: Decoding<Clip>): Promise<Clip> {
+    const clip = await decoding.clip;
     if (this.closed) throw new ClipError('unknown', 'closed');
     // Asked for before an edit changed its text: its caller has it, the store does not keep it
     if ((this.epochs.get(index) ?? 0) !== epoch) return clip;
     this.prefetchAttempts.delete(index);
     this.failedSpeech.delete(index);
-    this.keep(index, clip, result.timestamps, request?.rawTimings);
+    this.keep(index, clip, decoding.timings, decoding.rawTimings);
     this.durations.set(index, clip.duration);
     this.timeModel?.record(index, clip.duration, this.silent.has(index));
     const pieces = this.remapping.get(index);
@@ -403,7 +574,7 @@ export class ClipStore<Clip extends EngineClip> {
       this.remap(index, pieces);
       this.remapping.delete(index);
     }
-    const speech = (result as { speechText?: unknown }).speechText;
+    const speech = decoding.speechText;
     if (typeof speech === 'string') this.speech.set(index, speech);
     else this.speech.delete(index);
     return clip;

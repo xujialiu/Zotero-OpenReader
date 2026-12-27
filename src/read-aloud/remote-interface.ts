@@ -4,7 +4,7 @@ import { composeSpeechText, mapTimestampsToDocument, type ReplacedSpan } from '.
 import { prepareSegmentSpeech, snapshotSpeechSegment, type SpeechSegment, type TextCleaningContext } from '../core/text-cleaning';
 import { fishLanguageHint } from '../core/fish-language-hint';
 import { ModelCatalogRequired, type ModelCatalogScope } from '../core/providers/model-voices';
-import { SynthesisError, toZoteroError } from '../core/providers/errors';
+import { SubmissionWithdrawn, SynthesisError, toZoteroError } from '../core/providers/errors';
 import { silentWav } from '../core/silence';
 import type { ProviderId, SynthesisResult, Timestamp, TTSProvider } from '../core/providers/types';
 import { withTimeout } from '../core/timeout';
@@ -925,6 +925,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
           } } : {}),
         };
       } catch (e) {
+        if (e instanceof SubmissionWithdrawn) options?.onWithdrawn?.();
         if (signal?.aborted) return { audio: null, error: 'network' };
         if (e instanceof NotHeld) return { audio: null, error: 'not-held' };
         // toZoteroError collapses every failure into the three strings

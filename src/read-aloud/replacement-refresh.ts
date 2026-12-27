@@ -36,10 +36,14 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
     const target = session.handoff?.store;
     const stores = target ? [store, target] : [store];
     const indices = new Set<number>();
+    // The current sentence can still be playing or waiting after an edit
+    // retired its store entry. Compare it even in that interval.
+    if (session.currentSource || session.buffering || session.inGap) indices.add(session.position);
     for (const clips of stores) {
       for (const index of clips.clips.keys()) indices.add(index);
       for (const index of clips.inflight.keys()) indices.add(index);
       for (const index of clips.failedPrefetch.keys()) indices.add(index);
+      for (const index of clips.editedIndices()) indices.add(index);
     }
     const prepared = new Map<number, string | SpeechText>();
     try {
@@ -55,6 +59,7 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
     // A takeover during a worker pass can make the prepared store the live one.
     if (session.store !== store || session.handoff?.store !== target) return refresh(reader);
     const changed = new Set<number>(), changedTarget = new Set<number>();
+    const source = session.currentSource;
     for (const [index, value] of prepared) {
       const text = typeof value === 'string' ? value : value.text;
       for (const clips of stores) {
@@ -62,7 +67,10 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
           clips.restoreFailedPrefetch(index);
           continue;
         }
-        if (!clips.clips.has(index) && !clips.inflight.has(index) && !clips.failedPrefetch.has(index)) continue;
+        if (!clips.clips.has(index) && !clips.inflight.has(index) && !clips.failedPrefetch.has(index)) {
+          if (clips === store && index === session.position && source && source.speechText !== text) changed.add(index);
+          continue;
+        }
         if (clips.speech.get(index) !== text) (clips === store ? changed : changedTarget).add(index);
         else if (typeof value !== 'string' && clips.remap(index, value.pieces) && clips === store) {
           session.refreshWordMapping(index);
@@ -70,7 +78,7 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
       }
     }
     const report: HandoffReport = { pending: null, stage: 'none', prepared: [], last: null, wordDecision: null, audioReady: [] };
-    const outcome = session.refreshText(changed, report, changedTarget);
+    const outcome = session.refreshText(changed, report, changedTarget, prepared);
     const affected = [...new Set([...changed, ...changedTarget])];
     if (reader && typeof reader === 'object') records.set(reader, { outcome, changed: affected, at: now(), report });
     deps.debug?.(`replacements edited: ${outcome}${affected.length ? `, sentences ${affected.join(', ')}` : ''}`);

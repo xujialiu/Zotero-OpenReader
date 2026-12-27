@@ -29,6 +29,11 @@ export class SynthesisError extends Error {
   }
 }
 
+/** The Provider declined the first submission after demand disappeared. */
+export class SubmissionWithdrawn extends SynthesisError {
+  constructor(message: string) { super('network', message); }
+}
+
 /**
  * Collapse down to the error strings the native Zotero Read Aloud UI
  * recognizes (syncAPIClient.js:715-733). Details are logged separately

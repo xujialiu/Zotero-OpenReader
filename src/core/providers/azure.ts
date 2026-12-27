@@ -7,7 +7,7 @@ import {
   parseTextFrame,
   parseWordBoundaries,
 } from './azure-ws';
-import { SynthesisError } from './errors';
+import { SubmissionWithdrawn, SynthesisError } from './errors';
 import { MULTILINGUAL, type ListVoicesOptions, type SynthesisOptions, type SynthesisResult, type TTSProvider, type VoiceInfo } from './types';
 
 type AzureVoice = { ShortName: string; DisplayName?: string; LocalName?: string; Locale: string };
@@ -206,7 +206,7 @@ export function createAzureProvider(cfg: AzureConfig, deps: AzureDeps): TTSProvi
             // The socket can finish connecting after the last reader or preview has left.
             if (settled) return;
             if (o.signal.aborted || o.shouldSubmit?.() === false) {
-              finish(() => reject(new SynthesisError('network', 'Azure request cancelled')));
+              finish(() => reject(new SubmissionWithdrawn('Azure request cancelled')));
               return;
             }
             const headers = (path: string, contentType: string) => ({

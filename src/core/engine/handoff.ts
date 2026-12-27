@@ -140,6 +140,8 @@ export class Handoff<Clip extends EngineClip> {
   /** The longest a request of this preparation took, in ms. */
   private slowest = 0;
   private loadedFirst = false;
+  /** A page check can still be pending when a Skip changes the landing. */
+  private landingRevision = 0;
   private missed = 0;
   private sentenceOnlyIndex: number | null = null;
   /** The sentence the reading waits at for this voice (issue #163). */
@@ -170,7 +172,7 @@ export class Handoff<Clip extends EngineClip> {
       readabilityChanged: (store, index) => session.clipReadabilityChanged(store, index),
       voice: options.target,
       clock: deps.clock,
-      fetch: (segment, voice, signal, hooks) => deps.fetch(segment, voice, signal, undefined, hooks),
+      fetch: (segment, voice, signal, hooks, submitted) => deps.fetch(segment, voice, signal, submitted, hooks),
       copyTimings: deps.copyTimings,
       maySubmit: () => this.valid(),
       held: deps.held,
@@ -339,9 +341,10 @@ export class Handoff<Clip extends EngineClip> {
     const ahead = this.textEdit && index !== this.session.position;
     try {
       const pages = this.session.notePages;
+      const landing = this.landingRevision;
       const checking = pages?.prepare(index, false);
       if (checking) await checking;
-      if (!this.valid() || pages?.omitted(index)) return;
+      if (!this.valid() || landing !== this.landingRevision || pages?.omitted(index)) return;
       const revision = pages?.revision(index);
       speechRevision = this.store.revision(index);
       const request = ahead ? this.store.prepareAhead(index) : this.store.get(index);
@@ -384,7 +387,10 @@ export class Handoff<Clip extends EngineClip> {
       else this.fail(e);
     } finally {
       this.loads.delete(index);
-      if (speechRevision !== undefined && this.store.revision(index) !== speechRevision && index === this.session.position) {
+      // The replacement could not take this slot while the obsolete request
+      // was settling. Recheck the window even if a later sentence is ready.
+      if (speechRevision !== undefined && this.store.revision(index) !== speechRevision
+        && (this.textEdit || index === this.session.position)) {
         this.loadedFirst = false;
       }
     }
@@ -537,6 +543,8 @@ export class Handoff<Clip extends EngineClip> {
   /** A skip or a jump moved the reading (issue #163): the preparation starts over where it landed. */
   moved(): void {
     if (this.done) return;
+    this.landingRevision++;
+    if (this.textEdit) this.store.withdrawUnsent();
     this.disarm();
     this.loadedFirst = false;
     this.missed = 0;
@@ -709,16 +717,17 @@ export class Handoff<Clip extends EngineClip> {
       this.timer = null;
     }
     this.disarm();
-    if (this.session.handoff === this) this.session.handoff = null;
+    const active = this.session.handoff === this;
+    if (active) this.session.handoff = null;
     if (stage !== 'committed') {
       try {
         this.options.abort?.abort();
       } catch (e) {
         this.deps.log?.(e);
       }
-      this.store.close();
       // A reading that waited for this voice has the old one ask
-      this.session.handoffEnded();
+      if (active) this.session.handoffEnded(this);
+      if (this.store !== this.session.store) this.store.close();
     }
   }
 
