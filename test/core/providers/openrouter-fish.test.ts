@@ -29,10 +29,9 @@ function fixture() {
 }
 it('offers official Fish voices with only an OpenRouter key and sends the exact speaker on synthesis', async () => {
   const f = fixture(), p = f.provider(model);
-  expect(await p.listVoices()).toEqual(expect.arrayContaining([
+  expect(await p.listVoices()).toEqual([
     {id:model+'#'+officialID, label:'Official narrator', locale:'zh'},
-    {id:model+'#', label:'Default voice', locale:'mul'},
-  ]));
+  ]);
   await f.provider(model).synthesize('Read this.', {voice:model+'#'+officialID,signal});
   for (const [url, init] of f.fetch.mock.calls) {
     if (String(url).startsWith('https://api.fish.audio/')) expect(init?.headers).not.toHaveProperty('Authorization');
@@ -50,14 +49,49 @@ it('retains manual IDs across filters and source switches without offering them 
   await expect(f.provider(model,{...config,includeManual:false}).synthesize('Hi',{voice:model+'#'+manualID,signal})).rejects.toThrow();
   expect(f.fetch.mock.calls.some(([,i])=>i?.method==='POST')).toBe(false);
 });
-it('requires a separate Fish key for personal discovery and never forwards that credential to OpenRouter', async () => {
+it.each([
+  { includeOfficial: false, includeManual: false, expected: [] },
+  { includeOfficial: true, includeManual: false, expected: [officialID] },
+  { includeOfficial: false, includeManual: true, expected: [manualID] },
+  { includeOfficial: true, includeManual: true, expected: [officialID, manualID] },
+])('limits a Fish Model to enabled sources (Official $includeOfficial, Manual $includeManual) even after an upgrade (#532)', async ({
+  includeOfficial, includeManual, expected,
+}) => {
+  const f = fixture();
+  const config = { includeOfficial, includeManual, includeOwn: true, voices: 'https://fish.audio/m/' + manualID };
+  // A published speaker must not bypass the source switches, including during synthesis.
+  f.fetch.mockResolvedValueOnce(Response.json({ data: [speech(model, ['published', manualID])] }));
+  const make = () => f.provider(model, config, 'fish-only');
+  expect((await make().listVoices()).map(row => row.id)).toEqual(expected.map(id => model + '#' + id));
+  for (const id of ['', 'published', ownID, officialID, manualID]) {
+    const result = make().synthesize('Hi', { voice: model + '#' + id, signal });
+    if (expected.includes(id)) await result;
+    else await expect(result).rejects.toMatchObject({ kind: 'unavailable-choice' });
+  }
+  const calls = f.fetch.mock.calls;
+  expect(calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)).voice)).toEqual(expected);
+  expect(calls.some(([url]) => String(url).includes('self=true'))).toBe(false);
+  for (const [url, init] of calls) if (String(url).startsWith('https://api.fish.audio/')) {
+    expect(init?.credentials).toBe('omit');
+    expect(new Headers(init?.headers).has('authorization')).toBe(false);
+  }
+});
+
+it('keeps personal discovery in All models and never forwards the Fish key to OpenRouter', async () => {
   const f=fixture(), config={includeOwn:true,includeOfficial:false};
-  expect((await f.provider(model,config).listVoices()).some(v=>v.id.endsWith(ownID))).toBe(false);
-  const p=f.provider(model,config,'fish-only');
-  expect((await p.listVoices()).find(v=>v.id.endsWith(ownID))?.label).toBe('My narrator');
+  expect((await f.provider('',config).listVoices()).some(v=>v.id.endsWith(ownID))).toBe(false);
+  const p=f.provider('',config,'fish-only');
+  expect((await p.listVoices()).find(v=>v.id.endsWith(ownID))?.label).toBe(model+' · My narrator');
   const own=f.fetch.mock.calls.find(([url])=>String(url).includes('self=true'))!;
   expect(own[1]?.headers).toMatchObject({Authorization:'Bearer fish-only'});
   await p.synthesize('Hello',{voice:model+'#'+ownID,signal});
+  const specific = f.provider(model, config, 'fish-only');
+  for (const id of [ownID, '']) {
+    await expect(specific.synthesize('Hi', { voice: model + '#' + id, signal })).rejects.toMatchObject({ kind: 'unavailable-choice' });
+  }
+  expect(await specific.listVoices()).toEqual([]);
+  expect((await p.listVoices()).map(v => v.id)).toEqual([model + '#', model + '#' + ownID, other + '#eve']);
+  expect(f.fetch.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(1);
   for(const [url,init] of f.fetch.mock.calls) if(String(url).startsWith('https://openrouter.ai/')) {
     expect(JSON.stringify(init?.headers)).not.toContain('fish-only');
   }

@@ -43,9 +43,11 @@ function affectedSessions<S extends ReadingSession>(current: FlatSettings, chang
   listings?: (reader: unknown) => FavoriteListings | null, publicReference?: (id: string) => boolean): S[] {
   const changed = Object.keys(changes).filter(key => changes[key] !== current[key]);
   const next = { ...current, ...changes };
-  const providerKeys = changed.filter(key => (SWITCH_IDS as readonly string[]).includes(sectionOf(key)));
+  const allModels = !current['openrouter.model'];
+  const providerKeys = changed.filter(key => (allModels || key !== 'openrouter.includeOwn') &&
+    (SWITCH_IDS as readonly string[]).includes(sectionOf(key)));
   const protectedProviders = new Set(providerKeys.filter(key => !turnsOn(key, changes[key])).map(sectionOf));
-  const fishKeyChanged = changed.includes('fish.apiKey') && current['openrouter.includeOwn'] === true &&
+  const fishKeyChanged = allModels && changed.includes('fish.apiKey') && current['openrouter.includeOwn'] === true &&
     !!String(current['fish.apiKey'] ?? '').trim();
   const needsFishKey = (id: string) => {
     const decoded = decodeVoiceId(id);

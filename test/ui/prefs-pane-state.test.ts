@@ -118,7 +118,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   elements.get(providerRowIds('compatible').section)!.fields = [baseURL];
   for (const id of [...Object.values(FISH_SOURCE_IDS), FISH_MODEL_MENU_ID]) elements.set(id, new Element());
   elements.get(providerRowIds('fish').section)!.fields = [FISH_SOURCE_IDS.official, FISH_SOURCE_IDS.own, FISH_SOURCE_IDS.manual, FISH_SOURCE_IDS.modelIds, FISH_MODEL_MENU_ID].map(id => elements.get(id)!);
-  for (const key of ['library','include-official','include-own','include-manual','model-ids']) {
+  for (const key of ['library','include-official','include-manual','model-ids']) {
     elements.set('ztts-openrouter-fish-' + key, new Element());
   }
   for (const id of ['openrouter', 'fish']) {
@@ -422,7 +422,6 @@ it('shows Fish sources only for a specific OpenRouter Fish Model and remembers m
   const el = (id:string) => p.elements.get('ztts-openrouter-fish-' + id)!;
   expect(el('library').hidden).toBe(false);
   expect(el('include-official').checked).toBe(true);
-  expect(el('include-own').disabled).toBe(true);
   expect(el('model-ids').disabled).toBe(true);
   el('include-manual').checked=true;
   await el('include-manual').fire();
@@ -437,8 +436,6 @@ it('shows Fish sources only for a specific OpenRouter Fish Model and remembers m
   expect(el('library').hidden).toBe(false);
   expect(el('include-manual').checked).toBe(true);
   expect(el('model-ids').value).toBe('1'.repeat(32));
-  p.prefs.set(PREF_PREFIX+'fish.apiKey','fixture');
-  expect(el('include-own').disabled).toBe(false);
 });
 
 const settlePane = () => new Promise<void>(resolve => setImmediate(resolve));
@@ -449,6 +446,46 @@ const speechModel = (id: string, voices: string[] = []) => ({
   id, output_modalities: [{ type: 'speech', supported_parameters: { voice: { values: voices }, response_format: { values: ['mp3'] } } }],
 });
 
+it('ignores saved personal settings under a Fish Model and restores them in All models (#532)', async () => {
+  const model = 'fish-audio/s3-pro', id = 'a'.repeat(32);
+  const choice = JSON.stringify({ id: 'openrouter::' + model + '#', lang: 'mul' });
+  const favorites = JSON.stringify(['openrouter::' + model + '#' + id]);
+  const requests: string[] = [];
+  const p = pane({
+    'openrouter.enabled': true, 'openrouter.apiKey': 'fixture', 'openrouter.model': model,
+    'openrouter.includeOfficial': false, 'openrouter.includeOwn': true,
+    'readAloud.defaultVoice': choice, 'readAloud.favoriteVoices': favorites,
+  }, providerHooks(async input => {
+    const url = String(input);
+    if (url.endsWith('/audio/speech/models')) {
+      requests.push('models');
+      return Response.json({ data: [speechModel(model)] });
+    }
+    if (url.includes('self=true')) {
+      requests.push('personal');
+      return Response.json({ items: [{ _id: id, title: 'My voice', languages: [] }] });
+    }
+    return Response.json({ data: [] });
+  }));
+  await settlePane();
+  expect(p.voices()).toHaveLength(0);
+  requests.length = 0;
+  p.prefs.set(PREF_PREFIX + 'fish.apiKey', 'fixture');
+  p.prefs.set(PREF_PREFIX + 'openrouter.includeOwn', false);
+  p.prefs.set(PREF_PREFIX + 'openrouter.includeOwn', true);
+  await settlePane();
+  expect(requests).toEqual([]);
+  p.prefs.set(PREF_PREFIX + 'openrouter.model', '');
+  await settlePane();
+  expect(requests).toEqual(['models', 'personal']);
+  expect(p.voices().map(row => row.children[2].textContent)).toEqual([model + ' · Default voice', model + ' · My voice']);
+  p.prefs.set(PREF_PREFIX + 'fish.apiKey', '');
+  await settlePane();
+  expect(p.voices().map(row => row.children[2].textContent)).toEqual([model + ' · Default voice']);
+  expect(p.prefs.get(PREF_PREFIX + 'readAloud.defaultVoice')).toBe(choice);
+  expect(p.prefs.get(PREF_PREFIX + 'readAloud.favoriteVoices')).toBe(favorites);
+});
+
 describe('preview cancellation before the first speech POST (#428)', () => {
   it.each(['cancel', 'supersede', 'close', 'keep'])('OpenRouter resolving a Fish voice: %s', async action => {
     const id = '3'.repeat(32), model = 'fish-audio/s3-pro';
@@ -456,7 +493,7 @@ describe('preview cancellation before the first speech POST (#428)', () => {
     const posts: string[] = [];
     let lookups = 0;
     const p = pane({
-      'openrouter.enabled': true, 'openrouter.apiKey': 'fixture', 'openrouter.model': model,
+      'openrouter.enabled': true, 'openrouter.apiKey': 'fixture', 'openrouter.model': action === 'supersede' ? '' : model,
       'openrouter.includeOfficial': false, 'openrouter.includeManual': true, 'openrouter.voices': id,
     }, providerHooks(async (input, init) => {
       const url = String(input);
@@ -474,12 +511,12 @@ describe('preview cancellation before the first speech POST (#428)', () => {
       return Response.json({ data: [] });
     }));
     await settlePane();
-    const button = p.voices().find(row => row.children[2].textContent === id)!.children[0];
+    const button = p.voices().find(row => row.children[2].textContent.endsWith(id))!.children[0];
     await button.fire('click');
     await pending.promise;
     expect(posts).toEqual([]);
     if (action === 'cancel') await button.fire('click');
-    if (action === 'supersede') await p.voices().find(row => row.children[2].textContent === 'Default voice')!.children[0].fire('click');
+    if (action === 'supersede') await p.voices().find(row => row.children[2].textContent === model + ' · Default voice')!.children[0].fire('click');
     if (action === 'close') await p.win.fire('unload');
     release.resolve();
     await settlePane();
@@ -712,6 +749,35 @@ it.each([true, false])('restoring All models shares pending audio only on a new 
   await settlePane();
   expect(p.played).toEqual(reselect ? ['sample'] : []);
   expect(posts).toEqual(['tts-1']);
+});
+
+it('drops a pending Default voice preview on entering a specific Fish Model before its catalog arrives (#532)', async () => {
+  const model = 'fish-audio/s3-pro', response = deferred(), reload = deferred();
+  let switched = false, posted = false;
+  const p = pane({
+    'openrouter.enabled': true, 'openrouter.apiKey': 'fixture', 'openrouter.includeOfficial': false,
+  }, providerHooks(async (input, init) => {
+    if (String(input).endsWith('/audio/speech/models')) {
+      if (switched) await reload.promise;
+      return Response.json({ data: [speechModel(model)] });
+    }
+    if (init?.method === 'POST') {
+      posted = true;
+      await response.promise;
+      return new Response('default', { headers: { 'content-type': 'audio/mpeg' } });
+    }
+    return Response.json({ data: [] });
+  }));
+  await settlePane();
+  await p.voices()[0].children[0].fire('click');
+  await settlePane();
+  expect(posted).toBe(true);
+  switched = true;
+  p.prefs.set(PREF_PREFIX + 'openrouter.model', model);
+  response.resolve();
+  await settlePane();
+  reload.resolve();
+  expect(p.played).toEqual([]);
 });
 
 it('drops the old OpenRouter preview when its Model is filtered out (#461)', async () => {

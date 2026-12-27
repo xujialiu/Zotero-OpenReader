@@ -66,7 +66,8 @@ export function createProvider(id: ProviderId, settings: Settings, deps: Provide
       const cfg = settings.openrouter;
       const fishDeps = { fetch: deps.fetch, cache: fishCache(deps.fetch), newAbortController: deps.newAbortController };
       const libraries = cfg.includeOfficial || cfg.includeManual ? [publicFishVoiceLibrary(cfg, fishDeps)] : [];
-      if (cfg.includeOwn && settings.fish.apiKey.trim()) {
+      // Older profiles can still use their personal library in All models.
+      if (!cfg.model && cfg.includeOwn && settings.fish.apiKey.trim()) {
         libraries.push(createFishProvider({ ...settings.fish, voices: '', includeOfficial: false, includeOwn: true, includeManual: false }, fishDeps));
       }
       return createOpenRouterProvider(cfg, {

@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:c3558924a2cc -->
+<!-- translated-from: README.md sha256:9efb9baf0164 -->
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader 图标"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
@@ -108,7 +108,9 @@ Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都
 
 指定一个模型时，声音列只显示音色名。选择**全部模型**时也显示模型名，方便区分同名音色。
 
-选中 Fish Audio 模型后，**模型**下方会出现**语音（Model IDs）**和**语音来源**。默认勾选**官方语音**。勾选**手动语音**后可以粘贴 Fish Audio 音色 ID 或音色页面链接，多个用空格或逗号分隔。**我的语音**使用 Fish Audio 设置中的密钥读取该账号的音色，OpenRouter 可能无法使用私有音色。切换到其他模型或**全部模型**会隐藏这两行，已选来源和 ID 会保留。朗读按所选 OpenRouter 模型计费。
+指定一个 Fish Audio 模型后，**模型**下方会出现**语音（Model IDs）**、**语音来源**两行。只需 OpenRouter 密钥。默认勾选**官方语音**。勾选**手动语音**后可以粘贴 Fish Audio 的公开音色 ID 或音色页面链接，多个用空格或逗号分隔。
+
+两个来源都关闭时，语音列表为空。这里不提供**我的语音**和**默认声音**。如果文档保存的声音不可用，文档会保留原来的选择，等你重选后再朗读。切换到其他厂商的模型或**全部模型**会隐藏这两行，已选来源和 ID 会保留。在**全部模型**下，之前保存的个人语音库设置仍然生效。
 
 </details>
 

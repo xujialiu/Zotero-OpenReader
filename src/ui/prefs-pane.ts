@@ -6,7 +6,7 @@ import { readDefaultVoice, DEFAULT_VOICE_KEY } from '../core/document-voices';
 import type { FlatSettings } from '../core/settings-backup';
 import { initBracketRows } from './bracket-rows';
 import type { ProviderId, TTSProvider } from '../core/providers/types';
-import { openRouterChoice, openRouterModels } from '../core/providers/openrouter';
+import { isOpenRouterFishModel, openRouterChoice, openRouterModels } from '../core/providers/openrouter';
 import { LOCAL_ENGINES } from '../core/providers/local/registry';
 import { createProvider, fishModelList, type ProviderDeps } from '../core/providers/factory';
 import { audioIdentity, createZoteroPrefs, DEFAULTS, PROVIDER_IDS, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
@@ -721,7 +721,10 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   let externalRefreshPending = false;
   let externalCreditsChanged = false;
   const refreshExternalSwitch = (id: SwitchId) => {
-    voiceBrowserRows.invalidate();
+    // A change of Fish sources can retire a preview even if the Model ID
+    // still matches. Stop it before the replacement listing arrives (#532).
+    const fishSources = id === 'openrouter' && isOpenRouterFishModel(prefs.get(PREF_PREFIX + 'openrouter.model'));
+    voiceBrowserRows.invalidate(fishSources ? 'openrouter' : undefined);
     externalCreditsChanged ||= isZoteroSwitch(id);
     if (externalRefreshPending) return;
     externalRefreshPending = true;
@@ -738,6 +741,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   const catalogObservers = PROVIDER_IDS.flatMap(id =>
     Object.keys(DEFAULTS[id]).filter(field => field !== 'enabled').map(field =>
       Zotero.Prefs.registerObserver(`zotero-tts.${id}.${field}`, () => {
+        if (id === 'openrouter' && field === 'includeOwn' && prefs.get(PREF_PREFIX + 'openrouter.model')) return;
         if (prefs.get(PREF_PREFIX + id + '.enabled') === true) refreshExternalSwitch(id);
       })));
   win?.addEventListener('unload', () => {

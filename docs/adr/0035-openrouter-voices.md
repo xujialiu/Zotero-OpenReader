@@ -73,3 +73,18 @@ requests. An independently selected personal source uses the Fish Audio
 key only on Fish Audio. Synthesis sends the selected ID in the OpenRouter
 speech request and uses a route that supports the Fish adapter and
 format. Failure to resolve or use that voice cannot select a replacement.
+
+## Sources for a specific Fish Audio Model (2026-12-28)
+
+[Issue #532](https://github.com/xujialiu/Zotero-OpenReader/issues/532)
+limits a specific Fish Audio Model to anonymous official and manual
+references. The OpenRouter catalog's default entry still identifies
+the endpoints and formats that accept Fish reference IDs. Keep that
+route internally. Neither the default nor a published speaker ID alone
+authorizes listing or synthesis in this view. Resolve the requested ID
+against the enabled sources even after a successful All models listing.
+
+All models retains its default and published speakers and honors a
+saved personal source. Only that view can use a Fish Audio key for
+OpenRouter or need the corresponding Reading guard. Preserve the old
+preference and saved voice IDs so changing views remains reversible.

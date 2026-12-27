@@ -26,7 +26,7 @@ type SpeechModel = Endpoint & { id: string; name?: string; endpoints?: Endpoint[
 type Route = { format: Format; only?: string[] };
 type SpeechRoute = { output: SpeechOutput; endpoint: Endpoint };
 type Choice = Route & { info: VoiceInfo; model: string; modelName: string; voice: string | null; fishRoute?: Route };
-export const isOpenRouterFishModel = (id: string) => MODEL.test(id) && id.startsWith('fish-audio/');
+export const isOpenRouterFishModel = (id: unknown) => typeof id === 'string' && MODEL.test(id) && id.startsWith('fish-audio/');
 type Catalog = Map<string, Choice>;
 
 // A provider instance is built per operation. Keep only public speech metadata
@@ -158,6 +158,10 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
   libraries?: FishVoiceLibrary[];
   refreshPublicManual?(ids: string[]): void;
 }): TTSProvider {
+  // A specific Fish Model uses the catalog for routing only. Its selectable
+  // speakers come exclusively from the enabled Fish sources (#532).
+  const fishSourcesOnly = isOpenRouterFishModel(config.model);
+
   function key(): string {
     const value = config.apiKey.trim();
     if (!value) throw new SynthesisError('no-key', 'OpenRouter API key is required');
@@ -229,7 +233,7 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
       const rows = new Map<string, VoiceInfo>();
       for (const choice of choices) {
         const prefix = config.model ? '' : choice.modelName + ' · ';
-        rows.set(choice.info.id, { ...choice.info, label: prefix + choice.info.label });
+        if (!fishSourcesOnly) rows.set(choice.info.id, { ...choice.info, label: prefix + choice.info.label });
         if (choice.fishRoute) for (const [speaker, info] of speakers) {
           const id = choice.model + '#' + speaker;
           rows.set(id, { id, label: prefix + info.label, locale: info.locale });
@@ -241,7 +245,7 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
     async synthesize(text, { voice, signal, shouldSubmit }) {
       const headers = { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' };
       const catalog = catalogs.get(deps.fetch)?.routes ?? await loadCatalog(deps.fetch, signal);
-      let selected = catalog.get(voice);
+      let selected = fishSourcesOnly ? undefined : catalog.get(voice);
       if (!selected) {
         const target = openRouterChoice(voice);
         const base = target && catalog.get(target.model + '#');

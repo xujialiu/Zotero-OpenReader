@@ -71,10 +71,12 @@ this kit's `11-used-provider-question.js` and `12-close-and-continue.js`
 dialog probes. The older Provider setup uses live services.
 
 1. Leave Fish Audio disabled with a dummy key. Enable OpenRouter with
-   a separate dummy key. Select `fish-audio/s3-pro:free`. Turn on
-   **Your voices** only. Leave **Official voices** and **Manual voices**
-   off. Return one personal reference (32 hex digits) only from the Fish
-   library and publish another in the Model metadata. Pause
+   a separate dummy key. Use **All models** with the legacy preference
+   `openrouter.includeOwn` set to true and both other sources off.
+   The pre-#532 `fish-pair.js` fixture selects a specific Model, which
+   can no longer use the personal library. Return one personal reference
+   (32 hex digits) only from the Fish library and publish another in the
+   `fish-audio/s3-pro:free` metadata. Pause
    `fixture-a.pdf` on the personal voice and `fixture-b.pdf` on the
    published voice. Keep both Players open.
    Observe `zotero-tts.fish.apiKey` with `Zotero.Prefs.registerObserver`

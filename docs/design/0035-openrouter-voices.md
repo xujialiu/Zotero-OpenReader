@@ -45,14 +45,19 @@ Your Model choice stays in place and you can retry the list separately.
 
 ## Fish Audio voice sources
 
-When a specific Fish Audio Model is selected, the Model menu is followed
-by the same voice-ID field and three source switches as the Fish Audio
-Provider. Fish Official is on initially. Pasting a public voice ID or
-voice-page link requires turning on Manual voices. Your voices becomes
-available with the reader's separate Fish Audio key. Private voices
-can require access the OpenRouter route lacks. The Model's default voice
-remains available. Other Model choices hide the rows and preserve the
-Fish source selections and IDs.
+With a specific Fish Audio Model selected, **Voice sources** has two
+switches. **Official voices** is on by default. Turn on **Manual voices**
+to paste a public voice ID or voice-page link. Turning both off leaves
+the list empty.
+
+[Issue #532](https://github.com/xujialiu/Zotero-OpenReader/issues/532)
+removes two choices from this view. **Your voices** required a second
+key and could list private voices that OpenRouter could not use.
+**Default voice** remained available even with every source off. A
+document that remembers an unavailable voice waits for a new pick.
+Switching to **All models** restores its usual choices, including any
+personal library enabled in an earlier version. The separate Fish Audio
+Provider keeps all three switches.
 
 One selected Model needs only the speaker name in the voice column. All
 models keeps the Model names so readers can distinguish matching voices.

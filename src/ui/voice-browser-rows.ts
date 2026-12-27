@@ -502,7 +502,7 @@ export function initVoiceBrowserRows(
     createElementNS(ns: string, tag: string): any;
   },
   deps: VoiceBrowserDeps,
-): { load(): Promise<void>; invalidate(): void; refresh(): void; labelOf(id: string): string | null; dispose(): void } {
+): { load(): Promise<void>; invalidate(cancelPreviewFor?: ProviderId): void; refresh(): void; labelOf(id: string): string | null; dispose(): void } {
   const namesOf = deps.languageNames ?? ((locales: readonly string[]) => languageNames(locales));
   /** The line under the columns, written as text: a description's `value` never wraps, and this line grows past the window (issue #31). */
   const status = (text: string) => {
@@ -597,11 +597,12 @@ export function initVoiceBrowserRows(
   }
 
   // Keep the audio cache separate from permission to play an old selection.
-  function retireObsoletePreview(): void {
+  function retireObsoletePreview(cancelPreviewFor?: ProviderId): void {
     const preview = busy ?? playing;
     if (!preview) return;
     const { voice } = preview;
-    if (matches(preview, voice) && deps.sampleAllowed?.(voice) !== false &&
+    if ((!cancelPreviewFor || cancelPreviewFor !== voice.provider) &&
+        matches(preview, voice) && deps.sampleAllowed?.(voice) !== false &&
         (!deps.tierColumns || deps.tierColumns().some(column => column.tier === voice.tier)) &&
         (!listed || listed.some(row => matches(preview, row)))) return;
     if (busy) cancelLoading();
@@ -1003,9 +1004,9 @@ export function initVoiceBrowserRows(
   // The pref write precedes the sync report. Retire the old rows and
   // any result still on its way before the coalesced reload (#460).
   let revision = 0;
-  function invalidate(): void {
+  function invalidate(cancelPreviewFor?: ProviderId): void {
     ++revision;
-    retireObsoletePreview();
+    retireObsoletePreview(cancelPreviewFor);
     if (!listed) return;
     listed = null;
     tiers = [];

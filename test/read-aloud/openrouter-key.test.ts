@@ -10,10 +10,10 @@ const model = 'fish-audio/s3-pro:free';
 const own = 'a'.repeat(32), common = 'b'.repeat(32), manual = 'c'.repeat(32);
 const id = (speaker: string) => 'openrouter::' + model + '#' + speaker;
 
-it('guards the personal Fish source for a paused reader and a Handoff, including key edits (#466)', async () => {
+it('guards the personal Fish source in All models for a paused reader and a Handoff (#466)', async () => {
   const settings = structuredClone(DEFAULTS);
   settings.fish.apiKey = 'fixture';
-  Object.assign(settings.openrouter, { enabled: true, model, apiKey: 'router', includeOwn: true, includeManual: true, voices: manual });
+  Object.assign(settings.openrouter, { enabled: true, apiKey: 'router', includeOwn: true, includeManual: true, voices: manual });
   const entry = (_id: string) => ({ _id, type: 'tts', state: 'trained', title: 'Voice', languages: ['en'] });
   const fetch: typeof globalThis.fetch = async (url, init) => {
     if (String(url).includes('self=true')) return Response.json({ items: [own, common, manual].map(entry) });
@@ -33,6 +33,10 @@ it('guards the personal Fish source for a paused reader and a Handoff, including
   expect(impact.affectedTabs({ 'fish.apiKey': '', 'shortcuts.speedUp': 'Ctrl+K' })).toEqual(['Tab 0', 'Tab 5']);
   expect(impact.affectedTabs({ 'fish.apiKey': 'fixture' })).toEqual([]);
   expect(impact.affectedTabs({ 'fish.model': 'new' })).toEqual([]);
+  settings.openrouter.model = model;
+  expect(impact.affectedTabs({ 'fish.apiKey': '' })).toEqual([]);
+  expect(impact.affectedTabs({ 'openrouter.includeOwn': false })).toEqual([]);
+  settings.openrouter.model = '';
 
   let input!: () => Promise<void>;
   const box = { value: '', addEventListener: (event: string, fn: typeof input) => { if (event === 'input') input = fn; } };

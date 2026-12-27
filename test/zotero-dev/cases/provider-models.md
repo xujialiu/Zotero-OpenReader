@@ -34,17 +34,26 @@ unchanged. Restore the settings window after measuring.
 
 ### 4. OpenRouter Fish voice sources and labels
 
-On a disposable profile without keys, select a Fish Audio Model. Check
-that the two Fish rows follow Model, Official voices is on, Your voices
-is disabled and Manual voices enables the ID field. Enter a known public
-Fish voice link, select All models, then a different Provider's Model,
-then return to a Fish Model. Check that the two rows hide and the saved
-switches and ID return. An enabled-pref transition with a dummy key can
-exercise the public voice listing and editing while enabled. In the
-Settings voice browser, confirm that the concrete Model shows only the
-speaker name and that All models includes the Model name. No speech or
-personal credentials are needed. Snapshot and restore all touched prefs
-and their user-value flags.
+On a disposable profile without keys, select a Fish Audio Model in
+OpenRouter. The two Fish rows follow Model. Expect just **Official voices**
+(on) and **Manual voices** (off). Turning on Manual voices enables the ID
+field. Paste a public voice link, select All models, then a non-Fish Model,
+then return to a Fish Model. Check that the rows hide and the saved
+switches and link return. The standalone Fish Audio Provider still has
+three switches.
+
+With a dummy OpenRouter key and an enabled-pref transition, check the
+Settings voice browser. The specific Model shows speaker names alone,
+without **Default voice**. Turning off both sources leaves no voices.
+All models includes Model names and the Fish default. Snapshot and
+restore all touched prefs and their user-value flags. No speech or
+personal credentials are needed.
+
+The pre-#532 `fish-rows.js` probe reads the removed checkbox and the old
+`fish-browser.js` expectation includes the default in both views. Use
+the expectations above. Local tests in `test/core/providers/openrouter-fish.test.ts`
+and `test/ui/prefs-pane-state.test.ts` cover the source combinations,
+saved personal settings, request routing and preview cancellation.
 
 ### 5. Uniform Model ordering and labeled voices
 

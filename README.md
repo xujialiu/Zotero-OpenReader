@@ -180,14 +180,17 @@ uses the Player's speed control.
 With one Model selected, the voice column shows only the voice name.
 **All models** also shows which Model speaks each voice.
 
-Selecting a Fish Audio Model reveals **Voices (Model IDs)** and
-**Voice sources** below the Model menu. Official voices are on by default.
-Turn on **Manual voices** to paste Fish Audio voice IDs or voice-page links,
-separated by spaces or commas. **Your voices** uses the separate key in
-the Fish Audio section to list that account's voices. A private voice
-can be unavailable through OpenRouter. Switching to another Model or
-All models hides these settings and keeps your entries. Speech uses
-the selected OpenRouter Model and its price.
+Select a specific Fish Audio Model to see **Voices (Model IDs)** and
+**Voice sources** below the Model menu. You need only your OpenRouter
+key. **Official voices** is on by default. Turn on **Manual voices** to
+paste public Fish Audio voice IDs or voice-page links, separated by
+spaces or commas.
+
+Turn both sources off and the list is empty. This view omits
+**Your voices** and **Default voice**. If a document's saved voice is
+unavailable, it keeps that choice and waits for you to pick a voice. A
+non-Fish Model or **All models** hides these rows and keeps your entries.
+In **All models**, earlier personal library settings still apply.
 
 </details>
 

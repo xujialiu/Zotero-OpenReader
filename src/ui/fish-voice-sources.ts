@@ -20,7 +20,6 @@ export const FISH_SOURCE_PREFS = {
 type SourceName = keyof typeof FISH_SOURCE_PREFS;
 
 const SOURCE_FIELDS = { official: 'includeOfficial', own: 'includeOwn', manual: 'includeManual' } as const;
-const SOURCES: SourceName[] = ['official', 'own', 'manual'];
 
 export interface FishVoiceSourcesDeps {
   prefs: PrefsBackend;
@@ -39,7 +38,7 @@ export interface FishVoiceSourcesController {
   dispose(): void;
 }
 
-/** The direct Provider and the optional per-OpenRouter Fish settings share the same controls. */
+/** Both Providers share the public sources. Only Fish Audio offers a personal switch. */
 export function initFishVoiceSources(
   doc: { getElementById(id: string): any },
   deps: FishVoiceSourcesDeps,
@@ -51,14 +50,14 @@ export function initFishVoiceSources(
   const input = doc.getElementById(prefix + 'model-ids');
   const selectedModel = () => String(deps.prefs.get(PREF_PREFIX + 'openrouter.model') ?? '');
   const visible = () => !router || isOpenRouterFishModel(selectedModel());
-  const hasOwnLibrary = () => !router || !!String(deps.prefs.get(PREF_PREFIX + 'fish.apiKey') ?? '').trim();
   const setting = (name: string) => section + '.' + name;
   const stored = (name: string) => deps.prefs.get(PREF_PREFIX + setting(name));
   const on = (source: SourceName) => {
     const field = SOURCE_FIELDS[source];
     return router ? (stored(field) ?? DEFAULTS.openrouter[field]) === true : stored(field) !== false;
   };
-  const boxes = new Map(SOURCES.map(source => [source, doc.getElementById(prefix + 'include-' + source)]));
+  const sources: SourceName[] = router ? ['official', 'manual'] : ['official', 'own', 'manual'];
+  const boxes = new Map(sources.map(source => [source, doc.getElementById(prefix + 'include-' + source)]));
   const stops: Array<() => void> = [];
   let disposed = false;
 
@@ -68,9 +67,8 @@ export function initFishVoiceSources(
     const locked = !visible() || deps.locked();
     for (const [source, box] of boxes) {
       if (!box) continue;
-      const available = source !== 'own' || hasOwnLibrary();
-      box.checked = available && on(source);
-      box.disabled = locked || !available;
+      box.checked = on(source);
+      box.disabled = locked;
     }
     if (input) input.disabled = locked || !on('manual');
   }
@@ -82,9 +80,9 @@ export function initFishVoiceSources(
     el?.addEventListener?.(event, callback);
     stops.push(() => el?.removeEventListener?.(event, callback));
   }
-  async function write(name: string, value: string | boolean, allowed: () => boolean) {
+  async function write(name: string, value: string | boolean) {
     const before = stored(name), model = selectedModel();
-    const editable = () => !disposed && visible() && !deps.locked() && allowed();
+    const editable = () => !disposed && visible() && !deps.locked() && (name !== 'voices' || on('manual'));
     if (value !== before && editable() && (!deps.refuse || !await deps.refuse({ [setting(name)]: value })) &&
         editable() && selectedModel() === model && stored(name) === before) {
       deps.prefs.set(PREF_PREFIX + setting(name), value);
@@ -92,7 +90,7 @@ export function initFishVoiceSources(
     paint();
   }
   for (const [source, box] of boxes) {
-    listen(box, 'command', () => write(SOURCE_FIELDS[source], !!box.checked, () => source !== 'own' || hasOwnLibrary()));
+    listen(box, 'command', () => write(SOURCE_FIELDS[source], !!box.checked));
     watch(setting(SOURCE_FIELDS[source]), () => { paint(); deps.changed?.(); });
   }
   watch(setting('enabled'), paint);
@@ -100,12 +98,12 @@ export function initFishVoiceSources(
     const reloadInput = () => { input.value = String(stored('voices') ?? ''); };
     reloadInput();
     listen(input, 'change', async () => {
-      await write('voices', String(input.value), () => on('manual'));
+      await write('voices', String(input.value));
       if (!disposed) reloadInput();
     });
     watch(setting('voices'), () => { reloadInput(); deps.changed?.(); });
     watch(setting('model'), paint);
-    watch('fish.apiKey', () => { paint(); if (on('own')) deps.changed?.(); });
+    watch('fish.apiKey', () => { if (!selectedModel() && on('own')) deps.changed?.(); });
   }
   paint();
   return { refresh: paint, dispose() { disposed = true; for (const stop of stops.splice(0)) stop(); } };

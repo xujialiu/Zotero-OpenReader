@@ -3016,7 +3016,9 @@ function startLiveVoiceList(): void {
       const settings = flattenSettings(loadSettings(prefs));
       if (key === 'readAloud.favoriteVoices' && settings['readAloud.favoritesOnly'] !== true) return;
       const section = key.slice(0, key.indexOf('.'));
-      const routerUsesFishKey = key === 'fish.apiKey' && settings['openrouter.enabled'] && settings['openrouter.includeOwn'];
+      if (key === 'openrouter.includeOwn' && settings['openrouter.model']) return;
+      const routerUsesFishKey = key === 'fish.apiKey' && settings['openrouter.enabled'] &&
+        !settings['openrouter.model'] && settings['openrouter.includeOwn'];
       if (!routerUsesFishKey && !key.startsWith('readAloud.') && !key.endsWith('.enabled') && settings[section + '.enabled'] !== true) return;
       changed();
     }));
