@@ -24,7 +24,9 @@ function fixture(id: keyof typeof models) {
   const posts: string[] = [];
   let listed = models[id];
   let delay: Promise<void> | undefined;
+  let discovery: Promise<void> | undefined;
   const fetch: typeof globalThis.fetch = async (url, init) => {
+    if (init?.method !== 'POST') await discovery;
     if (String(url).endsWith('/models')) return Response.json({ data: listed.map(model => id === 'fish'
       ? { id: 'fish-audio/' + model, architecture: { modality: 'text->speech' } } : { id: model }) });
     if (String(url).includes('self=true')) return Response.json({ items: [] });
@@ -51,8 +53,75 @@ function fixture(id: keyof typeof models) {
     audioIdentity: (provider, voice) => version + '|' + identity(provider, voice),
   });
   return { make, reader, pick, settings, posts, identity, cache,
+    holdDiscovery: (gate: Promise<void>) => { discovery = gate; },
     setModels: (next: string[]) => { listed = next; }, hold: (gate: Promise<void>) => { delay = gate; } };
 }
+
+for (const id of ['compatible', 'mimo', 'fish'] as const) {
+  for (const aggregate of [false, true]) {
+    const filter = aggregate ? ALL_MODELS : models[id][0];
+    it.each(['pending', 'cached'])('shares ' + id + ' ' + filter + ' %s speech across discovery (#527)', async phase => {
+      // A different factory session supplied the retained reader's exact choice.
+      const saved = await fixture(id).pick(filter);
+      const f = fixture(id);
+      f.settings[id].model = filter;
+      let release!: () => void;
+      if (phase === 'pending') f.hold(new Promise<void>(resolve => { release = resolve; }));
+      const first = f.reader().getAudio(sentence, saved);
+      if (phase === 'pending') await vi.waitFor(() => expect(f.posts).toHaveLength(1));
+      else await first;
+      const listed = await f.pick(filter);
+      expect(listed).toEqual(saved);
+      const second = f.reader().getAudio(sentence, listed);
+      release?.();
+      const [a, b] = await Promise.all([first, second]);
+      expect(a.audio).toBeTruthy();
+      expect(b.audio).toBe(a.audio);
+      expect(f.posts).toEqual([models[id][0]]);
+    });
+  }
+}
+
+it('checks a cold aggregate pair before reuse and never submits after Stop (#527)', async () => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible');
+  const raw = await f.pick(models.compatible[0]);
+  expect((await f.reader().getAudio(sentence, raw)).audio).toBeTruthy();
+  f.settings.compatible.model = '';
+  f.setModels([models.compatible[1]]);
+  expect((await f.reader().getAudio(sentence, saved)).audio).toBeNull();
+  expect(f.posts).toHaveLength(1);
+
+  const fresh = fixture('compatible');
+  let release!: () => void;
+  fresh.holdDiscovery(new Promise<void>(resolve => { release = resolve; }));
+  let wanted = true;
+  const waiting = fresh.reader().getAudio(sentence, saved, { shouldSubmit: () => wanted });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  wanted = false;
+  release();
+  expect((await waiting).audio).toBeNull();
+  expect(fresh.posts).toEqual([]);
+  expect((await fresh.reader().getAudio(sentence, saved)).audio).toBeTruthy();
+  expect(fresh.posts).toHaveLength(1);
+});
+
+it.each(['removed', 'address'])('rechecks the target while a cached reply is pending: %s (#527)', async change => {
+  const f = fixture('compatible');
+  const saved = await f.pick(ALL_MODELS);
+  await f.reader().getAudio(sentence, saved);
+  const lookup = f.cache.match.bind(f.cache);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  f.cache.match = async key => { await wait; return lookup(key); };
+  const reply = f.reader().getAudio(sentence, saved);
+  if (change === 'removed') f.setModels([models.compatible[1]]);
+  else f.settings.compatible.baseURL = 'https://two.invalid';
+  await f.make().listVoices();
+  release();
+  expect((await reply).audio).toBeNull();
+  expect(f.posts).toHaveLength(1);
+});
 
 it.each(['fish', 'mimo', 'compatible'] as const)('reuses %s audio across explicit picks in either Model mode (#429)', async id => {
   const f = fixture(id), [first, second] = models[id];

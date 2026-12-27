@@ -3,6 +3,7 @@ import { LruMap } from '../core/engine/lru';
 import { composeSpeechText, mapTimestampsToDocument, type ReplacedSpan } from '../core/replacements';
 import { prepareSegmentSpeech, snapshotSpeechSegment, type SpeechSegment, type TextCleaningContext } from '../core/text-cleaning';
 import { fishLanguageHint } from '../core/fish-language-hint';
+import { ModelCatalogRequired } from '../core/providers/model-voices';
 import { SynthesisError, toZoteroError } from '../core/providers/errors';
 import { silentWav } from '../core/silence';
 import type { ProviderId, SynthesisResult, Timestamp, TTSProvider } from '../core/providers/types';
@@ -452,7 +453,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
    */
   const pending: PendingAudio = deps.pendingAudio ?? new Map();
   const preparations = new WeakMap<AbortSignal, typeof pending>();
-  function ensureAudio(
+  async function ensureAudio(
     providerId: ProviderId,
     voiceId: string,
     text: string,
@@ -464,15 +465,33 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
   ): Promise<AudioAnswer> {
     // A cancelled preparation must not abort an ordinary playback caller
     // sharing this text/voice. Deduplicate within each preparation instead.
-    if (signal?.aborted) return Promise.reject(cancelled());
+    if (signal?.aborted) throw cancelled();
+    const languageHint = hintFor(providerId, text, locale);
+    const keyForChoice = () => cacheKeyFor(providerId, voiceId, text, languageHint);
+    let key: string;
+    try {
+      key = keyForChoice();
+    } catch (error) {
+      if (!(error instanceof ModelCatalogRequired)) throw error;
+      if (held) throw new NotHeld();
+      // A cold aggregate must validate the pair before joining a request or
+      // reading the cache. Discovery itself must never submit speech (#527).
+      const controller = deps.newAbortController?.() ?? neverAbort();
+      await withTimeout(
+        abortable(deps.getProvider(providerId).listVoices({ signal: controller.signal }), signal, () => controller.abort()),
+        deps.catalogTimeoutMs ?? DEFAULT_CATALOG_TIMEOUT_MS,
+        () => new SynthesisError('network', 'Voice listing timed out'),
+        () => controller.abort(),
+      );
+      if (signal?.aborted || !shouldSubmit()) throw cancelled();
+      key = keyForChoice();
+    }
+    if (held) return heldAudio(key, keyForChoice);
     let jobs = pending;
     if (signal) {
       if (!preparations.has(signal)) preparations.set(signal, new Map());
       jobs = preparations.get(signal)!;
     }
-    const languageHint = hintFor(providerId, text, locale);
-    const key = cacheKeyFor(providerId, voiceId, text, languageHint);
-    if (held) return heldAudio(key);
     let job = jobs.get(key);
     if (!job) {
       const consumers = [shouldSubmit];
@@ -482,7 +501,8 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       const submitted = new Promise<void>(resolve => { notify = resolve; });
       const answer = (async () => {
         const hit = await deps.cache?.()?.match(key);
-        if (signal?.aborted) throw cancelled();
+        // A listing may have removed this pair while the cache was being read.
+        if (signal?.aborted || (deps.audioIdentity && keyForChoice() !== key)) throw cancelled();
         if (hit && !undecodable.has(hit)) return { result: hit, cached: true };
         // Readers share the cache lookup. A closed reader must not cancel a live one.
         if (!stillNeeded()) throw cancelled();
@@ -505,11 +525,11 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
   }
 
   /** The audio already here for a key: cached, or a synthesis of it on its way; never a new one (issue #163). */
-  async function heldAudio(key: string): Promise<{ result: SynthesisResult; cached: boolean }> {
+  async function heldAudio(key: string, current: () => string): Promise<AudioAnswer> {
     const existing = pending.get(key);
     if (existing) return existing.answer;
     const hit = await deps.cache?.()?.match(key);
-    if (hit && !undecodable.has(hit)) return { result: hit, cached: true };
+    if (hit && !undecodable.has(hit) && current() === key) return { result: hit, cached: true };
     throw new NotHeld();
   }
 

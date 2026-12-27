@@ -32,11 +32,22 @@ export function validVoiceId(id: string): boolean {
   } catch { return false; }
 }
 
-/** Resolve only catalog IDs offered by the current setup. Parsing a stored
- * @model/ ID alone would allow a removed pair to get a cache hit. */
-export function listedModelVoice(fetch: typeof globalThis.fetch, provider: ProviderId, config: Setup, voice: string): Target | undefined {
+/** A retained reader can resume before its first catalog arrives (#527).
+ * Only a current listing can turn an aggregate ID into a speech target. */
+export class ModelCatalogRequired extends SynthesisError {
+  constructor() { super('unavailable-choice', 'The Model and voice have not been listed yet.'); }
+}
+
+const modelQualified = (voice: string) => /^(?:@[a-f0-9]{24}:)?@model\//.test(voice);
+
+export function listedModelVoice(fetch: typeof globalThis.fetch, provider: ProviderId, config: Setup, voice: string): Target {
   const catalog = sessions.get(fetch)?.get(provider);
-  if (!catalog?.targets || catalog.settings !== JSON.stringify(config)) return;
+  if (!catalog?.targets || catalog.settings !== JSON.stringify(config)) {
+    // A concrete choice already supplies both parts of the eventual mapping.
+    // Never infer a Model from the spelling of a saved speaker.
+    if (config.model === ALL_MODELS || modelQualified(voice)) throw new ModelCatalogRequired();
+    return { model: config.model, voice };
+  }
   const target = catalog.targets.get(voice);
   if (!target) throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
   return target;
@@ -80,13 +91,13 @@ export function withModelVoices(
       },
       async synthesize(text, options) {
         // A pending preview may still carry an All models voice after a filter change.
-        const scoped = /^(?:@[a-f0-9]{24}:)?@model\//.test(options.voice);
-        if (scoped) {
+        if (modelQualified(options.voice)) {
           // A compatible server can itself use arbitrary voice IDs, even one
           // with a similar prefix. Only a genuinely published raw ID is valid.
           const voices = await base.listVoices({ signal: options.signal });
           if (!voices.some(v => v.id === options.voice)) throw new SynthesisError('unavailable-choice', 'Choose a voice for the selected Model.');
         }
+        if (options.signal?.aborted || options.shouldSubmit?.() === false) throw new SynthesisError('network', 'Speech request cancelled');
         return base.synthesize(text, options);
       },
     };
@@ -132,7 +143,7 @@ export function withModelVoices(
       }
       const targets = catalog.targets ?? (await loadCatalog({ signal: options.signal })).targets;
       const target = targets.get(options.voice);
-      if (options.signal?.aborted) throw new SynthesisError('network', 'Speech request cancelled');
+      if (options.signal?.aborted || options.shouldSubmit?.() === false) throw new SynthesisError('network', 'Speech request cancelled');
       if (!target) throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
       return make(target.model).synthesize(text, { ...options, voice: target.voice });
     },

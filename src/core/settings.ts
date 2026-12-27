@@ -606,9 +606,6 @@ export function audioIdentity(s: Settings, provider: ProviderId, voice: string, 
     const config = provider === 'compatible'
       ? { ...s.compatible, model: effectiveCompatibleModel(s.compatible.model) } : s[provider];
     const target = listedModelVoice(fetch, provider, config, voice);
-    // A cold reader can reach synthesis before discovery (#302). Preserve
-    // sharing between cold readers without admitting a cross-mode cache hit.
-    if (!target) return JSON.stringify([provider, audioSetup(s, provider), voice, 'unlisted']);
     return JSON.stringify([provider, audioSetup(s, provider, target.model), target.voice]);
   }
   return JSON.stringify([provider, audioSetup(s, provider), voice]);

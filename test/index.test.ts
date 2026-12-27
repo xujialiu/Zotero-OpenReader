@@ -1303,6 +1303,72 @@ function readerSetup() {
   };
 }
 
+it.each(['ready', 'delayed'])('shares a retained Compatible sentence after an upgrade with discovery %s (#527)', async phase => {
+  const a = retainedReader(1), b = retainedReader(2);
+  const prefix = 'extensions.zotero.zotero-tts.', address = 'https://fixture.invalid';
+  const saved = { id: 'compatible::' + compatibleVoicePrefix(address) + 'Eve', lang: 'mul' };
+  const host = {
+    prefs: {
+      [prefix + 'compatible.enabled']: true, [prefix + 'compatible.baseURL']: address,
+      [prefix + 'compatible.model']: 'demo-tts', [prefix + 'cacheAudio']: true,
+      [prefix + 'readAloud.defaultVoice']: JSON.stringify(saved),
+    },
+    zotero: { ...readerSetup().zotero, getMainWindow: () => stub({ Blob, AbortController }) },
+  };
+  const listing = deferredStep();
+  const posts: string[] = [];
+  let delayed = false, lists = 0;
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url === address + '/v1/audio/voices') {
+      lists++;
+      if (delayed) await listing.promise;
+      return Response.json({ voices: ['Eve'] });
+    }
+    if (url === address + '/v1/audio/speech' && init?.method === 'POST') {
+      posts.push(String(init.body));
+      return new Response(new Float64Array([2]).buffer, { headers: { 'Content-Type': 'audio/mpeg' } });
+    }
+    throw Error('Unexpected request');
+  });
+  try {
+    const first = await start([a.reader, b.reader], host);
+    a.internal.startReadAloudAtPosition();
+    await flush();
+    a.manager.pause();
+    a.deliver();
+    expect(a.manager._controller).toBeTruthy();
+    await running.shutdown(ADDON_UPGRADE);
+    running = null;
+    delayed = phase === 'delayed';
+    const next = await start([a.reader, b.reader], { ...host, prefs: Object.fromEntries(first.prefs) });
+    await flush();
+    expect(lists).toBeGreaterThan(1);
+    expect(a.manager.paused).toBe(true);
+    expect(posts).toEqual([]);
+    a.internal.toggleReadAloudPaused();
+    await flush();
+    expect(posts).toHaveLength(1);
+    expect(JSON.parse(posts[0])).toMatchObject({ model: 'demo-tts', voice: 'Eve', input: 'Target.' });
+    delayed = false;
+    listing.resolve();
+    await flush();
+    b.internal.startReadAloudAtPosition();
+    await flush();
+    b.deliver();
+    await flush();
+    expect(a.manager.paused).toBe(true);
+    expect(b.manager.active && !b.manager.paused).toBe(true);
+    expect(b.manager.error).toBeNull();
+    expect(next.errors).toEqual([]);
+    expect(posts).toHaveLength(1);
+  } finally {
+    listing.resolve();
+    a.internal.toggleReadAloudPopup(false);
+    b.internal.toggleReadAloudPopup(false);
+    wire.mockRestore();
+  }
+});
+
 function accountEvents(...tabs: ReturnType<typeof retainedReader>[]) {
   let notify!: () => void;
   const Notifier = {
