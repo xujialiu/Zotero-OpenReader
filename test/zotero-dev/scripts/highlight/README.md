@@ -1,3 +1,37 @@
+| Script in order | Check | Expected | Params |
+| --- | --- | --- | --- |
+| hl-gate.js | Active JAR, startup, PID, schema and isolation | Both candidate hashes match, all steps ok, v6, idle, off, muted | none |
+| hl-baseline.js | Empty disposable profile, named prefs, HTTP guard and debug store | Four empty tables, no readers or attachments, isolated | issue 493, 494 or 515 |
+| hl-stage.js | Intercept sandbox fetch, verify stub and stage one voice | Safe, zero rejects, 50% speed, sentence green `#00ff00` at 20%, word red `#ff0000` at 50% | stubPort, mode |
+| hl-open.js | Import or reopen and check signed-out catalog | Exactly the staged voice, idle selected tab | inputs, mode |
+| hl-frame.js | #493 or #494 at index 0 or 1, source CFI, ranges, screenshot and clock | Case CFI, full green stand-in or red The plus exact green remainder, no overlap | mode |
+| hl-close.js | Between modes only | Player and tab closed, idle | none |
+| hl-panes.js | #515 long sentence, Appearance Reading Mode or vertical split then paused reopen | Two consecutive timed words per pass in each patched view. Green/red/green covers the displayed sentence exactly once, with no overlap. | mode |
+| hl-reference.js | EPUB split only, PageDown secondary then resume | A to P. After resume, primary moves over 12 CSS px and secondary moves at most 1 CSS px (observed 25 and 0). | none |
+| hl-exit.js | EPUB split only | Original flow, no split or remaining ranges | none |
+| hl-teardown.js | Close, erase, keyed SQL and fetch restoration | Exact tables, no requests rejected | none |
+| hl-idle.js | Disable both fixture providers before reinstall | Idle, folder off | none |
+| hl-gate.js | After session-bound reinstall of same XPI | Same hashes, clean startup, folder false | none |
+| hl-audit.js | Restore named prefs and user flags, memory last, errors and state | No differences, rows, hooks, tabs, alerts or dead objects, minimized | none |
+
+## Before you start
+
+- Check the resolved colors against the eight-digit RGBA values. Sentence
+  green is RGB (0, 255, 0) at 20% opacity (`#00ff0033`). Word red is
+  RGB (255, 0, 0) at 50% opacity (`#ff000080`).
+- Use only a signed-out, empty disposable READY session with OS egress blocked, System alone enabled, WebDAV disabled and volume zero. Ping and list through the session helper. Compare gate results yourself.
+- Use the [shared runner](../_shared/README.md) one script at a time. Stop on errors. Inspect actual values even if ok is true. Compare each word with the timestamp, both panes and the case. The runner caps returned results. Save full pane results before reuse.
+- Create the scratch directory `.tmp/zotero-dev/highlight-beta9-live` for PNGs. Start [the silent stub](../replacements/fake-kokoro-server.mjs) on a fresh loopback port with default af_bella. Set stubPort to that number.
+- For #493 and #494, run
+  `python3 test/fixtures/reader-regressions/prepare.py` from the repository
+  root. Set `inputs` to the directory it prints. `hl-open.js` appends
+  `compound.epub` to that path. Remove the temporary directory after both
+  runs.
+- For each of 493 and 494 run gate through frame with mode compatible, close, repeat stage/open/frame with mode local on the same stub and attachment, then teardown. Both EPUB footnote switches are off.
+- For 515 run independent passes with mode pdf and epub. Use gate through open then panes. Only epub needs reference and exit. Use the repository fixture-c.pdf and return-key/return-key.epub. Keep the selected tab, restore for rendering and focus for trusted PageDown.
+- Always run teardown and idle, stop the stub, list/install/list the verified candidate in the same profile, gate then audit. Read errors and reset/remove the runner between passes. In an interrupted split run exit first. If setup failed before a reader opened, skip playback.
+- Gecko can retain selectors that resolve to null. Count resolved ranges only. An early probe tried to compare a null range and was corrected. A scratch wrapper misread a successful reset boolean and was fixed. Static frames support no judgment about motion or single-line PDF overpainting.
+
 # Scripts: The highlight and its colors
 
 [Case](../../cases/highlight.md) · [Checklist index](../../README.md) · [All scripts](../README.md)
@@ -36,6 +70,10 @@ claimed here — see the case file's own history for when those last ran.
   (the EPUB's audio, `selectVoice()`, the resident settings pane).
 
 ## Runs
+
+| Date | Build | Issues | Results | Scripts last run |
+| --- | --- | --- | --- | --- |
+| 2026-12-27 | 1.17.10-beta9 on Zotero 10.0.11 | [#493](https://github.com/xujialiu/Zotero-OpenReader/issues/493), [#494](https://github.com/xujialiu/Zotero-OpenReader/issues/494), [#515](https://github.com/xujialiu/Zotero-OpenReader/issues/515) | 3.5.1–3.5.3 PASS. Optional single-line PDF comparison NOT TESTABLE (multiline only, no stand-in frame). | All 12 `hl-*.js` scripts above |
 
 - **2026-09-16, 1.12.11-beta3, Zotero 10.0.3-beta.1+cfec88e31**: 3.5's
   `style` field and 5.5's Sentence-switch timing rule, both PASS. Full
