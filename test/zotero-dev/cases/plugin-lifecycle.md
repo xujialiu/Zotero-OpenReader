@@ -166,3 +166,20 @@ and 5.9, added after the split.
       working toolbar. Disable removes both and closes the database once.
     - Restore the delayed functions and initial enable state and remove
       the test reader. The artificial database timeout stays a host test.
+
+### 5.12
+
+12. **Resume a retained session after an update** (#522). With two
+    fixture readers in the isolated profile, start synthetic audio in
+    one reader and reinstall in place. Use a controlled Voice, disable
+    WebDAV and keep audio muted. Inspect `diagnostics.pluginPlayer()`
+    and the actual frame in the reader.
+    - After installation the same session is paused and its Player is
+      hidden. The layout key leaves the layout unchanged.
+    - Press trusted Shift+Space. Once playback resumes, the frame is
+      visible, the toolbar button is expanded and Shift+P changes layout.
+      Verify that the other reader stays closed. Repeat the installation
+      and use the reader's native start command instead of Shift+Space.
+      Each resume starts audio once, including after a further pause.
+    - Stop both readers, remove fixtures and restore the layout,
+      speech double and saved preferences.

@@ -69,7 +69,7 @@ export function createPluginPlayer(deps: {
       updateSettingsLayout(doc);
     }
   }
-  const entries = new Map<Document, { frame: HTMLIFrameElement; style: HTMLStyleElement; button: HTMLButtonElement; open: boolean; reader: any; nativeOpened: boolean;
+  const entries = new Map<Document, { frame: HTMLIFrameElement; style: HTMLStyleElement; button: HTMLButtonElement; open: boolean; reader: any; nativeOpened: boolean; wasPlaying: boolean;
     /** Why this reader's Player cannot appear, if it cannot: its attach threw, or its frame never finished loading (ADR 0007). */
     failed: 'attach' | 'frame' | null;
     /** The reading this Player refused is already closed and said so. */
@@ -315,7 +315,8 @@ export function createPluginPlayer(deps: {
       paint(doc);
       void act(doc, entry.open ? 'open' : 'close');
     };
-    entries.set(doc, { frame, style, button, open: false, reader, nativeOpened: deps.snapshot(reader).opened, failed: null, refused: false, lastSnapshot: '', actionError: null, openedAt: 0, moved: false, remaining: false, expanded: deps.snapshot(reader).expandOnOpen, menuInset: 0, listener, resize, connect, cleanup: () => {
+    const initial = deps.snapshot(reader);
+    entries.set(doc, { frame, style, button, open: false, reader, nativeOpened: initial.opened, wasPlaying: initial.playing, failed: null, refused: false, lastSnapshot: '', actionError: null, openedAt: 0, moved: false, remaining: false, expanded: initial.expandOnOpen, menuInset: 0, listener, resize, connect, cleanup: () => {
       clearTimeout(connectionTimer);
       for (const cleanup of [() => unlistenKeys?.(), () => button.removeEventListener('click', toggle),
         () => geometry?.disconnect(), () => changes?.disconnect(), () => scheme?.removeEventListener('change', resize),
@@ -381,7 +382,11 @@ export function createPluginPlayer(deps: {
         return;
       }
     }
-    if (state.opened !== entry.nativeOpened) {
+    // After an update the paused session still reports opened (#522).
+    // Its next Play can come from the keyboard without a toolbar click.
+    const resumed = !entry.wasPlaying && state.playing;
+    entry.wasPlaying = state.playing;
+    if (state.opened !== entry.nativeOpened || (resumed && !entry.open)) {
       entry.nativeOpened = state.opened;
       if (entry.open !== state.opened) { if (state.opened) entry.expanded = state.expandOnOpen; entry.open = state.opened; entry.openedAt = state.opened ? Date.now() : 0; paint(doc); }
     }

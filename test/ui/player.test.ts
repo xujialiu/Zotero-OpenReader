@@ -185,6 +185,66 @@ describe('the Player, the only player (#134)', () => {
     player.dispose({ handBack: true });
   });
 
+  it.each(['shortcut', 'native'])('reveals a retained Player on %s resume without a second Play (#522)', async path => {
+    const { createReadAloudShortcuts } = await import('../../src/ui/read-aloud-shortcuts');
+    const { DEFAULTS } = await import('../../src/core/settings');
+    const { loadZoteroReadAloud } = await import('../read-aloud/engine/zotero');
+    const { ReadAloudManager } = loadZoteroReadAloud();
+    const manager = new ReadAloudManager({ onStateChange() {} });
+    manager._active = true;
+    const { deps } = setup();
+    const a = fakeReader(), b = fakeReader();
+    const player = createPluginPlayer({ ...deps, snapshot: reader => ({
+      ...snapshot(true), playing: reader === a.reader && !manager.paused, expandOnOpen: true,
+    }) });
+    const shortcuts = createReadAloudShortcuts({
+      prefs: deps.prefs, getBindings: () => DEFAULTS.shortcuts, getManager: () => manager,
+      canReadAloud: () => true, startReadAloud: () => manager.play(), togglePaused: () => manager.togglePaused(),
+      isPluginPlayerOpen: player.isOpen,
+    });
+    const press = (key: string, code: string) => shortcuts.handleKeyDown({
+      key, code, shiftKey: true, ctrlKey: false, altKey: false, metaKey: false,
+      preventDefault() {}, stopPropagation() {},
+    }, () => a.reader);
+    try {
+      player.attach(a.reader);
+      player.attach(b.reader);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(frameOf(a.doc).hidden).toBe(true);
+      expect(press('P', 'KeyP')).toBe(false);
+      if (path === 'shortcut') expect(press(' ', 'Space')).toBe(true);
+      else manager.play();
+      await vi.advanceTimersByTimeAsync(550);
+      expect(manager.paused).toBe(false);
+      expect(frameOf(a.doc).hidden).toBe(false);
+      expect(toggleOf(a.doc).getAttribute('aria-expanded')).toBe('true');
+      expect(player.inspect().readers[0].expanded).toBe(true);
+      expect(frameOf(b.doc).hidden).toBe(true);
+      expect(press('P', 'KeyP')).toBe(true);
+      manager.pause();
+      await vi.advanceTimersByTimeAsync(250);
+      manager.play();
+      await vi.advanceTimersByTimeAsync(250);
+      expect(player.isOpen(a.reader)).toBe(true);
+      expect(deps.command).not.toHaveBeenCalled();
+    } finally { shortcuts.dispose(); player.dispose(); }
+  });
+
+  it('keeps a retained Player closed on Stop and opens on the next fresh start (#522)', async () => {
+    const { deps, state } = setup();
+    const { reader, doc } = fakeReader();
+    state.opened = true;
+    const player = createPluginPlayer(deps);
+    player.attach(reader);
+    state.opened = false;
+    await vi.advanceTimersByTimeAsync(250);
+    expect(frameOf(doc).hidden).toBe(true);
+    state.opened = true;
+    await vi.advanceTimersByTimeAsync(250);
+    expect(frameOf(doc).hidden).toBe(false);
+    player.dispose();
+  });
+
   it("puts the hiding rule in first, so a fault later in attach still keeps Zotero's player hidden", () => {
     const { deps } = setup();
     const { reader, win, head } = fakeReader();
