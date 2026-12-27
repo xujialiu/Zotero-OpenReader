@@ -246,6 +246,11 @@ export class Handoff<Clip extends EngineClip> {
           this.ask(this.session.position);
         }
       } else if (this.waitingAt !== null) {
+        // A speculative request can fail after playback starts waiting for it.
+        if (!this.session.waitsForPlay && this.textEdit && this.store.prefetchFailed(this.waitingAt)) {
+          this.commit('sentence', this.waitingAt, 0, 0);
+          return;
+        }
         // The reading waits for this voice: its sentence, before anything ahead
         if (free && !this.ready.has(this.waitingAt) && !this.loads.has(this.waitingAt)) this.ask(this.waitingAt);
       } else if (!this.session.waitsForPlay && !this.armWord() && free) {
@@ -290,6 +295,10 @@ export class Handoff<Clip extends EngineClip> {
     for (let i = index; i <= this.lastIndex() && count < width && this.loads.size < width; i++) {
       if (this.session.notePages?.omitted(i)) continue;
       count++;
+      // A poll can ask for a future sentence as its first load. An unchanged
+      // Prefetch failure still waits for the actual landing (#421).
+      const landing = this.session.landing && i === this.session.position;
+      if (this.textEdit && !landing && this.store.prefetchFailed(i)) continue;
       if (!this.ready.has(i) && !this.loads.has(i)) void this.load(i, i !== index);
     }
   }
@@ -322,6 +331,7 @@ export class Handoff<Clip extends EngineClip> {
     report.atOnce = Math.max(report.atOnce ?? 0, this.loads.size);
     const asked = this.deps.clock.now();
     let speechRevision: number | undefined;
+    const ahead = this.textEdit && index !== this.session.position;
     try {
       const pages = this.session.notePages;
       const checking = pages?.prepare(index, false);
@@ -329,7 +339,9 @@ export class Handoff<Clip extends EngineClip> {
       if (!this.valid() || pages?.omitted(index)) return;
       const revision = pages?.revision(index);
       speechRevision = this.store.revision(index);
-      await this.within(this.store.get(index), HANDOFF_REQUEST_MS, 'OpenReader: preparing the next voice timed out');
+      const request = ahead ? this.store.prepareAhead(index) : this.store.get(index);
+      if (!request) return;
+      await this.within(request, HANDOFF_REQUEST_MS, 'OpenReader: preparing the next voice timed out');
       if (!this.valid()) return;
       this.slowest = Math.max(this.slowest, this.deps.clock.now() - asked);
       report.slowestMs = this.slowest;
@@ -363,7 +375,7 @@ export class Handoff<Clip extends EngineClip> {
       this.updatePausedNotice();
     } catch (e) {
       if (speechRevision !== undefined && this.store.revision(index) !== speechRevision) return;
-      if (beside) this.deps.debug?.(`voice audio not prepared: segment ${index}: ${String(e)}`);
+      if (beside || ahead) this.deps.debug?.(`voice audio not prepared: segment ${index}: ${String(e)}`);
       else this.fail(e);
     } finally {
       this.loads.delete(index);
@@ -469,6 +481,13 @@ export class Handoff<Clip extends EngineClip> {
 
   // ---- At a sentence --------------------------------------------------------
 
+  private canTakeSentence(index: number): boolean {
+    // A text edit keeps the same Voice. Use the foreground retry path for
+    // a failed Prefetch so a second failure cannot send the same speech
+    // through the old store as a fallback (#421).
+    return this.ready.has(index) || (this.textEdit && this.store.prefetchFailed(index));
+  }
+
   /**
    * The session is about to speak segment `index`: the new voice takes it
    * when it has its audio — a sentence started afresh, not the old voice's
@@ -476,7 +495,7 @@ export class Handoff<Clip extends EngineClip> {
    */
   sentenceStart(index: number): boolean {
     const s = this.session;
-    if (!this.valid() || s.waitsForPlay || !this.ready.has(index) || (s.currentIndex === index && !s.landing)) return false;
+    if (!this.valid() || s.waitsForPlay || !this.canTakeSentence(index) || (s.currentIndex === index && !s.landing)) return false;
     return this.commit('sentence', index, 0, 0);
   }
 
@@ -600,7 +619,8 @@ export class Handoff<Clip extends EngineClip> {
 
   private commit(kind: HandoffBoundary['kind'], index: number, offset: number, charStart: number): boolean {
     const s = this.session;
-    if (!this.valid() || !this.ready.has(index) || s.position !== index) {
+    const ready = kind === 'sentence' ? this.canTakeSentence(index) : this.ready.has(index);
+    if (!this.valid() || !ready || s.position !== index) {
       this.cancel();
       return false;
     }

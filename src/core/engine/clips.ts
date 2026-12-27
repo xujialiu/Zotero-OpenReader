@@ -9,7 +9,7 @@
  * arrives but will not decode fails as `unknown`, where Read Aloud's engine
  * set no error at all, so the reading stopped without a word and Retry did
  * nothing (40177-40184, issue #42). A failed Prefetch holds off later
- * windows for that speech until playback asks again (issue #421).
+ * windows until the speech changes or playback asks again (issue #421).
  *
  * While a voice switch is pending, the old voice asks for nothing new
  * (issue #163): `held` answers only what it already has — a decoded clip,
@@ -69,6 +69,9 @@ export class ClipStore<Clip extends EngineClip> {
   readonly unsettled = new Set<Promise<Clip>>();
   /** One speculative attempt per speech revision, cleared on success or foreground use. */
   private readonly prefetchAttempts = new Set<number>();
+  /** Last failed wording until a replacement succeeds or playback takes over.
+   * A revised request can still be cancelled before it reaches the Provider. */
+  private readonly failedSpeech = new Map<number, string>();
   /** Pending clips still requested at the current location, checked before synthesis. */
   private readonly wanted = new Set<number>();
   /** The text each kept clip was made from, replacements applied (issue #237): an edit asks again only where it differs. */
@@ -113,6 +116,24 @@ export class ClipStore<Clip extends EngineClip> {
     return !this.clips.has(index) && !this.inflight.has(index) && !this.prefetchAttempts.has(index);
   }
 
+  get failedPrefetch(): ReadonlyMap<number, string> {
+    return this.failedSpeech;
+  }
+
+  /** An edit can reopen the index while retaining the old wording for undo. */
+  prefetchFailed(index: number): boolean {
+    return this.prefetchAttempts.has(index) && !this.inflight.has(index);
+  }
+
+  /** Undo a revised Prefetch without submitting the original failed text again (#421). */
+  restoreFailedPrefetch(index: number): void {
+    const text = this.failedSpeech.get(index);
+    if (text === undefined) return;
+    if (this.inflight.has(index)) this.forget([index]);
+    this.speech.set(index, text);
+    this.prefetchAttempts.add(index);
+  }
+
   /** A Skip drops unsent work. Previously submitted audio still fills this store. */
   leavePosition(): void {
     this.wanted.clear();
@@ -130,8 +151,16 @@ export class ClipStore<Clip extends EngineClip> {
     return this.load(index);
   }
 
+  /** A text Handoff needs the cached clip too, but a fresh request for a
+   * future sentence counts as its Prefetch attempt (#421). */
+  prepareAhead(index: number): Promise<Clip> | undefined {
+    if (this.prefetchFailed(index)) return;
+    return this.prefetch(index) ?? this.load(index);
+  }
+
   /** Playback can retry a failed Prefetch or join a pending one. */
   get(index: number): Promise<Clip> {
+    this.failedSpeech.delete(index);
     this.prefetchAttempts.delete(index);
     return this.load(index);
   }
@@ -148,6 +177,8 @@ export class ClipStore<Clip extends EngineClip> {
     const job: Promise<Clip> = this.fetchAndDecode(index, segment).finally(() => {
       this.unsettled.delete(job);
       if (this.inflight.get(index) !== job) return;
+      const text = this.speech.get(index);
+      if (this.prefetchAttempts.has(index) && text !== undefined) this.failedSpeech.set(index, text);
       this.inflight.delete(index);
       this.wanted.delete(index);
       this.preparingText.delete(index);
@@ -250,6 +281,22 @@ export class ClipStore<Clip extends EngineClip> {
 
   /** Take over another store's kept clips of the same voice and sentences, except `except` (issue #237). */
   seed(from: ClipStore<Clip>, except: ReadonlySet<number>): void {
+    // A same-Voice edit must not grant unchanged failures another attempt.
+    const inheritFailure = (index: number) => {
+      const text = from.failedSpeech.get(index);
+      if (text === undefined || from.speech.get(index) !== text || !from.prefetchFailed(index) || except.has(index)) return;
+      this.failedSpeech.set(index, text);
+      this.restoreFailedPrefetch(index);
+    };
+    for (const index of from.failedSpeech.keys()) inheritFailure(index);
+    // A pending attempt can fail between the edit and the first Handoff poll.
+    for (const [index, job] of from.inflight) {
+      if (!from.prefetchAttempts.has(index) || except.has(index)) continue;
+      const revision = this.revision(index);
+      void job.catch(() => {
+        if (!this.closed && this.revision(index) === revision && this.needsPrefetch(index)) inheritFailure(index);
+      });
+    }
     for (const [index, clip] of from.clips) {
       if (except.has(index)) continue;
       this.keep(index, clip, from.timings.get(index), from.rawTimings.get(index));
@@ -270,6 +317,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.unsettled.clear();
     this.wanted.clear();
     this.prefetchAttempts.clear();
+    this.failedSpeech.clear();
     this.speech.clear();
     this.rawTimings.clear();
     this.remapping.clear();
@@ -346,6 +394,7 @@ export class ClipStore<Clip extends EngineClip> {
     // Asked for before an edit changed its text: its caller has it, the store does not keep it
     if ((this.epochs.get(index) ?? 0) !== epoch) return clip;
     this.prefetchAttempts.delete(index);
+    this.failedSpeech.delete(index);
     this.keep(index, clip, result.timestamps, request?.rawTimings);
     this.durations.set(index, clip.duration);
     this.timeModel?.record(index, clip.duration, this.silent.has(index));

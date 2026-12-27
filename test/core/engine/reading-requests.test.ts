@@ -82,6 +82,7 @@ function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps
   const clock = new VirtualClock(), audio = new FakeAudio(clock), reader = {};
   let rules: Replacement[] = [];
   const calls: string[] = [];
+  const submitted: number[] = [];
   const responses = new Map<Blob, string>();
   const delays = new Map<string, Promise<void>>();
   const preparing = new Map<string, Promise<void>>();
@@ -89,6 +90,7 @@ function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps
   const synthesize = async (text: string, { voice }: { voice: string }) => {
     const name = voice + ':' + text;
     calls.push(name);
+    submitted.push(clock.now());
     await delays.get(name);
     const blob = new Blob([name]);
     responses.set(blob, name);
@@ -104,7 +106,8 @@ function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps
   });
   audio.decode = async data => ({ name: responses.get(data as Blob) ?? 'silence', duration: responses.has(data as Blob) ? 4 : 0.4 });
   const current = voice(native ? 'premium' : 'compatible::A');
-  const s = new EngineSession<FakeClip>({ clock, audio, emit() {}, prefetch: () => ({ sentences: 5, requests: 2 }),
+  const prefetch = { sentences: 5, requests: 2 };
+  const s = new EngineSession<FakeClip>({ clock, audio, emit() {}, prefetch: () => prefetch,
     fetch: (seg, v, signal, onRequest, hooks) => remote.getAudio(seg, v, { signal: signal as AbortSignal, onRequest, ...hooks, withDiscard: true }) as any,
     discard: (seg, v) => { void remote.forget(seg, v); },
     adoptPreparation: signal => remote.adoptPreparation?.(signal as AbortSignal),
@@ -116,7 +119,7 @@ function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps
   s.bind({ segments: segments(...texts), voice: current, backwardStopIndex: 0, forwardStopIndex: null });
   const pick = () => s.prepareHandoff({ target: voice('compatible::B'), abort: new AbortController(), commit: () => true, notice() {},
     report: { pending: 'B', stage: 'preparing', prepared: [], last: null, wordDecision: null, audioReady: [] } });
-  return { s, clock, audio, calls, delays, preparing, edit, rule, pick, play: () => s.setPaused(false) };
+  return { s, clock, audio, calls, submitted, delays, preparing, edit, rule, pick, prefetch, play: () => s.setPaused(false) };
 }
 
 it.each([true, false])('keeps the corrected cache entry across a late reply (corrupt %s, #426)', async corrupt => {
@@ -168,17 +171,243 @@ it('keeps newer valid bytes at the same key when the first decode fails late (#4
   expect(f.s.isPlaying).toBe(true);
 });
 
-it('uses the latest speech when a failed Prefetch reaches playback after an edit (#421)', async () => {
-  const f = setup(['Opening.', 'Middle.', 'Final IL.']), failed = gate();
+async function failedPrefetch(requests = 2, texts = ['Opening.', 'Middle.', 'Final IL.']) {
+  const f = setup(texts), failed = gate();
+  f.prefetch.requests = requests;
   f.delays.set('A:Final IL.', failed.wait.then(() => { throw new Error('offline'); }));
   f.play();
-  await f.clock.advance(100);
+  await f.clock.advance(250);
   failed.release();
   await f.clock.advance(100);
+  f.delays.clear();
+  expect(f.s.store?.inflight.size).toBe(0);
+  expect(f.calls).toEqual(texts.map(text => 'A:' + text));
+  return f;
+}
+
+it('prefetches changed speech before the next window after a failed Prefetch (#421)', async () => {
+  const f = await failedPrefetch();
   await f.edit('IL', 'new');
-  await f.clock.advance(8000);
+  await f.clock.advance(4500);
+  expect(f.submitted).toEqual([0, 0, 0, 350]);
+  expect(f.audio.current?.clip.name).toBe('A:Middle.');
+  expect(f.s.store?.cached(2)?.name).toBe('A:Final new.');
+  await f.clock.advance(3200);
   expect(f.calls).toEqual(['A:Opening.', 'A:Middle.', 'A:Final IL.', 'A:Final new.']);
   expect(f.audio.current?.clip.name).toBe('A:Final new.');
+});
+
+it('keeps unchanged failed speech suppressed through unrelated and mapping-only edits (#421)', async () => {
+  const f = await failedPrefetch();
+  await f.edit('Unrelated', 'new');
+  await f.edit('Final IL', 'Final IL');
+  await f.edit();
+  await f.clock.advance(8000);
+  expect(f.submitted).toEqual([0, 0, 0, 8000]);
+  expect(f.audio.current?.clip.name).toBe('A:Final IL.');
+});
+
+it('can remap the active word and reopen only a different failed sentence (#421, #491)', async () => {
+  const f = setup(['Three IL.', 'Middle.', 'Final IL.']), failed = gate();
+  f.rule('IL', 'interleukin');
+  f.delays.set('A:Final interleukin.', failed.wait.then(() => { throw new Error('offline'); }));
+  f.play(); await f.clock.advance(250);
+  failed.release(); await f.clock.advance(100);
+  const source = f.audio.current;
+  await f.edit('Three IL', 'Three interleukin');
+  await f.clock.advance(50);
+  expect(f.calls).toEqual(['A:Three interleukin.', 'A:Middle.', 'A:Final interleukin.', 'A:Final IL.']);
+  expect(f.s.timings).toMatchObject([{ charStart: 0, charEnd: 8 }, { charStart: 0, charEnd: 8 }]);
+  expect(f.audio.current).toBe(source);
+});
+
+it('holds a second failed revision until foreground playback and explicit Retry (#421)', async () => {
+  const f = await failedPrefetch(), failed = gate();
+  f.delays.set('A:Final new.', failed.wait.then(() => { throw new Error('offline'); }));
+  await f.edit('IL', 'new');
+  await f.clock.advance(100);
+  expect(f.calls.slice(3)).toEqual(['A:Final new.']);
+  failed.release();
+  await f.clock.advance(100);
+  await f.edit('Final IL', 'Final new');
+  await f.edit('IL', 'new');
+  await f.clock.advance(7500);
+  expect(f.submitted).toEqual([0, 0, 0, 350, 8000]);
+  expect(f.s.error).toBeTruthy();
+  f.delays.clear();
+  f.s.retry();
+  await f.clock.advance(1);
+  expect(f.submitted).toEqual([0, 0, 0, 350, 8000, 8050]);
+  expect(f.s.error).toBeNull();
+  expect(f.audio.current?.clip.name).toBe('A:Final new.');
+});
+
+it('ignores an edit reversed before the asynchronous comparison completes (#421)', async () => {
+  const f = await failedPrefetch();
+  const superseded = f.edit('IL', 'new');
+  await f.edit();
+  await superseded;
+  await f.clock.advance(8000);
+  expect(f.submitted).toEqual([0, 0, 0, 8000]);
+  expect(f.audio.current?.clip.name).toBe('A:Final IL.');
+});
+
+it('preserves the original failure if a revised request is reversed before submission (#421)', async () => {
+  const f = await failedPrefetch(), pending = gate();
+  f.preparing.set('Final IL.', pending.wait);
+  await f.edit('IL', 'new');
+  await f.clock.advance(50);
+  await f.edit();
+  pending.release();
+  await f.clock.advance(8000);
+  expect(f.submitted).toEqual([0, 0, 0, 8000]);
+  expect(f.audio.current?.clip.name).toBe('A:Final IL.');
+});
+
+it.each([2, 3])('keeps failed speech suppressed through a text Handoff at width %i (#421)', async requests => {
+  const f = await failedPrefetch(requests);
+  expect(await f.edit('Opening', 'Introduction')).toBe('handoff');
+  await f.clock.advance(4500);
+  expect(f.s.handoff).toBeNull();
+  expect(f.submitted).toEqual([0, 0, 0, 470]);
+  expect(f.calls.filter(c => c === 'A:Final IL.')).toHaveLength(1);
+  await f.clock.advance(3200);
+  expect(f.submitted.at(-1)).toBe(8000);
+  expect(f.audio.current?.clip.name).toBe('A:Final IL.');
+});
+
+it('does not promote a failed neighbor on later text Handoff polls (#421)', async () => {
+  const f = await failedPrefetch(3, ['Opening.', 'Final IL.']);
+  await f.edit('Opening', 'Introduction');
+  await f.clock.advance(3649);
+  expect(f.calls).toEqual(['A:Opening.', 'A:Final IL.', 'A:Introduction.']);
+  await f.clock.advance(2);
+  expect(f.submitted).toEqual([0, 0, 470, 4000]);
+  expect(f.audio.current?.clip.name).toBe('A:Final IL.');
+});
+
+it.each(['Play', 'Retry'])('retries an inherited failure once at playback and once on explicit %s (#421)', async action => {
+  const f = await failedPrefetch(3, ['Opening.', 'Final IL.']), failed = gate();
+  f.delays.set('A:Final IL.', failed.wait.then(() => { throw new Error('offline'); }));
+  await f.edit('Opening', 'Introduction');
+  await f.clock.advance(3650);
+  failed.release(); await f.clock.advance(50);
+  expect(f.submitted).toEqual([0, 0, 470, 4000]);
+  expect(f.s.error).toBeTruthy();
+  f.delays.clear();
+  if (action === 'Play') {
+    f.s.clearFailures();
+    f.play();
+  } else f.s.retry();
+  await f.clock.advance(1);
+  expect(f.submitted).toEqual([0, 0, 470, 4000, 4050]);
+  expect(f.s.error).toBeNull();
+  expect(f.audio.current?.clip.name).toBe('A:Final IL.');
+});
+
+it('allows another Voice to prepare speech that failed on A (#421)', async () => {
+  const f = await failedPrefetch(3);
+  f.pick();
+  await f.clock.advance(150);
+  expect(f.calls.slice(3)).toEqual(['B:Opening.', 'B:Middle.', 'B:Final IL.']);
+  await f.clock.advance(7600);
+  expect(f.audio.current?.clip.name).toBe('B:Final IL.');
+  expect(f.calls).toHaveLength(6);
+});
+
+it.each([false, true])('permits an explicit Skip to a failed sentence during a text Handoff (paused %s, #421)', async paused => {
+  const f = await failedPrefetch(3);
+  await f.edit('Opening', 'Introduction');
+  await f.clock.advance(200);
+  if (paused) f.s.setPaused(true);
+  f.s.skipAhead('paragraph');
+  await f.clock.advance(paused ? 30 : 599);
+  if (paused) {
+    expect(f.audio.current).toBeUndefined();
+    f.play();
+  } else expect(f.calls.filter(c => c === 'A:Final IL.')).toHaveLength(1);
+  await f.clock.advance(50);
+  expect(f.audio.current?.clip.name).toBe('A:Final IL.');
+  expect(f.calls.filter(c => c === 'A:Final IL.')).toHaveLength(2);
+  expect(f.submitted.at(-1)).toBeGreaterThanOrEqual(paused ? 550 : 1150);
+});
+
+it('allows revised text in the same Handoff that inherited the failed wording (#421)', async () => {
+  const f = await failedPrefetch(3);
+  await f.edit('Opening', 'Introduction');
+  await f.clock.advance(200);
+  await f.edit('IL', 'new');
+  await f.clock.advance(50);
+  expect(f.calls.filter(c => c.startsWith('A:Final'))).toEqual(['A:Final IL.', 'A:Final new.']);
+});
+
+it('retains a new speculative failure across the text Handoff and its next window (#421)', async () => {
+  const f = await failedPrefetch(3), failed = gate();
+  await f.edit('Opening', 'Introduction');
+  await f.clock.advance(200);
+  f.delays.set('A:Final new.', failed.wait.then(() => { throw new Error('offline'); }));
+  await f.edit('IL', 'new');
+  await f.clock.advance(50);
+  failed.release(); await f.clock.advance(10);
+  f.delays.clear();
+  await f.clock.advance(4000);
+  expect(f.calls.filter(c => c === 'A:Final new.')).toHaveLength(1);
+  await f.clock.advance(3500);
+  expect(f.submitted.at(-1)).toBe(8000);
+  expect(f.audio.current?.clip.name).toBe('A:Final new.');
+});
+
+it('checks a failed Prefetch that settled during the text Handoff timer (#421)', async () => {
+  const f = setup(['Opening.', 'Middle.', 'Final IL.']), failed = gate();
+  f.prefetch.requests = 3;
+  f.delays.set('A:Final IL.', failed.wait.then(() => { throw new Error('offline'); }));
+  f.play(); await f.clock.advance(100);
+  await f.edit('Opening', 'Introduction');
+  await f.clock.advance(60);
+  failed.release(); await f.clock.advance(1);
+  f.delays.clear();
+  await f.clock.advance(4500);
+  expect(f.calls.filter(c => c === 'A:Final IL.')).toHaveLength(1);
+  await f.clock.advance(3500);
+  expect(f.submitted.at(-1)).toBe(8000);
+  expect(f.audio.current?.clip.name).toBe('A:Final IL.');
+});
+
+it.each(['Stop', 'undo'])('keeps failed speech suppressed when %s precedes the text Handoff timer (#421)', async action => {
+  const f = await failedPrefetch(3);
+  await f.edit('Opening', 'Introduction');
+  await f.clock.advance(100);
+  if (action === 'Stop') f.s.end();
+  else await f.edit();
+  await f.clock.advance(4000);
+  expect(f.calls.filter(c => c === 'A:Final IL.')).toHaveLength(1);
+  if (action === 'Stop') expect(f.calls).toHaveLength(3);
+});
+
+it.each(['Stop', 'Skip'])('cancels revised Prefetch on %s while text is still being prepared (#421)', async action => {
+  const f = await failedPrefetch(), pending = gate();
+  f.preparing.set('Final IL.', pending.wait);
+  await f.edit('IL', 'new');
+  await f.clock.advance(10);
+  expect(f.s.store?.inflight.has(2)).toBe(true);
+  if (action === 'Stop') f.s.end();
+  else f.s.skipAhead('sentence');
+  pending.release();
+  await f.clock.advance(599);
+  expect(f.calls).toHaveLength(3);
+  await f.clock.advance(400);
+  expect(f.calls.slice(3)).toEqual(action === 'Stop' ? [] : ['A:Final new.']);
+  expect(f.s.error).toBeNull();
+});
+
+it('keeps a delayed refresh from submitting after Stop (#421)', async () => {
+  const f = await failedPrefetch();
+  f.clock.setTimeout(() => { void f.edit('IL', 'new'); }, 50);
+  await f.clock.advance(49);
+  f.s.end();
+  await f.clock.advance(8050);
+  expect(f.calls).toHaveLength(3);
+  expect(f.audio.current).toBeUndefined();
 });
 
 it.each(['early', 'late', 'reversed', 'failed'])('uses the active rule at an untimed sentence boundary (%s, #478)', async mode => {

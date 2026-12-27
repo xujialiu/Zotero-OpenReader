@@ -39,6 +39,7 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
     for (const clips of stores) {
       for (const index of clips.clips.keys()) indices.add(index);
       for (const index of clips.inflight.keys()) indices.add(index);
+      for (const index of clips.failedPrefetch.keys()) indices.add(index);
     }
     const prepared = new Map<number, string | SpeechText>();
     try {
@@ -57,7 +58,11 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
     for (const [index, value] of prepared) {
       const text = typeof value === 'string' ? value : value.text;
       for (const clips of stores) {
-        if (!clips.clips.has(index) && !clips.inflight.has(index)) continue;
+        if (clips.failedPrefetch.get(index) === text) {
+          clips.restoreFailedPrefetch(index);
+          continue;
+        }
+        if (!clips.clips.has(index) && !clips.inflight.has(index) && !clips.failedPrefetch.has(index)) continue;
         if (clips.speech.get(index) !== text) (clips === store ? changed : changedTarget).add(index);
         else if (typeof value !== 'string' && clips.remap(index, value.pieces) && clips === store) {
           session.refreshWordMapping(index);
