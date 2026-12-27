@@ -40,8 +40,27 @@
 | `update-hidden.js` | After install, trusted Shift+P | A paused, both hidden, no layout change or start | none |
 | `update-resume.js` | Resume, Shift+P, pause and resume | A visible and expanded, B closed, one layout step, starts 2, 2, 3 | native false then true |
 | `update-close.js` | Restore hooks, remove fixtures and keyed records | Four zero counts, minimized | finish true |
+| `switch-cycle.js` | 5.11 host entries, pending state and callbacks | Off clears globals, on starts once, overlaps never start late | mode off, on, locale or close |
+| `switch-readers.js` | Real readers, toolbar and isolated push setter | Disabled all zero, enabled one each and one working Player | mode off, fresh or on |
+| `switch-keys.js` | Before keyed cleanup | Only fixture rows and linked document IDs | none |
 
 Before you start:
+
+- For 5.11 use the same empty offline session and PDFs as 5.10.
+  Ping, list, shared gate, update-base (518 setup only), update-db,
+  update-open A. Require both guards, explicit folder off and mute.
+  Keep state. C means switch-cycle and R means switch-readers.
+- Control C off, R fresh, C on, R on, C off, R off. Then C locale,
+  R off, R fresh, C on, R on, C off, R off, C on. Repeat that sequence
+  from C locale with C close instead. Fresh reopens B while disabled.
+- Only toggle OpenReader via AddonManager. Within one call delay only
+  the completed en-US read after its startup entry or the idle internal
+  plugin connection's successful permanent close receipt. Require exact
+  URI or path and closed state. Never defer actual close. Release at
+  shutdown with no queued start, with a one-second fallback. Check
+  restored methods, callback order and no fallback before proceeding.
+- Run update-check, switch-keys and update-close (finish true), then
+  the cleanup reinstall and audit below. No pending work may cross calls.
 
 - For 5.10 run each role separately with issue 519. Use session ping,
   list, shared gate, update-base, update-db and update-open. Supply the
@@ -79,42 +98,22 @@ Before you start:
 
 Historical 5.9 setup:
 
-- Build and bridge: `zotero_ping`; `zotero_plugin_list` for the installed
-  version; install the xpi; `zotero_plugin_list` again; grep the installed
-  bundle for `readerGone` as the build proof (beta6 has none), never the
-  version string alone; `diagnostics.startup()` all `ok` before any reader
-  is opened.
-- WebDAV isolation (workflow "Test WebDAV first") runs once per zotero-dev
-  session, outside this kit, before installing. This case's own scripts
-  never read or write `webdav.url`/`username`/`password`.
-- Fixtures: `fixture-a.pdf` (the window fixture, deliberately left dead),
-  `fixture-b.pdf` (a tab opened before the reinstall), `fixture-c.pdf` (a
-  tab opened after it, for the `renderToolbar` attach check). `01` imports
-  A and B; `03` imports C.
-- The item 5.9 reinstall itself — a second, separate `zotero_plugin_install`
-  of the same xpi — is made directly by the tester between `01` and `02`;
-  it is not a kit script, the way an external reinstall/reload is handled
-  in every other lifecycle-adjacent kit.
-- Cleanup order: `04` splices the dead entry, then closes and erases the
-  fixtures and restores volume/memory (memory last); only then does the
-  tester restore the WebDAV url and sync switches outside the kit.
-- The 2026-11-22 #218 addition uses the already imported handoff fixtures
-  in `state.fixtureA/B`; it does not import or erase them. Run `11` before
-  the same-XPI reinstall and again afterward, then run `13` for cleanup.
-- `05` captures exact values and user-bits for the single B Document voice
-  pref, `readAloud.defaultVoice`, legacy memory, Fish Speech headers and
-  Zotero's native voice pref. It never prints those raw values; cleanup
-  restores them from this first snapshot.
-- The beta3 retrial begins with the already-open fixture A tab from READY;
-  after the beta3 install/reinstall, run `zotero_plugin_list` and synchronous
-  `startup()` before further reader diagnostics. The fixed-over-fixed
-  reinstall is tested with dead A and live B listed.
-- Before `08`, `07` requires the already saved manual B choice
-  `fishspeech::cedar`. It is the effective Document voice; the legacy
-  `readAloud.memory` value is not used to seed the read.
+- Ping, isolate WebDAV and list before install. List and check startup
+  after each install. Verify readerGone in beta7, absent in beta6.
+  Never touch WebDAV credentials. Use fixture-a.pdf for the dead window,
+  fixture-b.pdf for the live tab and fixture-c.pdf after reinstall.
+  Reinstall the same XPI between 01 and 02. Run 04 before restoring sync.
+- For #218 reuse the READY A tab and B item. Do not erase them. Snapshot
+  B's manual voice, native voice, headers, default and memory in 05.
+  Confirm saved Cedar in 07 before 08. Run 11 before and after beta3
+  reinstall with A dead and B live. Restore flags and selection in 13.
 
 Limits:
 
+- #520 delayed delivery only after the locale read or database close
+  succeeded. SQLite stalls and artificial timeouts belong to host tests.
+  The first cleanup reinstall used incorrect argument names and never
+  started. Retrying with `path` and `profile` succeeded.
 - The first #519 tap missed playback, so exact starts were unverified.
   Cleanup left a deletion marker and blocked #522. The retry used
   keyed cleanup and an unwaived iframe tap with a positive control.
@@ -146,3 +145,4 @@ Runs:
 | 2026-11-22 / 1.17.3-beta3 ([issue #218 verification](https://github.com/xujialiu/Zotero-OpenReader/issues/218#issuecomment-7069152402), item 5.9; xpi SHA-256 `25787d3dd5843e94ed5c9f734b7a890be46f3ccb6653dcd9e7a7ddab6eb1b657`, bundle SHA-256 `6363a0ef2fa0b93d6885febdf875dd1696724fa4cf05ddd738ccc8ea6265fcf3`) | Four diagnostics/order, B Document voice precondition, one Shift+Space on B while A is gone, zero new plugin takeOver errors, local voice round-trip, speed, beta3-over-beta3 reinstall/startup, cleanup | PASS on all requested checks. Manager active at 100ms; live Cedar no-op and speed/voice restore passed. Zotero-native autosave errors while A was listed remain in Limits. |
 | 2026-12-27 / 1.17.10-beta11 ([#523](https://github.com/xujialiu/Zotero-OpenReader/issues/523#issuecomment-8111757065), [#524](https://github.com/xujialiu/Zotero-OpenReader/issues/524#issuecomment-8111757799)) | Account and shared rows above, real tab and window with in-memory doubles | PASS 5.13 and 5.14, including fresh Play and fresh refusal |
 | 2026-12-27 / 1.18.0-beta ([#519](https://github.com/xujialiu/Zotero-OpenReader/issues/519#issuecomment-8114023023), [#522](https://github.com/xujialiu/Zotero-OpenReader/issues/522#issuecomment-8114023612)) | beta11 upgrade, 5.10 gap and post-startup delivery, 5.12 keyboard and native resume | PASS on retry, including source counts and keyed cleanup |
+| 2026-12-27 / 1.18.0-beta ([#520](https://github.com/xujialiu/Zotero-OpenReader/issues/520#issuecomment-8114197850)) | 5.11 normal toggles and delayed locale and database close results | PASS callback order, reader overrides, toolbar and cleanup |
