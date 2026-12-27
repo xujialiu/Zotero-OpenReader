@@ -159,3 +159,64 @@ are unit checks; do not relabel them as live results.
 In a snapshot with a scrolling article, check placement at the chosen
 Reading line. Drag its scrollbar in a split view. The touched pane must stop
 following while its sibling continues.
+
+## Split pane geometry (3f.16 and 3f.17)
+
+Run [baseline 0](../baseline.md) separately for each item in an offline
+READY profile. Use only the silent timed loopback fixture
+`test/zotero-dev/scripts/replacements/fake-kokoro-server.mjs`.
+Set volume zero, WebDAV off, Word on, speed 0.5× and Reading line 50%.
+Use the physical pane measurements in `player-following/285-01-driver.js`
+and this kit's `157-03-pdf-lines.js` and `157-04-epub-lines.js` probes.
+Record the Player letter, actual word rectangles and settled pane
+offsets alongside `diagnostics.autoScroll()` and, for PDF,
+`diagnostics.sentenceInView()`. Require `activeWordTimestamp` `real`
+in `diagnostics.highlight()`. An issued target alone cannot prove
+movement. Report a missing geometry or clock prerequisite as NOT TESTABLE.
+
+### 3f.16 — A smaller pane clips the current line (#516)
+
+In `test/fixtures/fixture-c.pdf` and scrolled
+`test/fixtures/return-key/return-key.epub`, choose **Scroll at every
+line**, a Top bar and a stacked split. Browse the lower pane to leave
+the Player in P. Follow an interior line with several timed
+words. Shrink the upper pane until that same line falls below its
+usable bottom. Record the clipped frame and both usable edges.
+
+After reflow, while still on that line, expect the entire timed word
+between the bar and the bottom. At an unclamped target the line center
+should be within 1 CSS px of the usable midpoint. The next visible word
+on the line needs no further movement. The Player stays in P. Once
+resized, the reference pane must hold its passage within 1 CSS px.
+A new line or sentence before correction does not exercise this item.
+
+### 3f.17 — Reveal a timed word at the horizontal edge (#518)
+
+Zoom `test/fixtures/fixture-a.pdf` in a narrow side-by-side split. Use
+a single-line sentence wider than the following pane, fully visible
+vertically. Start at the Reading line with a reference in the other
+pane (P). Repeat for **Scroll at every sentence** and **Scroll when
+outside the view**. Choose words narrower than the viewport.
+
+1. While the timed word fits, expect zero horizontal drift. When the
+   timed word moves out of view to the right, measure its overhang
+   before movement. Expect `scrollLeft` to increase by that overhang
+   within 1 CSS px, with no extra margin. For example, a word ending
+   at 1020 in document coordinates needs `scrollLeft` 620 in a 400 px
+   pane. The vertical offset and both reference offsets stay within
+   1 CSS px of their original values.
+2. Pause and browse horizontally past the word in the reading pane.
+   With the word now clipped on the left, press Shift+R there in M.
+   Expect `scrollLeft` to decrease by just the left overhang (±1 CSS px)
+   and the word fully visible. Keep the vertical Reading line, M and pause.
+   Keep the reference pane fixed. Exact edge arithmetic, clamping and
+   the absence of word timings stay local in
+   `test/read-aloud/{sentence-in-view,auto-scroll}.test.ts`.
+
+### After either geometry check
+
+Restore zoom, split, flow, layout and window size. Finish
+[3.26](playback.md), remove fixture rows and tombstones, stop the stub
+and restore Follow, Highlight, voice, speed and volume prefs with user
+flags, memory last. Confirm no fixture readers or rows, folder off and
+[cleanup 7](../cleanup.md). Smoothness is a human judgment.

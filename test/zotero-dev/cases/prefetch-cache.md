@@ -21,7 +21,8 @@ the window from 10 to 8 so the pane edit still changes playback.
 `readAloud.prefetchRequests`, `cacheAudio`, and for item 8 the old
 `prefetch` and `prefetchEnabled` (snapshot with user-value status,
 restore); the fixture items. **Budget**: Kokoro (local, unmetered) for
-everything but item 6; item 6 reads a few sentences on Zotero Standard
+the original items except 6. Item 12 uses only a synthetic client.
+Item 6 reads a few sentences on Zotero Standard
 only if the account has time to spare, else NOT TESTABLE.
 
 ### 3.8
@@ -142,3 +143,48 @@ unrelated Replacement leaves one native request for the same speech.
 After Handoff, the Engine shares identical pending speech and counts it
 toward Requests at once. Item 11 covers the separate installed behavior
 of two reader tabs sharing one request as the active Player changes.
+
+### 12 — Finish another tab's pending Zotero Premium request (#439)
+
+Run [baseline 0](../baseline.md) in a fresh, offline READY profile,
+volume zero, WebDAV folder off. **Use a synthetic client only.** Before
+opening either reader, block outbound traffic and replace
+`Zotero.Sync.Runner.getAPIClient` with a fixture client for all calls.
+Simulate signed-in reader state. Supply a format 2 Premium catalog
+and positive Credits through `getReadAloudVoices` and
+`getReadAloudCreditsRemaining`. Reject samples and unknown calls.
+Never sign in, call the original client or use a live voice. If any
+path can escape, stop before Play and report NOT TESTABLE.
+
+- Reuse the two-tab observations in `readers.js` and `pending.js`, and
+  only the WAV and timestamp construction from
+  `replacements/17-item9-zotero-voice.js`. Leave Zotero's native
+  interface and Blob transfer intact. Use a fresh synthetic voice ID,
+  one Language and cache version, and silent `noStore` replies.
+  Require a live hidden chrome window and account observer. Use
+  `test/index.test.ts` for the shared target and account control.
+- Use two generated PDFs with the same synthetic voice. Start A on a
+  long first clip. Hold Prefetch of the next paragraph's sentence
+  `interleukin helps.` at the fixture client's `getReadAloudAudio`.
+  In B start at `IL helps.` with a Document
+  replacement of `IL` by `interleukin`. Confirm both readers requested
+  the same prepared text. Record A paused and B waiting on the target
+  (`session.waitingIndex`). Expect **one** client call for that text.
+- Close A's tab through Zotero while B waits. Release a three-second
+  WAV Blob with the first word timed for one second over `[0,11)`.
+  Expect still one call. In B, `diagnostics.engine()` shows playback
+  on the target with `playbackTime` increasing over 500 ms. The first
+  `activeTimestamp` covers `[0,2)` in B. Expect no decode error, retry
+  or dead wrapper. The real iframe closure is essential.
+- Repeat cold with fresh readers. While A's request is held, deliver
+  `Zotero.Notifier.trigger('modify', 'api-key', [])` before starting B.
+  Keep both readers synthetically signed in. Expect **two** target
+  calls before either reply. Release B's distinct clip first.
+  B must play it while A's reply is still held. Cancellation, timeout
+  and replay are local in `test/read-aloud/voice-recovery.test.ts`.
+
+In all exits settle held replies under interception, stop both Players
+and finish [3.26](playback.md). Clear fixture tombstones. Restore
+client and guards by identity, tier switches, fixture voices and
+Replacements, then prefs and flags (memory last). Verify zero outbound
+calls, no fixture rows or pending requests and [cleanup 7](../cleanup.md).

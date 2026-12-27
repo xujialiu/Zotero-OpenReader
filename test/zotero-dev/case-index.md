@@ -77,8 +77,10 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Local HTML reading compatibility (issue #228)](cases/html-compatibility.md)
 - [3l. Playback preparation notice (issue #120)](cases/playback-notice.md)
 - [Invisible text and empty audio](cases/silent-segments.md) — 3.6, 3.7
-- [Prefetch and cache (issue #166)](cases/prefetch-cache.md) — 3.8
-- [The reading guard](cases/reading-guard.md) — 3.9
+- [Prefetch and cache (issue #166)](cases/prefetch-cache.md) — 3.8,
+  12 (pending Premium speech across tabs, #439)
+- [The reading guard](cases/reading-guard.md) — 3.9,
+  3.9.1 (Fish Audio key for OpenRouter, #466)
 - [The pauses between sentences and paragraphs](cases/sentence-pauses.md) — 3.10
 - [Text stored decomposed](cases/decomposed-text.md) — 3.16–3.18
 - [3b. A page's first line put back (issue #87, 1.11.7)](cases/page-first-line.md)
@@ -99,10 +101,12 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Player layout shortcut (issues #122, #136)](cases/player-position-key.md)
 - [Player menus, floating controls and speed steps (issue #118)](cases/player-controls.md)
 - [Player follow in single and split views, including Reading Mode (issues #117, #188, #285)](cases/player-following.md)
+  — 10 (scrolling article, #517), 11 (Shift+R between sentences, #526)
 - [The docked bars lie over the document (issues #135, #137, #164)](cases/player-cover.md)
 - [The Player's three dropdowns share the bar's width (issue #227)](cases/player-dropdown-widths.md)
 - [Highlight while waiting for audio (issue #408)](cases/waiting-highlight.md)
-- [The highlight and its colors](cases/highlight.md) — 3.5, 5.5
+- [The highlight and its colors](cases/highlight.md) — 3.5, 5.5,
+  3.5.1–3.5.2 (EPUB markers, #493 and #494), 3.5.3 (new panes, #515)
 - [The Sentence and Word switches (issue #114, 1.12.11)](cases/highlight-levels.md)
 - [A sentence holding a line break or an inline image keeps its highlight (issue #209)](cases/breaks-and-images.md)
 - [A one-letter word in an EPUB and a snapshot's last block keep their highlight (issues #235, #236)](cases/one-letter-words-and-last-blocks.md)
@@ -110,6 +114,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [3c. The colors follow the first page (issue #88, 1.11.7)](cases/page-colors.md)
 - [3d. Plugin-owned PDF following (issue #90, 1.12.1-beta3)](cases/pdf-follow.md)
 - [3f. Auto-scroll modes and the reading line (issues #93, #155, #157)](cases/auto-scroll.md)
+  — 3f.16 (resize, #516), 3f.17 (wide PDF lines, #518)
 - [3i. Manual navigation while the sentence remains visible (issue #100)](cases/manual-follow.md)
 - [Scrolling stays smooth while the player is open (issue #125, 1.13.1)](cases/scroll-performance.md)
 
@@ -125,9 +130,12 @@ One case, one behavior. Item numbers stay stable across moves; see
 
 ## Positions, sync and backup
 
-- [Reading positions](cases/reading-positions.md) — 5.1–5.4, 5.8
+- [Reading positions](cases/reading-positions.md) — 5.1–5.4, 5.8,
+  including 5.3.1 (PDF glyph gaps, #431)
 - [Reading position sync over WebDAV](cases/position-sync.md) — 6.1–6.5, 6.10–6.15, 6.27
-- [The Positions File shared with OpenReader](cases/document-positions.md) — 1–18 (issues #126, #129, #138, #139, #207, #296)
+- [The Positions File shared with OpenReader](cases/document-positions.md)
+  — 1–18 (issues #126, #129, #138, #139, #207, #296),
+  19 (update while paused, #486), 20 (late desktop Position, #487)
 - [A phone's position resolves to its quotation, not a similar or earlier copy](cases/shared-anchor-integrity.md) — 1–9 (issues #234 and #283)
 - [A position written under another computer's library number is taken here](cases/position-library-numbers.md) — 1–3 (issue #187)
 - [Settings backup](cases/settings-backup.md) — 3.21, 6.6–6.9, 6.21, 6.30–6.31

@@ -187,3 +187,72 @@ An unchanged offset proves stillness only when the next target is elsewhere.
    rectangle and article offset before and after each delivery. The
    later word must finish inside the viewport, with the root still at
    zero. Switching to M must keep both scroll offsets fixed.
+
+## A scrolling article and a one-time return (10 and 11)
+
+For each item take [baseline 0](../baseline.md) in an offline READY
+profile. Keep the WebDAV folder off, volume zero and speed 1×. Use
+only the silent loopback voice in
+`test/zotero-dev/scripts/replacements/fake-kokoro-server.mjs`.
+Use the trusted keys and physical offsets in `285-01-driver.js`.
+Record `diagnostics.pluginPlayer()` `followMode`, the target range and
+the actual offsets alongside `diagnostics.autoScroll()`. If the target
+or the playback interval cannot be observed, mark it NOT TESTABLE.
+
+### 10 — Reach a sentence inside a scrolling article (#517)
+
+Adapt a scratch copy of `test/fixtures/snapshot-internal-scroller.html`.
+Remove the root overflow lock. Put one viewport of space above and
+below a 300 px high article with enough short paragraphs to give it
+its own scrollbar. Import as a snapshot using the method in
+`301-snapshot-element.js`. Confirm that each scroll height exceeds
+its client height. Position the article
+100 px below the viewport top with the entire article visible and an
+interior target clipped inside it. Use a Floating panel clear of the article.
+
+- Set Reading line 50% and **Scroll at every sentence**. In A,
+  start at the clipped sentence's native source position. Expect the
+  article's `scrollTop` to increase and the sentence center to reach
+  the article midpoint within 1 CSS px. Measure the displayed range
+  against the article and the window. The root must stay still.
+- In M, pause and scroll the article away. Press Shift+R once. Expect
+  the sentence visible inside the article again with no root movement,
+  M and pause retained.
+- In M, Skip to the first sentence and set the article offset to zero.
+  Hide its top above the window. Press Shift+R. Expect the root to
+  reveal it. Repeat at the bottom with the last sentence and maximum
+  inner offset. Both ranges must finish fully visible without a second
+  keypress. Fixed roots are local in `test/read-aloud/dom-follow.test.ts`.
+  Run the cleanup below.
+
+### 11 — Return once between sentences in M (#526)
+
+In `test/fixtures/fixture-c.pdf` and the scrolled
+`test/fixtures/return-key/return-key.epub`, use two consecutive
+sentences in one paragraph whose Reading line targets differ. Set
+**Pause between sentences** to 4,000 ms. In M browse away from the
+first sentence during Reading. Use `188-04-shiftR-once-m.js` for the
+key and `waiting-highlight/sequence.js` for the interval observation.
+
+1. Require `diagnostics.engine()` session `inGap: true`,
+   `gaps.last.ms: 4000`, the manager's active Segment null and the
+   previous Highlight retained. Save the offset and
+   `diagnostics.position()` fixture row. Press trusted Shift+R once
+   early in this interval.
+2. Expect an immediate return to the previous highlighted sentence
+   **during the gap**. Record key and movement times against the gap
+   boundaries. M must remain, the stored Position must be unchanged
+   and no new sentence may start on the key.
+3. Record the settled offset, then confirm the next sentence actually
+   starts and its Highlight changes. Expect M and no further scroll
+   (within 1 CSS px). Exact scheduling and superseding Skips are local
+   in `test/read-aloud/{dom-follow,pdf-follow}.test.ts`.
+
+### Cleanup after either item
+
+Close the Player and tab. Erase the fixture and any snapshot parent
+([3.26](playback.md)). Delete the scratch copy, stop the stub and
+remove fixture Position rows and tombstones. Restore flow, layout,
+Follow, pause, voice, speed and volume prefs with user flags, memory
+last. Check baseline row and reader counts, folder off and
+[cleanup 7](../cleanup.md).

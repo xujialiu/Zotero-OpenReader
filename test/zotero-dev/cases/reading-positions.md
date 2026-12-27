@@ -88,3 +88,44 @@ final sentence and calls the pause or stop sync hook (#346). The parser
 drops unsafe desktop timestamps and marks an unsafe shared entry
 unusable (#353). Item 5.2 records the installed reader's close hooks
 and saved sentence.
+
+### 5.3.1 — Resume across a gap in a PDF line (#431)
+
+Use [baseline 0](../baseline.md) in a fresh READY profile with the
+WebDAV folder off, volume zero and only a silent fixture voice. Use
+`test/zotero-dev/scripts/prefetch-cache/fake-openai.mjs` on its
+assigned loopback port. Set speed to 0.5×. No account or
+external requests. The only document is a generated two-page PDF.
+
+1. Use `build_pdf` and `page_stream` from a scratch copy of
+   `test/fixtures/make_fixtures.py`. Put prose on page one. On page two
+   try `[(We) -280 (go.)] TJ` in 11 pt Helvetica between paragraphs.
+   Pause on that line. Record the actual Segment index N > 0, text and
+   first source rectangle. Round its center to tenths as in 5.1. In the
+   reader, `_sdt.mapper.sourceToSDTPosition` must miss this point, while
+   the horizontal range ±4 PDF points maps inside N and only N has this
+   center on the page. Clone inputs into the iframe. Adjust spacing if
+   needed. Without a verified miss, report NOT TESTABLE.
+2. Read `diagnostics.position()` by attachment. Expect one stored point
+   on page index 1, different from the missed center, mapping wholly
+   inside N. Close the Player and tab. After the queue drains, the
+   SQLite `pos` for this key must equal that point. Reopen with no
+   selection. Trace `_findReadAloudStartIndex` without changing its
+   arguments. Use `hookStart` in `selection-start/06-pdf-selection.js`
+   to record the first active Segment. Press Shift+Space once.
+   Both indices must be N. Confirm the same text and
+   `diagnostics.engine()` session `currentIndex` N at source start.
+3. Close again. Seed only this attachment's `positions.pos` with the
+   original missed point using the DB method in this kit's
+   `00-baseline-and-seed-upgrade.js`. Reload the same XPI, verify startup,
+   folder off and the missed point in `stored` on reopen. Repeat the key
+   check. Expect N again. Do not replace the actual resume argument with
+   a copy. Exact edges, valid centers and ambiguous misses are local in
+   `test/read-aloud/{read-aloud-position,position-session}.test.ts`.
+
+Remove hooks, finish [3.26](playback.md) and stop the stub. With the
+folder off, remove the fixture tombstone, reload and check row, tombstone
+and hook counts against baseline. Use the keyed cleanup in
+`shared-anchor-integrity/60-cleanup-teardown.js`. Restore
+the voice, speed and volume with all changed prefs and user flags,
+memory last. Run [cleanup 7](../cleanup.md) even on failure.

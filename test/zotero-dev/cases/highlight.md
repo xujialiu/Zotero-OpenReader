@@ -57,3 +57,107 @@ In Zotero, inspect the rendered sentence Highlight around a linked EPUB
 Footnote marker with and without word timing (#327). For #392, the local
 [alignment tests](../../core/align.test.ts) feed four unspaced Khmer, Lao
 and Myanmar words to the aligner and check all four timed source ranges.
+
+## EPUB Highlight across linked footnote markers (3.5.1 and 3.5.2)
+
+Run each item from [baseline 0](../baseline.md) in an empty READY
+profile, volume zero and WebDAV folder off. Import the synthetic
+`compound.epub` supplied with the brief. To recreate the two targets,
+use a scratch copy of `test/fixtures/epub-footnotes/build.py` with these
+first four paragraphs in `chapter.xhtml` and no preceding heading.
+
+```html
+<p>The claim[<a role="doc-noteref" href="#n1">1</a>, <a role="doc-noteref" href="#n2">2</a>] still holds.</p>
+<p>The claim[<a role="doc-noteref" href="#n1">1</a>] and point <a role="doc-noteref" href="#n2">2</a> still hold.</p>
+<p id="n1" role="doc-footnote">First detail.</p>
+<p id="n2" role="doc-footnote">Second detail.</p>
+```
+
+Turn both EPUB footnote switches off and Sentence and Word on. Set
+sentence green (`#00ff00`, 20%) and word red (`#ff0000`, 50%). Use
+only `test/zotero-dev/scripts/replacements/fake-kokoro-server.mjs`
+on loopback. Play at 0.5× with OpenAI Compatible (a fixed Model,
+`/v1/audio/speech`, no word timings), then Local (Kokoro-FastAPI,
+`/dev/captioned_speech`, timed) on the same stub.
+No keys, external requests or live voices. Close the Player between
+starts. Keep the paragraph visible.
+
+Use the [range probes](../scripts/breaks-and-images/README.md) in
+`30-read-paragraphs.js` (`midFraction` 0) and `35-range-dom-probe.js`.
+Check the installed Segment and its `sourcePosition`. Sample after
+the waiting Highlight clears. Expect `diagnostics.highlight()` to show
+the DOM view patched and `activeWordTimestamp` first `stand-in`, then
+`real`. Resolve the actual view's `_spotlights` with `toDisplayedRange`
+and read `_getSpotlightColor`. Capture the rendered frame in each mode.
+A simulated view or a later word cannot establish these results.
+
+### 3.5.1 — Two linked digits inside one pair of brackets (#493)
+
+Play the first paragraph. Expect Segment `The claim still holds.` and
+sentence CFI `epubcfi(/6/2!/4/2,/1:0,/5:14)` on Zotero 10.0.11.
+
+- Untimed, `ReadAloudActiveSegment` must show the entire
+  `The claim[1, 2] still holds.` in `#00ff0033`.
+- Timed, expect only `The` in `#ff000080`. The green
+  `ZoteroTTSSentenceTail` must equal the displayed sentence from
+  offset 3, including the space, both brackets, comma and both digits.
+  Check the first paragraph even though later Segments have the same
+  text. Finish with the cleanup below.
+
+### 3.5.2 — A bracketed link followed by a baseline digit (#494)
+
+Play the second paragraph. Expect Segment
+`The claim and point 2 still hold.` and sentence CFI
+`epubcfi(/6/2!/4/4,/1:0,/5:12)` on Zotero 10.0.11. The linked digit
+after `point` must still be in the Segment.
+
+- Untimed, `ReadAloudActiveSegment` must show the entire
+  `The claim[1] and point 2 still hold.` in `#00ff0033`.
+- Timed, expect only `The` in `#ff000080`. The green
+  `ZoteroTTSSentenceTail` must start with the following space, retain
+  both `[1]` and `point 2` and end at the period. Joining word and
+  tail must reproduce the displayed sentence exactly.
+
+### Cleanup after either paragraph
+
+Close the Player and reader and erase the attachment ([3.26](playback.md)).
+Stop the stub. Clear the fixture rows and tombstone as in
+`shared-anchor-integrity/60-cleanup-teardown.js`. Restore the switches,
+Highlight, Provider, speed, voice and volume prefs and user flags,
+memory last. Verify the original row count, no open fixture or residual
+Highlight and [cleanup 7](../cleanup.md).
+Wrong-text and partial-range controls stay local in
+`test/read-aloud/{highlight-style,range-text}.test.ts`. Only a human
+can judge the appearance in motion.
+
+## Highlight in a new pane
+
+### 3.5.3 — Open Reading Mode or a split during Reading (#515)
+
+Run [baseline 0](../baseline.md) in an offline READY profile with
+WebDAV off, volume zero, Sentence green at 20% and Word red at 50%.
+Use only the timed loopback fixture above. At 0.5×, start a long
+sentence in `test/fixtures/fixture-c.pdf`. With the Player open,
+turn on Reading Mode in Appearance. Separately, start Reading in
+`test/fixtures/return-key/return-key.epub` in scrolled flow. Split
+during Reading, then close and reopen the split while paused and resume.
+
+For each new DOM view capture the first timed word it displays and
+the next one, without reopening the Player. Use the view probes in
+`breaks-and-images/30-read-paragraphs.js` on the new surface and the
+pane geometry from `player-following/285-01-driver.js`.
+
+- `diagnostics.highlight()` must show the new DOM view patched.
+  Resolve the primary, head and tail on that view. Expect one red
+  word (`#ff000080`), the rest green (`#00ff0033`) and zero overlap.
+  Joining the ranges in order must reproduce the displayed sentence
+  exactly once. Compare both EPUB panes at the same timestamp.
+- Browse one pane to enter P. As the other follows a later line,
+  the reference pane must hold its offset within 1 CSS px. A working
+  scroll alone cannot establish the Highlight.
+
+Exit Reading Mode and close the split. Run the
+[fixture cleanup](#cleanup-after-either-paragraph), restoring flow,
+window geometry and Follow as well.
+Waiting and teardown order are local in
+`test/read-aloud/{dom-follow,highlight-style}.test.ts`.

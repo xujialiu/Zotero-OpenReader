@@ -2,7 +2,8 @@
 
 ## The Positions File shared with OpenReader (issue #126; 1.13.2)
 
-Against the test WebDAV folder (`MEMORY/testing.md`, Test WebDAV first),
+**Items 19 and 20 use only simulated files.** For items 1–18, use
+the test WebDAV folder (`MEMORY/testing.md`, Test WebDAV first),
 never the owner's own, under the same switch as the plugin's own positions
 file (`Sync reading positions between computers`): every crafted item and
 every test file deleted from the server at the end, the switch restored,
@@ -274,3 +275,94 @@ For #348 the session test checks that an unchanged file retains its
 locally saved shared Position through identification. The installed
 observation is the actual Play action with the WebDAV folder off.
 Starting during identification must land on the saved shared sentence.
+
+## Simulate an incoming Position inside Zotero (19 and 20 only)
+
+Run each item separately from [baseline 0](../baseline.md) in an empty
+READY profile. Skip the server setup and server scripts above. Mute,
+block external traffic, disable automatic sync and backup and verify
+`diagnostics.positionSync().folder` false. Use only a silent fixture
+voice with long clips. Snapshot prefs and the four Position tables.
+
+- Keep both files in runner memory. Use the sandbox `fetch` technique
+  in `reading-guard/04-sync-restore.js` with **no forwarding**. Give the
+  simulation a unique `.invalid` folder, no credentials. Return the
+  current text on GET, 404 for absent or legacy names and retain each
+  PUT before replying 204. Also supply the synthetic voice and silent
+  WAVs in memory. Reject unexpected requests. Only after
+  proving interception enable the simulated folder and Position sync
+  to trigger adoption. Disable both and settle before every install.
+  Check startup and folder off, then reattach the stub in the new
+  sandbox before enabling again. No real WebDAV. If isolation fails,
+  leave sync suspended and report NOT TESTABLE.
+- Use a scratch copy of `test/fixtures/epub-footnotes/build.py` with
+  ten distinct one-sentence paragraphs, numbered 0–9. Harvest with
+  `38-harvest-positions.js` (`stateKey`, `requests`, sentence index 0).
+  For `zotero-openreader-positions.json` use the attachment's `lib`,
+  `key`, complete round-tripped FragmentSelector as `pos` and `ts`.
+  For `openreader-positions.json` use the actual Document Id, element
+  CFI, exact sentence, empty context and a synthetic device. Use the
+  version 1 formats in `src/read-aloud/position-file.ts` and
+  `src/read-aloud/xujialiu-positions-file.ts`.
+- Record the first active Segment after Play with the state hook from
+  `selection-start/06-pdf-selection.js` and confirm the first playing
+  `diagnostics.engine()` session `currentIndex`. Exclude paused snapshots
+  and Prefetch. Use `diagnostics.position()` for the store and its DB
+  path. Compare fixture rows with `Zotero.DBConnection` after writes
+  drain. Use `diagnostics.positionSync()` for both transports.
+
+### 19 — Update while paused before using a newer Position (#486)
+
+1. Use two identified XPIs that both persist `positions.incoming`
+   (schema 5 or later). Pause on Segment 1. Keep the same Document
+   voice throughout. Stage Segment 8 in both files with identical
+   `ts` and `stamp.at` newer than the pause. Trigger the simulated
+   sync. Require one adoption per file, the desktop row at 8 with
+   `incoming = 1` and the manager still paused on 1.
+2. Upgrade in place with the tab open. Verify the same manager, pause
+   and voice, and the same pending row **before** replaying the files.
+   Replay unchanged. Expect zero new adoptions. With no selection,
+   resume once from the toolbar (the paused path in `17-player-play.js`).
+   Count one `jumpTo` and first playing Segment 8.
+3. Pause before 9. Expect `incoming = 0`, unchanged timestamp and
+   both files still at 8 after the pause sync. No PUT may revert to 1.
+   Play again immediately. Expect zero further Jumps. Run the cleanup
+   below. Earlier schemas and duplicate readers are covered locally by
+   `test/read-aloud/{position-store,position-session}.test.ts`.
+
+### 20 — A late desktop Position belongs to the replaced EPUB (#487)
+
+1. Generate A and B with distinct text and Document Ids but identical
+   paragraph paths and lengths. Link a **scratch copy** of A. Open
+   without reading. Adopt A's desktop Segment 1 at 100 and shared
+   Segment 8 at 200. Check both rows. Suspend the simulation.
+2. Close A, replace only that linked file with B and reopen under the
+   same key (kit `50-296-replace-and-open.js`). Before Play, prove A's
+   full selector for 8 maps to B's 8. Wait for `document named on open`
+   and the schema 6 `documents` row with B's ID, `previousDocumentId`
+   A and `retiredThrough` 100. Stage B's shared Segment 4 at 150 beside
+   A's item. Resume the simulation, holding the desktop GET. Once B's
+   shared item is adopted, release A's desktop 8 at 200. Record that
+   order. Expect no usable desktop Position (`stored` null).
+3. Close and reopen B without reading. Repeat the late reply. Inspect
+   both the shared file and `document_positions` before Play and after
+   a plugin restart (kit 51/52). Expect A's exact quotation at 8/200
+   and B's at 4/150. With no selection press Shift+Space. Expect B's
+   Segment 4 first. Pause there. B's timestamp may advance. Both
+   quotations must remain intact. Run the cleanup below. Other arrival
+   orders are local in
+   `test/read-aloud/{document-positions,position-session}.test.ts`.
+
+### Cleanup after either item
+
+Even on failure, suspend the simulation, drain replies and writes,
+check both transports idle and restore hooks. Close the Player and tab,
+restore any replaced scratch file and erase the fixture ([3.26](playback.md)).
+Remove only its keys and generated IDs from `positions`, `deletions`,
+`documents` and `document_positions`. Reload with the folder off to
+clear in-memory items. Check all four tables and tombstones against
+baseline. Use only the keyed SQL in
+`shared-anchor-integrity/60-cleanup-teardown.js`, comparing all columns.
+Drop simulated files and scratch copies. Restore prefs and flags,
+including filename migrations, voices and volume, memory last. Confirm
+zero external requests, folder off and [cleanup 7](../cleanup.md).

@@ -57,3 +57,49 @@ limits](https://github.com/xujialiu/Zotero-OpenReader/issues/121#issuecomment-57
 
 The #160 rows verified on 1.16.3-beta4 (candidate f656619): [observed values
 and limits](https://github.com/xujialiu/Zotero-OpenReader/issues/160#issuecomment-5903420541).
+
+### 3.9.1 — Clear the Fish Audio key while OpenRouter needs it (#466)
+
+Run [baseline 0](../baseline.md) in an offline READY profile with WebDAV
+off and volume zero. Before opening Settings, intercept all catalog,
+pricing, key and speech requests in the plugin sandbox. Use temporary
+dummy keys, synthetic replies and decodable silent clips. Reject every
+other request. Stop if isolation is unproven. Never send or record keys,
+headers or field contents. Use the catalog shapes in
+`test/read-aloud/openrouter-key.test.ts`, advertise WAV and reuse only
+this kit's `11-used-provider-question.js` and `12-close-and-continue.js`
+dialog probes. The older Provider setup uses live services.
+
+1. Leave Fish Audio disabled with a dummy key. Enable OpenRouter with
+   a separate dummy key. Select `fish-audio/s3-pro:free`. Turn on
+   **Your voices** only. Leave **Official voices** and **Manual voices**
+   off. Return one personal reference (32 hex digits) only from the Fish
+   library and publish another in the Model metadata. Pause
+   `fixture-a.pdf` on the personal voice and `fixture-b.pdf` on the
+   published voice. Keep both Players open.
+   Observe `zotero-tts.fish.apiKey` with `Zotero.Prefs.registerObserver`
+   and count notifications from here.
+2. Clear `#ztts-fish-api-key` in one edit. The field starts editable
+   and masked (`-webkit-text-security: disc`). Both `#ztts-notice` and
+   `diagnostics.readingImpact({"fish.apiKey":""}).affected` must name
+   only A. Expect zero notifications before and after **Cancel**,
+   including after blur. Compare the field and pref privately against
+   their starting values. Both Players stay paused. Play an uncached
+   sentence in A beyond Prefetch. Verify one new target request to the
+   stub with that Model and personal reference, then pause.
+3. Clear again and choose **Close and continue**. In the sole notification
+   check `diagnostics.players()` for A inactive with `popupOpen` false.
+   Expect both tabs open, B still paused on its voice and the field
+   and pref empty. With B still paused, write a new dummy value
+   externally. The open field follows it. Clear it with no dialog and
+   one further notification.
+   Restore a dummy key and Enable Fish Audio against the stub. Check
+   the input and eye are disabled and the field remains masked.
+
+Remove the observer, close Settings and finish [3.26](playback.md) on
+both fixtures. Clear fixture tombstones. Restore the Provider settings,
+voice records and prefs with user flags, memory last. Drain replies
+before removing interception. Check for zero dummy values, fixture
+rows and unhandled requests. Run [cleanup 7](../cleanup.md). Pending
+Handoff and deferred sync remain local in the test above and
+`test/core/settings-sync-transport.test.ts`.
