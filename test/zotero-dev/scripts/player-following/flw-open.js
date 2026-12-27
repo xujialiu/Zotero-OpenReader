@@ -8,9 +8,12 @@
       const file=s.issue!==517 ? (pdf?PathUtils.join(params.fixturesDir,s.issue===518?'fixture-a.pdf':'fixture-c.pdf'):PathUtils.join(params.fixturesDir,'return-key','return-key.epub')):PathUtils.join(params.inputs,'snapshot-internal-scroller.html');
       let it;
       if(s.issue===517){
-        s.parent=new Zotero.Item('document');
-        s.parent.setField('title','Harbor crossing');
-        await s.parent.saveTx();
+        check(!s.parent,'snapshot cleanup pending');
+        s.erased=false;
+        const parent=new Zotero.Item('document');
+        parent.setField('title','Harbor crossing');
+        await parent.saveTx();
+        s.parent={id:parent.id,key:parent.key,lib:parent.libraryID};
         it=await Zotero.Attachments.importSnapshotFromFile({file,url:'file://'+file,title:'Harbor crossing',contentType:'text/html',charset:'utf-8',parentItemID:s.parent.id});
       }else it=await Zotero.Attachments.importFromFile({file,libraryID:Zotero.Libraries.userLibraryID,title:'Lantern Quay '+s.issue});
       const item=typeof it==='number'?Zotero.Items.get(it):it;

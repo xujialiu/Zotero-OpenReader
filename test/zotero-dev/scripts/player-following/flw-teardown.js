@@ -1,12 +1,13 @@
 (async () => {
   const {state}=Zotero.ZoteroTTSRun, s=state.highlightCase, f=state.fixture, w=Zotero.getMainWindow(), o={};
   const {check,wait,pause}=s;
+  o.ok=s.erased=false;
   try {
     await s.suspend();
     s.undo?.();
     await s.close?.();
     check(!s.reader() && !Zotero.Reader._readers.length,'reader remains');
-    if(f) {
+    if(f && !f.attachmentGone) {
       const item=Zotero.Items.get(f.itemID);
       check(item && item.key===f.key && item.libraryID===f.lib && !s.base.positions.length,'fixture identity');
       for(const row of (await s.tables()).documents) {
@@ -14,7 +15,26 @@
         if(!s.ids.includes(row.documentId)) s.ids.push(row.documentId);
       }
       await item.eraseTx();
-      if(s.parent){const id=s.parent.id;await s.parent.eraseTx();o.parentGone=!Zotero.Items.get(id);check(o.parentGone,"parent");}
+      // A parent erase can fail after its attachment is already gone.
+      if(s.parent) {
+        check(!Zotero.Items.get(f.itemID),'attachment remains');
+        f.attachmentGone=true;
+      }
+    }
+    if(s.parent) {
+      const {id,key,lib}=s.parent;
+      const parent=Zotero.Items.get(id);
+      if(parent) {
+        check(parent.key===key && parent.libraryID===lib && key && lib,'parent identity');
+        // Erasing a document also erases its children, including trashed items.
+        check(!parent.getAttachments(true).length && !parent.getNotes(true).length,'unexpected parent children');
+        await parent.eraseTx();
+      }
+      o.parentGone=!Zotero.Items.get(id);
+      check(o.parentGone,'parent remains');
+      delete s.parent;
+    }
+    if(f) {
       await pause(1300);
       await wait(s.quiet);
       o.erased=!(await s.attachments());

@@ -201,12 +201,18 @@ or the playback interval cannot be observed, mark it NOT TESTABLE.
 
 ### 10 — Reach a sentence inside a scrolling article (#517)
 
-Adapt a scratch copy of `test/fixtures/snapshot-internal-scroller.html`.
-Remove the root overflow lock. Put one viewport of space above and
-below a 300 px high article with enough short paragraphs to give it
-its own scrollbar. Import as a snapshot using the method in
-`301-snapshot-element.js`. Confirm that each scroll height exceeds
-its client height. Position the article
+Start each run with an empty disposable library, Zotero sync off and
+external traffic blocked. Follow the [kit](../scripts/player-following/README.md)
+with `issue: 517` and `mode: snapshot` for both runs.
+
+For the normal run, execute
+`python3 test/fixtures/reader-regressions/prepare.py` and pass the printed
+scratch directory as `inputs` to `flw-open.js`. Its generated
+`snapshot-internal-scroller.html` has the required first, interior and last
+targets (`p0`, `p12`, `p24`). The same filename directly under
+`test/fixtures/` lacks those IDs. Expect one parent, one snapshot and one
+listed synthetic voice. In `flw-article.js`, confirm that the root and the
+300 px article each scroll. Position the article
 100 px below the viewport top with the entire article visible and an
 interior target clipped inside it. Use a Floating panel clear of the article.
 
@@ -224,6 +230,26 @@ interior target clipped inside it. Use a Floating panel clear of the article.
   inner offset. Both ranges must finish fully visible without a second
   keypress. Fixed roots are local in `test/read-aloud/dom-follow.test.ts`.
   Run the cleanup below.
+
+**Independent failed import control (#529).** Take baseline 0 again
+with fresh runner state. Run gate, baseline and stage as above. Allow
+only the kit's temporary settings and guards, an empty scratch directory
+and one temporary parent. Pass that empty directory as `inputs` to
+`flw-open.js`. Expect an import error, a saved `state.highlightCase.parent`
+whose ID, key and library match the live document, no `state.fixture`,
+zero attachments and zero readers. Record the parent ID. An earlier
+failure does not exercise this control.
+
+Keep runner state and go directly to `flw-teardown.js`. Expect
+`ok: true`, `parentGone: true`, `exact: true` and `idle: true`. Verify
+the recorded ID is absent and the library empty. If removal fails,
+retain state for retry and do not accept a clean audit. After successful
+teardown, finish the kit's idle, stub shutdown, same-XPI reinstall,
+gate and audit sequence. Require `ok: true`, no preference differences,
+zero attachments, readers and Position rows, and the WebDAV folder off.
+Remove the empty directory and check [cleanup 7](../cleanup.md).
+Keep erase failures and unrelated records in the offline VM test
+`test/player-following-cleanup.test.ts`.
 
 ### 11 — Return once between sentences in M (#526)
 
