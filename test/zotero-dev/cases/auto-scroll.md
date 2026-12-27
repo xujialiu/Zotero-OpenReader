@@ -220,3 +220,17 @@ Restore zoom, split, flow, layout and window size. Finish
 and restore Follow, Highlight, voice, speed and volume prefs with user
 flags, memory last. Confirm no fixture readers or rows, folder off and
 [cleanup 7](../cleanup.md). Smoothness is a human judgment.
+
+## Voice fixture setup (#530)
+
+Run [baseline 0](../baseline.md) in an empty, signed-out, offline READY
+profile with WebDAV off and volume zero. Run the kit's gate and baseline
+(`issue=516`), then `_shared/flw-stage.js` with `mode=pdf` and the
+silent loopback stub's `stubPort`. An immediate `af_bella` reply should
+give `ok=true`, `local=true` and `bad=0`. Skip import and playback.
+
+Run teardown and idle, stop the stub, reinstall the same XPI, then run
+gate, audit and [cleanup 7](../cleanup.md). Expect no readers or attachments,
+four empty tables and `different=[]` for preference values and user flags.
+Check timeouts, late successes and late rejections only in the
+[VM tests](../../voice-fixture-stage.test.ts).
