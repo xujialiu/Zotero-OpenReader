@@ -993,3 +993,5 @@ then) and is in the git history before that day.
 - Which mark a pane can reveal (issues #515–#518, #526)
 - When a repeat request is justified (issues #527, #528, #421, #468, #509)
 - What the installed reader resumed and highlighted (issues #486, #487, #431, #493, #494, #515)
+- How Settings sync preserves a local Disable (issue #453)
+- Where Follow stopped scrolling (issues #516–#518, #526)
