@@ -37,3 +37,18 @@ is observed, use Zotero's last active pane, the target of its native lock (`read
 A Skip targets the following panes only. The combined return-and-follow
 action and toggling P or M to A explicitly locate both. A focus change
 alone never transfers follow from one pane to the other.
+
+## Placement within a pane (2026-12-26)
+
+For a PDF sentence wider than the pane (#518), a real word timing
+supplies the horizontal target. Move only far enough to expose the word
+when it crosses an edge. A whole-sentence timing cannot locate a word.
+Keep the chosen vertical scroll style and the same pane selection.
+
+During a configured pause (#526), Zotero 10.0.11 clears the active
+Segment but retains the Highlight in both views
+(`resource/reader/reader.js:82747–82757,53307–53342,76508–76532`).
+Consume Shift+R immediately using each targeted pane's retained sentence.
+Publishing the Segment again could rewrite the Position (`83961–83966`).
+Deferring the return would move a manual pane at the next sentence.
+Preserve the Follow choice and audio state.

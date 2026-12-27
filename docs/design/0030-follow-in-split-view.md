@@ -27,6 +27,17 @@ to the spoken sentence and sets A. Skipping a sentence or paragraph
 moves only the panes that follow. These navigation actions also work
 while paused and leave the audio paused.
 
+When a PDF sentence is wider than the pane, centering the sentence can
+still hide the word you hear. With word timings, a pane that follows
+moves sideways only when the current word crosses an edge, just enough
+to reveal it. The Reading line stays the same and a manual pane stays
+put. Without word timings, the usual sentence placement still applies.
+
+During a pause between sentences or paragraphs, Shift+R takes you
+straight to the sentence still highlighted in the panes listed above.
+Waiting would take you to the next sentence instead. In **M** the page
+stays put when that next sentence starts.
+
 ## Starting and changing the split
 
 Starting a new reading session in split view uses the saved default
