@@ -28,8 +28,42 @@
 | `account-clean.js` | 3.26, remove fixtures and hooks, compare tables | Selection, attachments and readers 0, database exact | none |
 | `account-post.js` | After same-XPI cleanup reinstall and shared gate | Fetch guard verified again, volume 0 and folder off | none |
 | `_shared/positions-audit.js` | 7, restore named preferences with memory last | Exact values and flags, no HTTP, minimized. Classify injected errors | none |
+| `update-base.js` | Empty offline session and guards before upgrade | Five zero counts, explicit off and mute | issue 519 or 522, 518 for setup only |
+| `update-check.js` | After list and shared gate | stop, bound, start in order, idle, no requests | none |
+| `update-audit.js` | Remove guards and compare named prefs and counts | No differences, minimized | none |
+| `update-db.js` | Before opening fixtures and after cleanup reinstall | Four empty tables and zero memory counts | none |
+| `update-open.js` | Synthetic PDF and silent speech, real source tap | Saved voice, guard and Xray tap verified | role A or B, fixturesDir |
+| `update-hold.js` | Select last sentence and hold first segment result | Pending, active, target, no controller or POST | none |
+| `update-delivery.js` | After reinstall, release B or inspect gap delivery A | Same manager paused, index 2, positions unchanged, zero starts | none |
+| `update-play.js` | Explicit Play, clock and source check | One POST, one start at 17 s for A or 19 s for B | none |
+| `update-pair.js` | Start A with B closed and monitor both frames | One 120 s start, clock advances at index 0 | none |
+| `update-hidden.js` | After install, trusted Shift+P | A paused, both hidden, no layout change or start | none |
+| `update-resume.js` | Resume, Shift+P, pause and resume | A visible and expanded, B closed, one layout step, starts 2, 2, 3 | native false then true |
+| `update-close.js` | Restore hooks, remove fixtures and keyed records | Four zero counts, minimized | finish true |
 
 Before you start:
+
+- For 5.10 run each role separately with issue 519. Use session ping,
+  list, shared gate, update-base, update-db and update-open. Supply the
+  synthetic prefetch-A.pdf and prefetch-B.pdf in fixturesDir. Proceed only
+  in the assigned empty disposable profile with external traffic blocked.
+- Run hold and reinstall within 90 seconds. Check list before and after
+  each same-package install, then the shared gate and update-check.
+  Confirm the two digests, all 33 steps, stop, new binding, start and
+  explicit WebDAV off and mute. Run delivery then play. Inspect traces
+  for delivery before binding on A or after startup on B.
+- For 5.12 use issue 522 with the same independent baselines. Open A
+  then B in each run. Run pair, reinstall, check both gates, run hidden
+  and resume. Use native false in the first run and true in the second.
+  Allow the host to focus the selected reader. Check actual
+  frame dimensions, toolbar state and key trust in the results.
+- Always run close, reinstall with the same checks, then update-db,
+  error review and update-audit before reset. Before cleanup, verify
+  the assigned disposable database was empty at baseline. Stop unless
+  the library ID, fixture key and document ID match the same fixture.
+  The plugin database connection closes
+  after each use. In-memory deletion counts clear on reinstall.
+
 
 - For 5.13 and 5.14 use only the account rows above, starting each
   with session-bound ping, plugin list and the shared gate. Use the
@@ -81,57 +115,28 @@ Historical 5.9 setup:
 
 Limits:
 
+- The first #519 tap missed playback, so exact starts were unverified.
+  Cleanup left a deletion marker and blocked #522. The retry used
+  keyed cleanup and an unwaived iframe tap with a positive control.
+- For #522, observe keys on the host before reinstall. The iframe
+  missed a consumed Shift+Space. Close both tabs before clearing
+  selection to avoid a native preview error.
 - #524 setup blocked three Settings menus until the double returned
   empty lists. No real account or audible output was tested.
 - The #524 audit flags two injected network errors and one
   daily-limit-exceeded. Verify these against the baseline ring and
   check all other audit fields independently.
-- **The PDF viewer is a NESTED iframe**, not the document `01` first
-  checked — found live 2026-09-25: `reader._iframeWindow.document` is the
-  reader-ui chrome (toolbar/sidebar); the pdf.js content is at
-  `reader._internalReader._primaryView._iframeWindow.document`. `01`'s
-  first pass measured `pagesRendered:false` off the wrong document; a
-  direct follow-up check on the correct one found 2 rendered canvases
-  (2360×3054 and 300×150, `readyState:"complete"`) at that same moment.
-  The persisted script now reads the correct document; this run's
-  `pagesRendered:true` evidence for fixture B is that live follow-up, not
-  the superseded sample inside `01`'s own JSON result.
-- **`pluginPlayer()` rows carry no itemID** (`ui/player.ts`'s own
-  `inspect()`): a newly attached reader is identified by the reader count
-  growing by exactly one and being the last row (the internal `entries`
-  Map's insertion order), cross-checked against a direct DOM query of that
-  reader's own document for `#ztts-player-toggle`/`#ztts-player-style`/
-  `#ztts-player-frame`.
-- On a first list load Shift+Space took 11.9 seconds to open the
-  Player. The idle recheck took 216 ms. Neither proved activation.
-  A fast close also hit a native missing jump button.
-- A deliberately dead window can cause native session autosave errors.
-  Distinguish those stacks from plugin failures around reinstall.
-- **Beta3 Shift+Space activation passed on B while A was gone.** The
-  pre-press `documentVoices()` row saved manual `fishspeech::cedar`; the
-  single key was consumed, Player opened at 100ms, and the manager became
-  active at 100ms on Cedar. It was paused and closed in the same script.
-  The debug-store `takeOver` error count stayed at 2 (the beta2 baseline):
-  zero new plugin `takeOver` errors. The voice round-trip then selected
-  `bella` and restored `cedar`; speed changed 1.0→1.1→1.0.
-- Zotero's own session autosave logged three dead-object errors while the
-  deliberately dead A entry remained listed (`reader.js:0:92`/`:126`,
-  `getSecondViewState → getWindowStates → Zotero.Session.save/debounceSave`).
-  They were native, not plugin stacks. No new plugin dead-object line
-  appeared after the pre-install snapshot or after the beta3 stop marker.
-- A one-off `manager.loadVoices(true)` probe at 04:01 produced four
-  `uncaught exception: undefined` entries and locale fallback messages
-  with empty source fields; it was not retained as a case script. The
-  beta3-over-beta3 install at 04:24 also produced four unscoped
-  `uncaught exception: undefined` entries and missing `branding/brand.ftl`
-  messages; the console entries had empty source fields and no plugin
-  stack. Reopening fixture A later produced `InstallTrigger is deprecated`
-  and the same locale fallback.
-- The beta3 reinstall logged `stopped (reason 7)` before `started`;
-  `startup()` passed 31 steps and `positionSync()` stayed `folder:false`.
-  The debug store grew from 1476 to 1594 lines, with `stopped` at 1493 and
-  `started` at 1567; the plugin `takeOver` error count remained at the two
-  beta2 baseline entries.
+- Use the nested primary view for PDF geometry. The outer iframe owns
+  the toolbar and audio context. Identify Player rows by insertion order
+  and cross-check each frame because the diagnostic omits item IDs.
+- Historical #143 measured a cold Shift+Space open at 11.9 seconds and
+  a warm open at 216 ms. Neither established activation. One fast close
+  hit a native missing jump button. Dead windows can cause native
+  session-save errors. Check plugin stacks separately.
+- For #218, beta3 consumed the shortcut and activated Cedar at 100 ms
+  without new takeOver errors. Speed and voice round trips passed.
+  Native reload noise included undefined and locale messages. The
+  reason-7 stop preceded startup with 31 steps and the folder off.
 
 Runs:
 
@@ -140,3 +145,4 @@ Runs:
 | 2026-09-25 / 1.14.4-beta7 ([issue #143](https://github.com/xujialiu/Zotero-OpenReader/issues/143), item 5.9; xpi SHA-256 `53894aa6028828df62f7b555ada96044f07480b86b2513aa49c7f84cab856bd0`) | Build proof (beta6→beta7, `readerGone` 0→4); dead window entry created and confirmed (`_window`/`_internalReader`/`_iframeWindow` all dead); live tab listed after it; in-place reinstall over the dead entry; `startup()`, debug log, all six per-reader diagnostics, `liveVoiceList`, `highlight` patched; a third post-reinstall fixture attached via `renderToolbar`; toolbar button and Shift+Space both open the Player with Zotero's own popup never shown; cleanup (splice, close, erase, restore) | PASS on every expectation in the brief; see Limits above for incidental, unattributed findings (session-autosave dead-object throws, a native jump-button throw, and the Shift+Space `active` timing) surfaced along the way |
 | 2026-11-22 / 1.17.3-beta3 ([issue #218 verification](https://github.com/xujialiu/Zotero-OpenReader/issues/218#issuecomment-7069152402), item 5.9; xpi SHA-256 `25787d3dd5843e94ed5c9f734b7a890be46f3ccb6653dcd9e7a7ddab6eb1b657`, bundle SHA-256 `6363a0ef2fa0b93d6885febdf875dd1696724fa4cf05ddd738ccc8ea6265fcf3`) | Four diagnostics/order, B Document voice precondition, one Shift+Space on B while A is gone, zero new plugin takeOver errors, local voice round-trip, speed, beta3-over-beta3 reinstall/startup, cleanup | PASS on all requested checks. Manager active at 100ms; live Cedar no-op and speed/voice restore passed. Zotero-native autosave errors while A was listed remain in Limits. |
 | 2026-12-27 / 1.17.10-beta11 ([#523](https://github.com/xujialiu/Zotero-OpenReader/issues/523#issuecomment-8111757065), [#524](https://github.com/xujialiu/Zotero-OpenReader/issues/524#issuecomment-8111757799)) | Account and shared rows above, real tab and window with in-memory doubles | PASS 5.13 and 5.14, including fresh Play and fresh refusal |
+| 2026-12-27 / 1.18.0-beta ([#519](https://github.com/xujialiu/Zotero-OpenReader/issues/519#issuecomment-8114023023), [#522](https://github.com/xujialiu/Zotero-OpenReader/issues/522#issuecomment-8114023612)) | beta11 upgrade, 5.10 gap and post-startup delivery, 5.12 keyboard and native resume | PASS on retry, including source counts and keyed cleanup |
