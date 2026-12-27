@@ -2,12 +2,6 @@
 
 # The Positions File shared with OpenReader — the kit
 
-Items 1–16 and 18 of [document-positions](../../cases/document-positions.md), against the isolated
-test destination, never the owner's. Direct server reads use credentials held only in Zotero state.
-For the focused #296 pass the dedicated config had no auth fields and returned HTTP 401; the
-case-specific loopback DAV fixture was used after isolation was confirmed. **Last** is the run
-in the table at the foot that executed the script.
-
 | Script | What it checks | What it expects (measured) | Params | Last |
 | --- | --- | --- | --- | --- |
 | `01-import-and-open.js` | The run's EPUB imported and opened, polled to `_readAloudManager` | ready in 1,900 ms; leaves `state.fixture` | `fixturePath`, `fixtureTitle` | 2026-12-03 |
@@ -59,22 +53,29 @@ in the table at the foot that executed the script.
 | `47-296-restore-window.js`, `47b-296-record-attachment-path.js`, `48-296-enable-sync-and-baseline.js` | #296 setup: restore for reader initialization, retain the imported attachment path, snapshot the empty native/shared stores and enable only position sync | native rows 0; shared documents/items 0; folder true; other sync/backup switches false | `fixturePath`, `fixtureTitle` | 2026-12-03 |
 | `49-296-pause-sync-and-assert.js` | #296: pause a real local-System read and verify the edition's item/quote in the isolated Positions File | A then B IDs differ; B keeps its own quote; A's exact quote remains after replacement and reinstall; pause sync `ok`, uploaded true | `edition`, `expectedDocumentId`, `otherDocumentId`, `requireBoth` | 2026-12-03 |
 | `50-296-replace-and-open.js`, `51-296-close-before-reinstall.js`, `52-296-open-current-after-restart.js` | #296: replace bytes under the same attachment key, close, reinstall beta3 in place, and reopen with the readiness poll | same item/key/storage path; edition B opens within 703 ms after replacement and 700 ms after reinstall | `fixtureBPath` | 2026-12-03 |
+| `positions-gate.js`, `positions-baseline.js` | 19/20 and reading-positions 5.3.1, on each fresh baseline | Startup all ok, installed XPI and bundle match the brief, folder off, empty tables and tabs, signed out, muted | `issue` as 486, 487 or 431 | 2026-12-27 |
+| `positions-silence.js`, `positions-open.js` | Bind the current sandbox and open only the fixture | No unexpected requests, one scoped Compatible voice listed, idle manager, matching Document voice | `inputs` directory, PDF also needs `stubPort` | 2026-12-27 |
+| `38-harvest-positions.js`, `positions-controls.js` | Read the ten actual EPUB selectors, prepare the Manager and state callbacks | Each round trip true, no selection | `stateKey: "fixture"`, `requests` for A0–A9 or B0–B9, matching block indices, sentence 0 | 2026-12-27 |
+| `486-pause.js`, `positions-files.js` | 19 on schema 5, pause at 1 and adopt 8 from both files | One adoption each, incoming 1, equal newer times, same manager still paused at 1, switches off | Runner state | 2026-12-27 |
+| `486-pending.js`, `positions-silence.js`, `486-resume.js` | After upgrade and gate, check before replay, rebind, replay unchanged and Play twice with a pause | Same manager and voice, zero adoptions, first active and playing 8, Jumps 1 then 0, incoming 0, unchanged files and times | Runner state | 2026-12-27 |
+| `positions-files.js`, `487-replace.js`, `positions-open.js`, `38-harvest-positions.js`, `487-late.js` | 20 on schema 6, adopt A1/100 and A8/200 without playback, replace the linked copy, harvest B, hold desktop GET until B4/150 persists | Same key, new ID, cutoff 100, A8 maps to B8, stored null, both quotations intact | `inputs`, B requests | 2026-12-27 |
+| `positions-close.js`, `positions-open.js`, `487-late.js`, `positions-close.js` | Repeat the late reply after an idle reopen, then close for reinstall | No new adoption, stored null, both quotations intact, transport idle | `reinstall` false then true | 2026-12-27 |
+| `positions-silence.js`, `positions-open.js`, `487-play.js` | After reinstall and gate, verify both stores then press Shift+Space | A8/200 and B4/150 persist, B4 plays first, both quotations survive pause | `inputs` | 2026-12-27 |
+| `positions-teardown.js`, reinstall, `positions-gate.js`, `positions-audit.js` | Close, restore linked bytes, erase only the fixture and keyed rows, reload and compare | Idle, four tables exact, all named prefs and flags restored, no hooks, errors from the plugin or remote calls, minimized | Runner state | 2026-12-27 |
 
 ## Before you start
 
-- Build and bridge: `zotero_ping`, `zotero_plugin_install`, `zotero_plugin_list` → the branch's
-  `X.Y.Z-betaN`, then `diagnostics.startup()`. Prove the build from the **installed bundle**, not
-  the version string: `AddonManager.getAddonByID(...).getResourceURI('content/zotero-tts.js')`,
-  `fetch` it (a `jar:file://…` URI reads fine from chrome), grep for the change under test.
-- For #296, the isolated opener read the dedicated test URL with the folder and all switches off;
-  it matched the config but returned 401 because the file contained no test auth fields. The
-  run then used the settings-backup kit's in-memory `127.0.0.1` DAV fixture and its disposable
-  credentials. It never used the owner's WebDAV; read sessions used only a local System voice.
-  The one unintended Standard sample is documented in the settings-sync kit's limits.
-- **Turn `webdav.syncSettings` off for the run** and restore it last; see the Limits.
-- A run forbidden to touch the switches restores the volume **before** the last tab close
-  instead, so a settings sync of the close carries the owner's own value, not the test 0.
-- Fixtures: `.tmp/zotero-dev/document-positions/make-fixture.ts` (gitignored — recreated each
+- For 19–20 use empty offline READY and simulated sync files in memory.
+  Skip earlier server scripts. Only `38-harvest-positions.js` carries over.
+- Use only `node scripts/test-zotero.mjs call <session> <tool> [argsfile]` and the [runner](../_shared/README.md). Keep one state per item. Inspect each inner result and stop on a failed check. Run teardown even on failure.
+- For 19–20, ping and list first. After each install, list and run the gate immediately. Check both hashes. Use in-place install with the full READY profile. Keep folder and sync off across installs. Rebind before enabling the simulation.
+- From the root, run `python3 test/fixtures/reader-regressions/prepare.py`.
+  Set `inputs` to the printed directory of synthetic [inputs](../../../fixtures/reader-regressions/README.md).
+  Pass `issue` 486 or 487. For script 38 use `harvest.json` → A before controls,
+  then B after replacement for 20. Skip `486-pause.js` for 20. Keep A paused and open across the upgrade for 19.
+- The sandbox serves 15-second silent WAVs and both files in memory. Keep outbound traffic blocked. Never call `defaultVoice()` here because it independently queries Zotero. Check the signed-out reader interface instead. Read errors and reset the runner after the audit.
+- Items 1–18 use the separate test destination. Disable settings sync before muting. The #296 run used an isolated loopback fixture after HTTP 401. See the settings-sync kit for the unintended Standard sample.
+- Earlier fixtures: `.tmp/zotero-dev/document-positions/make-fixture.ts` (gitignored — recreated each
   run) builds a real EPUB off `test/core/document-id/zip-fixture.ts`'s `zip()`: chapters, each an
   `<h1>` and several `<p>`s directly in `<body>`, every sentence naming its own position.
   `node make-fixture.js <variant> <outPath>` (the installed `esbuild`, no `tsx`) prints the
@@ -92,7 +93,7 @@ in the table at the foot that executed the script.
 - Cleanup: `21-cleanup.js` (one fixture), `34-cleanup-two-fixtures.js` (two, items 13/14),
   `41-cleanup-item15-item8.js` (any number, by `stateKeys` — 15/8 used it for B, C, the PDF),
   `27-cleanup-beta6.js`, or `30-close-fixture-tab.js` (nothing imported), then the prefs — volume
-  first, settings sync last — `Debug.setStore(false)`, window minimized, `ZoteroTTSRun.api.reset()`.
+  before settings sync and memory last — `Debug.setStore(false)`, window minimized, `ZoteroTTSRun.api.reset()`.
   The focused multi-case run's final state/file cleanup is in
   [settings-backup/99-final-restore-all-targeted.js](../settings-backup/99-final-restore-all-targeted.js).
 
@@ -146,3 +147,4 @@ in the table at the foot that executed the script.
 | --- | --- | --- | --- |
 | Prior runs, 2026-09–2026-10 | 1.13.2-beta5 through 1.16.12-beta5, Zotero 10.0.3–11.0-beta.1 | Items 1–17 | Historical coverage retained in the scripts and git history; items 8, 15–17 were subsequently verified on their fixes as recorded in earlier run reports. |
 | 2026-12-03 | 1.17.7-beta3, Zotero 10.0.9, macOS | Item 18 / #296 | PASS before and after an in-place reinstall. Same attachment itemID 1/key `ZZGARH7L`; A ID `sha256:d09f62f5…0f5a`, B ID `sha256:79715dcb…f438`. A's quote stayed under A; B's later quotes were stored under B, including after reinstall. Installed XPI `ab6432…`, bundle `6c9a5b2b…`; local System Daniel, volume 0. The isolated server was emptied and native rows returned to 0. Two shared items and five tombstones remain locally by design until main disposes the session. [#296](https://github.com/xujialiu/Zotero-OpenReader/issues/296#issuecomment-7371173526) |
+| 2026-12-27 | 1.17.10-beta8 → beta9, Zotero 10.0.11 | 19 / [#486](https://github.com/xujialiu/Zotero-OpenReader/issues/486) and 20 / [#487](https://github.com/xujialiu/Zotero-OpenReader/issues/487) | PASS in the main-session positions report. An initial catalog diagnostic hit the outbound block. The rerun used the local list, and both audits recorded no external attempts. No real WebDAV. |
