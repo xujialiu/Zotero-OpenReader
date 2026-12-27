@@ -10,6 +10,7 @@ import { SynthesisError } from '../../src/core/providers/errors';
 import { createDocumentVoices, writeDefaultVoice } from '../../src/core/document-voices';
 import { createProvider } from '../../src/core/providers/factory';
 import { DEFAULTS } from '../../src/core/settings';
+import { createReadAloudShortcuts } from '../../src/ui/read-aloud-shortcuts';
 import { READ_ALOUD_VOICES_PREF } from '../../src/core/read-aloud-speed';
 import { createReadAloudMemorySync } from '../../src/read-aloud/memory-sync';
 import { createReadingStart, listingProblem, type StartProblem } from '../../src/read-aloud/reading-start';
@@ -174,17 +175,18 @@ function fixture(options: { primary?: CatalogEntry; slowAzure?: boolean; favorit
       return problem?.kind === 'unreachable' ? 'Cannot reach Azure' : problem?.kind ?? null;
     },
     hasFailedStart: r => !!start.error(r), retryCatalog: lists.refresh,
-    togglePaused: () => manager.togglePaused(), rememberSpeed: () => {}, follow: () => {},
+    documentLanguage: memory?.documentLanguage,
+    togglePaused: () => manager.togglePaused(), rememberSpeed: speed => memory?.learnSpeed(speed), follow: () => {},
     navigate: () => {}, followMode: () => 'M', manual: () => {}, anyReading: () => manager.active,
     message: key => key,
   });
   const opening = manager.loadVoices(true);
   return {
-    reader, manager, memory, lists, player: () => player.snapshot(reader), clock, requests, errors, positions, problems,
+    reader, manager, memory, lists, prefs, nativePrefs, engine, player: () => player.snapshot(reader), clock, requests, errors, positions, problems,
     picker, requestedLocales, record: () => createDocumentVoices(prefs).get('user/FIXTURE1'),
     pendingVoice: () => start.pendingVoice(reader),
     selectPosition(p: number) { selection = p; },
-    command: (action: 'open' | 'provider' | 'locale' | 'voice' | 'retry', value?: string) => player.command(reader, action, value),
+    command: (action: 'open' | 'provider' | 'locale' | 'voice' | 'retry' | 'speed', value?: string | number) => player.command(reader, action, value),
     refreshAzure(reply: CatalogEntry | Promise<CatalogEntry>) {
       azureReply = Promise.resolve(reply);
       lists.invalidate();
@@ -704,3 +706,32 @@ it('keeps the selected Language for a shared Zotero voice ID through refresh and
     await f.close();
   }
 });
+
+it.each([['slider', 1.25], ['preset', 1.5], ['Faster', 1.25]] as const)(
+  'uses the speed selected by %s before the first Azure Segment (#506)', async (input, speed) => {
+    const f = fixture({ keepNativeVoice: true, slowAzure: true, saved: 'azure::ava' });
+    try {
+      const native = { ...f.nativePrefs(), de: { speed: 1.75 } };
+      f.prefs.set(READ_ALOUD_VOICES_PREF, JSON.stringify(native));
+      await f.play();
+      expect(f.pendingVoice()).toBe('azure::ava');
+      expect(f.player()).toMatchObject({ speed: 1.2, active: false });
+      if (input === 'Faster') {
+        const keys = createReadAloudShortcuts({
+          prefs: f.prefs, getBindings: () => DEFAULTS.shortcuts, getManager: () => f.manager,
+          documentLanguage: f.memory!.documentLanguage, rememberSpeed: f.memory!.learnSpeed,
+        });
+        keys.adjust(f.reader, 'speedUp');
+      } else await f.command('speed', speed);
+      expect(f.player()).toMatchObject({ speed, active: false });
+      expect(f.requests).toEqual([]);
+      expect(f.positions).toEqual([]);
+      f.pendingAzure.resolve(azure);
+      await f.clock.advance(10);
+      expect(f.player()).toMatchObject({ speed, playing: true, locale: 'en-US', voice: 'azure::ava' });
+      expect(f.engine.session(f.reader)?.speed).toBe(speed);
+      expect(f.nativePrefs()).toEqual({ ...native, en: { ...native.en, speed } });
+      expect(f.requests).toEqual(['azure::ava', 'azure::ava', 'azure::ava']);
+      expect(f.errors).toEqual([]);
+    } finally { await f.close(); }
+  });

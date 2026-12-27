@@ -326,6 +326,8 @@ const playerController = createPlayerController({
   },
   close: (reader) => reader._internalReader.toggleReadAloudPopup(false),
   togglePaused: togglePlayerPaused,
+  documentLanguage: reader => readAloudMemory?.documentLanguage(reader) ?? null,
+  preferredLanguages,
   rememberSpeed: (speed) => readAloudMemory?.learnSpeed(speed),
   follow: (reader) => locateReadingPosition(reader, true),
   openModelPrice: url => Zotero.launchURL(url),

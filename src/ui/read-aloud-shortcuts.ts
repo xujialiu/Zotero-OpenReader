@@ -40,6 +40,28 @@ export interface ReadAloudManagerLike {
   skipAhead?(granularity: SkipGranularity, accelerate?: boolean): void;
 }
 
+/**
+ * Shared by the Player and speed keys (#506). Asking an idle manager to
+ * persist can activate it. Write only the speed field directly instead.
+ * A null language targets all entries. No target leaves them untouched.
+ */
+export function setReaderSpeed(
+  manager: ReadAloudManagerLike | null, speed: number, prefs: PrefsBackend,
+  target?: { lang: string | null; preferred: readonly string[] }, log?: (error: unknown) => void,
+): boolean {
+  if (manager) {
+    const persist = !!manager.active && !!manager.selectedVoiceID;
+    try {
+      manager.setSpeed(speed, persist);
+      if (persist) return true;
+    } catch (error) {
+      if (!log) throw error;
+      log(error);
+    }
+  }
+  return !!target && persistSpeed(prefs, target.lang, speed, target.preferred);
+}
+
 type SkippingManager = ReadAloudManagerLike & Required<Pick<ReadAloudManagerLike, 'skipBack' | 'skipAhead'>>;
 
 /**
@@ -297,26 +319,8 @@ export function createReadAloudShortcuts(deps: ReadAloudShortcutsDeps): ReadAlou
     // A held key at the limit must not keep restarting the same segment.
     if (next === current && action !== 'speedReset') return next;
 
-    // Let Zotero persist only while it is playing. Its persistence path
-    // (reader._setReadAloudVoice) re-syncs and activates an idle manager
-    // that still holds a voice from an earlier popup — audio would start
-    // with the popup closed — and it does nothing at all without a voice.
-    // Outside that one case write the pref ourselves; the reader picks it
-    // up when the popup opens.
-    let persistedByZotero = false;
-    if (manager) {
-      const canPersist = !!manager.active && !!manager.selectedVoiceID;
-      try {
-        manager.setSpeed(next, canPersist);
-        persistedByZotero = canPersist;
-      } catch (e) {
-        log(e);
-      }
-    }
-    // With no language known the pref is updated for every language: the
-    // user asked for a speed, not for a speed in one language. A speed the
-    // pref cannot carry at all goes to the memory instead (issue #59).
-    const stored = persistedByZotero || persistSpeed(deps.prefs, lang, next, preferred);
+    // With no language yet, the keys still adjust every existing entry (#197).
+    const stored = setReaderSpeed(manager, next, deps.prefs, { lang, preferred }, log);
     // An unchanged native entry emits no observer notification (#354).
     const global = readGlobalSpeed(deps.prefs);
     if (!stored || (global !== null && global !== next)) deps.rememberSpeed?.(next);

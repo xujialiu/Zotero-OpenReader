@@ -22,6 +22,13 @@ class El {
   scrollTop = 0;
   offsetWidth = 305;
   onclick: unknown;
+  oninput?: () => void;
+  value = '';
+  set innerHTML(markup: string) {
+    if (markup.includes('class="range-title"')) {
+      this.replaceChildren(new El('strong'), new El('input', '', this.focusTarget), new El('div', 'presets'));
+    }
+  }
   constructor(public tag: string, className = '', public focusTarget?: { active: El | null }) {
     this.className = className;
   }
@@ -97,7 +104,11 @@ function loadPlayer(layout: 'top' | 'A') {
     button.append(make('span', 'value'), make('span', 'time-left'));
     return button;
   });
-  for (const key of ['speed', 'volume']) fixedEl(`[data-adjust="${key}"]`, 'button').append(make('span', 'adjust-value'));
+  for (const key of ['speed', 'volume']) {
+    const button = fixedEl(`[data-adjust="${key}"]`, 'button');
+    button.dataset.adjust = key;
+    button.append(make('span', 'adjust-value'));
+  }
   const groups: Record<string, El[]> = {
     '[data-pick]': pickers,
     '[data-adjust]': [fixed.get('[data-adjust="speed"]')!, fixed.get('[data-adjust="volume"]')!],
@@ -444,4 +455,23 @@ it('does not retarget a focused Retry when the visible failure changes (#504)', 
   p.update({ ...state, error: 'Playback failed', retry: 'playback' });
   expect(p.body.contains(previous)).toBe(false);
   expect(p.body.querySelector('.retry')).not.toBeNull();
+});
+
+it('sends numeric speed changes from the slider and presets while Play waits (#506)', () => {
+  const p = loadPlayer('top');
+  const send = vi.fn();
+  p.sandbox.zttsCommand = send;
+  p.update({ providers: [], voices: [], locales: [], favorites: [], active: false,
+    waitingForVoice: 'Loading Azure', speed: 1.2, volume: 100 });
+  expect((p.play as unknown as HTMLButtonElement).disabled).toBe(true);
+  const doc = p.sandbox.document as { querySelector(selector: string): El & { disabled?: boolean } };
+  const control = doc.querySelector('[data-adjust="speed"]');
+  expect(control.disabled).toBeFalsy();
+  (control.onclick as () => void)();
+  const slider = p.body.querySelector('input')!;
+  slider.value = '1.25';
+  slider.oninput!();
+  const preset = p.body.querySelector('.presets')!.children.find(b => b.textContent === '1.50×')!;
+  (preset.onclick as () => void)();
+  expect(send.mock.calls).toEqual([['speed', 1.25], ['speed', 1.5]]);
 });

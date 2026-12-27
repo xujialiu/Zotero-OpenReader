@@ -1,4 +1,5 @@
 import { it, expect } from 'vitest';
+import { createPlayerController } from '../../src/read-aloud/player-controller';
 import { createReadAloudMemorySync } from '../../src/read-aloud/memory-sync';
 import { readGlobalSpeed, SPEED_PERCENT_PREF } from '../../src/read-aloud/read-aloud-memory';
 import { PREF_PREFIX } from '../../src/core/settings';
@@ -75,4 +76,27 @@ it('persists idle speed keys under the known document language instead of the Vo
   expect(saved.en.speed).toBe(1.55);
   expect(saved.mul).toBeUndefined();
   t.sync.dispose();
+});
+
+it.each(['paused', 'multilingual', 'unknown', 'global'])('writes the Player speed to the correct language while %s (#506)', async mode => {
+  const t = setup(1.55);
+  const [reader] = t.readers;
+  const m = reader._internalReader._readAloudManager;
+  try {
+    if (mode !== 'global') t.prefs.set(flag, false);
+    if (mode !== 'paused') m.deactivate();
+    if (mode === 'multilingual') m._lang = 'mul';
+    if (mode === 'unknown') m._lang = null;
+    const controller = createPlayerController({
+      prefs: t.prefs, rememberSpeed: t.sync.learnSpeed, labels: () => ({}), followMode: () => 'M',
+      documentLanguage: () => mode === 'unknown' ? null : 'en',
+      clone: (_, value) => value, start() { throw new Error('Unexpected Play'); }, close() {}, togglePaused() {},
+      follow() {}, manual() {}, navigate() {}, anyReading: () => m.active, message: key => key,
+    });
+    const speed = mode === 'global' ? 1.55 : 1.75;
+    await controller.command(reader, 'speed', speed);
+    expect(controller.snapshot(reader)).toMatchObject({ speed, playing: false, active: mode === 'paused' });
+    expect(JSON.parse(String(t.prefs.get(READ_ALOUD_VOICES_PREF)))).toEqual({ en: { speed: mode === 'unknown' ? 1.55 : speed } });
+    expect(t.speeds()).toEqual([speed, speed, mode === 'global' ? speed : 1.5]);
+  } finally { t.sync.dispose(); }
 });

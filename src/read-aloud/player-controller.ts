@@ -2,6 +2,7 @@ import { readDefaultVoice, writeDefaultVoice } from '../core/document-voices';
 import type { FollowMode } from './follow-intent';
 import type { RemainingSnapshot } from '../core/engine/session';
 import type { L10nArgs } from '../core/l10n';
+import { setReaderSpeed } from '../ui/read-aloud-shortcuts';
 import { remainingTimeLines, type RemainingTimeLine } from '../ui/remaining-time';
 import type { FlatSettings } from '../core/settings-backup';
 import { NAVIGATION_ACTIONS, type NavigationAction } from '../core/shortcut-actions';
@@ -42,6 +43,8 @@ export interface PlayerControllerDeps {
   start(reader: any): void;
   close(reader: any): void;
   togglePaused(reader: any): void;
+  documentLanguage?(reader: any): string | null;
+  preferredLanguages?(): readonly string[];
   rememberSpeed(speed: number): void;
   follow(reader: any): void;
   navigate(reader: any, action: NavigationAction): void;
@@ -266,7 +269,9 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       }
       case 'speed': {
         const speed = number(0.5, 3);
-        m.setSpeed(speed, !!m.active);
+        const lang = deps.documentLanguage?.(reader) ?? m.lang;
+        // Before detection, a Player slider has no language entry to update.
+        setReaderSpeed(m, speed, deps.prefs, lang ? { lang, preferred: deps.preferredLanguages?.() ?? [] } : undefined);
         deps.rememberSpeed(speed);
         return;
       }
