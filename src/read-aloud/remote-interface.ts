@@ -420,6 +420,22 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
   const localNativePending: PendingNativeAudio = new Map();
   const nativeAttempts = new WeakMap<object, Map<string, { key: string; version: number }>>();
   const creditTimeout = () => new Error('Zotero credit request timed out');
+
+  async function nativeCredits(call: 'getCreditsRemaining' | 'resetCredits') {
+    if (!zoteroSignedIn()) return NO_CREDITS;
+    const iface = native();
+    if (!iface) return NO_CREDITS;
+    // The same live controller can span an account change (#525).
+    const account = deps.nativeAccountRevision?.();
+    try {
+      const result = await withTimeout(iface[call](), deps.nativeTimeoutMs ?? DEFAULT_NATIVE_TIMEOUT_MS, creditTimeout);
+      return account === deps.nativeAccountRevision?.() ? result : NO_CREDITS;
+    } catch (e) {
+      log(e);
+      return NO_CREDITS;
+    }
+  }
+
   const hintFor = (providerId: ProviderId, text: string, locale?: string) =>
     providerId === 'fish' ? fishLanguageHint(text, locale) : '';
   const cacheKeyFor = (providerId: ProviderId, voiceId: string, text: string, languageHint: string) => {
@@ -837,28 +853,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       deps.debug?.(`${decoded.provider}: forgot the cached audio of ${prepared.text.length} chars, which would not decode`);
     },
 
-    async getCreditsRemaining() {
-      if (!zoteroSignedIn()) return NO_CREDITS;
-      const iface = native();
-      if (!iface) return NO_CREDITS;
-      try {
-        return await withTimeout(iface.getCreditsRemaining(), deps.nativeTimeoutMs ?? DEFAULT_NATIVE_TIMEOUT_MS, creditTimeout);
-      } catch (e) {
-        log(e);
-        return NO_CREDITS;
-      }
-    },
-
-    async resetCredits() {
-      if (!zoteroSignedIn()) return NO_CREDITS;
-      const iface = native();
-      if (!iface) return NO_CREDITS;
-      try {
-        return await withTimeout(iface.resetCredits(), deps.nativeTimeoutMs ?? DEFAULT_NATIVE_TIMEOUT_MS, creditTimeout);
-      } catch (e) {
-        log(e);
-        return NO_CREDITS;
-      }
-    },
+    getCreditsRemaining: () => nativeCredits('getCreditsRemaining'),
+    resetCredits: () => nativeCredits('resetCredits'),
   };
 }

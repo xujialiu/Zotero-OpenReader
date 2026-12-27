@@ -453,6 +453,38 @@ describe('the Engine behind Zotero 10.0.7’s manager', () => {
     expect(t.manager._controller.voice.provider.premiumCreditsRemaining).toBe(7);
   });
 
+  it.each(['destroy', 'retire', 'rebind', 'reset'])('ignores Credits after %s (#525)', async mode => {
+    const t = await setup({ attachFirst: true, voices: voicesResponse(['premium'], 'premium') });
+    t.manager.selectTier('premium');
+    t.open();
+    t.manager.pause();
+    const old = t.manager._controller;
+    const provider = old.voice.provider;
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    t.remote.getCreditsRemaining.mockImplementationOnce(async () => {
+      await held;
+      return { standardCreditsRemaining: 0, premiumCreditsRemaining: mode === 'destroy' ? 0 : 2 };
+    });
+    t.remote.resetCredits.mockImplementationOnce(async () => {
+      await held;
+      return { standardCreditsRemaining: 7, premiumCreditsRemaining: null };
+    });
+    const pending = mode === 'reset' ? t.manager.resetCredits() : t.manager.refreshCreditsRemaining();
+    if (mode === 'retire') t.engine.dispose();
+    else if (mode === 'rebind') provider.remote = { ...t.remote };
+    else {
+      t.manager.setSegments(t.segments, 1, null);
+      expect(t.manager._controller).not.toBe(old);
+      expect(t.manager._controller.voice.provider).toBe(provider);
+    }
+    release();
+    await pending;
+    expect(provider).toMatchObject({ standardCreditsRemaining: 3, premiumCreditsRemaining: 4 });
+    t.manager.deactivate();
+    t.engine.dispose();
+  });
+
   it('moves the volume of an open chain', async () => {
     const t = await setup();
     t.engine.attach(t.reader);

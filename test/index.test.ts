@@ -1486,6 +1486,77 @@ describe('account changes while a Premium sentence is pending (#524)', () => {
   });
 });
 
+describe('a delayed Credits poll against a retained catalog Provider (#525)', () => {
+  it.each(['reopen', 'upgrade', 'account refresh', 'account reset', 'early', 'current'])('uses only current Credits after %s', async mode => {
+    const accountChanged = mode.startsWith('account');
+    const tab = retainedReader();
+    const setup = readerSetup();
+    const account = accountEvents(tab);
+    const held = deferredStep();
+    const poll = vi.spyOn(tab.native, 'getCreditsRemaining').mockImplementationOnce(async () => {
+      await held.promise;
+      return { premiumCreditsRemaining: 0 };
+    });
+    const offers = voicesResponse(['fixture-a'], 'premium');
+    tab.getVoices.mockImplementation(async () => ({
+      voices: { premium: offers.premium.map(row => ({ ...(row as object), creditsPerMinute: 4 })) },
+      premiumCreditsRemaining: 50,
+    }));
+    const host = { ...setup, zotero: { ...setup.zotero, Notifier: account.Notifier } };
+    await start([tab.reader], host);
+    const m = tab.manager;
+    try {
+      tab.internal.startReadAloudAtPosition();
+      await flush();
+      m.pause();
+      tab.deliver();
+      const old = m._controller;
+      const provider = old.voice.provider;
+      expect(m.minutesRemaining).toBe(12.5);
+      Object.assign(tab.native, { resetCredits: poll });
+      const pending = mode === 'account reset' ? m.resetCredits() : m.refreshCreditsRemaining();
+      expect(poll).toHaveBeenCalledOnce();
+      if (mode === 'early' || mode === 'current') {
+        held.resolve();
+        await pending;
+        expect(m.minutesRemaining).toBe(0);
+        if (mode === 'current') return;
+      }
+      if (mode === 'upgrade') {
+        await running.shutdown(ADDON_UPGRADE);
+        running = null;
+        await start([tab.reader], host);
+      } else if (accountChanged) {
+        account.change(false);
+        account.change(true);
+      } else {
+        tab.internal.toggleReadAloudPopup(false);
+        await flush();
+        tab.internal.startReadAloudAtPosition();
+        await flush();
+        m.pause();
+        tab.deliver();
+      }
+      await flush();
+      expect(m._voice.provider).toBe(provider);
+      if (accountChanged) expect(m._controller).toBe(old);
+      else expect(m._controller).not.toBe(old);
+      expect(m.minutesRemaining).toBe(12.5);
+      held.resolve();
+      await pending;
+      expect(m.minutesRemaining).toBe(12.5);
+      m.setSegments([{ text: 'Next sentence.' }], 0, null);
+      m.play();
+      await flush();
+      expect(tab.getAudio.mock.calls.map(([segment]) => segment.text)).toEqual(['Next sentence.']);
+      expect(m.error).toBeNull();
+    } finally {
+      held.resolve();
+      tab.internal.toggleReadAloudPopup(false);
+    }
+  });
+});
+
 describe('initial Segmentation during replacement of the plugin (#519)', () => {
   it.each(['shutdown', 'gap', 'successor', 'changed', 'disable'])('keeps the first start silent until Play: %s', async phase => {
     const t = retainedReader();

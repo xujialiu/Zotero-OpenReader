@@ -135,7 +135,11 @@ export function createEngineController(binding: ControllerBinding, deps: Control
   /** Read Aloud's own credit refresh for a Zotero voice (reader.js 40223-40246). */
   async function credits(call: 'getCreditsRemaining' | 'resetCredits'): Promise<void> {
     const provider = voice.provider;
-    const result = await provider.remote[call]();
+    const remote = provider.remote;
+    const result = await remote[call]();
+    // Reopening can reuse the Provider. An upgrade can also rebind its
+    // remote interface while the previous controller's poll is pending.
+    if (!live || voice.provider !== provider || provider.remote !== remote) return;
     const standard = result?.standardCreditsRemaining ?? null;
     const premium = result?.premiumCreditsRemaining ?? null;
     if (standard !== null) provider.standardCreditsRemaining = standard;
