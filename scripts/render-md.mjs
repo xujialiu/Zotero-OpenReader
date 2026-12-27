@@ -8,10 +8,11 @@
 // and the stylesheet from here; the command line below runs only when this
 // file is the one invoked.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, posix, resolve } from 'node:path';
+import { mkdirSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT_DIR = '.docs';
 
 export const STYLE = `
@@ -74,8 +75,13 @@ export function pandocHtml(src) {
   );
 }
 
-function render(src) {
-  const srcDir = dirname(src).split(/[\\/]/).join('/');
+function render(input) {
+  const src = realpathSync(resolve(input));
+  const rel = relative(ROOT, src);
+  if (isAbsolute(rel) || rel === '..' || rel.startsWith('..' + sep)) {
+    throw new Error('Cannot mirror a page outside the repository: ' + input);
+  }
+  const srcDir = dirname(rel).split(sep).join('/');
   const outDir = srcDir === '.' ? OUT_DIR : posix.join(OUT_DIR, srcDir);
   const body = pandocHtml(src)
     // .docs/ mirrors the source tree, so a link to another rendered .md keeps
@@ -91,8 +97,8 @@ function render(src) {
     });
   const title = basename(src).replace(/\.md$/i, '');
   const lang = title.endsWith('.zh') ? 'zh-CN' : 'en';
-  const out = join(outDir, `${title}.html`);
-  mkdirSync(outDir, { recursive: true });
+  const out = join(ROOT, outDir, `${title}.html`);
+  mkdirSync(dirname(out), { recursive: true });
   writeFileSync(
     out,
     `<!doctype html>
@@ -109,23 +115,23 @@ ${body}</body>
 `,
     'utf8',
   );
-  return out;
+  return relative(process.cwd(), out);
 }
 
 // The default set is every doc the README links to, so the preview navigates,
 // plus the glossary and the decision records under docs/design/ and docs/adr/.
 function defaultFiles() {
-  const files = ['README.md', 'README.zh.md', 'CONTEXT.md', 'CONTRIBUTING.md'];
+  const files = ['README.md', 'README.zh.md', 'CONTEXT.md', 'CONTRIBUTING.md'].map(name => join(ROOT, name));
   for (const dir of [join('test', 'zotero-dev'), 'docs']) {
-    for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    for (const entry of readdirSync(join(ROOT, dir), { recursive: true, withFileTypes: true })) {
       if (entry.isFile() && entry.name.endsWith('.md')) {
         files.push(join(entry.parentPath, entry.name));
       }
     }
   }
   for (const dir of ['tutorials', 'notes', 'MEMORY']) {
-    for (const name of readdirSync(dir)) {
-      if (name.endsWith('.md')) files.push(join(dir, name));
+    for (const name of readdirSync(join(ROOT, dir))) {
+      if (name.endsWith('.md')) files.push(join(ROOT, dir, name));
     }
   }
   return files;
