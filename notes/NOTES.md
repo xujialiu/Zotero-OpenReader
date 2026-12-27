@@ -995,3 +995,7 @@ then) and is in the git history before that day.
 - What the installed reader resumed and highlighted (issues #486, #487, #431, #493, #494, #515)
 - How Settings sync preserves a local Disable (issue #453)
 - Where Follow stopped scrolling (issues #516–#518, #526)
+- Reverting one Replacement while correcting another (issue #421)
+- Two readers waiting for the same Model list (issue #527)
+- A checkpoint before the first voice write (issue #468)
+- Counting PDF Highlights on one line (issues #515, #518)
