@@ -231,14 +231,32 @@ interior target clipped inside it. Use a Floating panel clear of the article.
   keypress. Fixed roots are local in `test/read-aloud/dom-follow.test.ts`.
   Run the cleanup below.
 
-**Independent failed import control (#529).** Take baseline 0 again
-with fresh runner state. Run gate, baseline and stage as above. Allow
-only the kit's temporary settings and guards, an empty scratch directory
-and one temporary parent. Pass that empty directory as `inputs` to
-`flw-open.js`. Expect an import error, a saved `state.highlightCase.parent`
-whose ID, key and library match the live document, no `state.fixture`,
-zero attachments and zero readers. Record the parent ID. An earlier
-failure does not exercise this control.
+**Independent failed import control (#529).** Finish the normal run and
+its cleanup first. In the dedicated offline test instance only, take
+baseline 0 again with fresh runner state and an empty library. Repeat
+gate, baseline and stage with the same parameters and a fresh copy of
+the valid generated snapshot. Allow only the kit's temporary settings
+and guards, one real parent and the temporary override below.
+
+For one `flw-open.js` invocation, save the original
+`Zotero.Attachments.importSnapshotFromFile` reference and wrap it in
+memory inside `try`/`finally`. Let the kit save the document normally.
+Before rejecting, look up `parentItemID` in Zotero. Require the new
+`Harbor crossing` document in the test library and match its ID, key
+and library ID to `state.highlightCase.parent` (`id`, `key`, `lib`).
+Require `file` to be this run's exact path to
+`inputs/snapshot-internal-scroller.html` and `url` to be its canonical
+local `file:` URI. Check the same title, `text/html` and `utf-8` as in
+the normal run.
+
+Reject only that single matching call immediately with a distinct
+test error. Pass every other call through unchanged. In `finally`,
+immediately restore the original method and verify reference equality
+even if opening fails. Require exactly one call, one rejection and
+that error from `flw-open.js`. Record the saved parent ID. Expect one
+document, no `state.fixture`, no attachments, notes or readers. Never
+fabricate runner state or manually remove a child to meet this check.
+Keep the real lookup, teardown, erase and audit in place.
 
 Keep runner state and go directly to `flw-teardown.js`. Expect
 `ok: true`, `parentGone: true`, `exact: true` and `idle: true`. Verify
@@ -247,7 +265,7 @@ retain state for retry and do not accept a clean audit. After successful
 teardown, finish the kit's idle, stub shutdown, same-XPI reinstall,
 gate and audit sequence. Require `ok: true`, no preference differences,
 zero attachments, readers and Position rows, and the WebDAV folder off.
-Remove the empty directory and check [cleanup 7](../cleanup.md).
+Remove the scratch copy and check [cleanup 7](../cleanup.md).
 Keep erase failures and unrelated records in the offline VM test
 `test/player-following-cleanup.test.ts`.
 

@@ -10,26 +10,32 @@
 | flw-teardown.js | Remove fixture, snapshot parent and keyed rows | Exact tables, idle, `parentGone=true` for a saved parent | — |
 | _shared/flw-idle.js then _shared/positions-gate.js and _shared/flw-audit.js | Stop stub and reinstall same XPI between idle and gate | Prefs exact, memory last, empty DB, no hooks, minimized | — |
 
-- Follow the [offline setup and cleanup](../auto-scroll/README.md) per
-  format. Use an empty, signed-out READY profile with sync and WebDAV off,
-  egress blocked, volume zero and the silent loopback stub. Pass bare
-  filenames to `run.one({ root, kit, script, params })`. Use `_shared` for
-  prefixed steps and `player-following` otherwise. Retain runner state.
-- Set `issue=517` and `mode=snapshot` for both #517 and #529. For #517,
-  run `python3 test/fixtures/reader-regressions/prepare.py` at the repo
-  root. Pass the printed directory as `inputs` to `flw-open.js`. Use its
-  `snapshot-internal-scroller.html`. The copy under `test/fixtures/`
-  lacks the required `p0`, `p12` and `p24` targets.
-- For the separate [#529 control](../../cases/player-following.md), start
-  fresh through stage. Pass an empty directory as `inputs`. Verify the
-  saved parent, no fixture, zero attachments and zero readers. Go straight
-  to this kit's `flw-teardown.js`. Verify the parent ID is gone before
-  idle. Keep state for retry if cleanup fails. Remove scratch directories
-  after audit. [VM tests](../../../player-following-cleanup.test.ts)
-  cover erase failures.
-- For #526 use `fixture-c.pdf` and `return-key/return-key.epub`.
-- **Limits.** Use Shift+M if a snapshot repeat starts in M. The article
-  probe temporarily adjusts the right margin to clear the Floating panel.
+- Use [offline setup and cleanup](../auto-scroll/README.md) per format.
+  Run bare filenames in the indicated kit and retain runner state.
+  For #526 use fixture-c.pdf and return-key/return-key.epub.
+- For both snapshot runs set issue=517 and mode=snapshot. Use the output
+  directory of `python3 test/fixtures/reader-regressions/prepare.py` as
+  `inputs`. The ordinary snapshot-internal-scroller.html lacks p0/p12/p24.
+- After normal cleanup, repeat baseline 0 through stage with fresh state,
+  an empty library and a fresh valid HTML copy. Follow the [#529 control](../../cases/player-following.md)
+  for one `flw-open.js` call. Wrap
+  `Zotero.Attachments.importSnapshotFromFile` in memory. Match the saved
+  Harbor crossing document (id/key/lib), exact file, canonical local URI,
+  title, MIME type and charset. Reject that call once with a distinct error.
+  Forward other calls unchanged. Restore and verify identity in `finally`.
+  Require one call, one rejection, that error, one real parent and no
+  fixture, children or readers. Never edit state or remove a child to pass.
+  Run `flw-teardown.js` directly. Verify parent ID gone before idle.
+  Retain state on failure. Remove the copy after audit. Keep erase failures
+  in [VM tests](../../../player-following-cleanup.test.ts).
+- **Limits.** Shift+M restores A. The probe adjusts the Floating panel
+  margin. On 10.0.11 an empty directory produced attachment 43 before SDT
+  failed. After verified child removal, teardown erased parent 42. Audit
+  found zero items and no pref differences. Controlled rejection untested.
+- **Run** · 2026-12-27, 1.17.10-beta11, Zotero 10.0.11.
+  [#529](https://github.com/xujialiu/Zotero-OpenReader/issues/529#issuecomment-8111888631)
+  item 10 PASS through audit except gap probe (out of scope).
+  Empty-directory control FAIL.
 - **Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All beta9 steps ran.
   [#517] PASS, both clamped ends visible.
   [#526] PASS, first motion 43/48 ms after gap start.
@@ -70,19 +76,15 @@ Run IDs: `2026-12-04-1.17.7-beta5-sixfix-session89603-follow301-natural` and `�
 | `285-98-close-restore.js` | Close fixture players and readers and restore prefs, native state, disk rows and window geometry | `okOnDisk: true`, retained items present, library selected, host minimized | `itemPDF`, `itemEPUB`, `itemSnapshot`, `keepItems`, `baselineRun` |
 | `285-99-audit.js` | Confirm startup and exact final baseline, review errors, restore the debug store | `ok: true`, `debugRestored: true`, zero disk and in-memory position rows | `keepItems` |
 
-- Use the disposable session helper. Take the baseline before install
-  and check hashes, startup and WebDAV isolation. Retain all four items.
-  Pass `baselineRun` for cleanup. Save `playerLayoutBefore` before
-  switching to the Floating panel.
-- Use `fixture-c.pdf`, the long return-key EPUB and its text as a snapshot.
-  Run EPUB and snapshot separately. Check each full result. Re-split
-  after PDF replay leaves M paused. The beta4 control needs a paused
-  horizontal split with Read Aloud state already in both panes.
-- Restore and focus the host. Browse with PageDown. ArrowRight skips.
-  Wait for the Player poll. Measure real advances without Skip.
-- Restore with the folder off and transports idle. Check shared Position
-  tables started empty and contain only fixture entries. If an in-memory
-  Position survives, reinstall the same XPI and verify startup and audit.
+- Use the disposable helper. Baseline before install, verify hashes,
+  startup and WebDAV isolation. Retain all four items and baselineRun.
+  Save playerLayoutBefore before Floating. Run fixture-c.pdf, the long
+  return-key EPUB and its snapshot separately. Restore and focus.
+- PageDown browses, ArrowRight skips. Wait for the Player poll and
+  measure natural advances. Re-split after paused M. The beta4 control
+  requires paused horizontal split with both panes initialized.
+- Restore offline and idle. Check initially empty shared tables for
+  fixture-only entries. Reinstall and audit if a Position survives.
 
 **[Run 2026-12-02, 1.17.6-beta5](https://github.com/xujialiu/Zotero-OpenReader/issues/285#issuecomment-7324699088), `8acb41f`.**
 Baseline and §8 PASS, including 35 PDF checks and paused M re-split via
