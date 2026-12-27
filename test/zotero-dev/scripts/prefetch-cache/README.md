@@ -1,19 +1,34 @@
-# Scripts: Prefetch and cache
+| Script | Checks | Expected | Params |
+| --- | --- | --- | --- |
+| `_shared/positions-gate.js` | Startup and installed hashes before and after each install | READY or candidate hashes, 33/33, v6, folder off | None |
+| `12-baseline.js` | Empty disposable profile, HTTP guard, registration watch | Four empty tables, no tabs, explicit volume 0 and WebDAV false | issue 439 |
+| `12-bind.js` | After install and gate, protect new sandbox | Hidden window and registered observer, unchanged prefs | None |
+| `12-pair.js` | Native Premium transfer and account boundary | One target across tab closure or two after notification, B clock advances and word maps to [0,2) | fixturesDir, control boolean |
+| `12-clean.js` | Close tabs, erase keyed rows, restore client and fetch | Exact tables, two transient tombstones | None |
+| `_shared/positions-audit.js` | After reinstall and gate, restore memory last | 39 exact preferences and flags, zero tombstones or dead objects | None |
 
-[Case](../../cases/prefetch-cache.md) · [Checklist index](../../README.md) · [All scripts](../README.md) · [Runner](../_shared/README.md)
+## Before item 12
 
-Issue #166 (one prefetch, the Engine's, by two settings), build 1.16.4-beta3.
-Run through `_shared/run.js` (`kit: 'prefetch-cache'`), one script per call.
-Every reading needs a **trusted Shift+Space** after the popup opens (workflow
-§6): on this Zotero (10.0.5-beta.2) a script-started session's output stays
-`suspended` — press, then if the manager reads paused, press again.
-`00` must run first and `90` last: the scripts share the run's session state
-(`Zotero.__ztts166.baseline` / `.fixtures`) and register every fixture in
-**both** `__ztts166.fixtures` and `Zotero.ZoteroTTSRun.state.fixtures`.
+Use the [runner](../_shared/README.md) through the READY helper only.
+Require OS outbound isolation and empty synthetic PDFs' destination library.
+Pass the generated prefetch-A.pdf and prefetch-B.pdf directory as fixturesDir.
+Run the table twice with fresh runner state, control false then true.
+Install the authorized XPI after baseline and again after cleanup.
+Check list and gate immediately after each install. Require ok at each step.
+Always clean up, audit, inspect errors and reset. Keep WebDAV off throughout.
+Only reader state simulates sign-in. Unknown calls and samples are rejected.
+
+## Historical scripts
+
+[Case](../../cases/prefetch-cache.md) · [All scripts](../README.md)
+
+For #166 run 00 first and 90 last. Register fixtures in both the legacy
+__ztts166 state and runner state. Use trusted Shift+Space if suspended.
+These older scripts have different authorization and fixture requirements.
 
 | Script | Checks | Expects (measured 2026-10-01, 1.16.4-beta3) | Params/state |
 | --- | --- | --- | --- |
-| `00-baseline-and-isolate.js` | Pref snapshot (+user-value status: the three `readAloud.prefetch*`, `cacheAudio`, old `prefetch`/`prefetchEnabled`), test-WebDAV isolation, Zotero version, errors ring, readers, position rows; mutes (volume 0), memory+default voice, debug store on, host minimized | WebDAV `destinationMatched: true`, switches suspended; this profile: local disabled (`local.enabled` false, Kokoro at `https://h200-kokoro.xujialiu.top`), Zotero tiers off, new prefetch prefs no user value, old `prefetch` user 5 | writes `baseline` (`Zotero.__ztts166`) |
+| `00-baseline-and-isolate.js` | Pref snapshot (+user-value status: the three `readAloud.prefetch*`, `cacheAudio`, old `prefetch`/`prefetchEnabled`), test-WebDAV isolation, Zotero version, errors ring, readers, position rows; mutes (volume 0), memory+default voice, debug store on, host minimized | WebDAV `destinationMatched: true`, switches suspended; this profile: local disabled (`local.enabled` false, Kokoro at `a remote host`), Zotero tiers off, new prefetch prefs no user value, old `prefetch` user 5 | writes `baseline` (`Zotero.__ztts166`) |
 | `10-item3-8-first-read.js` | 3.8: cold-cache first read on fixture-c; per-start `session.prefetch`, audio probe, `(cached)` on replay | `sentences: 5, requests: 2`; first order exactly `from..from+4`; `peak: 2`; probe `running` + clock moved (2 trusted presses); 7 `(cached)` lines | reads `baseline`; writes `fixtures`, `item3_8` |
 | `20-item1-reach-8-3.js` | 1: prefs 8/3 by hand, fixture-a, five starts; live synthesis lines vs segment lengths against `maxPosition+8`; prefs cleared | Every start: `orderLen 8`, order = `from..from+7`; `peak 3`; live lengths {132, 51, 49, 117} = indices {7..10} ≤ bound 12; `prefsCleared: true` | reads `fixtures`; writes `item1` |
 | `30-item2-pane-change-mid-read.js` | 2: at 5/2, set `ztts-prefetch-sentences` to 10 **in the pane** mid-reading; next start's numbers; `stats.started` unchanged | Field 5→10; the first start after the write reads `sentences: 10`, `orderLen 10`; `startedUnchanged: true` | reads `fixtures`; writes `item2` |
@@ -53,6 +68,10 @@ Every reading needs a **trusted Shift+Space** after the popup opens (workflow
 
 ## Limits
 
+- Item 12 (#439) failed its first cleanup audit when Zotero tried to load
+  a deleted attachment preview. After clearing the selection and waiting
+  before deletion, both scenarios passed with zero dead-object errors.
+
 - The report for a start lags one sample: key post-click assertions on the
   report's `from` advancing, not on position equality.
 - `_readAloudSegments.segments` is null until the manager has prepared.
@@ -76,11 +95,15 @@ Every reading needs a **trusted Shift+Space** after the popup opens (workflow
 
 ## Runs
 
+- 2026-12-27 · [#439](https://github.com/xujialiu/Zotero-OpenReader/issues/439#issuecomment-8111258438)
+  · 1.17.10-beta11, Zotero 10.0.11 · Item 12 PASS in both modes.
+  All six steps above ran. B advanced 0.059 → 0.603 and 0.064 → 0.613 s.
+
 | Date | Build | Report | Items | Notes |
 | --- | --- | --- | --- | --- |
-| 2026-10-01 | 1.16.4-beta3 (xpi 031feb80…, bundle 6277443d…) | issue #166 verification reply | 3.8, 1, 2, 3, 4 PASS; 5–8 NOT RUN (owner stopped the run) | First run of this case/kit. Two 3.8 attempts failed on the default-voice discovery (Fish read) and the suspended-output discovery before the PASS; items 1 and 3 ran twice. |
-| 2026-10-01 (evening) | 1.16.4-beta3 (same bundle proven in the profile) | issue #166 verification reply (remaining items) | 5, 6, 7, 8 PASS | Owner stopped the earlier run; this pass finished the case. Item 5 first try (adjacent voice af_heart, committed 661 ms). Item 6 first attempt returned `minutesRemaining: null` (read before any Zotero controller exists — a decision-order bug, fixed to read after the paused tier pick via the credits query). Item 7 stopped the pass once on a script bug (`toggleReadAloudPopup` called on the manager), fixed and rerun clean. Item 8's first pane read found no checkbox (`ztts-prefetch-custom` has no id — it carries a `preference` attribute), fixed and rerun clean. All PASS rows above are from these reruns. |
-| 2026-11-30 | 1.17.5-beta (XPI SHA-256 `a67f99e6…`), Zotero 10.0.9 | focused acceptance run | Item 9 (#274) PASS | Local stub only: reader cache 1 → 1 after repeat and disabled Fish address change, then 2 after model change; fresh voice-browser pane 1 → 1 → 2. Silent audio; provider settings, fixture item and position rows restored. |
+| 2026-10-01 | 1.16.4-beta3 (xpi 031feb80…, bundle 6277443d…) | [#166](https://github.com/xujialiu/Zotero-OpenReader/issues/166) | 3.8, 1, 2, 3, 4 PASS; 5–8 NOT RUN (owner stopped the run) | First run of this case/kit. Two 3.8 attempts failed on the default-voice discovery (Fish read) and the suspended-output discovery before the PASS; items 1 and 3 ran twice. |
+| 2026-10-01 (evening) | 1.16.4-beta3 (same bundle proven in the profile) | [#166](https://github.com/xujialiu/Zotero-OpenReader/issues/166) (remaining items) | 5, 6, 7, 8 PASS | Owner stopped the earlier run; this pass finished the case. Item 5 first try (adjacent voice af_heart, committed 661 ms). Item 6 first attempt returned `minutesRemaining: null` (read before any Zotero controller exists — a decision-order bug, fixed to read after the paused tier pick via the credits query). Item 7 stopped the pass once on a script bug (`toggleReadAloudPopup` called on the manager), fixed and rerun clean. Item 8's first pane read found no checkbox (`ztts-prefetch-custom` has no id — it carries a `preference` attribute), fixed and rerun clean. All PASS rows above are from these reruns. |
+| 2026-11-30 | 1.17.5-beta (XPI SHA-256 `a67f99e6…`), Zotero 10.0.9 | [#274](https://github.com/xujialiu/Zotero-OpenReader/issues/274) | Item 9 (#274) PASS | Local stub only: reader cache 1 → 1 after repeat and disabled Fish address change, then 2 after model change; fresh voice-browser pane 1 → 1 → 2. Silent audio; provider settings, fixture item and position rows restored. |
 
 [1.17.5-beta verification record](https://github.com/xujialiu/Zotero-OpenReader/issues/274#issuecomment-7271018248).
 
