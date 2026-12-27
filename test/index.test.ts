@@ -1302,6 +1302,117 @@ function readerSetup() {
   };
 }
 
+function accountEvents(...tabs: ReturnType<typeof retainedReader>[]) {
+  let notify!: () => void;
+  const Notifier = {
+    registerObserver(observer: { notify(): void }, types: string[]) {
+      if (types.includes('api-key')) notify = observer.notify;
+      return types[0];
+    },
+    unregisterObserver() {},
+  };
+  return {
+    Notifier,
+    change(signedIn: boolean) {
+      for (const tab of tabs) tab.state.loggedIn = signedIn;
+      notify();
+    },
+  };
+}
+
+describe('Zotero account changes during Voice discovery (#523)', () => {
+  const prefix = 'extensions.zotero.zotero-tts.';
+  const favoriteKey = prefix + 'readAloud.favoriteVoices';
+  const documentKey = prefix + 'documentVoices.user/READER01';
+
+  it.each(['unlink', 'replace', 'close', 'timeout'])('discards the old listing and requires a fresh Play after %s', async mode => {
+    const tab = retainedReader();
+    const setup = readerSetup();
+    const account = accountEvents(tab);
+    const held = deferredStep();
+    tab.getVoices.mockImplementationOnce(async () => {
+      await held.promise;
+      return { voices: voicesResponse(['fixture-a', 'retired'], 'premium'), premiumCreditsRemaining: 50 };
+    });
+    const local = vi.fn(async () => Response.json({ voices: ['af_heart'] }));
+    vi.stubGlobal('fetch', local);
+    if (mode === 'timeout') vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { diagnostics, prefs } = await start([tab.reader], {
+        prefs: { ...setup.prefs, [prefix + 'local.enabled']: true, [favoriteKey]: '["fixture-a"]' },
+        zotero: { ...setup.zotero, Notifier: account.Notifier },
+      });
+      const ids = () => tab.manager.allVoices.map((voice: { id: string }) => voice.id);
+      const saved = prefs.get(documentKey);
+      expect(saved).toBeDefined();
+      tab.internal.startReadAloudAtPosition();
+      await flush();
+      expect(JSON.parse(diagnostics.liveVoiceList())[0].sources).toMatchObject({ local: 'ready', zotero: 'loading' });
+      expect(tab.getVoices).toHaveBeenCalledOnce();
+      if (mode === 'close') tab.internal.toggleReadAloudPopup(false);
+      if (mode === 'timeout') {
+        await vi.advanceTimersByTimeAsync(20_001);
+        expect(JSON.parse(diagnostics.liveVoiceList())[0].sources.zotero).toBe('failed');
+      }
+      account.change(false);
+      if (mode === 'replace') account.change(true);
+      await flush();
+      held.resolve();
+      await flush();
+      tab.deliver();
+      await flush();
+      expect(tab.getAudio).not.toHaveBeenCalled();
+      expect(tab.requested).not.toHaveBeenCalled();
+      expect(ids()).not.toContain('retired');
+      if (mode !== 'close') {
+        expect(ids()).toContain('local::af_heart');
+        expect(ids().includes('fixture-a')).toBe(mode === 'replace');
+      }
+      expect(prefs.get(documentKey)).toBe(saved);
+      expect(prefs.get(favoriteKey)).toBe('["fixture-a"]');
+      if (mode !== 'replace') account.change(true);
+      await flush();
+      expect(tab.requested).not.toHaveBeenCalled();
+      tab.internal.startReadAloudAtPosition();
+      await flush();
+      tab.deliver();
+      await flush();
+      expect(tab.requested).toHaveBeenCalledOnce();
+      expect(tab.getAudio).toHaveBeenCalledOnce();
+      expect(tab.getAudio.mock.calls[0][1].id).toBe('fixture-a');
+      tab.manager.deactivate();
+    } finally {
+      held.resolve();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps a pending local Play through sign-out', async () => {
+    const tab = retainedReader();
+    const setup = readerSetup();
+    const account = accountEvents(tab);
+    const held = deferredStep();
+    vi.stubGlobal('fetch', async () => { await held.promise; return Response.json({ voices: ['af_heart'] }); });
+    try {
+      await start([tab.reader], {
+        prefs: { ...setup.prefs, [prefix + 'local.enabled']: true,
+          [prefix + 'readAloud.defaultVoice']: JSON.stringify({ id: 'local::af_heart', lang: 'en' }) },
+        zotero: { ...setup.zotero, Notifier: account.Notifier },
+      });
+      tab.internal.startReadAloudAtPosition();
+      await flush();
+      expect(tab.requested).not.toHaveBeenCalled();
+      account.change(false);
+      held.resolve();
+      await flush();
+      expect(tab.requested).toHaveBeenCalledOnce();
+      expect(tab.manager.selectedVoiceID).toBe('local::af_heart');
+      expect(tab.getAudio).not.toHaveBeenCalled();
+    } finally { held.resolve(); vi.unstubAllGlobals(); }
+  });
+});
+
 describe('initial Segmentation during replacement of the plugin (#519)', () => {
   it.each(['shutdown', 'gap', 'successor', 'changed', 'disable'])('keeps the first start silent until Play: %s', async phase => {
     const t = retainedReader();

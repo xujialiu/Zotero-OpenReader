@@ -183,3 +183,22 @@ and 5.9, added after the split.
       Each resume starts audio once, including after a further pause.
     - Stop both readers, remove fixtures and restore the layout,
       speech double and saved preferences.
+
+### 5.13
+
+13. **Account change during Voice discovery** (#523). Use only a
+    disposable installation with WebDAV off. Substitute both the account
+    state and the native Voice, Credits and speech methods before opening
+    the fixtures. Use an in-memory local listing too. Block all real
+    requests. Do not sign in, unlink an account or change stored credentials.
+    - In a tab and a reader window, confirm the simulated signed-in flag.
+      Hold the Premium listing for a saved Voice and press Play. Confirm
+      `diagnostics.liveVoiceList()` shows the local source ready and
+      Zotero loading.
+    - Simulate sign-out through the account double and host notification.
+      Confirm both reader flags change before the refreshed list. Release
+      the old response. The open Player offers the local Provider only.
+      No activation or speech submission occurs.
+    - Repeat with a simulated return to signed-in before release. Only
+      the current list appears. A new Play starts the saved Voice once.
+    - Restore the doubles and flags. Remove fixtures and restore preferences.

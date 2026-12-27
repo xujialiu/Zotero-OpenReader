@@ -511,6 +511,11 @@ function startNativeAudioSharing(): void {
       notify: () => {
         zoteroRefusals.invalidate();
         if (pendingNativeAudio) pendingNativeAudio = new Map();
+        // A new account may offer the same Voice. Retire the old Play
+        // before invalidating the listing and scheduling its replacement.
+        readingStart?.cancelZoteroStart();
+        const settings = loadSettings(prefs);
+        if (ZOTERO_SWITCH_IDS.some(id => settings[id].enabled)) requestVoiceListRefresh?.();
       },
     }, ['api-key'], 'zotero-tts-native-audio');
     if (nativeAccountObserver != null) pendingNativeAudio = new Map();

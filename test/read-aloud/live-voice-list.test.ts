@@ -171,6 +171,24 @@ describe('live player voice choices', () => {
     expect(Object.hasOwn(f.manager, 'loadVoices')).toBe(false);
     expect(f.manager.loadVoices).toBe(native);
   });
+  it('keeps the signed-out revision when the signed-in list arrives last (#523)', async () => {
+    const f = fixture({ ownsInterface: () => false });
+    f.manager.active = false;
+    const old = f.manager.loadVoices(true);
+    f.lists.invalidate();
+    const current = f.lists.refresh();
+    expect(f.remote).toEqual([true, false]);
+    f.setListed([{ id: 'local::bella', tier: 'kokoro' }]);
+    f.requests[1]();
+    await current;
+    f.setListed([{ id: 'premium', tier: 'premium' }]);
+    f.requests[0]();
+    await old;
+    expect(f.manager._allVoices.map(voice => voice.id)).toEqual(['local::bella']);
+    expect(f.resolveVoice).toHaveBeenCalledOnce();
+    f.lists.dispose();
+  });
+
   it('invalidates a closed player so reopening cannot start a removed provider from its old list', () => {
     const f = fixture();
     f.manager.active = false;
