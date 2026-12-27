@@ -4,6 +4,7 @@ import { normalizeBaseURL } from './providers/base-url';
 import { DEFAULT_FISH_MODEL, PAID_FISH_MODEL } from './providers/fish';
 import type { ProviderId } from './providers/types';
 import type { ShortcutAction } from './shortcut-actions';
+import { formatShortcut, parseShortcut } from './shortcuts';
 import { VOLUME_DEFAULT, VOLUME_MAX, VOLUME_MIN } from './read-aloud-volume';
 import type { PrefetchSettings } from './engine/prefetch';
 
@@ -381,6 +382,55 @@ export function replacementSwitches(prefs: PrefsBackend) {
   };
 }
 
+// A new default can collide with a key recorded before that action existed
+// (#505). Resolve the complete set for the pane, dispatch, backups and sync.
+// Ties use the same action-name order as equal timestamps in Settings sync.
+const shortcutNames = (Object.keys(DEFAULTS.shortcuts) as ShortcutAction[]).sort();
+
+function readShortcuts(prefs: PrefsBackend): Settings['shortcuts'] {
+  const bindings = { ...DEFAULTS.shortcuts };
+  let customized = false;
+  for (const action of shortcutNames) {
+    bindings[action] = str(prefs, 'shortcuts.' + action, bindings[action]);
+    if (bindings[action] !== DEFAULTS.shortcuts[action]) customized = true;
+  }
+  if (!customized) return bindings;
+
+  const explicit = (action: ShortcutAction) =>
+    prefs.has?.(PREF_PREFIX + 'shortcuts.' + action) ?? (bindings[action] !== DEFAULTS.shortcuts[action]);
+  const claimed = new Map<string, ShortcutAction>();
+  for (const action of shortcutNames) {
+    const binding = parseShortcut(bindings[action]);
+    if (!binding) continue;
+    const key = formatShortcut(binding);
+    const previous = claimed.get(key);
+    if (previous) {
+      if (explicit(previous) || !explicit(action)) {
+        bindings[action] = '';
+        continue;
+      }
+      bindings[previous] = '';
+    }
+    claimed.set(key, action);
+  }
+  return bindings;
+}
+
+// Persist only at complete input boundaries. Otherwise clearing or rebinding
+// the winner later would silently revive the displaced key on this device.
+export function settleShortcutConflicts(prefs: PrefsBackend): string[] {
+  const bindings = readShortcuts(prefs);
+  const cleared: string[] = [];
+  for (const action of shortcutNames) {
+    const key = 'shortcuts.' + action;
+    if (bindings[action] === '' && str(prefs, key, DEFAULTS.shortcuts[action]) !== '') {
+      prefs.set(PREF_PREFIX + key, '');
+      cleared.push(key);
+    }
+  }
+  return cleared;
+}
+
 export function loadSettings(prefs: PrefsBackend): Settings {
   const migration = prefs.get(COMPATIBLE_MIGRATION);
   const replacements = replacementSwitches(prefs);
@@ -460,30 +510,7 @@ export function loadSettings(prefs: PrefsBackend): Settings {
       syncSettings: bool(prefs, 'webdav.syncSettings', DEFAULTS.webdav.syncSettings),
     },
     cacheAudio: bool(prefs, 'cacheAudio', DEFAULTS.cacheAudio),
-    shortcuts: {
-      speedReset: str(prefs, 'shortcuts.speedReset', DEFAULTS.shortcuts.speedReset),
-      speedDown: str(prefs, 'shortcuts.speedDown', DEFAULTS.shortcuts.speedDown),
-      speedUp: str(prefs, 'shortcuts.speedUp', DEFAULTS.shortcuts.speedUp),
-      volumeDown: str(prefs, 'shortcuts.volumeDown', DEFAULTS.shortcuts.volumeDown),
-      volumeUp: str(prefs, 'shortcuts.volumeUp', DEFAULTS.shortcuts.volumeUp),
-      previousSentence: str(prefs, 'shortcuts.previousSentence', DEFAULTS.shortcuts.previousSentence),
-      nextSentence: str(prefs, 'shortcuts.nextSentence', DEFAULTS.shortcuts.nextSentence),
-      previousParagraph: str(prefs, 'shortcuts.previousParagraph', DEFAULTS.shortcuts.previousParagraph),
-      nextParagraph: str(prefs, 'shortcuts.nextParagraph', DEFAULTS.shortcuts.nextParagraph),
-      startFromSelection: str(prefs, 'shortcuts.startFromSelection', DEFAULTS.shortcuts.startFromSelection),
-      returnToSpoken: str(prefs, 'shortcuts.returnToSpoken', DEFAULTS.shortcuts.returnToSpoken),
-      goToReadingPosition: str(prefs, 'shortcuts.goToReadingPosition', DEFAULTS.shortcuts.goToReadingPosition),
-      toggleFollowing: str(prefs, 'shortcuts.toggleFollowing', DEFAULTS.shortcuts.toggleFollowing),
-      toggleOptions: str(prefs, 'shortcuts.toggleOptions', DEFAULTS.shortcuts.toggleOptions),
-      cyclePlayerLayout: str(prefs, 'shortcuts.cyclePlayerLayout', DEFAULTS.shortcuts.cyclePlayerLayout),
-      stopReading: str(prefs, 'shortcuts.stopReading', DEFAULTS.shortcuts.stopReading),
-      toggleWordHighlight: str(prefs, 'shortcuts.toggleWordHighlight', DEFAULTS.shortcuts.toggleWordHighlight),
-      toggleAutoScroll: str(prefs, 'shortcuts.toggleAutoScroll', DEFAULTS.shortcuts.toggleAutoScroll),
-      previousVoice: str(prefs, 'shortcuts.previousVoice', DEFAULTS.shortcuts.previousVoice),
-      nextVoice: str(prefs, 'shortcuts.nextVoice', DEFAULTS.shortcuts.nextVoice),
-      highlightSentence: str(prefs, 'shortcuts.highlightSentence', DEFAULTS.shortcuts.highlightSentence),
-      underlineSentence: str(prefs, 'shortcuts.underlineSentence', DEFAULTS.shortcuts.underlineSentence),
-    },
+    shortcuts: readShortcuts(prefs),
     readAloud: {
       playerLayout: playerLayout(prefs),
       autoScrollMode: autoScrollMode(prefs.get(PREF_PREFIX + 'readAloud.autoScrollMode')),

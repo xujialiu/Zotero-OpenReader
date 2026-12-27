@@ -1471,3 +1471,13 @@ it.each(['shutdown', 'off-on', 'account', 'other tier'])('retires pending Premiu
     vi.doUnmock('../src/read-aloud/engine');
   }
 });
+
+it('keeps a displaced default unassigned after the legacy shortcut changes (#505)', async () => {
+  const keys = 'extensions.zotero.zotero-tts.shortcuts.';
+  const { prefs, diagnostics } = await start([], { prefs: { [keys + 'speedUp']: 'Shift+S' } });
+  expect(prefs.get(keys + 'speedUp')).toBe('Shift+S');
+  expect(prefs.get(keys + 'stopReading')).toBe('');
+  prefs.set(keys + 'speedUp', '');
+  expect(JSON.parse(await diagnostics.stopKey()).shortcut).toBe('');
+  expect(prefs.has(keys + 'speedDown')).toBe(false);
+});

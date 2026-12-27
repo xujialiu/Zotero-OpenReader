@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import { NAVIGATION_ACTIONS, SHORTCUT_ACTIONS } from '../../src/core/shortcut-actions';
 import { SPEED_ACTIONS } from '../../src/core/read-aloud-speed';
-import { DEFAULTS, PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
+import { DEFAULTS, loadSettings, PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
+import { applyBackup, BACKUP_FORMAT, createBackup, parseBackup } from '../../src/core/settings-backup';
+import { createReadAloudShortcuts } from '../../src/ui/read-aloud-shortcuts';
 import { initShortcutRows } from '../../src/ui/shortcut-rows';
 import { englishAttribute } from '../setup';
 
@@ -59,6 +61,8 @@ class FakeElement {
 }
 
 const IDS = [
+  'ztts-key-stopReading',
+  'ztts-key-clear-stopReading',
   'ztts-key-speedReset',
   'ztts-key-speedDown',
   'ztts-key-speedUp',
@@ -392,4 +396,43 @@ it('refreshes a downloaded binding even without a completed sync report (#403)',
   expect(doc.el('ztts-key-speedUp').label).toBe('Shift+Q');
   rows.dispose();
   expect(stop).toHaveBeenCalled();
+});
+
+it.each(['upgrade', 'restore'])('keeps a legacy shortcut over the new Stop default after %s (#505)', source => {
+  const prefs = fakePrefs({ [key('stopReading')]: 'Shift+S' });
+  prefs.has = name => name !== key('stopReading') && name in prefs.store;
+  if (source === 'upgrade') prefs.set(key('speedUp'), 'Shift+S');
+  else applyBackup(prefs, parseBackup(JSON.stringify({
+    format: BACKUP_FORMAT, version: 1, settings: { 'shortcuts.speedUp': 'Shift+S' },
+  })));
+  const doc = fakeDoc();
+  initShortcutRows(doc, prefs, 'Meta');
+  const stop = doc.el('ztts-key-stopReading');
+  expect(stop.label).toBe('Not set');
+  expect(doc.el('ztts-key-speedUp').label).toBe('Shift+S');
+  expect(doc.el('ztts-key-speedDown').label).toBe('Shift+X');
+  expect(createBackup(prefs).settings['shortcuts.stopReading']).toBe('');
+
+  const setSpeed = vi.fn(), stopAllPlayers = vi.fn(() => 1);
+  const shortcuts = createReadAloudShortcuts({
+    prefs, getBindings: () => loadSettings(prefs).shortcuts, anyPlayerOpen: () => true, stopAllPlayers,
+    getManager: () => ({ active: true, speed: 1, lang: 'en', selectedVoiceID: 'system::sam', setSpeed }),
+  });
+  const press = (letter: string) => shortcuts.handleKeyDown(doc.keydown({ key: letter, code: 'Key' + letter, shiftKey: true }), () => ({}));
+  expect(press('S')).toBe(true);
+  expect(setSpeed).toHaveBeenCalledWith(1.05, true);
+  expect(stopAllPlayers).not.toHaveBeenCalled();
+  stop.fire('command');
+  doc.keydown({ key: 'S', code: 'KeyS', shiftKey: true });
+  expect(doc.el('ztts-key-message').textContent).toMatch(/already used/i);
+  stop.fire('command');
+  doc.keydown({ key: 'Q', code: 'KeyQ', shiftKey: true });
+  expect(stop.label).toBe('Shift+Q');
+  expect(press('Q')).toBe(true);
+  doc.el('ztts-key-clear-speedUp').fire('command');
+  expect(press('S')).toBe(false);
+  doc.el('ztts-key-defaults').fire('command');
+  expect(press('S')).toBe(true);
+  expect(stopAllPlayers).toHaveBeenCalledTimes(2);
+  expect(loadSettings(prefs).shortcuts).toEqual(DEFAULTS.shortcuts);
 });

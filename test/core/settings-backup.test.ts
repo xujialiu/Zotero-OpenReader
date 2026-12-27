@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createDocumentReplacements } from '../../src/core/document-replacements';
 import { createDocumentVoices } from '../../src/core/document-voices';
 import { DEFAULTS, loadSettings, PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
-import { mergeSharedSettings, readSyncState, SYNCABLE_KEYS, writeSyncState } from '../../src/core/settings-sync';
+import { mergeSharedSettings, readSyncState, seedStamps, SYNCABLE_KEYS, writeSyncState } from '../../src/core/settings-sync';
 import {
   applyBackup,
   BACKUP_FORMAT,
@@ -311,4 +311,68 @@ describe('parseBackup / applyBackup', () => {
     expect(parsed).toMatchObject({ pluginVersion: '0.1.0', exportedAt: 'x' });
     expect(parseBackup(JSON.stringify({ format: BACKUP_FORMAT, version: 1, pluginVersion: 3, settings: {} })).pluginVersion).toBeUndefined();
   });
+});
+
+describe('overlapping local shortcuts (#505)', () => {
+  const key = (action: string) => PREF_PREFIX + 'shortcuts.' + action;
+
+  it('preserves a later action over a default, even with aliases, through backup and initial sync', () => {
+    const prefs = fakePrefs({ [key('stopReading')]: 'Shift+KeyC', [key('speedDown')]: '' });
+    const backup = createBackup(prefs);
+    expect(backup.settings).toMatchObject({
+      'shortcuts.speedUp': '', 'shortcuts.stopReading': 'Shift+KeyC', 'shortcuts.speedDown': '',
+    });
+    const copy = fakePrefs();
+    applyBackup(copy, parseBackup(serializeBackup(backup)));
+    expect(loadSettings(copy).shortcuts).toEqual(loadSettings(prefs).shortcuts);
+    const values = flattenSettings(loadSettings(prefs));
+    const plan = mergeSharedSettings({ values, stamps: seedStamps(values, {}, 100), machine: 'A' }, []);
+    expect(plan.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ key: 'shortcuts.speedUp', value: '' }),
+      expect.objectContaining({ key: 'shortcuts.stopReading', value: 'Shift+KeyC' }),
+    ]));
+  });
+
+  it('resolves explicit aliases by stable action name while preserving distinct modifiers', () => {
+    const prefs = fakePrefs({
+      [key('volumeUp')]: 'Shift+Ctrl+Q', [key('stopReading')]: 'Control+Shift+KeyQ', [key('speedUp')]: 'Shift+Q',
+    });
+    expect(loadSettings(prefs).shortcuts).toMatchObject({ volumeUp: '', stopReading: 'Control+Shift+KeyQ', speedUp: 'Shift+Q' });
+  });
+});
+
+it('does not resurrect a displaced default when the winning restored shortcut is cleared (#505)', () => {
+  const prefs = fakePrefs();
+  const action = 'shortcuts.speedUp', displaced = 'shortcuts.stopReading';
+  applyBackup(prefs, { settings: { [action]: 'Shift+S' }, ignored: [] }, 100);
+  const values = createBackup(prefs).settings;
+  const { stamps } = readSyncState(prefs);
+  const first = mergeSharedSettings({ values, stamps, machine: 'A' }, []);
+  expect(first.items).toContainEqual(expect.objectContaining({ key: displaced, value: '' }));
+  prefs.set(PREF_PREFIX + action, '');
+  const next = createBackup(prefs).settings;
+  const second = mergeSharedSettings({ values: next, stamps: { ...stamps, [action]: 200 }, machine: 'A' }, first.items);
+  expect(second.items.find(item => item.key === displaced)?.value).toBe('');
+  expect(next[displaced]).toBe('');
+});
+
+it('keeps both keys in a complete current backup that swaps Faster and Stop (#505)', () => {
+  const source = fakePrefs({
+    [PREF_PREFIX + 'shortcuts.speedUp']: 'Shift+S',
+    [PREF_PREFIX + 'shortcuts.stopReading']: 'Shift+C',
+  });
+  const target = fakePrefs();
+  applyBackup(target, parseBackup(serializeBackup(createBackup(source))));
+  expect(loadSettings(target).shortcuts).toEqual({ ...DEFAULTS.shortcuts, speedUp: 'Shift+S', stopReading: 'Shift+C' });
+});
+
+it('prefers a confirmed user value over a retained default without rewriting on read (#505)', () => {
+  const plain = {
+    [PREF_PREFIX + 'shortcuts.speedUp']: 'Shift+Q',
+    [PREF_PREFIX + 'shortcuts.stopReading']: 'Shift+KeyQ',
+  };
+  const prefs = fakePrefs(plain);
+  prefs.has = name => name === PREF_PREFIX + 'shortcuts.stopReading';
+  expect(loadSettings(prefs).shortcuts).toMatchObject({ speedUp: '', stopReading: 'Shift+KeyQ' });
+  expect(prefs.store).toEqual(plain);
 });

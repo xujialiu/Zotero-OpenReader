@@ -5,7 +5,7 @@ import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, nextSettingTime, ty
 import { documentReplacementSettings, GLOBAL_REPLACEMENTS_KEY, isDocumentReplacementsKey } from './document-replacements';
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { isSerializedReplacements, parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
-import { DEFAULTS, fishModelOfFreeOnly, loadSettings, PREF_PREFIX, WEBDAV_ENABLED_PREF, type PrefsBackend } from './settings';
+import { DEFAULTS, fishModelOfFreeOnly, loadSettings, PREF_PREFIX, settleShortcutConflicts, WEBDAV_ENABLED_PREF, type PrefsBackend } from './settings';
 import { WEBDAV_MAX_REPLY_BYTES } from './webdav';
 
 export { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings, type SettingValue } from './settings-values';
@@ -183,6 +183,10 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
       prefs.set(full, restored);
       if (SYNCABLE_KEYS.includes(key)) ordinary.push(key);
       applied++;
+    }
+    // Wait for the whole backup so a valid key swap never loses a binding.
+    if (ordinary.some(key => key.startsWith('shortcuts.'))) {
+      for (const key of settleShortcutConflicts(prefs)) if (!ordinary.includes(key)) ordinary.push(key);
     }
   } finally {
     // Unchanged prefs send no observer notification. Stamp every successful

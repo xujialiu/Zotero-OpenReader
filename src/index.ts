@@ -36,7 +36,7 @@ import { installOwnSource, OWN_SOURCE_NAME, unregisterOwnSource } from './core/l
 import { createMemoryCache } from './core/memory-cache';
 import type { ProviderId } from './core/providers/types';
 import { migrateCompatible, type MigrationReport } from './core/compatible-migration';
-import { COMPATIBLE_MIGRATION, audioIdentity, audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, replacementSwitches, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
+import { COMPATIBLE_MIGRATION, audioIdentity, audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, replacementSwitches, settleShortcutConflicts, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
 import { createBackup, flattenSettings, machineSettingsFilename, serializeBackup, SETTINGS_FILE_PATTERN } from './core/settings-backup';
 import { createSettingsAutoUpload, createSettingsUploadQueue, type SettingsAutoUpload } from './core/settings-autoupload';
 import { machineId } from './core/machine-id';
@@ -3340,6 +3340,7 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
         compatibleMigration = migrateCompatible(prefs);
         settingsReady = true;
       }],
+      ['shortcut conflicts', () => { settleShortcutConflicts(prefs); }],
       // Before anything rewrites memory and before the sync listens (issue #82).
       [
         'global speed',
