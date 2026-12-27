@@ -1004,3 +1004,6 @@ then) and is in the git history before that day.
 - Reusing repaired audio after Model discovery (issue #527)
 - Account flags during catalog refresh (issue #523)
 - Stale and fresh Premium refusals (issue #524)
+- Proving cleanup before an attachment exists (issues #529, #530)
+- A lost upload reply at the clock boundary (issue #453)
+- Changing one choice during Compatible migration (issue #468)
