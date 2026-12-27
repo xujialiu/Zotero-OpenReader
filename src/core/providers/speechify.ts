@@ -254,12 +254,13 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
    * RETRY_DELAY_MS. The note says what happened, for the debug line — the
    * only place a live run can see a retry.
    */
-  function exchange(path: string, init: RequestInit, what: string, signal?: AbortSignal, shouldSubmit?: () => boolean): Promise<{ response: Response; note: string }> {
+  function exchange(path: string, init: RequestInit, what: string, signal?: AbortSignal, shouldSubmit?: (retry: boolean) => boolean): Promise<{ response: Response; note: string }> {
     return queue.run(async () => {
       let waits = 0;
       let retried = '';
       for (;;) {
-        if (signal?.aborted || shouldSubmit?.() === false) throw new SynthesisError('network', 'Speechify request cancelled');
+        const retry = waits > 0 || retried !== '';
+        if (signal?.aborted || shouldSubmit?.(retry) === false) throw new SynthesisError('network', 'Speechify request cancelled');
         const response = await request(path, init, what);
         if (response.ok) {
           const waited = waits ? ` after ${waits} rate-limit wait${waits === 1 ? '' : 's'}` : '';
@@ -300,7 +301,7 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
     }
   }
 
-  async function synthesizeOnce(body: Record<string, unknown>, what: string, signal?: AbortSignal, shouldSubmit?: () => boolean): Promise<{ reply: SpeechReply; note: string }> {
+  async function synthesizeOnce(body: Record<string, unknown>, what: string, signal?: AbortSignal, shouldSubmit?: (retry: boolean) => boolean): Promise<{ reply: SpeechReply; note: string }> {
     const init: RequestInit = { method: 'POST', headers: { ...headers(), 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal };
     const { response, note } = await exchange('/v1/audio/speech', init, what, signal, shouldSubmit);
     return { reply: await readReply<SpeechReply>(response, what), note };
@@ -337,11 +338,13 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
     const words: TimedWord[] = [];
     let seconds = 0;
     let notes = '';
+    // Finish a split request once we have audio, but recheck demand after
+    // every refusal before paying for another attempt at that piece (#509).
+    const maySubmitPiece = (retry: boolean) => (!retry && chunks.length > 0) || shouldSubmit?.() !== false;
     for (const piece of pieces) {
       // A split can isolate a separator. Keep its characters for alignment only.
       if (!isSpeakable(piece.text)) continue;
-      const { reply, note } = await synthesizeOnce({ input: piece.text, ...base, audio_format: 'pcm', output_format: SPLIT_OUTPUT_FORMAT }, what, signal, shouldSubmit);
-      shouldSubmit = undefined; // The first speakable piece has already been submitted.
+      const { reply, note } = await synthesizeOnce({ input: piece.text, ...base, audio_format: 'pcm', output_format: SPLIT_OUTPUT_FORMAT }, what, signal, maySubmitPiece);
       const format = str(reply.audio_format);
       if (format !== 'pcm') throw new SynthesisError('unknown', `${what}: asked for PCM for a piece of a long segment, got ${format || 'no format'}`);
       const bytes = audioBytes(reply, what);
