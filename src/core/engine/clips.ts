@@ -70,7 +70,7 @@ export class ClipStore<Clip extends EngineClip> {
   /** One speculative attempt per speech revision, cleared on success or foreground use. */
   private readonly prefetchAttempts = new Set<number>();
   /** Last failed wording until a replacement succeeds or playback takes over.
-   * A revised request can still be cancelled before it reaches the Provider. */
+   * A revised request can still be canceled before it reaches the Provider. */
   private readonly failedSpeech = new Map<number, string>();
   /** Pending clips still requested at the current location, checked before synthesis. */
   private readonly wanted = new Set<number>();

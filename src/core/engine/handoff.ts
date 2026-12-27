@@ -298,7 +298,12 @@ export class Handoff<Clip extends EngineClip> {
       // A poll can ask for a future sentence as its first load. An unchanged
       // Prefetch failure still waits for the actual landing (#421).
       const landing = this.session.landing && i === this.session.position;
-      if (this.textEdit && !landing && this.store.prefetchFailed(i)) continue;
+      if (this.textEdit && !landing) {
+        if (this.store.prefetchFailed(i)) continue;
+        // A partial reversal can keep the original clip alongside corrected
+        // sentences. Never arm a word cut from that clip back to itself (#421).
+        if (i === this.session.position && i === this.session.currentIndex && this.store.cached(i) === this.session.clip) continue;
+      }
       if (!this.ready.has(i) && !this.loads.has(i)) void this.load(i, i !== index);
     }
   }

@@ -217,7 +217,6 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   /** Set by a carry-on bind: the manager's first `paused` write only restates what plays. */
   private carriedOn = false;
   private selectingDraft = false;
-  private revertingEdit = false;
   private speechAttempt = 0;
 
   private draftPending = false;
@@ -769,17 +768,29 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     const store = this.store;
     const voice = this.voice;
     if (this.ended || !store || !voice || !this.segments) return 'none';
-    if (this.handoff && changedTarget.size) {
-      if (this.handoff.textEdit && !changed.size) {
-        // A reversal can reuse the untouched original store.
-        this.revertingEdit = true;
-        try { this.handoff.cancel(); }
-        finally { this.revertingEdit = false; }
-        if (this.isPlaying) this.prefetchFrom(this.position + 1);
+    const position = this.position;
+    const started = !this.landed && this.currentIndex === position && this.clip !== null;
+    const pending = this.handoff;
+    if (pending?.textEdit) {
+      // An edit can restore the playing sentence and change a failed Prefetch
+      // before the Handoff has even requested the new wording (#421).
+      const restored = started && store.clips.has(position) && !changed.has(position)
+        && this.editedSpeech.get(pending)?.has(position);
+      if (restored || (changedTarget.size && !changed.size)) {
+        // Cancellation must discard only speech that is still out of date.
+        this.editedSpeech.set(pending, changed);
+        if ([...changed].some(index => !changedTarget.has(index) && !pending.store.needsPrefetch(index))) {
+          // Keep a matching correction, even mid-decode, for the next
+          // sentence boundary. Disarm the cut on the restored original.
+          pending.refreshSpeech(changedTarget);
+          pending.store.seed(store, changed);
+        } else {
+          pending.cancel();
+        }
         return 'dropped';
       }
-      this.handoff.refreshSpeech(changedTarget);
     }
+    if (pending && changedTarget.size) pending.refreshSpeech(changedTarget);
     // The refresh compares the entire retained store, including a reversal.
     if (!changed.has(this.position)) this.editedCurrent.delete(store);
     if (!changed.size) return changedTarget.size ? 'dropped' : 'none';
@@ -789,9 +800,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       store.forget(changed);
       return 'dropped';
     }
-    const position = this.position;
     const ahead = [...changed].filter((index) => index !== position);
-    const started = !this.landed && this.currentIndex === position && this.clip !== null;
     if (this.handoff?.pending || !changed.has(position) || !started) {
       if (started && changed.has(position) && !this.handoff?.textEdit) this.editedCurrent.set(store, position);
       store.forget(started ? ahead : changed);
@@ -810,8 +819,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       commit: () => true,
       notice: (kind) => {
         // Called off or failed: the old clips ahead still go, so the new text is read from the next sentence
-        if (!this.revertingEdit && (kind === 'cancelled' || kind === 'failed') && this.store === store && !this.ended) {
-          store.forget(changed);
+        if ((kind === 'cancelled' || kind === 'failed') && this.store === store && !this.ended && handoff) {
+          const stale = this.editedSpeech.get(handoff);
+          if (stale?.size) store.forget(stale);
           if (!this.handoff && !this.paused && this.isPlaying) this.prefetchFrom(this.position + 1);
         }
       },
