@@ -27,15 +27,20 @@ function selectedSetup(source: Record<string, unknown>, report: MigrationReport)
   return { ...a, baseURL: OFFICIAL_ADDRESS, headers: '', officialKey: !!a.apiKey };
 }
 
-function convertChoices(source: Record<string, unknown>, report: MigrationReport, setup: CompatibleSetup): FlatSettings {
+function convertChoices(source: Record<string, unknown>, report: MigrationReport, setup: CompatibleSetup,
+  scoped = 'compatible.officialKey' in source): FlatSettings {
   const converted: FlatSettings = {};
   const prefix = compatibleVoicePrefix(setup.baseURL);
   const idFor = (id: unknown) => {
-    if (typeof id !== 'string' || scopedVoice.test(id)) return id;
+    if (typeof id !== 'string') return id;
+    // Full backups have carried officialKey since server scoping (#306).
+    // Before then, even a whole new tagged ID could be a raw speaker (#468).
+    const scope = scopedVoice.exec(id);
+    if (scope && (scoped || !scope[1] || scope[1] === ':')) return id;
     const match = /^(openai-official|compatible)::([\s\S]+)$/.exec(id);
     if (!match) return id;
     const keep = setup.baseURL.trim() && report.official === (match[1] === 'openai-official');
-    return 'compatible::' + (keep ? prefix : '@unavailable:') + compatibleSpeakerId(match[2]);
+    return 'compatible::' + (keep ? compatibleSpeakerId(prefix, match[2]) : '@unavailable:' + match[2]);
   };
   for (const [key, raw] of Object.entries(source)) {
     if (typeof raw !== 'string' || !raw || !(key === favorites || key === DEFAULT_VOICE_KEY || key === memory || isDocumentVoiceKey(key))) continue;
@@ -99,7 +104,8 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
   };
   if (!pending.cleanup) {
     const setup = selectedSetup(source, report);
-    const choices = convertChoices(source, report, setup);
+    // A resumed transfer can already contain choices written by this step.
+    const choices = convertChoices(source, report, setup, !!state);
     if (!state && !oldKeys.some(held) && !Object.keys(choices).length) {
       prefs.set(COMPATIBLE_MIGRATION, 'done');
       return null;

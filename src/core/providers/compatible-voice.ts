@@ -11,17 +11,25 @@ export function compatibleVoicePrefix(address: string): string {
   return '@' + digest.slice(0, 24) + ':';
 }
 
-export const scopedVoice = /^compatible::@(?:[a-f0-9]{24}|unavailable):/;
+// Every legacy server-scoped ID has ':' immediately after the digest.
+// The speaker following it can be any string, even a complete encoded ID.
+// Use that fixed boundary for ambiguous names and pairs, never the name.
+// '!' introduces a literal speaker and '~' a colliding Model pair. All
+// three scopes have the same width and retain the entire server digest.
+export const scopedVoice = /^compatible::@(?:[a-f0-9]{24}([:!~])|unavailable:)/;
+export const modelQualified = (voice: string) => /^(?:@[a-f0-9]{24}[:!~])?@model\//.test(voice);
 
-// An empty encoded Model is impossible in an aggregate row. Reserve it
-// for literal speakers and pairs whose legacy spelling is also a speaker.
-export const LITERAL_SPEAKER = '@model//v/';
-export const DISTINCT_PAIR = '@model//p/';
-export function compatibleSpeakerId(name: string): string {
-  return /^@model\/(?:[^/]+\/[\s\S]+|\/(?:v|p)\/)/.test(name) ? LITERAL_SPEAKER + name : name;
+export function reservedSpeaker(name: string): boolean {
+  // Include the earlier escape tags. Either could also have been a literal.
+  return /^@model\/(?:[^/]+\/[\s\S]+|\/(?:v|p)\/)/.test(name);
 }
 
-export function compatibleSpeakerName(id: string): string {
-  return id.startsWith(LITERAL_SPEAKER) ? id.slice(LITERAL_SPEAKER.length) : id;
+export function compatibleSpeakerId(prefix: string, name: string): string {
+  return (reservedSpeaker(name) ? prefix.slice(0, -1) + '!' : prefix) + name;
 }
+
+export function distinctPairPrefix(prefix: string): string {
+  return prefix.slice(0, -1) + '~';
+}
+
 export const displayVoiceId = (id: string) => id.replace(scopedVoice, '');

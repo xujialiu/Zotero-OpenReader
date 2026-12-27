@@ -1,5 +1,5 @@
 import { SynthesisError } from './errors';
-import { compatibleSpeakerId, compatibleSpeakerName, compatibleVoicePrefix, DISTINCT_PAIR, LITERAL_SPEAKER, scopedVoice } from './compatible-voice';
+import { compatibleVoicePrefix, distinctPairPrefix, modelQualified, reservedSpeaker, scopedVoice } from './compatible-voice';
 import { ALL_MODELS } from './model-list';
 import type { ListVoicesOptions, ProviderId, TTSProvider, VoiceInfo } from './types';
 
@@ -14,19 +14,26 @@ const MODEL_LIMIT = 2048;
 /** The server and Model qualifiers each have their own budget. A literal
  * speaker still has the original limit including the Provider prefix. */
 export function validVoiceId(id: string): boolean {
-  let unscoped = id.replace(scopedVoice, 'compatible::');
-  if (scopedVoice.test(id)) {
-    const speaker = unscoped.slice('compatible::'.length);
-    if (speaker.startsWith(LITERAL_SPEAKER)) {
-      const name = compatibleSpeakerName(speaker);
-      return compatibleSpeakerId(name) === speaker && 'compatible::'.length + name.length <= VOICE_LIMIT;
+  const scope = scopedVoice.exec(id);
+  let unscoped = id;
+  if (scope) {
+    const name = id.slice(scope[0].length);
+    unscoped = 'compatible::' + name;
+    if (scope[1] === '!') return reservedSpeaker(name) && unscoped.length <= VOICE_LIMIT;
+    // Keep old long records readable, without treating an old escape as a
+    // new selection. Neither old tag is ever emitted by the current catalog.
+    if (scope[1] === ':' && unscoped.length > VOICE_LIMIT) {
+      if (name.startsWith('@model//v/')) {
+        const raw = name.slice('@model//v/'.length);
+        return reservedSpeaker(raw) && 'compatible::'.length + raw.length <= VOICE_LIMIT;
+      }
+      if (name.startsWith('@model//p/')) unscoped = 'compatible::@model/' + name.slice('@model//p/'.length);
     }
-    if (speaker.startsWith(DISTINCT_PAIR)) unscoped = 'compatible::@model/' + speaker.slice(DISTINCT_PAIR.length);
   }
-  if (unscoped.length <= VOICE_LIMIT) return !!id;
+  if (unscoped.length <= VOICE_LIMIT && scope?.[1] !== '~') return !!id;
   if (unscoped.length > VOICE_LIMIT + MODEL_LIMIT + '@model//'.length) return false;
   const match = /^(compatible|mimo|fish)::@model\/([^/]+)\/([\s\S]+)$/.exec(unscoped);
-  if (!match || (match[1] === 'compatible' && !scopedVoice.test(id)) || match[2].length > MODEL_LIMIT) return false;
+  if (!match || (match[1] === 'compatible' && !scope) || match[2].length > MODEL_LIMIT) return false;
   try {
     return encodeURIComponent(decodeURIComponent(match[2])) === match[2] && match[1].length + 2 + match[3].length <= VOICE_LIMIT;
   } catch { return false; }
@@ -37,8 +44,6 @@ export function validVoiceId(id: string): boolean {
 export class ModelCatalogRequired extends SynthesisError {
   constructor() { super('unavailable-choice', 'The Model and voice have not been listed yet.'); }
 }
-
-const modelQualified = (voice: string) => /^(?:@[a-f0-9]{24}:)?@model\//.test(voice);
 
 export function listedModelVoice(fetch: typeof globalThis.fetch, provider: ProviderId, config: Setup, voice: string): Target {
   const catalog = sessions.get(fetch)?.get(provider);
@@ -61,7 +66,8 @@ export function withModelVoices(
 ): TTSProvider {
   const base = make(config.model);
   const serverPrefix = base.id === 'compatible' ? compatibleVoicePrefix(config.baseURL ?? '') : '';
-  const speakerName = (speaker: VoiceInfo) => serverPrefix ? compatibleSpeakerName(speaker.id.slice(serverPrefix.length)) : speaker.id;
+  const pairPrefix = serverPrefix ? distinctPairPrefix(serverPrefix) : '';
+  const speakerName = (speaker: VoiceInfo) => speaker.id.slice(serverPrefix.length);
   const fits = (speaker: VoiceInfo) => base.id.length + 2 + speakerName(speaker).length <= VOICE_LIMIT;
   const settings = JSON.stringify(config);
   const byProvider = sessions.get(fetch) ?? new Map<ProviderId, Catalog>();
@@ -121,10 +127,10 @@ export function withModelVoices(
       if (encoded.length > MODEL_LIMIT) continue;
       for (const speaker of speakers) {
         if (!fits(speaker)) continue;
-        // Preserve the server prefix used by Compatible backup and sync.
-        const pair = encoded + '/' + speakerName(speaker);
-        const tag = literals?.has('@model/' + pair) ? DISTINCT_PAIR : '@model/';
-        const id = serverPrefix + tag + pair;
+        // Noncolliding pairs keep their existing ID. When a literal has
+        // that ID, neither new choice may match the old ambiguous record.
+        const pair = '@model/' + encoded + '/' + speakerName(speaker);
+        const id = (literals?.has(pair) ? pairPrefix : serverPrefix) + pair;
         targets.set(id, { model, voice: speaker.id });
         voices.push({ ...speaker, id, label: model + ' · ' + speaker.label });
       }
@@ -138,7 +144,7 @@ export function withModelVoices(
     async listVoices(options) { return (await loadCatalog(options)).voices; },
     async synthesize(text, options) {
       if (options.signal?.aborted) throw new SynthesisError('network', 'Speech request cancelled');
-      if (!options.voice.startsWith(serverPrefix + '@model/')) {
+      if (!options.voice.startsWith(serverPrefix + '@model/') && !options.voice.startsWith(pairPrefix + '@model/')) {
         throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
       }
       const targets = catalog.targets ?? (await loadCatalog({ signal: options.signal })).targets;

@@ -9,6 +9,7 @@ import { collectCatalog, type CatalogEntry } from '../../src/read-aloud/catalog'
 import { SynthesisError } from '../../src/core/providers/errors';
 import { createDocumentVoices, writeDefaultVoice } from '../../src/core/document-voices';
 import { createProvider } from '../../src/core/providers/factory';
+import { compatibleVoicePrefix } from '../../src/core/providers/compatible-voice';
 import { DEFAULTS } from '../../src/core/settings';
 import { createReadAloudShortcuts } from '../../src/ui/read-aloud-shortcuts';
 import { READ_ALOUD_VOICES_PREF } from '../../src/core/read-aloud-speed';
@@ -257,6 +258,49 @@ it.each([true, false])('requires a fresh Compatible pick when a literal name res
     expect(f.requests[0]).toBe(saved);
   } finally { await f.close(); }
 });
+
+for (const only of [true, false]) {
+  it.each([
+    ['main-tts', '@model//v/@model/other-tts/amy'],
+    ['main-tts', '@model//v/@model//v/@model/other-tts/amy'],
+    ['', '@model//p/other-tts/amy'],
+    ['', '@model/other-tts/amy'],
+  ])('does not turn a legacy speaker %s / %s into a new pick (favorites ' + only + ', #468)', async (model, name) => {
+    const baseURL = 'https://fixture.invalid';
+    const names = ['amy', '@model/other-tts/amy', '@model//p/other-tts/amy',
+      '@model//v/@model/other-tts/amy', '@model//v/@model//v/@model/other-tts/amy'];
+    const settings = structuredClone(DEFAULTS);
+    Object.assign(settings.compatible, { model, baseURL, voices: names.join(',') });
+    const fetch = async () => Response.json({ data: [{ id: 'other-tts' }] });
+    const voices = await createProvider('compatible', settings, { fetch, getWebSocket: () => WebSocket, newRequestId: () => '' }).listVoices();
+    // Construct the stored IDs exactly as an older client did, outside the new codec.
+    const saved = 'compatible::' + compatibleVoicePrefix(baseURL) + name;
+    const f = fixture({ primary: { provider: 'compatible', voices }, keepNativeVoice: true,
+      saved, savedLang: 'mul', favorites: only ? [saved] : undefined });
+    try {
+      f.pendingZotero.resolve({ voices: {} });
+      await f.clock.advance(1);
+      const original = f.record();
+      await f.play();
+      expect(f.requests).toEqual([]);
+      expect(f.player()).toMatchObject({ active: false, voice: '' });
+      expect(f.record()).toEqual(original);
+      expect(f.memory?.choice(f.reader)?.id).toBe(saved);
+      await f.command('provider', 'compatible');
+      await f.command('locale', 'mul');
+      const choice = 'compatible::' + voices[0].id;
+      expect(f.player().voices.some(v => v.value === choice)).toBe(true);
+      await f.command('voice', choice);
+      expect(f.requests).toEqual([]);
+      await f.play();
+      expect([...new Set(f.requests)]).toEqual([choice]);
+      await f.stop();
+      f.requests.length = 0;
+      await f.play();
+      expect([...new Set(f.requests)]).toEqual([choice]);
+    } finally { await f.close(); }
+  });
+}
 
 it.each([2025, 2026])('reopens the chosen Compatible speaker with %i characters in All models (#467)', async length => {
   const provider = createProvider('compatible', { ...DEFAULTS, compatible: { ...DEFAULTS.compatible,

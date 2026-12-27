@@ -123,6 +123,34 @@ it.each(['removed', 'address'])('rechecks the target while a cached reply is pen
   expect(f.posts).toHaveLength(1);
 });
 
+it('keeps a literal and its namesake pair separate in the cold and populated caches (#468, #527)', async () => {
+  const f = fixture('compatible'), [model] = models.compatible;
+  const literal = '@model/' + encodeURIComponent(model) + '/Mia';
+  f.settings.compatible.voices = 'Mia,' + literal;
+  const raw = await f.pick(model);
+  const scope = raw.id.slice(0, -'Mia'.length);
+  const speaker = { ...raw, id: 'compatible::' + (await f.make().listVoices())[1].id };
+  const read = async (id: string) => (await f.reader().getAudio(sentence, { id, locale: 'mul' })).audio;
+  const literalAudio = await read(speaker.id);
+  expect(literalAudio).toBeTruthy();
+  expect(await read(scope + '@model//v/' + literal)).toBeNull();
+  const pair = await f.pick(ALL_MODELS);
+  expect(await read(speaker.id)).toBeNull();
+  expect(await read(scope + literal)).toBeNull();
+  expect(await read(scope + '@model//p/' + literal.slice('@model/'.length))).toBeNull();
+  const pairAudio = await read(pair.id);
+  expect(pairAudio).toBeTruthy();
+  expect(pairAudio).not.toBe(literalAudio);
+  // Back to a concrete Model with no current mapping, then back to All models.
+  f.settings.compatible.model = model;
+  expect(await read(pair.id)).toBeNull();
+  expect(await read(speaker.id)).toBe(literalAudio);
+  f.settings.compatible.model = '';
+  expect(await read(speaker.id)).toBeNull();
+  expect(await read(pair.id)).toBe(pairAudio);
+  expect(f.posts).toEqual([model, model]);
+});
+
 it.each(['fish', 'mimo', 'compatible'] as const)('reuses %s audio across explicit picks in either Model mode (#429)', async id => {
   const f = fixture(id), [first, second] = models[id];
   const read = async (filter: string, model = first) => {
