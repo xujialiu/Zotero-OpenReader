@@ -44,6 +44,7 @@ import { createSettingsSyncTransport, type SettingsSyncApplied, type SettingsSyn
 import {
   heldSections,
   editsPlayerList,
+  KNOWN_DEFAULTS,
   parseSharedSettings,
   readSyncState,
   SHARED_SETTINGS_FILENAME,
@@ -2445,10 +2446,12 @@ function startSettingsSync(): void {
     client: isCurrent => createWebDAVClient(loadSettings(prefs).webdav, { ...webdavDeps(), isCurrent }),
     values: () => ({ ...flattenSettings(loadSettings(prefs)), ...documentVoiceSettings(prefs), ...documentReplacementSettings(prefs) }),
     machine: () => machineId(prefs, defaultMachineName),
+    read: key => prefs.get(PREF_PREFIX + key) ?? KNOWN_DEFAULTS[key],
     readState: () => readSyncState(prefs),
     writeState: (state) => writeSyncState(prefs, state),
-    write: (key, value) => {
+    write: (key, value, confirmationOnly) => {
       prefs.set(PREF_PREFIX + key, value);
+      if (confirmationOnly) return;
       // A document's replacements from another computer: a reading of it hears them (issue #237)
       if (isDocumentReplacementsKey(key) || isDocumentVoiceKey(key)) settingsAutoUpload?.changed();
       if (isDocumentReplacementsKey(key)) scheduleReplacementRefresh('document');

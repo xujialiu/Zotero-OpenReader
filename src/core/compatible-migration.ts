@@ -4,7 +4,7 @@ import { compatibleSpeakerId, compatibleVoicePrefix, OFFICIAL_ADDRESS, scopedVoi
 import { validVoiceId } from './providers/model-voices';
 import { COMPATIBLE_MIGRATION, DEFAULTS, PREF_PREFIX as P, type PrefsBackend } from './settings';
 import { compatibleKeys, section, writeCompatible, type CompatibleSetup } from './compatible-settings';
-import { readSyncState, writeSyncState } from './settings-sync';
+import { readSyncState, resolveSwitchTime, writeSyncState } from './settings-sync';
 import type { FlatSettings, SettingValue } from './settings-values';
 
 const oldDefaults = { enabled: false, apiKey: '', model: 'gpt-4o-mini-tts', voices: '' };
@@ -15,7 +15,7 @@ const oldKeys = Object.keys(oldDefaults).map(field => old + field);
 export type MigrationReport = { official: boolean; conflict: boolean };
 type TagStatus = 'raw' | 'scoped';
 type TaggedRows = Partial<Record<string, TagStatus>>;
-type Checkpoint = MigrationReport & { stamp: number; cleanup?: boolean; prefix?: string; tags?: TaggedRows };
+type Checkpoint = MigrationReport & { stamp: number; undatedSwitch?: boolean; cleanup?: boolean; prefix?: string; tags?: TaggedRows };
 
 function select(source: Record<string, unknown>): MigrationReport {
   const a = section(source, old, oldDefaults);
@@ -130,6 +130,9 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
   };
   if (!pending.cleanup) {
     const setup = selectedSetup(source, report);
+    // A retry after the sync state write may no longer have the original
+    // switch. Only the retained setup's clock can guard its Disable.
+    if (report.official) pending.undatedSwitch ??= !!sync.undatedDisables?.includes('openai-official');
     // A change of address before retry must not move unwritten choices.
     pending.prefix ??= voicePrefix(setup);
     pending.tags ??= {};
@@ -144,10 +147,19 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
     if (report.official) writeCompatible(setup, section(source, 'compatible.', DEFAULTS.compatible), write);
     for (const [key, value] of Object.entries(choices)) write(key, value);
     if (report.official) {
-      for (const key of compatibleKeys) sync.stamps[key] = pending.stamp;
+      resolveSwitchTime(sync, 'compatible');
+      if (pending.undatedSwitch) (sync.undatedDisables ??= []).push('compatible');
+      for (const key of compatibleKeys) {
+        sync.stamps[key] = pending.stamp;
+        if (sync.observed) delete sync.observed[key];
+      }
       delete sync.held.compatible;
     }
-    for (const key of oldKeys) delete sync.stamps[key];
+    resolveSwitchTime(sync, 'openai-official');
+    for (const key of oldKeys) {
+      delete sync.stamps[key];
+      if (sync.observed) delete sync.observed[key];
+    }
     writeSyncState(prefs, sync);
     const cleanup = JSON.stringify({ ...report, stamp: pending.stamp, cleanup: true });
     prefs.set(COMPATIBLE_MIGRATION, cleanup);

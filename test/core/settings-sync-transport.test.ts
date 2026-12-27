@@ -565,7 +565,10 @@ describe('createSettingsSyncTransport', () => {
     expect(replacements.get(key)?.rows).toEqual([]);
     for (const prefix of ['documentVoices.', 'documentReplacements.']) {
       const record = h.remoteItems().find(item => item.key === prefix + key);
-      expect(record?.value).toBe(prefs.get(PREF_PREFIX + prefix + key));
+      const stored = JSON.parse(String(prefs.get(PREF_PREFIX + prefix + key)));
+      const { shared, ...content } = stored;
+      expect(shared).toBe(record!.ts);
+      expect(record?.value).toBe(JSON.stringify(content));
       expect(record!.ts).toBeGreaterThan(time);
     }
     h.transport.stop();
@@ -580,8 +583,9 @@ describe('createSettingsSyncTransport', () => {
     ) });
     h.setReading(['Fixture']);
     await h.transport.flush('test');
-    expect(h.store[key]).toBe(manual);
-    expect(h.store[other]).toBe(inherited);
+    expect(JSON.parse(String(h.store[key]))).toEqual({ ...JSON.parse(manual), shared: 100 });
+    expect(JSON.parse(String(h.store[other]))).toEqual({ ...JSON.parse(inherited), shared: 900, order: 900 });
+    expect(h.remoteItems().find(item => item.key === other)?.value).toBe(inherited);
     expect(h.remoteItems().find(item => item.key === key)?.value).toBe(manual);
     expect(h.transport.stats().deferred).toBe(0);
     const uploads = h.uploads.length;
@@ -1164,7 +1168,10 @@ describe('Compatible accounts across upgrades (#306)', () => {
     await b.transport.flush('again');
     const c = harness({ remote: file(...b.remoteItems()) });
     await c.transport.flush('startup');
-    expect([b.store[key], c.store[key]]).toEqual([manual, manual]);
+    for (const h of [b, c]) {
+      expect(JSON.parse(String(h.store[key]))).toEqual({ ...JSON.parse(manual), shared: ts, order: ts });
+      expect(h.remoteItems().find(i => i.key === key)?.value).toBe(manual);
+    }
     expect(b.transport.stats()).toMatchObject({ adopted: 0, uploaded: false });
   });
 

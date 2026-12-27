@@ -168,8 +168,8 @@ export function serializeReplacements(rows: readonly Replacement[]): string {
 export function parseDocumentReplacements(value: unknown, source: DocumentTimeSource = 'incoming'): DocumentReplacements | null {
   const record = json(value);
   if (!record || typeof record !== 'object') return null;
-  const { rows, ts: time } = record as Record<string, unknown>;
-  const ts = documentTime(time, source);
+  const { rows } = record as Record<string, unknown>;
+  const ts = documentTime(record as Record<string, unknown>, source);
   if (!Array.isArray(rows) || ts === null) return null;
   return { rows: parseReplacements(rows), ts };
 }

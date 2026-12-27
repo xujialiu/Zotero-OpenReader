@@ -1,9 +1,12 @@
+import { readDocumentPreference, writeDocumentPreference } from './document-preference';
+import { sha256Hex } from './document-id/sha256';
+import { webDAVResourceURL } from './webdav';
 import { compatibleKeys, compatibleSetup, validSetup } from './compatible-settings';
 import { compareDocumentReplacements, GLOBAL_REPLACEMENTS_KEY, isDocumentReplacementsKey } from './document-replacements';
 import { compareDocumentVoices, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { isSerializedReplacements, parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
-import { DEFAULTS, fishModelOfFreeOnly, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from './settings';
-import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, nextSettingTime, validSettingTime, type FlatSettings, type SettingValue } from './settings-values';
+import { COMPATIBLE_MIGRATION, DEFAULTS, fishModelOfFreeOnly, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from './settings';
+import { coerceSetting, editTime, documentEvidence, localDocumentValue, FISH_FREE_ONLY_KEY, flattenSettings, nextSettingTime, orderedTime, validAttempt, validSettingTime, type FlatSettings, type SettingValue } from './settings-values';
 import { parseShortcut, sameShortcut, type Shortcut } from './shortcuts';
 
 /**
@@ -201,11 +204,16 @@ export function serializeSharedSettings(items: readonly SharedItem[]): string {
 
 const isSettingValue = (value: unknown): value is SettingValue => typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
 
-function asItem(raw: unknown): SharedItem | null {
+function asItem(raw: unknown, early?: SharedItem[]): SharedItem | null {
   if (!raw || typeof raw !== 'object') return null;
   const { key, value, ts, by } = raw as Record<string, unknown>;
-  if (typeof key !== 'string' || !key || !isSettingValue(value) || !validSettingTime(ts)) return null;
-  return { key, value, ts, by: typeof by === 'string' ? by : '' };
+  if (typeof key !== 'string' || !key || !isSettingValue(value) || typeof ts !== 'number') return null;
+  const item = { key, value, ts, by: typeof by === 'string' ? by : '' };
+  if (validSettingTime(ts)) return item;
+  // A peer can be one edit ahead of this clock's cutoff. Preserve its
+  // item on unrelated uploads, without feeding it to any adoption/check.
+  if (Number.isSafeInteger(ts) && ts > Date.now()) early?.push(item);
+  return null;
 }
 
 /**
@@ -214,7 +222,7 @@ function asItem(raw: unknown): SharedItem | null {
  * treats the file as absent and heals it — and `newer` for a valid file of
  * a later version, which the caller must leave alone.
  */
-export function parseSharedSettings(text: string): SharedItem[] {
+export function parseSharedSettings(text: string, early?: SharedItem[]): SharedItem[] {
   let parsed: { format?: unknown; version?: unknown; items?: unknown };
   try {
     parsed = JSON.parse(text) as typeof parsed;
@@ -233,7 +241,7 @@ export function parseSharedSettings(text: string): SharedItem[] {
       `The shared settings file on the server is version ${parsed.version}; this build reads up to ${SHARED_SETTINGS_VERSION}. Update OpenReader on this computer.`,
     );
   }
-  return convertFishFreeOnlyItems(parsed.items.map(asItem).filter((item): item is SharedItem => item !== null));
+  return convertFishFreeOnlyItems(parsed.items.map(raw => asItem(raw, early)).filter((item): item is SharedItem => item !== null));
 }
 
 /**
@@ -260,9 +268,35 @@ export interface HeldProvider {
   reason: string;
 }
 
+export function isDocumentSetting(key: string): boolean {
+  return isDocumentVoiceKey(key) || isDocumentReplacementsKey(key);
+}
+
+// Compare the actual document revision, independent of JSON field order
+// or local metadata. Earlier versions stored only the accepted timestamp.
+export function markDocument(raw: unknown, key: string, ts: number, sent?: SettingValue, attempt?: string): string | undefined {
+  if (typeof raw !== 'string') return;
+  const evidence = documentEvidence(raw, ts);
+  if (evidence === true || (attempt && evidence === attempt)) return;
+  if (isDocumentVoiceKey(key)) {
+    const record = parseDocumentVoice(raw, 'local');
+    if (record?.ts !== ts || (sent !== undefined && JSON.stringify(record) !== sent)) return;
+  } else {
+    const record = parseDocumentReplacements(raw, 'local');
+    if (record?.ts !== ts || (sent !== undefined && serializeDocumentReplacements(record) !== sent)) return;
+  }
+  return localDocumentValue(raw, ts, { shared: !attempt, attempt });
+}
+
+type UndatedSwitch = SwitchId | 'openai-official';
+type ObservedTimes = Record<string, { ts: number; shared: boolean; attempt?: string; order?: number }>;
+
 export interface SyncState {
-  /** Machine-local only. An invalid clock cannot undo a Disable or send it to peers (#453). */
-  undatedDisables?: SwitchId[];
+  /** Exact times seen in the file or future successors generated here. Local only. */
+  observed?: ObservedTimes;
+  /** A damaged switch clock protects a local Disable until the next
+   * verified decision. Retain it even if Disable follows cleanup (#453). */
+  undatedDisables?: UndatedSwitch[];
   /** Adopted Providers still awaiting a verdict for the configuration in stamps. */
   pendingChecks?: SwitchId[];
   /** Per setting, when this machine last changed it; absent means never since the stamps began, and the file's value is taken. */
@@ -278,16 +312,30 @@ const emptyState = (): SyncState => ({ stamps: {}, held: {}, seeded: false });
 // Both persisted state and a direct merge may contain invalid clocks.
 // A missing time is ordinary on a fresh installation. An unreadable time
 // for a local Disable cannot authorize a remote Enable, or vice versa.
-function localHistory(raw: unknown, previous: unknown, value: (key: string) => unknown): Pick<SyncState, 'stamps' | 'undatedDisables'> {
+function localHistory(raw: unknown, previous: unknown, evidence: unknown, values?: FlatSettings): Pick<SyncState, 'stamps' | 'undatedDisables' | 'observed'> {
+  const observed: ObservedTimes = {};
+  const known = evidence && typeof evidence === 'object' ? evidence as Record<string, unknown> : {};
   const stamps: Record<string, number> = {};
-  const uncertain = new Set<SwitchId>();
+  const uncertain = new Set<UndatedSwitch>();
   if (Array.isArray(previous)) {
+    if (previous.includes('openai-official')) uncertain.add('openai-official');
     for (const id of SWITCH_IDS) if (previous.includes(id) && !neverSynced(id + '.enabled')) uncertain.add(id);
   }
   if (raw && typeof raw === 'object') {
     for (const [key, ts] of Object.entries(raw)) {
-      if (validSettingTime(ts, 'local')) stamps[key] = ts;
+      // Older versions copied every document into the one ordinary state pref.
+      if (isDocumentSetting(key)) continue;
+      const mark = known[key] as ObservedTimes[string] | undefined;
+      if (validSettingTime(ts, 'local', mark?.ts)) {
+        stamps[key] = ts;
+        if (mark?.ts === ts) observed[key] = {
+          order: typeof mark.order === 'number' && mark.order <= ts ? mark.order : undefined,
+          ts, shared: mark.shared === true, attempt: !mark.shared && validAttempt(mark.attempt) ? mark.attempt : undefined,
+        };
+        continue;
+      }
       // The entire Compatible account shares one time (#306).
+      if (key === 'openai-official.enabled') uncertain.add('openai-official');
       else if (compatibleKeys.includes(key)) uncertain.add('compatible');
       else {
         const id = sectionOf(key);
@@ -295,11 +343,37 @@ function localHistory(raw: unknown, previous: unknown, value: (key: string) => u
       }
     }
   }
-  const off = [...uncertain].filter(id => {
+  // Only the merge narrows this to switches that are currently off.
+  const guarded = [...uncertain].filter(id => {
     const key = id + '.enabled';
-    return (value(key) ?? KNOWN_DEFAULTS[key]) === false;
+    return !values || (values[key] ?? KNOWN_DEFAULTS[key]) === false;
   });
-  return { stamps, undatedDisables: off.length ? off : undefined };
+  return { stamps, undatedDisables: guarded.length ? guarded : undefined, observed: Object.keys(observed).length ? observed : undefined };
+}
+
+/** Record only verified edits and adoptions, never arbitrary persisted input. */
+export function stampSetting(state: SyncState, key: string, ts: number, shared = false, order?: number): void {
+  if (shared) {
+    // Confirmation of our own PUT must not turn its wall time into peer order.
+    if (state.stamps[key] === ts) order = state.observed?.[key]?.order;
+    else order = ts;
+  }
+  state.stamps[key] = ts;
+  if (shared || order || ts > Date.now()) (state.observed ??= {})[key] = { ts, shared, order };
+  else if (state.observed) delete state.observed[key];
+}
+
+export function stampEdit(state: SyncState, keys: readonly string[], now: number, group = keys): void {
+  const prior = Math.max(...group.map(k => state.stamps[k] ?? 0));
+  const floor = Math.max(...group.map(k => state.observed?.[k]?.order ?? 0));
+  const { ts, order } = editTime(now, prior, floor);
+  for (const key of keys) stampSetting(state, key, ts, false, order);
+}
+
+export function resolveSwitchTime(state: SyncState, id: UndatedSwitch): void {
+  if (!state.undatedDisables) return;
+  state.undatedDisables = state.undatedDisables.filter(other => other !== id);
+  if (!state.undatedDisables.length) delete state.undatedDisables;
 }
 
 export function readSyncState(prefs: PrefsBackend): SyncState {
@@ -312,9 +386,9 @@ export function readSyncState(prefs: PrefsBackend): SyncState {
     return emptyState();
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return emptyState();
-  const { stamps, held, seeded, pendingChecks, undatedDisables } = data as Record<string, unknown>;
+  const { stamps, held, seeded, pendingChecks, undatedDisables, observed } = data as Record<string, unknown>;
   const state: SyncState = {
-    ...localHistory(stamps, undatedDisables, key => prefs.get(PREF_PREFIX + key)),
+    ...localHistory(stamps, undatedDisables, observed),
     held: {}, seeded: !!seeded,
   };
   if (Array.isArray(pendingChecks)) {
@@ -328,12 +402,43 @@ export function readSyncState(prefs: PrefsBackend): SyncState {
       if (validSettingTime(ts) && typeof reason === 'string') state.held[id] = { ts, reason };
     }
   }
+  // Retire rejected stamps even on an unchanged file. Otherwise waiting
+  // alone can turn a discarded local Enable into a newer shared edit.
+  let repair = false;
+  if (stamps && typeof stamps === 'object' && Object.keys(stamps).length !== Object.keys(state.stamps).length) {
+    // Move old receipts once, before dropping the unbounded document list.
+    // A pending Compatible migration owns the original voice bytes (#468).
+    const migration = prefs.get(COMPATIBLE_MIGRATION);
+    for (const [key, ts] of Object.entries(stamps)) {
+      if (!isDocumentSetting(key) || !validSettingTime(ts, 'local')) continue;
+      const full = PREF_PREFIX + key;
+      const value = readDocumentPreference(prefs, full);
+      if (isDocumentVoiceKey(key) && migration !== 'done' && (migration || mentionsServer(value))) continue;
+      const confirmed = markDocument(value, key, ts);
+      if (confirmed !== undefined) {
+        writeDocumentPreference(prefs, full, confirmed);
+        if (readDocumentPreference(prefs, full) !== confirmed) throw Error('Could not move the shared document timestamp.');
+      }
+    }
+    repair = true;
+  }
+  // Upgrade a valid future stamp even when the file already matches it.
+  const now = Date.now();
+  for (const [key, ts] of Object.entries(state.stamps)) {
+    if (ts > now && !state.observed?.[key]) {
+      stampSetting(state, key, ts, false, ts);
+      repair = true;
+    }
+  }
+  if (repair) writeSyncState(prefs, state);
   return state;
 }
 
 export function writeSyncState(prefs: PrefsBackend, state: SyncState): void {
-  const { stamps, held, seeded, pendingChecks, undatedDisables } = state;
-  prefs.set(SYNC_STATE_PREF, JSON.stringify({ stamps, held, seeded, pendingChecks, undatedDisables }));
+  const { stamps, held, seeded, pendingChecks, undatedDisables, observed } = state;
+  const saved = JSON.stringify({ stamps, held, seeded, pendingChecks, undatedDisables, observed });
+  prefs.set(SYNC_STATE_PREF, saved);
+  if (prefs.get(SYNC_STATE_PREF) !== saved) throw Error('Could not save the settings sync state.');
 }
 
 /**
@@ -354,7 +459,7 @@ export function seedStamps(values: FlatSettings, stamps: Record<string, number>,
 
 // ---- The merge --------------------------------------------------------------
 
-export interface MergeInput extends Pick<SyncState, 'undatedDisables'> {
+export interface MergeInput extends Pick<SyncState, 'undatedDisables' | 'observed'> {
   /** A failed check left the local switch off without changing the shared choice. */
   compatibleHeld?: boolean;
   /** This machine's settings, every key (flattenSettings(loadSettings(prefs))). */
@@ -368,8 +473,12 @@ export interface MergeInput extends Pick<SyncState, 'undatedDisables'> {
 export interface MergePlan {
   /** Items to apply on this machine: newer than its stamp, with a value it does not have; each adopted key's stamp becomes the item's `ts`. */
   adopt: SharedItem[];
-  /** Keys whose stamp moves to the file's `ts` without a write: newer there, same value here. */
+  /** File times to record without a pref change, including an exact read-back after a lost PUT reply. */
   restamp: Record<string, number>;
+  /** A matching GET is authoritative even if the following PUT fails. */
+  confirmations: { downloaded: SharedItem[]; uploaded: SharedItem[] };
+  /** Pending writes for this snapshot. Only digests go into local prefs. */
+  attempts: UploadAttempt[];
   /** The file's next content, canonical. */
   items: SharedItem[];
   /** Whether `items` differs from what came down. */
@@ -410,7 +519,16 @@ function mergeServerPair(
     }
     return;
   }
-  if (ts === remoteTime) return;
+  if (ts === remoteTime) {
+    // A retry can see both fields after a successful PUT lost its reply.
+    if (address?.ts === ts && extra?.ts === ts && address.by === extra.by
+      && address.value === local.values[url] && extra.value === local.values[headers]) {
+      for (const key of [url, headers]) {
+        if (local.stamps[key] === ts && !sharedCopy(local, key, ts)) plan.restamp[key] = ts;
+      }
+    }
+    return;
+  }
   // An old file may have an orphaned header or combine two machines' settings.
   // Leave an ambiguous pair alone. An address alone has no gateway headers.
   const paired = address?.by && address.by === extra?.by && address.ts === extra.ts;
@@ -437,7 +555,7 @@ export function accountValues(item: SharedItem): FlatSettings | null {
   return validSetup(compatibleSetup(values)) ? values : null;
 }
 
-function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Omit<MergePlan, 'items' | 'changed'>): void {
+function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Pick<MergePlan, 'adopt' | 'restamp' | 'pushed' | 'skipped'>): void {
   const theirs = next.get(COMPATIBLE_ACCOUNT);
   const incoming = theirs && accountValues(theirs);
   const mine = compatibleSetup(local.values);
@@ -466,6 +584,9 @@ function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Om
     } else {
       for (const key of compatibleKeys) plan.restamp[key] = theirs.ts;
     }
+  } else if (theirs && incoming && theirs.ts === ts && !sharedCopy(local, COMPATIBLE_ACCOUNT, ts)
+    && compatibleKeys.every(key => incoming[key] === local.values[key])) {
+    for (const key of compatibleKeys) if (local.stamps[key] === ts) plan.restamp[key] = ts;
   } else if (ts && (!theirs || ts > theirs.ts)) {
     const fields = Object.fromEntries(compatibleKeys.map(key => [key, local.values[key]]));
     // A Model or key edit publishes the entire account, including its switch.
@@ -476,6 +597,88 @@ function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Om
     const value = JSON.stringify(fields);
     next.set(COMPATIBLE_ACCOUNT, { key: COMPATIBLE_ACCOUNT, value, ts, by: local.machine });
     plan.pushed.push(COMPATIBLE_ACCOUNT);
+  }
+}
+
+type UploadAttempt = { key: string; ts: number; token: string };
+const pairFor = (key: string) => SERVER_PAIRS.find(([url, headers]) => key === url || key === headers);
+const stampKeys = (key: string) => key === COMPATIBLE_ACCOUNT ? compatibleKeys : pairFor(key) ?? [key];
+
+function evidenceFor(local: MergeInput, key: string, ts: number): true | string | undefined {
+  if (isDocumentSetting(key)) return documentEvidence(local.values[key], ts);
+  for (const k of stampKeys(key)) {
+    const mark = local.observed?.[k];
+    if (mark?.ts === ts && (mark.shared || mark.attempt)) return mark.shared || mark.attempt;
+  }
+}
+
+function sharedCopy(local: MergeInput, key: string, ts: number): boolean {
+  return evidenceFor(local, key, ts) === true;
+}
+
+const digest = (data: unknown) => sha256Hex(new TextEncoder().encode(JSON.stringify(data))).slice(0, 24);
+
+// Bind the attempt to the folder, local edit and original server item.
+// Never move that baseline forward on a read or an unrelated upload.
+function uploadHistory(local: MergeInput, received: (key: string) => SharedItem | undefined) {
+  const folder = webDAVResourceURL(String(local.values['webdav.url'] ?? '').trim(), SHARED_SETTINGS_FILENAME);
+  const source = digest([folder, local.values['webdav.username'] ?? '']);
+  function token(key: string, item: SharedItem): string {
+    const pair = pairFor(key);
+    const sent = digest([source, pair?.[0] ?? key, item.ts, pair ? pair.map(k => local.values[k]) : item.value]);
+    const prior = (pair ?? [item.key]).map(received);
+    return prior.some(Boolean) ? sent + digest([source, prior]) : sent;
+  }
+  return {
+    changedSinceAttempt(key: string, item: SharedItem): boolean {
+      const saved = evidenceFor(local, key, item.ts);
+      if (typeof saved !== 'string') return false;
+      const current = token(key, item);
+      return saved.slice(0, 24) === current.slice(0, 24) && saved !== current;
+    },
+    pending(keys: readonly string[], outgoing: Map<string, SharedItem>): UploadAttempt[] {
+      const result: UploadAttempt[] = [];
+      for (const key of keys) {
+        const pair = pairFor(key);
+        if (pair && key !== pair[0]) continue;
+        const item = voiceSetting(key) && outgoing.has(scoped + key) ? outgoing.get(scoped + key) : outgoing.get(key);
+        if (!item) continue;
+        const evidence = evidenceFor(local, key, item.ts);
+        if (evidence === true) continue;
+        const marker = token(key, item);
+        if (marker !== evidence) result.push({ key, ts: item.ts, token: marker });
+      }
+      return result;
+    },
+  };
+}
+
+export function rememberAttempts(state: SyncState, attempts: UploadAttempt[]): void {
+  for (const { key, ts, token } of attempts) {
+    if (isDocumentSetting(key)) continue;
+    for (const k of stampKeys(key)) {
+      if (state.stamps[k] === ts) {
+        (state.observed ??= {})[k] = { ts, shared: false, attempt: token, order: state.observed?.[k]?.order };
+        break;
+      }
+    }
+  }
+}
+
+/** A successful PUT confirms only the snapshot sent. A later edit made
+ * during the upload still needs its own turn. */
+export function rememberPublished(state: SyncState, plan: MergePlan): void {
+  const pushed = new Set(plan.pushed.filter(key => !isDocumentSetting(key)));
+  if (!pushed.size) return;
+  for (const item of plan.items) {
+    const key = item.key.startsWith(scoped) ? item.key.slice(scoped.length) : item.key;
+    if (!pushed.has(key)) continue;
+    const keys = key === COMPATIBLE_ACCOUNT ? compatibleKeys : [key];
+    for (const k of keys) {
+      if (state.stamps[k] === item.ts) {
+        stampSetting(state, k, item.ts, true);
+      }
+    }
   }
 }
 
@@ -513,12 +716,16 @@ function reconcileShortcuts(local: MergeInput, next: Map<string, SharedItem>, pl
   }
 }
 
-export function mergeSharedSettings(input: MergeInput, remote: readonly SharedItem[]): MergePlan {
-  const local = { ...input, ...localHistory(input.stamps, input.undatedDisables, key => input.values[key]) };
+export function mergeSharedSettings(input: MergeInput, remote: readonly SharedItem[], early: readonly SharedItem[] = []): MergePlan {
+  const local = { ...input, ...localHistory(input.stamps, input.undatedDisables, input.observed, input.values) };
   const remoteByKey = new Map<string, SharedItem>();
   const remoteValues: Partial<FlatSettings> = {};
+  const earlyKeys = new Map(early.map(item => [item.key, item]));
   for (const item of remote) {
-    if (!validSettingTime(item.ts)) continue;
+    if (!validSettingTime(item.ts)) {
+      if (Number.isSafeInteger(item.ts) && item.ts > Date.now()) earlyKeys.set(item.key, item);
+      continue;
+    }
     remoteByKey.set(item.key, item);
     remoteValues[item.key] = item.value;
   }
@@ -535,14 +742,15 @@ export function mergeSharedSettings(input: MergeInput, remote: readonly SharedIt
   mergeAccount(local, next, { adopt, restamp, pushed, skipped });
   // Only choices involving these servers need a new namespace. Old clients
   // retain their own records and pass the unknown ones through unchanged.
+  const history = uploadHistory(local, key => remoteByKey.get(key) ?? earlyKeys.get(key));
   const wireKey = (key: string) => voiceSetting(key) &&
-    (remoteByKey.has(scoped + key) || mentionsServer(local.values[key]) || mentionsServer(remoteByKey.get(key)?.value))
+    (earlyKeys.has(scoped + key) || remoteByKey.has(scoped + key) || mentionsServer(local.values[key]) || mentionsServer(remoteByKey.get(key)?.value))
     ? scoped + key : key;
   // On the first scoped write a safe ordinary choice may already win (#444).
   // Once scoped, never consult a legacy client's later edit of the old key.
   const incomingItem = (key: string, wire: string) => {
     const incoming = remoteByKey.get(wire);
-    if (incoming || key === wire) return incoming;
+    if (incoming || key === wire || earlyKeys.has(wire)) return incoming;
     const ordinary = remoteByKey.get(key);
     return mentionsServer(ordinary?.value) ? undefined : ordinary;
   };
@@ -555,7 +763,8 @@ export function mergeSharedSettings(input: MergeInput, remote: readonly SharedIt
     const wire = wireKey(key);
     const theirs = incomingItem(key, wire);
     const mine = local.values[key];
-    const myTs = local.stamps[key] ?? (wire !== key && mentionsServer(mine) ? 1 : 0);
+    const savedTs = local.stamps[key] ?? (wire !== key && mentionsServer(mine) ? 1 : 0);
+    const myTs = isSwitchId(section) ? savedTs : orderedTime(savedTs, local.observed?.[key]?.order);
     if (heldHere.has(section) || heldThere.has(section)) {
       if (theirs) skipped.push(key);
       continue;
@@ -567,9 +776,15 @@ export function mergeSharedSettings(input: MergeInput, remote: readonly SharedIt
       }
       continue;
     }
-    const pair = SERVER_PAIRS.find(([url, headers]) => key === url || key === headers);
+    const pair = pairFor(key);
     if (pair) {
-      if (key === pair[0]) mergeServerPair(pair, local, next, { adopt, restamp, pushed, skipped });
+      if (key !== pair[0]) continue;
+      const ts = Math.max(...pair.map(k => local.stamps[k] ?? 0));
+      if (pair.some(k => earlyKeys.has(k)) && history.changedSinceAttempt(key, { key, value: mine, ts, by: local.machine })) {
+        skipped.push(...pair);
+        continue;
+      }
+      mergeServerPair(pair, local, next, { adopt, restamp, pushed, skipped });
       continue;
     }
     if (theirs) {
@@ -577,12 +792,17 @@ export function mergeSharedSettings(input: MergeInput, remote: readonly SharedIt
         ? undefined : coerceSetting(theirs.value, KNOWN_DEFAULTS[key]);
       if (value === undefined) {
         skipped.push(key);
+      } else if (theirs.ts === myTs && theirs.value === mine && myTs > 0 && !sharedCopy(local, key, myTs)) {
+        restamp[key] = myTs;
       } else if (theirs.ts > myTs) {
         if (value !== mine) adopt.push({ ...theirs, key, value });
         else restamp[key] = theirs.ts;
         continue;
       }
     }
+    // An old wall-clock value cannot be republished as an edit at a
+    // different time. A new local edit will assign its own timestamp.
+    if (myTs !== savedTs) continue;
     if (myTs > 0 && (!theirs || myTs > theirs.ts)) {
       next.set(wire, { key: wire, value: mine, ts: myTs, by: local.machine });
       pushed.push(key);
@@ -594,6 +814,7 @@ export function mergeSharedSettings(input: MergeInput, remote: readonly SharedIt
   // Document records carry their own intent and timestamp; sync bookkeeping
   // must never turn a downloaded or inherited choice into a manual edit.
   // Document replacements (issue #237) are such records too: the newer list wins whole.
+  const confirmations: MergePlan['confirmations'] = { downloaded: [], uploaded: [] };
   const kinds = [
     { is: isDocumentVoiceKey, parse: parseDocumentVoice, compare: compareDocumentVoices, write: (r: unknown) => JSON.stringify(r) },
     { is: isDocumentReplacementsKey, parse: parseDocumentReplacements, compare: compareDocumentReplacements, write: serializeDocumentReplacements },
@@ -604,19 +825,63 @@ export function mergeSharedSettings(input: MergeInput, remote: readonly SharedIt
     const kind = kinds.find((k) => k.is(key))!;
     const compare = kind.compare as (a: unknown, b: unknown) => number;
     const write = kind.write as (record: unknown) => string;
-    const mine = kind.parse(local.values[key], 'local');
+    const raw = local.values[key];
+    const stored = kind.parse(raw, 'local');
+    const mine = stored && !validSettingTime(stored.ts, 'local')
+      ? { ...stored, ts: orderedTime(stored.ts, JSON.parse(String(raw)).order) }
+      : stored;
     const wire = wireKey(key);
     const theirs = incomingItem(key, wire);
     const other = kind.parse(theirs?.value);
+    // Opening a document is not a manual edit. Leave an unseen choice
+    // intact, including the ordinary row on the first scoped sync (#444).
+    if (mine && 'manual' in mine && !mine.manual && !other
+      && (theirs || earlyKeys.has(wire) || earlyKeys.has(key))) {
+      skipped.push(key);
+      continue;
+    }
     if (mine && (!other || compare(mine, other) > 0)) {
-      next.set(wire, { key: wire, value: write(mine), ts: mine.ts, by: local.machine });
+      if (mine.ts !== stored?.ts) continue;
+      const outgoing = { key: wire, value: write(mine), ts: mine.ts, by: local.machine };
+      next.set(wire, outgoing);
       pushed.push(key);
+      if (!sharedCopy(local, key, mine.ts)) confirmations.uploaded.push({ ...outgoing, key });
     } else if (other && (!mine || compare(other, mine) > 0)) {
       adopt.push({ key, value: write(other), ts: other.ts, by: theirs!.by });
+    } else if (mine && theirs && theirs.ts === mine.ts && !sharedCopy(local, key, mine.ts) && theirs.value === write(mine)) {
+      confirmations.downloaded.push({ ...theirs, key });
     }
   }
 
+  // Never put a stale copy back just because a newer row was too early
+  // to read. An actual local edit may still replace an unusable timestamp.
+  const retained = new Set<string>();
+  for (const row of earlyKeys.values()) {
+    if (remoteByKey.has(row.key)) continue;
+    const key = row.key.startsWith(scoped) ? row.key.slice(scoped.length) : row.key;
+    const copy = next.get(row.key);
+    if (copy && !sharedCopy(local, key, copy.ts)) {
+      // An exact copy confirms a local write even before this clock can
+      // accept a peer timestamp. It supplies no new time or value.
+      if (row.ts !== copy.ts || row.value !== copy.value) {
+        if (!history.changedSinceAttempt(key, copy)) continue;
+        skipped.push(key);
+      } else if (isDocumentSetting(key)) confirmations.downloaded.push({ ...copy, key });
+      else {
+        for (const k of key === COMPATIBLE_ACCOUNT ? compatibleKeys : [key]) {
+          if (local.stamps[k] === copy.ts) restamp[k] = copy.ts;
+        }
+      }
+    }
+    next.set(row.key, row);
+    // A legacy and a scoped row can coexist for the same local key.
+    // Retaining one cannot cancel the other's upload or confirmation.
+    retained.add(row.key);
+  }
+  if (retained.size) confirmations.uploaded = confirmations.uploaded.filter(item => !retained.has(wireKey(item.key)));
   const items = canonical([...next.values()]);
-  const changed = serializeSharedSettings(items) !== serializeSharedSettings(remote);
-  return { adopt, restamp, items, changed, pushed, skipped };
+  const changed = serializeSharedSettings(items) !== serializeSharedSettings([...remote, ...early]);
+  const sending = pushed.filter(key => !retained.has(wireKey(key)));
+  const attempts = changed ? history.pending(sending, next) : [];
+  return { adopt, restamp, confirmations, attempts, items, changed, pushed: sending, skipped };
 }

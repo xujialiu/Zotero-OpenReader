@@ -1,21 +1,29 @@
+import { readDocumentPreference, writeDocumentPreference } from './document-preference';
 import { compatibleKeys, compatibleSetup, writeCompatible } from './compatible-settings';
 import type { SwitchId } from './settings';
 import type { FlatSettings, SettingValue } from './settings-backup';
-import { nextSettingTime } from './settings-values';
+import { localDocumentValue } from './settings-values';
 import {
   accountValues,
   COMPATIBLE_ACCOUNT,
-  compatibleStamp,
   editsPlayerList,
   heldSections,
+  isDocumentSetting,
+  markDocument,
   mergeSharedSettings,
   parseSharedSettings,
+  rememberAttempts,
+  rememberPublished,
+  resolveSwitchTime,
   sectionOf,
   seedStamps,
+  stampEdit,
+  stampSetting,
   SERVER_PAIRS,
   serializeSharedSettings,
   SHARED_SETTINGS_FILENAME,
   SharedSettingsError,
+  type MergePlan,
   type SharedItem,
   type SyncState,
 } from './settings-sync';
@@ -75,12 +83,14 @@ export interface SettingsSyncDeps {
   client(isCurrent: () => boolean): SettingsSyncClient;
   /** This machine's settings, every key, as they are now (flattenSettings(loadSettings(prefs))). */
   values(): FlatSettings;
+  /** Read one preference without enumerating the document branches. */
+  read?(key: string): unknown;
   /** This machine's id (core/machine-id.ts), written as an item's `by`. */
   machine(): string;
   readState(): SyncState;
   writeState(state: SyncState): void;
   /** Writes one setting to the prefs; the pref observers fire inside it, this transport's own told to ignore the write. */
-  write(key: string, value: SettingValue): void;
+  write(key: string, value: SettingValue, confirmationOnly?: boolean): void;
   /** The titles of the tabs a player is open in; non-empty defers the settings that edit the player's list. */
   readingTabs(): string[];
   affectedTabs?(changes: FlatSettings): string[];
@@ -231,6 +241,53 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     }
   }
 
+  function readValue(key: string): unknown {
+    return deps.read ? deps.read(key) : deps.values()[key];
+  }
+
+  function writeDocument(key: string, value: string, confirmationOnly = false): void {
+    writeDocumentPreference({
+      get: name => (deps.read || name === key) ? readValue(name) : undefined,
+      set: (name, text) => deps.write(name, text, confirmationOnly || name !== key),
+    }, key, value);
+  }
+
+  // Compare the saved content, not the local clock annotations. A later
+  // edit during a PUT must never be confirmed by the old response.
+  function markDocuments(items: SharedItem[], preparing?: { tokens: Map<string, string>; undo: Map<string, string> }): void {
+    if (!items.length) return;
+    const snapshot = deps.read ? null : deps.values();
+    for (const { key, ts, value } of items) {
+      const token = preparing?.tokens.get(key);
+      if (preparing && !token) continue;
+      const raw = snapshot ? snapshot[key] : readDocumentPreference({ get: readValue }, key);
+      if (typeof raw !== 'string') continue;
+      const marked = markDocument(raw, key, ts, value, token);
+      if (marked === undefined) continue;
+      preparing?.undo.set(key, raw);
+      silently(() => writeDocument(key, marked, true));
+      if (deps.read && readDocumentPreference({ get: readValue }, key) !== marked) throw Error('Could not save the document sync state.');
+    }
+  }
+
+  // A PUT can land without a reply. Record the revisions before sending,
+  // but roll back preparation if a local write prevents the request itself.
+  function prepareUpload(plan: MergePlan): void {
+    if (!plan.attempts.length) return;
+    const undo = new Map<string, string>();
+    try {
+      const tokens = new Map(plan.attempts.map(a => [a.key, a.token]));
+      markDocuments(plan.confirmations.uploaded, { tokens, undo });
+      // Ordinary evidence fits in one pref, written last.
+      if (plan.attempts.some(a => !isDocumentSetting(a.key))) updateState(s => rememberAttempts(s, plan.attempts));
+    } catch (error) {
+      for (const [key, raw] of undo) {
+        try { silently(() => writeDocument(key, raw, true)); } catch (rollback) { report(rollback); }
+      }
+      throw error;
+    }
+  }
+
   function disarm(): void {
     if (timer === null) return;
     try {
@@ -272,11 +329,13 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         // ahead of this clock, and a change made here must still outrank it
         // (the rule of document-voices.ts and SYNC-FORMAT.md 6.6)
         const keys = SERVER_PAIRS.find(([url, headers]) => key === url || key === headers) ?? [key];
-        const previous = section === 'compatible' ? compatibleStamp(state.stamps) : Math.max(...keys.map(k => state.stamps[k] ?? 0));
-        for (const k of keys) state.stamps[k] = nextSettingTime(now, previous);
+        stampEdit(state, keys, now, section === 'compatible' ? compatibleKeys : keys);
         // The user switched a provider the sync held off back on (#192):
         // the hold was the sync's, and the Enable that passed its own check ends it
-        if (key === `${section}.enabled` && isSwitchId(section, providerIds) && state.held[section] && deps.values()[key] === true) {
+        if (key === `${section}.enabled` && isSwitchId(section, providerIds)
+          && (state.held[section] || state.undatedDisables?.includes(section))
+          && readValue(key) === true) {
+          resolveSwitchTime(state, section);
           delete state.held[section];
         }
       });
@@ -288,23 +347,30 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     arm(Math.max(SETTINGS_SYNC_DEBOUNCE_MS, lastFailureAt + SETTINGS_SYNC_RETRY_MS - now), 'change');
   }
 
+  // A rejected address or a failed credential clear must stop the
+  // transaction before any other server's credentials can be installed.
+  function writeChecked(key: string, value: SettingValue): void {
+    deps.write(key, value);
+    if (readValue(key) !== value) throw Error('Could not verify the written setting ' + key);
+  }
+
   // Observers run inside each write. Neither the forward path nor rollback may
   // expose one server's headers with the other's address, even transiently.
   function writeServer(address: SharedItem, headers: SharedItem, before: FlatSettings): void {
     const url = address.key, extra = headers.key;
     if (before[url] === address.value) {
-      deps.write(extra, headers.value);
+      writeChecked(extra, headers.value);
       return;
     }
-    if (before[extra]) deps.write(extra, '');
+    if (before[extra]) writeChecked(extra, '');
     let moved = false;
     try {
-      deps.write(url, address.value);
+      writeChecked(url, address.value);
       moved = true;
-      if (headers.value) deps.write(extra, headers.value);
+      if (headers.value) writeChecked(extra, headers.value);
     } catch (error) {
-      if (moved) deps.write(url, before[url]);
-      if (before[extra]) deps.write(extra, before[extra]);
+      if (moved) writeChecked(url, before[url]);
+      if (before[extra]) writeChecked(extra, before[extra]);
       throw error;
     }
   }
@@ -353,9 +419,10 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       }
       if (expired()) return;
       let remote: SharedItem[] = [];
+      const early: SharedItem[] = [];
       if (remoteText !== null) {
         try {
-          remote = parseSharedSettings(remoteText);
+          remote = parseSharedSettings(remoteText, early);
         } catch (e) {
           // A newer build's file is left strictly alone; a broken one is
           // treated as absent, and the upload below heals it
@@ -376,9 +443,6 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       // counts as set now, what is still at its default takes the file's
       const values = deps.values();
       let state = deps.readState();
-      // Retire the damaged time even if the file has no switch yet. The
-      // moving clock window must not make it authoritative on a later run.
-      if (state.undatedDisables?.length) deps.writeState(state);
       if (!state.seeded) {
         const now = deps.now();
         state = updateState((s) => {
@@ -389,8 +453,10 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
 
       const plan = mergeSharedSettings({
         values, stamps: state.stamps, machine: deps.machine(), compatibleHeld: !!state.held.compatible,
-        undatedDisables: state.undatedDisables,
-      }, remote);
+        undatedDisables: state.undatedDisables, observed: state.observed,
+      }, remote, early);
+
+      markDocuments(plan.confirmations.downloaded);
 
       // A section the address rule keeps here takes nothing from the file,
       // so a hold on it (a sync from before issue #184 checked one) is moot
@@ -406,6 +472,8 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       const from = new Set<string>();
       let deferred = 0;
       const stamps: Record<string, number> = { ...plan.restamp };
+      let reserved: SwitchId[] = [];
+      const blocked = new Set<string>();
       if (!pushOnly) {
         const reading = plan.adopt.length > 0 && deps.readingTabs().length > 0;
         const groups = new Map<string, SharedItem[]>();
@@ -415,17 +483,32 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
           const items = groups.get(group) ?? [];
           items.push(item); groups.set(group, items);
         }
-        const blocked = new Set<string>();
         for (const items of groups.values()) {
           const proposal = Object.fromEntries(items.map(item => [item.key, item.value]));
           const affected = deps.affectedTabs ? deps.affectedTabs(proposal).length > 0
             : reading && items.some(item => editsPlayerList(item.key));
           if (affected) for (const item of items) blocked.add(item.key);
         }
+        // Persist the obligation before changing a live configuration. If this
+        // write fails, nothing has been enabled. If the stamps fail later,
+        // another run can still check the exact settings left on this machine.
+        reserved = providerIds.filter((id): id is SwitchId => {
+          const items = groups.get(id);
+          if (!items || blocked.has(items[0].key) || state.pendingChecks?.some(pending => pending === id)) return false;
+          const key = id + '.enabled';
+          return (items.find(i => i.key === key)?.value ?? values[key]) === true;
+        });
+        if (reserved.length) state = updateState(s => { s.pendingChecks = [...(s.pendingChecks ?? []), ...reserved]; });
         const accountItems = groups.get('compatible');
         if (accountItems && !blocked.has('compatible.enabled')) {
-          const values = Object.fromEntries(accountItems.map(i => [i.key, i.value]));
-          silently(() => writeCompatible(compatibleSetup(values), compatibleSetup(deps.values()), (key, value) => deps.write(key, value)));
+          const incomingValues = Object.fromEntries(accountItems.map(i => [i.key, i.value]));
+          try {
+            silently(() => writeCompatible(compatibleSetup(incomingValues), compatibleSetup(values), writeChecked));
+          } catch (error) {
+            // The account transaction rolled back before any other adoption.
+            if (reserved.length) updateState(s => reserved.forEach(id => clearPending(s, id)));
+            throw error;
+          }
         }
         const written = new Set(compatibleKeys);
         const failed = new Set<string>();
@@ -448,7 +531,12 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
           if (blocked.has(item.key)) { deferred++; continue; }
           if (failed.has(sectionOf(item.key))) continue;
           try {
-            if (!written.has(item.key)) silently(() => deps.write(item.key, item.value));
+            if (!written.has(item.key)) {
+              if (isDocumentSetting(item.key)) {
+                const value = localDocumentValue(String(item.value), item.ts, { shared: true, order: item.ts });
+                silently(() => writeDocument(item.key, value));
+              } else silently(() => deps.write(item.key, item.value));
+            }
           } catch (e) {
             // A value the pref refuses: left out, unstamped, said once
             reportGated(e);
@@ -456,29 +544,45 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
           }
           applied.push(item.key);
           if (item.by) from.add(item.by);
-          stamps[item.key] = item.ts;
+          if (!isDocumentSetting(item.key)) stamps[item.key] = item.ts;
         }
       }
-      if (Object.keys(stamps).length) {
-        const after = applied.length ? deps.values() : values;
-        state = updateState((s) => {
-          Object.assign(s.stamps, stamps);
-          // An explicit shared Disable can match the local hold without a pref write.
-          if (stamps['compatible.enabled'] !== undefined && incoming?.['compatible.enabled'] === false) {
-            delete s.held.compatible;
+      if (Object.keys(stamps).length || reserved.length) {
+        try {
+          state = updateState((s) => {
+            for (const [key, ts] of Object.entries(stamps)) {
+              stampSetting(s, key, ts, true);
+              const section = sectionOf(key);
+              if (isSwitchId(section, providerIds) && key === section + '.enabled'
+                && (readValue(key) === true || applied.includes(key))) resolveSwitchTime(s, section);
+            }
+            // An explicit shared Disable can match the local hold without a pref write.
+            if (stamps['compatible.enabled'] !== undefined && incoming?.['compatible.enabled'] === false) {
+              delete s.held.compatible;
+            }
+            // Persist the obligation before awaiting a check. Disable, a restart
+            // or an active reading may postpone it past this transport's lifetime.
+            const pending = new Set(s.pendingChecks);
+            for (const id of reserved) pending.delete(id);
+            for (const section of applied.map(sectionOf)) {
+              if (!isSwitchId(section, providerIds)) continue;
+              const key = section + '.enabled';
+              if (readValue(key) === true || (s.held[section] && remoteByKey.get(key)?.value === true)) pending.add(section);
+              else pending.delete(section);
+            }
+            if (pending.size) s.pendingChecks = [...pending];
+            else delete s.pendingChecks;
+          });
+        } catch (error) {
+          // Pending checks survived the failed stamp write. Also undo any
+          // new Enable so a persistent storage failure cannot leave it on.
+          for (const id of providerIds) {
+            const key = id + '.enabled';
+            if (values[key] !== false || !applied.includes(key)) continue;
+            try { silently(() => writeChecked(key, false)); } catch (rollback) { report(rollback); }
           }
-          // Persist the obligation before awaiting a check. Disable, a restart
-          // or an active reading may postpone it past this transport's lifetime.
-          const pending = new Set(s.pendingChecks);
-          for (const section of applied.map(sectionOf)) {
-            if (!isSwitchId(section, providerIds)) continue;
-            const key = section + '.enabled';
-            if (after[key] === true || (s.held[section] && remoteByKey.get(key)?.value === true)) pending.add(section);
-            else pending.delete(section);
-          }
-          if (pending.size) s.pendingChecks = [...pending];
-          else delete s.pendingChecks;
-        });
+          throw error;
+        }
       }
 
       // The providers a batch touched are checked as Enable checks them (#21):
@@ -486,26 +590,27 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       const held: Record<string, string> = {};
       const flipped: string[] = [];
       if (!pushOnly && state.pendingChecks?.length) {
-        const after = deps.values();
         const toCheck: SwitchId[] = [];
         for (const section of state.pendingChecks) {
           if (!isSwitchId(section, providerIds)) continue;
           const enabledKey = `${section}.enabled`;
-          let on = after[enabledKey] === true;
-          if (!on && state.held[section] && remoteByKey.get(enabledKey)?.value === true
-            && !state.undatedDisables?.includes(section)) {
+          if (blocked.has(enabledKey)) continue;
+          let on = readValue(enabledKey) === true;
+          const retry = !on && state.held[section] && remoteByKey.get(enabledKey)?.value === true
+            && !state.undatedDisables?.includes(section);
+          if ((on || retry) && (deps.affectedTabs ? deps.affectedTabs({ [enabledKey]: !on }).length : deps.readingTabs().length)) {
+            deferred++; continue;
+          }
+          if (retry) {
             // Held here since a failed check, and its section just changed: try it again
             try {
-              silently(() => deps.write(enabledKey, true));
+              silently(() => writeChecked(enabledKey, true));
               on = true;
               flipped.push(enabledKey);
             } catch (e) {
               reportGated(e);
               continue;
             }
-          }
-          if (on && deps.affectedTabs?.({ [enabledKey]: false }).length) {
-            deferred++; continue;
           }
           if (on) toCheck.push(section);
           else updateState(s => clearPending(s, section));
@@ -528,7 +633,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
             deferred++; continue;
           }
           try {
-            silently(() => deps.write(enabledKey, false));
+            silently(() => writeChecked(enabledKey, false));
             flipped.push(enabledKey);
           } catch (e) {
             reportGated(e);
@@ -540,7 +645,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
             clearPending(s, id);
             // The flip is this machine's alone: at the file's stamp it is
             // never pushed; with no item in the file it has no opinion at all
-            if (fileTs !== undefined) s.stamps[enabledKey] = fileTs;
+            if (fileTs !== undefined) stampSetting(s, enabledKey, fileTs, true);
             else delete s.stamps[enabledKey];
             s.held[id] = { ts: now, reason: outcome.message };
           });
@@ -561,10 +666,14 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       }
       if (remoteText === null ? plan.items.length > 0 : plan.changed) {
         if (expired()) return;
+        prepareUpload(plan);
         await client.upload(SHARED_SETTINGS_FILENAME, serializeSharedSettings(plan.items));
         if (expired()) return;
         uploadedFlag = true;
+        if (plan.pushed.some(key => !isDocumentSetting(key))) updateState(s => rememberPublished(s, plan));
       }
+
+      markDocuments(plan.confirmations.uploaded);
 
       lastOutcome = deferred > 0 ? 'deferred' : 'ok';
       lastError = null;
@@ -593,6 +702,9 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
 
   return {
     start: () => {
+      // Compact older document histories before the first observed edit,
+      // including when sync is off. A failed read can retry at the next sync.
+      try { deps.readState(); } catch (error) { reportGated(error); }
       for (const { key, observer } of deps.keys) {
         try {
           tokens.push(deps.registerObserver(observer, () => changed(key)));

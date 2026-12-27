@@ -1163,7 +1163,7 @@ describe('the positions sync across a group library numbered per computer, and t
       [prefix + 'webdav.autoUploadSettings']: true, [prefix + 'webdav.syncSettings']: true } });
     Services.prefs.getChildList = (name: string) => [...prefs.keys()].filter(k => k.startsWith(name));
     await vi.advanceTimersByTimeAsync(15000);
-    expect(JSON.parse(String(prefs.get(prefix + key)))).toEqual(record);
+    expect(JSON.parse(String(prefs.get(prefix + key)))).toEqual({ ...record, shared: record.ts, order: record.ts });
     const backup = files.get('zotero-tts-settings_Desktop.json');
     expect(backup).toBeDefined();
     expect(JSON.parse(JSON.parse(backup!).settings[key])).toEqual(record);

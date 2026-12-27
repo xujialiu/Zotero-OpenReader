@@ -1,3 +1,4 @@
+import { readDocumentPreference, writeDocumentPreference } from './document-preference';
 import {
   parseDocumentReplacements,
   parseReplacements,
@@ -7,7 +8,7 @@ import {
   type Replacement,
 } from './replacements';
 import { PREF_PREFIX, type PrefsBackend } from './settings';
-import { nextSettingTime } from './settings-values';
+import { exportDocument, localDocumentValue, readLocalDocument, documentEditTime } from './settings-values';
 
 /**
  * Where the replacements live (issue #237). The global list is one setting,
@@ -35,12 +36,14 @@ export function isDocumentReplacementsKey(key: string): boolean {
 }
 
 /** Every document's record, keyed as the backup and the sync carry them. */
-export function documentReplacementSettings(prefs: PrefsBackend): Record<string, string> {
+export function documentReplacementSettings(prefs: PrefsBackend, target: 'sync' | 'backup' = 'sync'): Record<string, string> {
   const values: Record<string, string> = {};
   for (const full of prefs.keys?.(PREF_PREFIX + DOCUMENT_REPLACEMENTS_BRANCH) ?? []) {
     const key = full.slice(PREF_PREFIX.length);
-    const record = parseDocumentReplacements(prefs.get(full), 'local');
-    if (isDocumentReplacementsKey(key) && record) values[key] = serializeDocumentReplacements(record);
+    if (!isDocumentReplacementsKey(key)) continue;
+    const raw = readDocumentPreference(prefs, full);
+    const record = readLocalDocument(prefs, full, parseDocumentReplacements, raw);
+    if (record) values[key] = exportDocument(record, serializeDocumentReplacements, target, raw);
   }
   return values;
 }
@@ -58,7 +61,7 @@ export function createDocumentReplacements(prefs: PrefsBackend, now = Date.now) 
     return PREF_PREFIX + name;
   }
   function get(document: string): DocumentReplacements | null {
-    return parseDocumentReplacements(prefs.get(key(document)), 'local');
+    return readLocalDocument(prefs, key(document), parseDocumentReplacements);
   }
   return {
     get,
@@ -66,8 +69,9 @@ export function createDocumentReplacements(prefs: PrefsBackend, now = Date.now) 
       return document ? get(document)?.rows ?? [] : [];
     },
     save(document: string, rows: readonly Replacement[]): DocumentReplacements {
-      const record = { rows: [...rows], ts: nextSettingTime(now(), get(document)?.ts) };
-      prefs.set(key(document), serializeDocumentReplacements(record));
+      const { ts, order } = documentEditTime(prefs, key(document), parseDocumentReplacements, now());
+      const record = { rows: [...rows], ts };
+      writeDocumentPreference(prefs, key(document), localDocumentValue(serializeDocumentReplacements(record), ts, { order }));
       const pulse = PREF_PREFIX + 'documentReplacementsChanged';
       prefs.set(pulse, String(Number(prefs.get(pulse) || 0) + 1));
       return record;

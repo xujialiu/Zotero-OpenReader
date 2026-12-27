@@ -1,7 +1,8 @@
+import { writeDocumentPreference } from './document-preference';
 import { convertCompatibleBackup, type MigrationReport } from './compatible-migration';
 import { compatibleKeys, compatibleSetup, validSetup, writeCompatible } from './compatible-settings';
-import { readSyncState, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
-import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, nextSettingTime, type FlatSettings } from './settings-values';
+import { readSyncState, stampEdit, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
+import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, localDocumentValue, documentEditTime, type FlatSettings } from './settings-values';
 import { documentReplacementSettings, GLOBAL_REPLACEMENTS_KEY, isDocumentReplacementsKey } from './document-replacements';
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { isSerializedReplacements, parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
@@ -52,7 +53,7 @@ export interface SettingsBackup {
 const KNOWN = flattenSettings(DEFAULTS);
 
 export function createBackup(prefs: PrefsBackend, meta: { pluginVersion?: string; exportedAt?: string; machine?: string } = {}): SettingsBackup {
-  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, ...meta, settings: { ...flattenSettings(loadSettings(prefs)), ...documentVoiceSettings(prefs), ...documentReplacementSettings(prefs) } };
+  return { format: BACKUP_FORMAT, version: BACKUP_VERSION, ...meta, settings: { ...flattenSettings(loadSettings(prefs)), ...documentVoiceSettings(prefs, 'backup'), ...documentReplacementSettings(prefs, 'backup') } };
 }
 
 export function serializeBackup(backup: SettingsBackup, target: 'file' | 'server' = 'file'): string {
@@ -175,12 +176,13 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
         if (!record) continue;
         // The sync compares these embedded times. Restoring an old backup is
         // a new edit even when this machine's clock trails the last known edit.
-        const previous = parse(prefs.get(full), 'local');
-        record.ts = Math.max(record.ts, nextSettingTime(restoredAt, previous?.ts));
-        restored = JSON.stringify(record);
+        const { ts, order } = documentEditTime(prefs, full, parse, restoredAt, record.ts);
+        record.ts = ts;
+        restored = localDocumentValue(JSON.stringify(record), ts, { order });
         pulses.add(voice ? 'documentVoiceChanged' : 'documentReplacementsChanged');
       }
-      prefs.set(full, restored);
+      if (typeof restored === 'string' && isDocumentReplacementsKey(key)) writeDocumentPreference(prefs, full, restored);
+      else prefs.set(full, restored);
       if (SYNCABLE_KEYS.includes(key)) ordinary.push(key);
       applied++;
     }
@@ -193,7 +195,7 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
     // ordinary restore, including a partial restore if a later write fails.
     if (ordinary.length) {
       const state = readSyncState(prefs);
-      for (const key of ordinary) state.stamps[key] = nextSettingTime(restoredAt, state.stamps[key]);
+      for (const key of ordinary) stampEdit(state, [key], restoredAt);
       writeSyncState(prefs, state);
     }
   }
