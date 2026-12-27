@@ -1,6 +1,6 @@
 | Script in order | Check | Expected | Params |
 | --- | --- | --- | --- |
-| hl-gate.js | Active JAR, startup, PID, schema and isolation | Both candidate hashes match, all steps ok, v6, idle, off, muted | none |
+| _shared/positions-gate.js | Active JAR, startup, PID, schema and isolation | Both candidate hashes match, all steps ok, v6, idle, off, muted | none |
 | hl-baseline.js | Empty disposable profile, named prefs, HTTP guard and debug store | Four empty tables, no readers or attachments, isolated | issue 493, 494 or 515 |
 | hl-stage.js | Intercept sandbox fetch, verify stub and stage one voice | Safe, zero rejects, 50% speed, sentence green `#00ff00` at 20%, word red `#ff0000` at 50% | stubPort, mode |
 | hl-open.js | Import or reopen and check signed-out catalog | Exactly the staged voice, idle selected tab | inputs, mode |
@@ -9,10 +9,10 @@
 | hl-panes.js | #515 long sentence, Appearance Reading Mode or vertical split then paused reopen | Two consecutive timed words per pass in each patched view. Green/red/green covers the displayed sentence exactly once, with no overlap. | mode |
 | hl-reference.js | EPUB split only, PageDown secondary then resume | A to P. After resume, primary moves over 12 CSS px and secondary moves at most 1 CSS px (observed 25 and 0). | none |
 | hl-exit.js | EPUB split only | Original flow, no split or remaining ranges | none |
-| hl-teardown.js | Close, erase, keyed SQL and fetch restoration | Exact tables, no requests rejected | none |
-| hl-idle.js | Disable both fixture providers before reinstall | Idle, folder off | none |
-| hl-gate.js | After session-bound reinstall of same XPI | Same hashes, clean startup, folder false | none |
-| hl-audit.js | Restore named prefs and user flags, memory last, errors and state | No differences, rows, hooks, tabs, alerts or dead objects, minimized | none |
+| _shared/standalone-attachment-teardown.js | Close, erase, keyed SQL and fetch restoration | Exact tables, no requests rejected | none |
+| _shared/flw-idle.js | Disable both fixture providers before reinstall | Idle, folder off | none |
+| _shared/positions-gate.js | After session-bound reinstall of same XPI | Same hashes, clean startup, folder false | none |
+| _shared/flw-audit.js | Restore named prefs and user flags, memory last, errors and state | No differences, rows, hooks, tabs, alerts or dead objects, minimized | none |
 
 ## Before you start
 
@@ -23,12 +23,19 @@
   blocked, only System enabled, WebDAV off and volume zero. Ping and
   list through the session helper. Verify gate results yourself.
 - Use the [shared runner](../_shared/README.md) one script at a time.
-  Stop on errors. Even when ok is true, compare each word against the
+  Pass bare filenames to `run.one({ root, kit, script, params })` with
+  `kit` set to `_shared` for prefixed steps and `highlight` otherwise.
+  Keep runner state across calls. Stop on errors and clean up.
+  Even when `ok` is true, compare each word against the
   timestamp, both panes and the case. Returned results are capped.
   Save full pane results before reuse.
 - Create `.tmp/zotero-dev/highlight-beta9-live` for PNGs. Start the
   [silent stub](../replacements/fake-kokoro-server.mjs) on a fresh
   loopback port with default af_bella. Set stubPort to that number.
+- For #530 use `issue=515`, `mode=pdf` and an immediate reply. Expect
+  `ok=true`, `local=true` and `bad=0`. Go straight from stage to teardown.
+  Keep timeouts and late replies in the
+  [VM tests](../../../voice-fixture-stage.test.ts).
 - For #493 and #494, run
   `python3 test/fixtures/reader-regressions/prepare.py` from the repository
   root. Set `inputs` to the directory it prints. `hl-open.js` appends
@@ -93,7 +100,7 @@ claimed here — see the case file's own history for when those last ran.
 
 | Date | Build | Issues | Results | Scripts last run |
 | --- | --- | --- | --- | --- |
-| 2026-12-27 | 1.17.10-beta9 on Zotero 10.0.11 | [#493](https://github.com/xujialiu/Zotero-OpenReader/issues/493#issuecomment-8110651516), [#494](https://github.com/xujialiu/Zotero-OpenReader/issues/494#issuecomment-8110651948), [#515](https://github.com/xujialiu/Zotero-OpenReader/issues/515#issuecomment-8110652298) | 3.5.1–3.5.3 PASS. Optional single-line PDF comparison NOT TESTABLE (multiline only, no stand-in frame). | All 12 `hl-*.js` scripts above |
+| 2026-12-27 | 1.17.10-beta9 on Zotero 10.0.11 | [#493](https://github.com/xujialiu/Zotero-OpenReader/issues/493#issuecomment-8110651516), [#494](https://github.com/xujialiu/Zotero-OpenReader/issues/494#issuecomment-8110651948), [#515](https://github.com/xujialiu/Zotero-OpenReader/issues/515#issuecomment-8110652298) | 3.5.1–3.5.3 PASS. Optional single-line PDF comparison NOT TESTABLE (multiline only, no stand-in frame). | All 12 scripts in the beta9 kit before consolidation |
 
 - **2026-09-16, 1.12.11-beta3, Zotero 10.0.3-beta.1+cfec88e31**: 3.5's
   `style` field and 5.5's Sentence-switch timing rule, both PASS. Full

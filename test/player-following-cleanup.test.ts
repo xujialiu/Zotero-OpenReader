@@ -63,9 +63,14 @@ function kit(failure: 'save' | 'import' | 'after') {
     },
   };
   const context = createContext({ Zotero, PathUtils: { join } });
-  async function run(step: string) {
-    const folder = step === 'audit' ? '_shared' : 'player-following';
-    const source = readFileSync(`test/zotero-dev/scripts/${folder}/flw-${step}.js`, 'utf8');
+  // Only Player following tracks the snapshot parent. The audit is shared.
+  const steps = {
+    open: 'player-following/flw-open.js',
+    teardown: 'player-following/flw-teardown.js',
+    audit: '_shared/flw-audit.js',
+  };
+  async function run(step: keyof typeof steps) {
+    const source = readFileSync(`test/zotero-dev/scripts/${steps[step]}`, 'utf8');
     return JSON.parse(await runInContext(source, context));
   }
   return { items, other, run, Item };

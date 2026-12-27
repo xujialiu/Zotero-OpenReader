@@ -10,8 +10,8 @@ const root = '/virtual';
 const prefix = 'extensions.zotero.zotero-tts.';
 const params = { stubPort: 12345, mode: 'pdf' };
 const kits = [
-  { name: 'Follow', kit: '_shared', teardown: 'auto-scroll', file: 'flw', issue: 516 },
-  { name: 'Highlight', kit: 'highlight', teardown: 'highlight', file: 'hl', issue: 515 },
+  { name: 'Follow', kit: '_shared', file: 'flw', issue: 516 },
+  { name: 'Highlight', kit: 'highlight', file: 'hl', issue: 515 },
 ];
 
 function hold() {
@@ -21,10 +21,16 @@ function hold() {
 }
 
 // Only the five kit steps are visible to the real runner. All host state and writes stay in memory.
-async function fixture({ kit, teardown, file, issue }: typeof kits[number]) {
-  const step = (name: string) => ({ root, kit: name === 'teardown' ? teardown : kit, script: file + '-' + name + '.js' });
-  const files = new Map(['baseline', 'stage', 'teardown', 'idle', 'audit'].map(name => {
-    const { kit, script } = step(name);
+async function fixture({ kit, file, issue }: typeof kits[number]) {
+  // Follow and Highlight keep separate setup scripts and share standalone cleanup.
+  const steps = {
+    baseline: { kit, script: file + '-baseline.js' },
+    stage: { kit, script: file + '-stage.js' },
+    teardown: { kit: '_shared', script: 'standalone-attachment-teardown.js' },
+    idle: { kit: '_shared', script: 'flw-idle.js' },
+    audit: { kit: '_shared', script: 'flw-audit.js' },
+  };
+  const files = new Map(Object.values(steps).map(({ kit, script }) => {
     return [path.join(root, 'test/zotero-dev/scripts', kit, script), read(kit + '/' + script)];
   }));
   const defaults = new Map<string, unknown>([
@@ -88,8 +94,8 @@ async function fixture({ kit, teardown, file, issue }: typeof kits[number]) {
       makeDirectory() {}, writeUTF8() {},
     },
   });
-  const one = async (name: string, params = {}) => {
-    const entry = JSON.parse(await api.one({ ...step(name), params }));
+  const one = async (name: keyof typeof steps, params = {}) => {
+    const entry = JSON.parse(await api.one({ root, ...steps[name], params }));
     expect(entry.error).toBeNull();
     return JSON.parse(entry.result);
   };
@@ -105,7 +111,7 @@ async function fixture({ kit, teardown, file, issue }: typeof kits[number]) {
     expect(Zotero.HTTP.request).toBe(original);
   };
   await baseline();
-  return { api, one, baseline, cleanup, stage: step('stage'), headers, body, fetch, json, digest, prefs, writes, box, original };
+  return { api, one, baseline, cleanup, stage: steps.stage, headers, body, fetch, json, digest, prefs, writes, box, original };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }); });
@@ -266,7 +272,7 @@ describe.each(kits)('$name voice fixture', kit => {
     it('releases the grouped runner for teardown without waiting for the response', async () => {
       const f = await fixture(kit);
       const runId = 'stage';
-      expect(JSON.parse(f.api.start({ root, kit: kit.kit, scripts: [f.stage.script], runId, params })).started).toBe(true);
+      expect(JSON.parse(f.api.start({ root, kit: f.stage.kit, scripts: [f.stage.script], runId, params })).started).toBe(true);
       const wait = f.api.wait(runId, 7000);
       await vi.advanceTimersByTimeAsync(4000);
       expect(JSON.parse(f.api.status()).busy).toBe(true);

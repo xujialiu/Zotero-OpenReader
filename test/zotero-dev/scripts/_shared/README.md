@@ -1,17 +1,23 @@
+| Shared script | When to run it | Expected | Params |
+| --- | --- | --- | --- |
+| `positions-gate.js` | Before baseline and after reinstall | Both hashes match, clean startup, folder off, idle and muted | — |
+| `standalone-attachment-teardown.js` | [Auto-scroll](../auto-scroll/README.md) and [Highlight](../highlight/README.md) only | Fixture gone, exact tables, fetch restored | — |
+| `flw-idle.js` | After teardown, before reinstall | Both fixture Providers off, transports idle | — |
+| `flw-audit.js` | After the same XPI passes the gate again | Preferences and flags restored, no readers or rows | — |
+
 # Shared runner and kit steps
 
 [Checklist index](../../README.md) · [All scripts](../README.md) · [Tester workflow](../../../../.agents/zotero-tester.md)
 
-Use kit `_shared` with bare filenames and retain runner state when
-switching kits. Move common steps here only after successful execution.
-
-- Follow (2026-12-27) shares seven `flw-*.js` steps between
-  [auto-scroll](../auto-scroll/README.md) and
-  [player-following](../player-following/README.md). Each kit keeps
-  its own open and teardown scripts.
-- [Document positions](../document-positions/README.md) and
-  [reading positions](../reading-positions/README.md) share eight
-  `positions-*.js` steps (2026-12-27). Follow each kit's table.
+Pass bare filenames with `kit` set to `_shared`. Keep runner state when
+switching kits. [Player following](../player-following/README.md) uses
+the same gate, idle and audit. Its [teardown](../player-following/flw-teardown.js)
+also handles snapshot parents. Follow uses `flw-stage.js` here.
+Highlight keeps `hl-stage.js` in its own kit.
+[Document positions](../document-positions/README.md) and
+[reading positions](../reading-positions/README.md) still share all
+eight `positions-*.js` steps. Follow each kit's table. Move common
+steps here only after successful execution.
 
 ## `restore-fix4.js` — the 2026-10-18 run's final restore (executed 2026-10-18)
 
@@ -105,42 +111,26 @@ return Zotero.ZoteroTTSRun.api.wait('2026-09-14-1.12.8-beta-voice-switch', 7000,
   item id, a snapshot); it hard-codes no path and no item id. A script that
   waits on Zotero (playback, a listing) may take longer than the window:
   under the runner only the whole group is limited, by nothing.
-- **Errors.** A throw is `error: { message, stack }` in the entry and, with
-  `stopOnError`, ends the run there (`stopped: true`); the entries before it
-  stand and the scripts after it are never read.
-- **State it touches.** `Zotero.ZoteroTTSRun` on the Zotero global (gone at
-  restart) and files under `.tmp/zotero-dev/`; nothing else. `reset()` at
-  the end of a run.
+- **Errors.** A throw sets the entry's `error` and stops the group by
+  default. Check each script's parsed `result` too. A returned error
+  or failed check does not trigger `stopOnError`. Clean up before reset.
 
 ### Limits
 
-- **Windows paths.** `IOUtils` and `PathUtils` reject a forward-slash path
-  — `OperationError: … could not parse path (NS_ERROR_FILE_UNRECOGNIZED_PATH)`,
-  and `PathUtils.join('C:/…', 'test')` throws before it can help. The runner
-  normalizes `root`, `dir` and every script name itself, so a forward-slash
-  `root` is right in `start`; only the load line above reads a path of its
-  own, which is why it carries `file()` (2026-09-14: without it the runner
-  never loaded and the call came back a bare `undefined`).
-- **A bare `undefined` means the eval threw, or it outran the window** —
-  the two are indistinguishable in the answer, so read `zotero_read_errors`
-  straight after one: a throw is logged there with its message, a window is
-  not. The window is the bridge's 30 s timeout, not the ~8 s the workflow
-  once gave: measured 2026-09-14, a
-  12 s eval returned its result and a 35 s one came back `undefined` (the
-  bridge's own 30 s timeout). `wait`'s 7,000 ms default stays the safe
-  figure, and a script that needs longer belongs in a group either way.
-- **One run at a time per Zotero process.** `start` and `one` refuse a
-  second with `{ error: 'a run is still in progress', runId }`; `wait` on an
-  unknown id answers `{ error: 'no such run', runs: [...] }`.
-- **`one()` is outside the run bookkeeping**: its entry is returned but not
-  kept in `status()`, and it writes to the shared
-  `.tmp/zotero-dev/one/results/<script>.json`, overwritten by the next call.
-  It does not set `params.runId` either — a script it runs reads whatever
-  the last `start` left there, so nothing named by `runId` should go
-  through `one`.
-- **Chrome scope only.** A script's `Zotero.ZoteroTTSRun` reads are
-  chrome-scope reads; nothing here reaches the plugin sandbox —
-  `Zotero.ZoteroTTS.diagnostics.*` still does that.
+- **Windows.** The runner normalizes forward slashes for `IOUtils` and
+  `PathUtils`. Use `file()` above for the initial disk read.
+- **Bridge.** A bare `undefined` can mean a throw or a 30 s timeout.
+  Check `zotero_read_errors` for a throw. On 2026-09-14 a 12 s call
+  returned and a 35 s call timed out. Keep `wait` at 7,000 ms.
+- **Concurrency.** While a group runs, `start` and `one` refuse new work.
+  A standalone `one` does not mark the runner busy. Await each call.
+  Keep state until cleanup and audit finish, even after a timeout.
+- **Single steps.** `one` writes `.tmp/zotero-dev/one/results/<script>.json`
+  over the previous result. It leaves `params.runId` unchanged and
+  has no `status()` entry. Use a group for scripts that need a run ID.
+- **Chrome scope.** Use `Zotero.ZoteroTTS.diagnostics.*` to see the
+  plugin sandbox. Runner state lives on the Zotero global until reset
+  or restart. Results remain on disk.
 
 ## Runs
 

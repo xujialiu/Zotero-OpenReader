@@ -1,16 +1,16 @@
 | Script in order | Live check | Expected | Parameters |
 | --- | --- | --- | --- |
-| _shared/flw-gate.js | Loaded JAR, version, startup, DB and isolation | Match both supplied hashes, PID, v6, all steps ok, folder off, silent | — |
-| _shared/flw-baseline.js | Snapshot named prefs, install HTTP guard and start debug | Empty isolated profile, no readers or settings, four empty tables | issue 516, 517, 518 or 526 |
-| _shared/flw-stage.js | Guard sandbox fetch, probe silent server, set voice and Follow | Exact loopback only, zero rejects, Word, line 50%, 0.5× for geometry or 1× for Player | stubPort, mode pdf/epub/snapshot |
+| _shared/positions-gate.js | Loaded JAR, version, startup, DB and isolation | Match both supplied hashes, PID, v6, all steps ok, folder off, silent | — |
+| _shared/flw-baseline.js | Snapshot named prefs, install HTTP guard and start debug | Empty isolated profile, no readers or settings, four empty tables | issue 516 or 518 |
+| _shared/flw-stage.js | Guard sandbox fetch, probe silent server, set voice and Follow | Exact loopback only, zero rejects, Word, line 50%, 0.5× | stubPort, mode pdf/epub |
 | flw-open.js | Standalone import, SDT, catalog | Idle selected tab, one listed local voice | mode, runner fixturesDir |
 | _shared/flw-tools.js | Restore for rendering, probe playback, register physical and trusted key helpers | Running clock increases, scrolled EPUB | mode |
 | flw-split.js | Stacked for 516 or side by side at 350% for 518, PageDown secondary | P, mixed, physical reference offset | — |
 | flw-reflow.js | 516 only, source 9 PDF or 18 EPUB | 25% to 75% secondary, clip then center ±1 px on same line, next word stable | — |
 | flw-edge.js | 518 only, timed right edge then manual left edge | No drift while visible, overhang only ±1 px, P then paused M | style sentence then outside, repeat split before second |
 | _shared/flw-exit.js | Close popup and split, restore scale and flow | Inactive, no split, original zoom/flow | — |
-| flw-teardown.js then _shared/flw-idle.js | Erase attachment, keyed SQL, release fetch, disable local | Empty four tables, quiet, no rejects | — |
-| _shared/flw-gate.js then _shared/flw-audit.js | After identical reinstall, verify and restore prefs, memory last | No differences, no hooks, empty DB and memory, errors reviewed, minimized | — |
+| _shared/standalone-attachment-teardown.js then _shared/flw-idle.js | Erase attachment, keyed SQL, release fetch, disable local | Empty four tables, quiet, no rejects | — |
+| _shared/positions-gate.js then _shared/flw-audit.js | After identical reinstall, verify and restore prefs, memory last | No differences, no hooks, empty DB and memory, errors reviewed, minimized | — |
 
 - Use [_shared/run.js](../_shared/README.md) in table order. Call
   `run.one({ root, kit, script, params })` with the filename alone.
@@ -20,12 +20,16 @@
   volume 0, only System enabled and WebDAV off. Skip historical setup.
 - Ping and list per format via the session helper. Verify gate hashes.
   Start replacements/fake-kokoro-server.mjs on a fresh loopback port
-  with af_bella before stage. Stop on any error or failed check.
+  with `af_bella` before stage. On failure, stop and clean up.
+- For #530 use `issue=516`, `mode=pdf` and an immediate reply. Expect
+  `ok=true`, `local=true` and `bad=0`. Go straight from stage to teardown.
+  Keep timeouts and late replies in the
+  [VM tests](../../../voice-fixture-stage.test.ts).
 - Use fixture-c.pdf and return-key/return-key.epub for #516 and
   fixture-a.pdf for #518. Keep the tab selected. Inspect physical offsets,
   timing, target and reference in the full result before reuse.
-- Run exit, teardown and idle. Stop the stub, then list/install/list the
-  same verified XPI with full profile guard to clear shared memory.
+- Run exit after playback, then teardown and idle. Stop the stub and
+  list/install/list the same verified XPI with the full profile guard.
   Run gate and audit, read errors, then reset and remove the runner.
 
 **Limits.** The first EPUB sample with secondary focus showed zero
@@ -33,7 +37,7 @@ cover. Refocusing the primary gave a 34 px inset on repeat. A local JSON
 typo and failed sed edit left Zotero unchanged. Motion quality was
 outside scope.
 
-**Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All rows ran.
+**Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All beta9 steps ran.
 [#516] PASS, 3668→3798 and 414→544.
 [#518] PASS, both 353→441 and 701→630.
 

@@ -1,24 +1,36 @@
 | Script in order | Live check | Expected | Parameters |
 | --- | --- | --- | --- |
-| _shared/flw-gate.js then _shared/flw-baseline.js | Startup, hashes and isolation, named snapshot | All steps ok, v6, empty DB, muted and offline | issue 517 or 526 |
+| _shared/positions-gate.js then _shared/flw-baseline.js | Startup, hashes and isolation, named snapshot | All steps ok, v6, empty DB, muted and offline | issue 517 or 526 |
 | _shared/flw-stage.js | Guard fetch and set 1× local voice | Loopback only, sentence mode at 50% | stubPort, mode snapshot/pdf/epub |
-| flw-open.js | Import, snapshot parent and SDT when applicable | One listed synthetic voice | mode, inputs directory for snapshot |
+| flw-open.js | Import and verify the snapshot parent and SDT when applicable | One listed synthetic voice. For the #529 failure control expect an import error after the parent is saved. | mode, inputs directory for snapshot |
 | _shared/flw-tools.js | Clock and trusted key helpers | Running, moving clock | mode |
 | flw-article.js | 517, native start then paused returns | Inner +306 at fixed 422, clamped endpoints move root once each | — |
 | flw-gap.js | 526, PageDown while reading, Shift+R in gap | Retained mark, same stored row, return in 4000 ms, next target distinct, M still | — |
-| _shared/flw-exit.js then flw-teardown.js | Close, restore flow, remove items including parent and keyed SQL | Empty tables, idle | — |
-| _shared/flw-idle.js then _shared/flw-gate.js and _shared/flw-audit.js | Stop stub and reinstall same XPI between idle and gate | Prefs exact, memory last, empty DB, no hooks, minimized | — |
+| _shared/flw-exit.js | After playback, close the Player and restore flow | Inactive, original flow | — |
+| flw-teardown.js | Remove fixture, snapshot parent and keyed rows | Exact tables, idle, `parentGone=true` for a saved parent | — |
+| _shared/flw-idle.js then _shared/positions-gate.js and _shared/flw-audit.js | Stop stub and reinstall same XPI between idle and gate | Prefs exact, memory last, empty DB, no hooks, minimized | — |
 
-- Follow [geometry](../auto-scroll/README.md) offline setup and cleanup
-  per format. Skip historical scripts. Use `_shared/run.js` in table order.
-  Call `run.one({ root, kit, script, params })` with filenames only and
-  kit `_shared` for prefixed steps or `player-following` otherwise.
-  Retain state. Case 10 uses snapshot-internal-scroller.html with
-  p0/p12/p24 and a temporary right margin to clear the Floating panel.
-  Case 11 uses fixture-c.pdf and return-key/return-key.epub.
-- **Limits.** The snapshot repeat stopped in M before playback.
-  Use Shift+M to return to A before native start.
-- **Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All rows ran.
+- Follow the [offline setup and cleanup](../auto-scroll/README.md) per
+  format. Use an empty, signed-out READY profile with sync and WebDAV off,
+  egress blocked, volume zero and the silent loopback stub. Pass bare
+  filenames to `run.one({ root, kit, script, params })`. Use `_shared` for
+  prefixed steps and `player-following` otherwise. Retain runner state.
+- Set `issue=517` and `mode=snapshot` for both #517 and #529. For #517,
+  run `python3 test/fixtures/reader-regressions/prepare.py` at the repo
+  root. Pass the printed directory as `inputs` to `flw-open.js`. Use its
+  `snapshot-internal-scroller.html`. The copy under `test/fixtures/`
+  lacks the required `p0`, `p12` and `p24` targets.
+- For the separate [#529 control](../../cases/player-following.md), start
+  fresh through stage. Pass an empty directory as `inputs`. Verify the
+  saved parent, no fixture, zero attachments and zero readers. Go straight
+  to this kit's `flw-teardown.js`. Verify the parent ID is gone before
+  idle. Keep state for retry if cleanup fails. Remove scratch directories
+  after audit. [VM tests](../../../player-following-cleanup.test.ts)
+  cover erase failures.
+- For #526 use `fixture-c.pdf` and `return-key/return-key.epub`.
+- **Limits.** Use Shift+M if a snapshot repeat starts in M. The article
+  probe temporarily adjusts the right margin to clear the Floating panel.
+- **Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All beta9 steps ran.
   [#517] PASS, both clamped ends visible.
   [#526] PASS, first motion 43/48 ms after gap start.
 
@@ -58,40 +70,31 @@ Run IDs: `2026-12-04-1.17.7-beta5-sixfix-session89603-follow301-natural` and `�
 | `285-98-close-restore.js` | Close fixture players and readers and restore prefs, native state, disk rows and window geometry | `okOnDisk: true`, retained items present, library selected, host minimized | `itemPDF`, `itemEPUB`, `itemSnapshot`, `keepItems`, `baselineRun` |
 | `285-99-audit.js` | Confirm startup and exact final baseline, review errors, restore the debug store | `ok: true`, `debugRestored: true`, zero disk and in-memory position rows | `keepItems` |
 
-- Use the exact disposable-session helper for every bridge call. Snapshot the original
-  baseline before installation, then match the XPI and bundle hashes, startup and WebDAV isolation.
-  Use `fixture-c.pdf`, the long return-key EPUB and the same text imported as a real snapshot.
-  The four prepared items are retained. Pass `baselineRun` so cleanup can identify state files
-  created by this run. Take `playerLayoutBefore` before switching the Player to Floating panel.
-- Run EPUB and snapshot as separate runner groups so each gets its own parameters. Check their
-  full result's `ok` before advancing. Run the native re-split after the PDF replay leaves
-  its paused M session open. The beta4 positive control requires a paused, established
-  horizontal split with the Read Aloud state already published to both panes.
-- Restore and focus the host for physical measurements and trusted keys. Use PageDown for
-  browsing. While the Player is active, ArrowRight is a sentence Skip. Allow the Player's
-  normal poll to update the letter and enable Pause after the Engine starts. A controlled
-  seed or off-target placement is marked in the evidence. The real advance traces sample
-  playing audio, segment indices and geometry without issuing a Skip in that interval.
-- Restore while the folder is off and transports are idle. An EPUB can create a local
-  shared-position entry with the folder off. The restore checks that each such entry maps
-  to a fixture and that the original shared-position tables were empty. If the sampler still
-  holds a test position after disk and preference restoration, reinstall the identical XPI
-  in place, verify startup and run the final audit. Keep the disposable available for the
-  main session.
+- Use the disposable session helper. Take the baseline before install
+  and check hashes, startup and WebDAV isolation. Retain all four items.
+  Pass `baselineRun` for cleanup. Save `playerLayoutBefore` before
+  switching to the Floating panel.
+- Use `fixture-c.pdf`, the long return-key EPUB and its text as a snapshot.
+  Run EPUB and snapshot separately. Check each full result. Re-split
+  after PDF replay leaves M paused. The beta4 control needs a paused
+  horizontal split with Read Aloud state already in both panes.
+- Restore and focus the host. Browse with PageDown. ArrowRight skips.
+  Wait for the Player poll. Measure real advances without Skip.
+- Restore with the folder off and transports idle. Check shared Position
+  tables started empty and contain only fixture entries. If an in-memory
+  Position survives, reinstall the same XPI and verify startup and audit.
 
-**[Run 2026-12-02, 1.17.6-beta5](https://github.com/xujialiu/Zotero-OpenReader/issues/285#issuecomment-7324699088), commit `8acb41f`.** Baseline and §8 PASS. The PDF replay
-passed 35 checks. The paused M re-split regression passed through native Appearance controls.
-The scroll ranges were 13994 px in each scrolled EPUB pane, 30 spreads in each paginated
-pane, and 9743/9775 px in the two snapshot panes. Real P playback moved only the follower
-in each layout. The beta4 positive control was last executed on beta4. The full beta5
-results are in `.tmp/zotero-dev/2026-12-02-1.17.6-beta5-player-following-285-*`.
+**[Run 2026-12-02, 1.17.6-beta5](https://github.com/xujialiu/Zotero-OpenReader/issues/285#issuecomment-7324699088), `8acb41f`.**
+Baseline and §8 PASS, including 35 PDF checks and paused M re-split via
+Appearance. In P only the follower moved. EPUB ranges were 13994 px or
+30 spreads per pane, snapshot ranges 9743/9775 px. The beta4 control
+last ran on beta4. See `.tmp/zotero-dev/2026-12-02-1.17.6-beta5-player-following-285-*`.
 
 ## Issue #188 kit (added 2026-10-18)
 
-The DOM follower's `kind` per view: `snapshot` and `reading-mode` rows in `diagnostics.autoScroll()`.
-Fixtures: the return-key HTML snapshot imported as a real snapshot (`importSnapshotFromFile` under a
-parent item + `Zotero.SDT.ensure`, limitations §9) and fixture-a/fixture-c PDFs. The run holds
-`state.fix4Prefs` (the pref snapshot), `state.fix4Items`, `state.fix4RowsBaseline`.
+Check `kind` in `diagnostics.autoScroll()` with the return-key snapshot
+under a parent (limitations §9) and the fixture-a and fixture-c PDFs.
+Retain `state.fix4Prefs`, `state.fix4Items` and `state.fix4RowsBaseline`.
 
 | Script | Checks | Expected | Params |
 | --- | --- | --- | --- |
@@ -106,24 +109,14 @@ parent item + `Zotero.SDT.ensure`, limitations §9) and fixture-a/fixture-c PDFs
 | `188-08-reading-mode-steps.js` | Item 6: steps 2-4 in Reading Mode on fixture-c (element scroller; PageDown is the manual input — a synthesized wheel is not delivered into the SDT document) | all steps pass | `fixtureC` |
 | `188-99-cleanup.js` | Item 7: readers closed, items erased, rows back, doc-voice records back, defaultAutoScroll restored | pass true | — |
 
-Before you start: bridge up; WebDAV folder off (`188-00`); install the xpi, `zotero_plugin_list` =
-manifest `-betaN`, `diagnostics.startup()` all ok. **The host window must be RESTORED for
-188-04…188-08**: `visible()` in dom-follow.ts refuses placement at `windowState === 2`, and a
-synthesized wheel does not reach the view document while minimized. Minimize again afterwards.
-
-Environment facts this run paid for (macOS, Zotero 11.0-beta.1):
-
-- DOM views scroll the view's own window (`view.iframeWindow`), not the shell; scrollY reads and
-  `windowUtils` must target it. A trusted wheel delivered from the SHELL disengages following
-  (reason "wheel") but a synthesized wheel does not drive the scroller — pair the wheel with a
-  `scrollTo` for the distance.
-- Reading Mode (`SDTView`): its root does not scroll — placements carry `last.reason "element"`
-  (the #188 element path, observed live); the trusted keyboard (TIP PageDown) disengages with
-  reason "keyboard"; no synthesized wheel delivery at all.
-- `KeyboardEvent` init objects need `Cu.cloneInto(init, win)`; a paused pick before the first audio
-  has no segment to return to (`_resolveSegmentSelector` null) — wait for it.
-- macOS System voices have no word timings: `line` style falls back to sentence placement
-  (`last.reason "sentence"`).
+On macOS with Zotero 11.0-beta.1, run `188-00` with the bridge up,
+then install and verify the beta and startup. Keep the host restored
+for 188-04…188-08 and minimize afterward. Target `view.iframeWindow`
+for offsets and `windowUtils`. A shell wheel disengages Follow. Pair a
+synthetic wheel with `scrollTo` for distance. In Reading Mode use trusted
+PageDown for the element scroller. Clone event data with `Cu.cloneInto`.
+Wait for the first Segment before Return. System voices use sentence
+placement without word timings.
 
 ## 2026-10-18 run (1.16.12-beta6, xpi sha256 781ccd7b…, commits a5edad5…d9343a5)
 
