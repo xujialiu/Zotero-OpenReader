@@ -141,7 +141,14 @@ function defaultFiles() {
 export function isMain(metaUrl) {
   if (!process.argv[1]) return false;
   const fold = (p) => (process.platform === 'win32' ? p.toLowerCase() : p);
-  return fold(resolve(process.argv[1])) === fold(fileURLToPath(metaUrl));
+  // Node resolves symlinks in the module URL but can retain the original
+  // spelling of the command path in argv.
+  try {
+    return fold(realpathSync(process.argv[1])) === fold(realpathSync(fileURLToPath(metaUrl)));
+  } catch {
+    // Eval and embedded runners can supply an entry with no file on disk.
+    return false;
+  }
 }
 
 if (isMain(import.meta.url)) {

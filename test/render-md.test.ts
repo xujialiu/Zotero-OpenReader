@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import {
-  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync,
+  cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -53,4 +53,33 @@ it('resolves nested inputs from the invocation directory and links from the mirr
   expect(page).toContain('src="../../assets/icon.png"');
   expect(existsSync(resolve(output, '../../assets/icon.png'))).toBe(true);
   expect(existsSync(join(sub, '.docs'))).toBe(false);
+});
+
+it.each(['scripts', 'linked scripts'])('runs both documentation commands through %s', entry => {
+  const scripts = join(dir, entry);
+  if (entry !== 'scripts') symlinkSync(join(dir, 'scripts'), scripts, 'junction');
+  mkdirSync(join(dir, 'docs'));
+  writeFileSync(join(dir, 'docs/PHILOSOPHY.md'), '# About\n');
+  writeFileSync(join(dir, 'docs/PHILOSOPHY.zh.md'), '# About translation\n');
+  writeFileSync(join(dir, 'tutorials/setup.zh.md'), '# Setup translation\n');
+  run(dir, 'scripts/pin-docs.mjs');
+  run(dir, join(scripts, 'render-md.mjs'), 'README.md');
+  run(dir, join(scripts, 'build-site.mjs'), 'output');
+  expect(existsSync(join(dir, '.docs/README.html'))).toBe(true);
+  expect(existsSync(join(dir, 'output/index.html'))).toBe(true);
+  expect(read('output/tutorials/setup.html')).toContain('../assets/icon.png');
+  expect(read('output/sitemap.xml')).toContain('tutorials/setup.html');
+}, 30_000);
+
+it('keeps imports side-effect free with no entry point or a synthetic one', () => {
+  for (const script of ['render-md', 'build-site']) {
+    for (const entry of ['', 'missing.mjs']) {
+      run(dir, '--input-type=module', '-e', `
+        process.argv[1] = ${JSON.stringify(entry)};
+        await import('./scripts/${script}.mjs');
+      `);
+    }
+  }
+  expect(existsSync(join(dir, '.docs'))).toBe(false);
+  expect(existsSync(join(dir, 'site'))).toBe(false);
 });
