@@ -775,3 +775,88 @@ describe('snapshot article inside a scrolling document (#517)', () => {
     f.module.dispose();
   });
 });
+
+describe('DOM Return once during a configured pause (#526)', () => {
+  const idle = { popupOpen: true, active: true, activeSegment: null };
+  const sentence = (key: string) => ({ ...idle, activeSegment: { sourcePosition: key } });
+
+  it('returns immediately to the retained sentence in M and leaves the following sentence alone', () => {
+    const f = fixture();
+    f.module.attach(f.reader);
+    f.module.manual(f.reader);
+    f.win.scrollTo.mockClear();
+    f.helper.setState(sentence(f.range('previous', 1200, 1220)));
+    f.module.locate(f.reader);
+    expect(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ behavior: 'smooth', top: 1710 });
+    f.win.scrollTo.mockClear();
+    f.helper.setState(idle);
+    f.helper.setState(idle);
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+    const renders = f.rendered.mock.calls.length;
+    f.module.locate(f.reader);
+    expect.soft(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ behavior: 'smooth', top: 1710 });
+    expect(f.helper.state).toBe(idle);
+    expect(f.rendered).toHaveBeenCalledTimes(renders);
+    f.win.scrollTo.mockClear();
+    f.helper.setState({ ...sentence(f.range('next', 2800, 2820)), openReaderWaiting: true });
+    f.push('next');
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+    expect(f.module.automatic(f.reader)).toBe(false);
+    f.module.dispose();
+  });
+
+  it('targets only the following pane in P and the last pane used in M', () => {
+    const a = fixture(), b = fixture();
+    Object.assign(a.reader._internalReader, { _secondaryView: b.view });
+    a.module.attach(a.reader);
+    for (const f of [a, b]) {
+      f.push(f.range('previous', 1200, 1220));
+      f.helper.setState(idle);
+    }
+    b.view.navigateToNextPage();
+    a.win.scrollTo.mockClear(); b.win.scrollTo.mockClear();
+    a.module.locate(a.reader);
+    expect(a.win.scrollTo).toHaveBeenCalledOnce();
+    expect(b.win.scrollTo).not.toHaveBeenCalled();
+    expect(a.deps.intents.mode(a.reader)).toBe('P');
+    a.view.navigateToNextPage();
+    b.view.navigateToNextPage();
+    a.win.scrollTo.mockClear(); b.win.scrollTo.mockClear();
+    a.module.locate(a.reader);
+    expect(a.win.scrollTo).not.toHaveBeenCalled();
+    expect(b.win.scrollTo).toHaveBeenCalledOnce();
+    expect(a.deps.intents.mode(a.reader)).toBe('M');
+    a.module.dispose();
+  });
+
+  it('never transfers a hidden gap return to a superseding DOM Skip', () => {
+    const f = fixture();
+    f.module.attach(f.reader);
+    f.module.manual(f.reader);
+    f.win.scrollTo.mockClear();
+    f.push(f.range('old', 1200, 1220));
+    f.helper.setState(idle);
+    f.win.document.hidden = true;
+    f.module.locate(f.reader);
+    f.win.document.hidden = false;
+    f.helper.setState({ ...sentence(f.range('skip', 2500, 2520)), lastSkipGranularity: 'sentence' });
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+    f.module.dispose();
+  });
+
+  it.each(['close', 'withdrawal', 'new list'])('drops the previous target on %s and waits for the new landing', reason => {
+    const f = fixture();
+    f.module.attach(f.reader);
+    f.module.manual(f.reader);
+    const segments: unknown[] = [];
+    f.helper.setState({ ...sentence(f.range('old', 1200, 1220)), segments, openReaderWaiting: reason === 'withdrawal' });
+    if (reason === 'close') f.helper.setState({ active: false, popupOpen: false });
+    f.helper.setState({ ...idle, segments: reason === 'new list' ? [] : segments });
+    f.win.scrollTo.mockClear();
+    f.module.locate(f.reader);
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+    f.helper.setState({ ...sentence(f.range('new', 2800, 2820)), openReaderWaiting: true });
+    expect(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 3310, behavior: 'smooth' });
+    f.module.dispose();
+  });
+});

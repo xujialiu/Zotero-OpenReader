@@ -25,6 +25,7 @@ interface Owned extends LineViewport {
   regime: 'line' | 'sentence' | null; placedLine: Box | null; words: LineWords | null;
   /** Last word placed in an element scroller; its viewport coordinates move during scrolling. */
   placedWordSelector?: any;
+  gapSelector?: any;
   article?: any;
   navigating: number; undo: Array<() => void>;
 }
@@ -158,7 +159,8 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     if (state.paused && !r.force && !newWaitingTarget) return;
     if (!r.intent.automatic && !r.force) return;
     if (!visible(r)) { r.pending = true; return; }
-    const selector = r.helper._resolveSegmentSelector(state);
+    const selector = r.force && !state.activeSegment && r.gapSelector
+      ? r.gapSelector : r.helper._resolveSegmentSelector(state);
     if (!selector) return;
     const key = JSON.stringify(selector);
     const mode = autoScrollMode(deps.mode?.());
@@ -408,6 +410,17 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
         });
         shadow(r, helper, 'setState', original => function(this: any, rawState: any) {
           const state = waive(rawState);
+          const previous = waive(helper.state);
+          // A configured pause clears the active Segment but keeps its mark.
+          // A withdrawn waiting mark must never supply a return target (#526).
+          if (!state?.active || !state.popupOpen || state.activeSegment || !previous?.active || !previous.popupOpen
+            || previous.openReaderWaiting || previous.segments !== state.segments) {
+            if (r.gapSelector && r.force) { r.force = false; r.pending = false; }
+            r.gapSelector = null;
+          } else if (previous.activeSegment) {
+            try { r.gapSelector = helper._resolveSegmentSelector(previous); }
+            catch (e) { r.gapSelector = null; deps.error(e); }
+          }
           intents.session(r.reader, !!state?.active);
           if (state?.active && !r.active) { r.key = null; r.last = null; r.reason = 'session'; }
           if (state?.active && r.active && r.paused && !state.paused) {

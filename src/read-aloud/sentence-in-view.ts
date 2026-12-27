@@ -484,10 +484,8 @@ export function createSentenceInView(deps: SentenceInViewDeps): SentenceInView {
   const controller = createPdfFollow({
     ...deps,
     clear(view) { delete view[LAST]; entries.delete(view); },
-    follow(reader, view, originalNavigate, reset, force) {
+    follow(reader, view, originalNavigate, reset, force, position) {
       if (reset) delete view[LAST];
-      const position = waive(waive(view._readAloudState)?.activeSegment)?.sourcePosition;
-      if (!position) return;
       let container: any = null;
       const options = { ifNeeded: true, visibilityMargin: -(view._iframeWindow.innerHeight ?? 1000) / 4,
         block: 'center', inline: 'nearest', behavior: 'smooth' };

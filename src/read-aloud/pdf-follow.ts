@@ -24,7 +24,7 @@ interface Deps {
   exportFunction?(fn: AnyFn, target: object): AnyFn;
   waiveXrays?(value: unknown): unknown;
   isDead?(value: unknown): boolean;
-  follow(reader: any, view: any, originalNavigate: AnyFn, reset: boolean, force: boolean): void;
+  follow(reader: any, view: any, originalNavigate: AnyFn, reset: boolean, force: boolean, position: unknown): void;
   clear?(view: any): void;
   error(error: unknown): void;
   debug?(message: string): void;
@@ -44,6 +44,7 @@ interface OwnedView {
   reset: boolean;
   force: boolean;
   reason: string;
+  gapPosition?: unknown;
   frame: number | null;
   frameWindow: any;
   undo: Array<() => void>;
@@ -100,14 +101,16 @@ export function createPdfFollow(deps: Deps) {
     if (!r.intent.automatic && !r.force) return;
     bindFind(r);
     const state = waive(r.view._readAloudState);
-    if (!state?.active || !state.popupOpen || state.annotationPopup || !state.activeSegment?.sourcePosition) return;
+    if (!state?.active || !state.popupOpen || state.annotationPopup) return;
+    const position = waive(state.activeSegment)?.sourcePosition ?? (r.force ? r.gapPosition : null);
+    if (!position) return;
     if (!visible(r)) { r.pending = true; r.reset = true; return; }
     const reset = r.reset || r.pending;
     r.reset = false;
     const force = r.force;
     r.force = false;
     r.pending = false;
-    try { deps.follow(r.reader, r.view, r.originalNavigate, reset, force); }
+    try { deps.follow(r.reader, r.view, r.originalNavigate, reset, force, position); }
     catch (e) { deps.error(e); }
   }
 
@@ -307,6 +310,15 @@ export function createPdfFollow(deps: Deps) {
         const result = Reflect.apply(original, this, args);
         if (r) {
           const state = waive(args[0]);
+          // Locate the previous sentence only while its mark survives the
+          // gap. A deferred return must not follow a later landing (#526).
+          if (!state?.active || !state.popupOpen || state.activeSegment || !previous?.active || !previous.popupOpen
+            || previous.openReaderWaiting || previous.segments !== state.segments) {
+            if (r.gapPosition && r.force) { r.force = false; r.pending = false; cancelFrame(r); }
+            r.gapPosition = null;
+          } else if (previous.activeSegment) {
+            r.gapPosition = waive(previous.activeSegment).sourcePosition;
+          }
           intents.session(r.reader, !!state?.active);
           if (state?.active && !r.active) { r.reason = 'session'; r.reset = true; deps.clear?.(r.view); }
           if (state?.active && r.active && r.paused && !state.paused) {

@@ -1,3 +1,4 @@
+import { createSentenceInView } from '../../src/read-aloud/sentence-in-view';
 import { describe, expect, it, vi } from 'vitest';
 import { createDOMFollow } from '../../src/read-aloud/dom-follow';
 import { createPdfFollow } from '../../src/read-aloud/pdf-follow';
@@ -520,4 +521,99 @@ it('locates a newly resolved waiting sentence in only the automatic split pane a
     expect(f.follow.mock.calls[0][1]).toBe(second);
     expect(f.follow.mock.calls[0][4]).toBe(false);
   } finally { f.controller.dispose(); }
+});
+
+describe('PDF Return once during a configured pause (#526)', () => {
+  it('uses the retained geometry immediately without changing the reader snapshot or following the next landing', () => {
+    const f = fixture();
+    const pdf = createSentenceInView({ error: f.error, mode: () => 'sentence', line: () => 50 });
+    const container = f.container;
+    const page = { viewport: { convertToViewportPoint: (x: number, y: number) => [x, y] },
+      div: { getBoundingClientRect: () => ({ x: 0, y: 0 }) } };
+    Object.assign(f.win, { PDFViewerApplication: { pdfViewer: { _pages: [page] } } });
+    container.clientHeight = 800;
+    pdf.attach(f.reader);
+    pdf.manual(f.reader);
+    const state = f.state();
+    const at = (y: number) => ({ ...state, activeSegment: { sourcePosition: { pageIndex: 0, rects: [[10, y, 120, y + 20]] } } });
+    f.view.setReadAloudState(at(1200));
+    container.scrollTo.mockClear();
+    pdf.locate(f.reader);
+    expect(container.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 810, behavior: 'smooth' });
+    container.scrollTo.mockClear();
+    const gap = { ...state, activeSegment: null };
+    f.view.setReadAloudState(gap);
+    f.view.setReadAloudState(gap);
+    const rendered = f.view.rendered;
+    expect(container.scrollTo).not.toHaveBeenCalled();
+    pdf.locate(f.reader);
+    expect.soft(container.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 810, behavior: 'smooth' });
+    expect(f.view._readAloudState).toBe(gap);
+    expect(f.view.rendered).toBe(rendered);
+    container.scrollTo.mockClear();
+    f.view.setReadAloudState({ ...at(2800), openReaderWaiting: true });
+    f.view.setReadAloudState(at(2800));
+    expect(container.scrollTo).not.toHaveBeenCalled();
+    expect(pdf.automatic(f.reader)).toBe(false);
+    expect(f.error).not.toHaveBeenCalled();
+    pdf.dispose();
+  });
+
+  it('respects split P and split M when returning during a gap', () => {
+    const f = fixture();
+    const second = new f.View();
+    Object.assign(f.reader._internalReader, { _secondaryView: second });
+    f.controller.attach(f.reader, f.view);
+    const first = f.state(3);
+    for (const view of [f.view, second]) {
+      view.setReadAloudState(first);
+      view.setReadAloudState({ ...first, activeSegment: null });
+    }
+    f.view.navigateToNextPage();
+    f.follow.mockClear();
+    f.controller.locate(f.reader);
+    expect(f.follow.mock.calls.map(call => call[1])).toEqual([second]);
+    second.navigateToNextPage();
+    f.view.navigateToNextPage();
+    f.follow.mockClear();
+    f.controller.locate(f.reader);
+    expect(f.follow.mock.calls.map(call => call[1])).toEqual([f.view]);
+    f.follow.mockClear();
+    for (const view of [f.view, second]) view.setReadAloudState({ ...f.state(7), lastSkipGranularity: 'sentence' });
+    expect(f.follow).not.toHaveBeenCalled();
+    f.controller.dispose();
+  });
+
+  it('never transfers a hidden gap return to a superseding PDF Skip', () => {
+    const f = fixture();
+    f.start();
+    f.controller.manual(f.reader);
+    const previous = f.state(2);
+    f.view.setReadAloudState(previous);
+    f.view.setReadAloudState({ ...previous, activeSegment: null });
+    f.follow.mockClear();
+    f.document.hidden = true;
+    f.controller.locate(f.reader);
+    f.document.hidden = false;
+    f.view.setReadAloudState({ ...previous, activeSegment: f.state(7).activeSegment, lastSkipGranularity: 'sentence' });
+    f.flush();
+    expect(f.follow).not.toHaveBeenCalled();
+    f.controller.dispose();
+  });
+
+  it.each(['close', 'withdrawal', 'new list'])('retains no stale PDF target after %s during a delayed start', reason => {
+    const f = fixture();
+    f.start();
+    f.controller.manual(f.reader);
+    f.follow.mockClear();
+    const state = f.state();
+    f.view.setReadAloudState({ ...state, openReaderWaiting: reason === 'withdrawal' });
+    if (reason === 'close') f.view.setReadAloudState({ active: false, popupOpen: false });
+    f.view.setReadAloudState({ ...state, activeSegment: null, segments: reason === 'new list' ? [] : state.segments });
+    f.controller.locate(f.reader);
+    expect(f.follow).not.toHaveBeenCalled();
+    f.view.setReadAloudState({ ...f.state(6), openReaderWaiting: true });
+    expect(f.follow).toHaveBeenCalledOnce();
+    f.controller.dispose();
+  });
 });
