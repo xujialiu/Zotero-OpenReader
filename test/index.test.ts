@@ -8,7 +8,9 @@ import { POSITIONS_FILENAMES, serializePositions } from '../src/read-aloud/posit
 import { SCHEMA_VERSION } from '../src/read-aloud/position-store';
 import { SHARED_POSITIONS_FILENAMES, serializeSharedPositions } from '../src/read-aloud/xujialiu-positions-file';
 import { englishBundle } from './setup';
-import { compatibleVoicePrefix } from '../src/core/providers/compatible-voice';
+import { compatibleVoicePrefix, OFFICIAL_ADDRESS as officialAddress } from '../src/core/providers/compatible-voice';
+import { createDocumentVoices as documents, parseDocumentVoice, writeDefaultVoice } from '../src/core/document-voices';
+import { COMPATIBLE_MIGRATION, PREF_PREFIX } from '../src/core/settings';
 
 /**
  * The plugin's own startup() — every step of src/index.ts, not a module on
@@ -134,9 +136,9 @@ const ADDON_UPGRADE = 7;
 let running: any = null;
 
 /** A fresh bundle, started as Zotero starts it, with `readers` open; `setup` adds prefs and Zotero members. */
-async function start(readers: unknown[], setup: { prefs?: Record<string, unknown>; zotero?: Record<string, unknown>; read?: () => Promise<Uint8Array>; registry?: object } = {}) {
+async function start(readers: unknown[], setup: { prefs?: Record<string, unknown> | Map<string, unknown>; zotero?: Record<string, unknown>; read?: () => Promise<Uint8Array>; registry?: object } = {}) {
   vi.resetModules();
-  const prefs = new Map<string, unknown>(Object.entries(setup.prefs ?? {}));
+  const prefs = setup.prefs instanceof Map ? setup.prefs : new Map<string, unknown>(Object.entries(setup.prefs ?? {}));
   const listeners: string[] = [];
   const errors: unknown[] = [];
   const Zotero = stub({
@@ -171,7 +173,10 @@ async function start(readers: unknown[], setup: { prefs?: Record<string, unknown
         cloneInto: (value: unknown) => value,
       }),
     }),
-    Services: stub({ wm: stub({ getEnumerator: () => ({ hasMoreElements: () => false }), getMostRecentWindow: () => null }) }),
+    Services: stub({
+      wm: stub({ getEnumerator: () => ({ hasMoreElements: () => false }), getMostRecentWindow: () => null }),
+      prefs: stub({ getChildList: (prefix: string) => [...prefs.keys()].filter(key => key.startsWith(prefix)) }),
+    }),
     ChromeUtils: anything(),
     IOUtils: setup.read ? stub({ read: setup.read }) : anything(),
     PathUtils: anything(),
@@ -1303,6 +1308,337 @@ function readerSetup() {
   };
 }
 
+it.each([
+  ['same', 12], ['same', Number.MAX_SAFE_INTEGER], ['other', 12], ['other', Number.MAX_SAFE_INTEGER],
+  ['displaced', 12], ['displaced', 2 ** 53], ['official', 12],
+] as const)('plays only the intended speaker after Compatible migration (%s, time %i, #468)', async (target, ts) => {
+  const original = 'https://original.invalid';
+  const official = target === 'displaced' || target === 'official';
+  const address = official ? officialAddress : target === 'same' ? original : 'https://replacement.invalid';
+  const name = compatibleVoicePrefix(address) + 'Eve';
+  const doc = PREF_PREFIX + 'documentVoices.user/READER01';
+  const favorites = PREF_PREFIX + 'readAloud.favoriteVoices';
+  const id = 'compatible::' + name;
+  const voice = { id: target === 'official' ? 'openai-official::Eve' : id, lang: 'mul' };
+  let prefs: Record<string, unknown> = {
+    [PREF_PREFIX + 'compatible.enabled']: !official, [PREF_PREFIX + 'compatible.baseURL']: original,
+    [PREF_PREFIX + 'compatible.model']: 'demo-tts', [PREF_PREFIX + 'compatible.voices']: name + ',Eve',
+    [PREF_PREFIX + 'readAloud.favoritesOnly']: official, [favorites]: JSON.stringify([voice.id]),
+    [doc]: JSON.stringify({ voice, manual: true, ts }),
+  };
+  if (official) Object.assign(prefs, {
+    [PREF_PREFIX + 'openai-official.enabled']: true, [PREF_PREFIX + 'openai-official.model']: 'demo-tts',
+    [PREF_PREFIX + 'openai-official.voices']: 'Eve',
+  });
+  const zotero = { ...readerSetup().zotero, getMainWindow: () => stub({ Blob, AbortController }) };
+  const tab = retainedReader();
+  const posts: unknown[] = [];
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url !== address + '/v1/audio/speech' || init?.method !== 'POST') throw Error('Unexpected request');
+    posts.push(JSON.parse(String(init.body)));
+    return new Response(new Float64Array([2]).buffer, { headers: { 'Content-Type': 'audio/mpeg' } });
+  });
+  async function play() {
+    tab.internal.startReadAloudAtPosition();
+    await flush();
+    tab.deliver();
+    await flush();
+  }
+  try {
+    if (target === 'other') {
+      const first = await start([], { prefs, zotero });
+      await running.shutdown(ADDON_UPGRADE);
+      running = null;
+      prefs = { ...Object.fromEntries(first.prefs), [PREF_PREFIX + 'compatible.baseURL']: address };
+    }
+    const host = await start([tab.reader], { prefs, zotero });
+    expect(host.report.failed).toEqual([]);
+    expect(host.prefs.get(PREF_PREFIX + 'compatible.baseURL')).toBe(address);
+    const saved = parseDocumentVoice(host.prefs.get(doc), 'local')!;
+    expect(saved).toMatchObject({ manual: true, ts: ts === 12 ? 12 : 1 });
+    await flush();
+    expect(posts).toEqual([]);
+    await play();
+    if (target === 'other' || target === 'displaced') {
+      expect(posts).toEqual([]);
+      expect(tab.manager.active).toBe(false);
+      expect(JSON.parse(String(host.prefs.get(doc))).voice).toEqual(saved.voice);
+      expect(JSON.parse(String(host.prefs.get(favorites)))).toEqual([saved.voice.id]);
+      expect(saved.voice.id).not.toBe(id);
+      if (target === 'displaced') return;
+      tab.manager.setLanguage('mul');
+      tab.manager.selectVoice(id);
+      await flush();
+      expect(posts).toEqual([]);
+      expect(JSON.parse(String(host.prefs.get(doc))).voice).toEqual(voice);
+      await play();
+    }
+    expect(posts).toMatchObject([{ model: 'demo-tts', voice: target === 'same' ? name : 'Eve', input: 'Target.' }]);
+  } finally {
+    tab.internal.toggleReadAloudPopup(false);
+    wire.mockRestore();
+  }
+});
+
+it('can still inherit a different Provider when the Compatible checkpoint is unavailable (#468)', async () => {
+  const tab = retainedReader();
+  const voice = { id: 'fixture-a', lang: 'en' };
+  const host = await start([tab.reader], {
+    prefs: {
+      [COMPATIBLE_MIGRATION]: 'invalid',
+      [PREF_PREFIX + 'zotero-premium.enabled']: true,
+      [PREF_PREFIX + 'readAloud.memory']: JSON.stringify({ voice }),
+    },
+    zotero: readerSetup().zotero,
+  });
+  try {
+    expect(host.report.failed).toEqual(['Compatible account']);
+    tab.internal.startReadAloudAtPosition();
+    await flush();
+    tab.deliver();
+    await flush();
+    expect(tab.manager.selectedVoiceID).toBe(voice.id);
+    expect(tab.getAudio).toHaveBeenCalled();
+  } finally { tab.internal.toggleReadAloudPopup(false); }
+});
+
+it.each(['ordinary', 'mixed', 'refused', 'dropped', 'partial', 'inherit', 'paused'])(
+  'keeps Compatible speech behind a verified migration on startup and restart: %s (#468)', async mode => {
+    const address = 'https://original.invalid', name = compatibleVoicePrefix(address) + 'Eve';
+    const speaker = mode === 'ordinary' ? 'Eve' : name;
+    const prefs = new Map<string, unknown>([
+      [PREF_PREFIX + 'compatible.baseURL', address], [PREF_PREFIX + 'compatible.enabled', true],
+      [PREF_PREFIX + 'compatible.model', 'demo-tts'], [PREF_PREFIX + 'compatible.voices', name + ',Eve'],
+    ]);
+    const backend = { get: (key: string) => prefs.get(key), set: (key: string, value: unknown) => { prefs.set(key, value); } };
+    const choice = (raw: string) => ({ id: 'compatible::' + raw, lang: 'mul' });
+    writeDefaultVoice(backend, choice(mode === 'inherit' ? name : 'Eve'));
+    const voices = documents(backend, () => 1700000000000);
+    const large = mode === 'ordinary' || mode === 'mixed';
+    const midBatch = mode === 'partial' || mode === 'inherit';
+    if (large || midBatch) {
+      for (let i = 1; i < (large ? 14000 : 240); i++) {
+        const key = 'user/' + String(i).padStart(8, '0');
+        if (mode === 'mixed' && i % 2) voices.choose(key, choice(name));
+        else voices.open(key);
+      }
+    }
+    if (mode !== 'inherit') voices.choose('user/READER01', choice(speaker));
+    const set = prefs.set.bind(prefs);
+    let block = false;
+    prefs.set = (key, value) => {
+      if (typeof value === 'string' && Buffer.byteLength(value) > 1024 * 1024) throw Error('Preference limit (#14)');
+      if (block && key === (midBatch ? PREF_PREFIX + 'documentVoices.user/00000100' : COMPATIBLE_MIGRATION)) {
+        if (mode === 'dropped') return prefs;
+        throw Error('Checkpoint refused');
+      }
+      return set(key, value);
+    };
+    const posts: unknown[] = [];
+    const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (url !== address + '/v1/audio/speech' || init?.method !== 'POST') throw Error('Unexpected request');
+      posts.push(JSON.parse(String(init.body)));
+      return new Response(new Float64Array([2]).buffer, { headers: { 'Content-Type': 'audio/mpeg' } });
+    });
+    const panes = vi.fn(async () => {});
+    const zotero = { ...readerSetup().zotero, getMainWindow: () => stub({ Blob, AbortController }),
+      PreferencePanes: stub({ register: panes }) };
+    let tab = retainedReader();
+    try {
+      if (mode === 'paused') {
+        prefs.set(COMPATIBLE_MIGRATION, 'done');
+        await start([tab.reader], { prefs, zotero });
+        tab.internal.startReadAloudAtPosition();
+        await flush();
+        tab.manager.pause();
+        tab.deliver();
+        expect(tab.manager._controller).toBeTruthy();
+        await running.shutdown(ADDON_UPGRADE);
+        running = null;
+        prefs.delete(COMPATIBLE_MIGRATION);
+      }
+      for (const first of [true, false]) {
+        block = first && !large;
+        panes.mockClear();
+        const host = await start([tab.reader], { prefs, zotero });
+        await flush();
+        expect(host.report.failed).toEqual(block ? ['Compatible account'] : []);
+        expect(panes).toHaveBeenCalledTimes(block ? 0 : 1);
+        expect(JSON.parse(host.diagnostics.settingsSync()).transport === 'not started').toBe(block);
+        expect(posts).toEqual([]);
+        if (first && mode === 'paused') tab.internal.toggleReadAloudPaused();
+        else {
+          tab.internal.startReadAloudAtPosition();
+          await flush();
+          tab.deliver();
+        }
+        await flush();
+        if (block) expect(posts).toEqual([]);
+        else {
+          expect(prefs.get(COMPATIBLE_MIGRATION)).toBe('done');
+          expect(posts).toMatchObject([{ model: 'demo-tts', voice: speaker, input: 'Target.' }]);
+          if (midBatch) {
+            const original = choice(compatibleVoicePrefix(address) + (mode === 'inherit' ? name : 'Eve'));
+            expect(voices.get('user/00000001')?.voice).toEqual(original);
+            expect(voices.get('user/00000239')?.voice).toEqual(original);
+          }
+        }
+        tab.internal.toggleReadAloudPopup(false);
+        await running.shutdown(ADDON_UPGRADE);
+        running = null;
+        posts.length = 0;
+        tab = retainedReader();
+      }
+    } finally {
+      tab.internal.toggleReadAloudPopup(false);
+      wire.mockRestore();
+    }
+  },
+);
+
+it.each([true, false])('keeps the saved voice visible after a System favorite edit, Only favorites=%s (#468)', async only => {
+  const address = 'https://fixture.invalid', prefix = compatibleVoicePrefix(address);
+  const key = PREF_PREFIX + 'readAloud.favoriteVoices', doc = PREF_PREFIX + 'documentVoices.user/READER01';
+  const local = 'system::Reader', other = 'system::Other';
+  const globalKey = PREF_PREFIX + 'readAloud.defaultVoice';
+  const savedDefault = JSON.stringify({ id: local, lang: 'en' });
+  const prefs = new Map<string, unknown>([
+    [PREF_PREFIX + 'compatible.enabled', true], [PREF_PREFIX + 'compatible.baseURL', address],
+    [PREF_PREFIX + 'compatible.model', 'demo-tts'], [PREF_PREFIX + 'compatible.voices', 'Eve,Amy'],
+    [PREF_PREFIX + 'system.enabled', true], [PREF_PREFIX + 'readAloud.favoritesOnly', only],
+    [globalKey, savedDefault], [PREF_PREFIX + 'documentVoiceMigrated', true],
+    [key, JSON.stringify(['compatible::Eve', 'compatible::Amy', other, ...(only ? [local] : [])])],
+    [doc, JSON.stringify({ voice: { id: 'compatible::Eve', lang: 'mul' }, manual: true, ts: 12 })],
+  ]);
+  const set = prefs.set.bind(prefs);
+  prefs.set = (k, v) => {
+    if (k === doc) throw Error('interrupted');
+    return set(k, v);
+  };
+  type Player = Parameters<typeof import('../src/ui/player').createPluginPlayer>[0];
+  let player!: Player;
+  vi.doMock('../src/ui/player', async load => {
+    const real = await load<typeof import('../src/ui/player')>();
+    return { ...real, createPluginPlayer(deps: Player) { player = deps; return real.createPluginPlayer(deps); } };
+  });
+  vi.doMock('../src/core/providers/system', async load => ({
+    ...await load<typeof import('../src/core/providers/system')>(),
+    createSystemProvider: () => ({
+      id: 'system', capabilities: { wordTimestamps: false },
+      listVoices: async () => ['Reader', 'Other'].map(id => ({ id, label: id, locale: 'en-US' })),
+    }),
+  }));
+  const wire = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('Unexpected request'));
+  const run = async (editing: boolean) => {
+    const tab = retainedReader();
+    try {
+      const host = await start([tab.reader], { prefs,
+        zotero: { ...readerSetup().zotero, getMainWindow: () => stub({ Blob, AbortController }) } });
+      expect(host.report.failed).toEqual(editing ? ['Compatible account'] : []);
+      tab.internal.startReadAloudAtPosition();
+      await flush();
+      if (editing) {
+        prefs.set = set;
+        await player.command(tab.reader, 'favorite', local);
+      }
+      const state = player.snapshot(tab.reader);
+      const eve = 'compatible::' + prefix + 'Eve', amy = 'compatible::' + prefix + 'Amy';
+      expect.soft(state.favorites).toEqual([eve, amy, other, ...(only ? [] : [local])]);
+      expect(prefs.get(globalKey)).toBe(only ? '' : savedDefault);
+      if (!editing) {
+        expect.soft(state.voice).toBe(eve);
+        expect.soft(state.voices).toContainEqual(expect.objectContaining({ value: eve, label: 'Eve' }));
+      }
+    } finally {
+      tab.internal.toggleReadAloudPopup(false);
+      await running?.shutdown(ADDON_UPGRADE);
+      running = null;
+    }
+  };
+  try {
+    await run(true);
+    await run(false);
+    await run(false);
+    expect(wire).not.toHaveBeenCalled();
+  } finally {
+    wire.mockRestore();
+    vi.doUnmock('../src/ui/player');
+    vi.doUnmock('../src/core/providers/system');
+  }
+});
+
+it('plays a new System pick and the unchanged neighbor after an interrupted transfer (#468)', async () => {
+  const address = 'https://fixture.invalid';
+  const prefs = new Map<string, unknown>([
+    [PREF_PREFIX + 'compatible.baseURL', address], [PREF_PREFIX + 'compatible.enabled', true],
+    [PREF_PREFIX + 'compatible.model', 'demo-tts'], [PREF_PREFIX + 'compatible.voices', 'Eve'],
+    [PREF_PREFIX + 'system.enabled', true],
+  ]);
+  const key = (n: number) => PREF_PREFIX + 'documentVoices.user/READER' + String(n).padStart(2, '0');
+  for (let n = 1; n <= 65; n++) prefs.set(key(n), JSON.stringify({
+    voice: { id: 'compatible::Eve', lang: 'mul' }, manual: true, ts: 12,
+  }));
+  const write = prefs.set.bind(prefs);
+  prefs.set = (k, v) => {
+    if (k === key(65)) throw Error('interrupted');
+    return write(k, v);
+  };
+  const calls: string[] = [];
+  const audio = () => new Blob([new Float64Array([2])], { type: 'audio/mpeg' });
+  vi.doMock('../src/core/providers/system', async importOriginal => ({
+    ...await importOriginal<typeof import('../src/core/providers/system')>(),
+    createSystemProvider: () => ({
+      id: 'system', capabilities: { wordTimestamps: false },
+      listVoices: async () => [{ id: 'Reader', label: 'Reader', locale: 'en-US' }],
+      synthesize: async (text: string, { voice }: { voice: string }) => {
+        calls.push('system::' + voice + ' ' + text);
+        return { audio: audio() };
+      },
+    }),
+  }));
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url !== address + '/v1/audio/speech' || init?.method !== 'POST') throw Error('Unexpected request');
+    const body = JSON.parse(String(init.body));
+    calls.push('compatible::' + body.voice + ' ' + body.input);
+    return new Response(audio());
+  });
+  const zotero = { ...readerSetup().zotero, getMainWindow: () => stub({ Blob, AbortController }) };
+  try {
+    const first = retainedReader();
+    const cut = await start([first.reader], { prefs, zotero });
+    expect(cut.report.failed).toEqual(['Compatible account']);
+    first.internal.startReadAloudAtPosition();
+    await flush();
+    first.manager.setLanguage('en');
+    first.manager.selectVoice('system::Reader');
+    await flush();
+    expect(parseDocumentVoice(prefs.get(key(1)))?.voice.id).toBe('system::Reader');
+    expect(calls).toEqual([]);
+    first.internal.toggleReadAloudPopup(false);
+    await running.shutdown(ADDON_UPGRADE);
+    running = null;
+    prefs.set = write;
+    for (let cycle = 0; cycle < 2; cycle++) {
+      const tabs = [retainedReader(1), retainedReader(2)];
+      const host = await start(tabs.map(t => t.reader), { prefs, zotero });
+      expect(host.report.failed).toEqual([]);
+      for (const tab of tabs) {
+        tab.internal.startReadAloudAtPosition();
+        await flush();
+        tab.deliver();
+        await flush();
+        tab.internal.toggleReadAloudPopup(false);
+      }
+      expect(calls.splice(0)).toEqual(['system::Reader Target.', 'compatible::Eve Target.']);
+      await running.shutdown(ADDON_UPGRADE);
+      running = null;
+    }
+  } finally {
+    wire.mockRestore();
+    vi.doUnmock('../src/core/providers/system');
+  }
+});
+
 it.each(['ready', 'delayed'])('shares a retained Compatible sentence after an upgrade with discovery %s (#527)', async phase => {
   const a = retainedReader(1), b = retainedReader(2);
   const prefix = 'extensions.zotero.zotero-tts.', address = 'https://fixture.invalid';
@@ -1311,6 +1647,7 @@ it.each(['ready', 'delayed'])('shares a retained Compatible sentence after an up
     prefs: {
       [prefix + 'compatible.enabled']: true, [prefix + 'compatible.baseURL']: address,
       [prefix + 'compatible.model']: 'demo-tts', [prefix + 'cacheAudio']: true,
+      [prefix + 'compatibleMigration']: 'done',
       [prefix + 'readAloud.defaultVoice']: JSON.stringify(saved),
     },
     zotero: { ...readerSetup().zotero, getMainWindow: () => stub({ Blob, AbortController }) },
@@ -1384,6 +1721,7 @@ it.each([
       [prefix + 'compatible.enabled']: true, [prefix + 'compatible.baseURL']: address,
       [prefix + 'compatible.model']: concrete ? 'demo-tts' : '', [prefix + 'compatible.voices']: concrete ? '' : speaker,
       [prefix + 'cacheAudio']: concrete || mode === 'cached' || mode.startsWith('second'),
+      [prefix + 'compatibleMigration']: 'done',
       [prefix + 'readAloud.defaultVoice']: JSON.stringify({ id, lang: 'mul' }),
     },
     zotero: { ...readerSetup().zotero, getMainWindow: () => stub({ Blob, AbortController }) },

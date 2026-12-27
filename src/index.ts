@@ -254,7 +254,15 @@ let textSettings: ReturnType<typeof createTextSettings> | null = null;
 /** Each reader's composite interface on the plugin's side: the Engine fetches every voice's audio through it. */
 const readerSources = new WeakMap<object, RemoteInterface>();
 
-const prefs = createZoteroPrefs();
+const storedPrefs = createZoteroPrefs();
+let settingsReady = false;
+// Readers, including a retained paused controller, can outlive a failed
+// startup step. Keep Compatible unavailable even if the very first
+// checkpoint could not be saved. Only the migration reads the raw marker.
+const prefs = {
+  ...storedPrefs,
+  get: (key: string) => key === COMPATIBLE_MIGRATION && !settingsReady ? 'pending' : storedPrefs.get(key),
+};
 let compatibleMigration: MigrationReport | null = null;
 let migrationNotice: (() => void) | undefined;
 function showMigrationNotice(win: any): void {
@@ -3319,7 +3327,7 @@ async function startPrefsPane(rootURI: string, id: string, version: string): Pro
 
 async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
   pluginVersion = version;
-  let settingsReady = false;
+  settingsReady = false;
   // Each step on its own (core/startup-steps.ts): a Zotero internal that
   // moved, a pane id already taken, a database that will not open — any of
   // them costs what that step installs and nothing else, lands in the
@@ -3339,7 +3347,7 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
       // Complete the move before any reader or transport observes settings.
       // After a failed write leave the source intact for the next startup.
       ['Compatible account', () => {
-        compatibleMigration = migrateCompatible(prefs);
+        compatibleMigration = migrateCompatible(storedPrefs);
         settingsReady = true;
       }],
       ['shortcut conflicts', () => { settleShortcutConflicts(prefs); }],

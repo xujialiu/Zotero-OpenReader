@@ -18,6 +18,7 @@ import {
   memoryFromVoices,
   memoryLangForLocale,
   noteVoicesChange,
+  pendingCompatibleVoice,
   pickSubstitute,
   planSync,
   readGlobalSpeed,
@@ -243,13 +244,18 @@ const validSpeed = (value: unknown): value is number => typeof value === 'number
 
 export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudMemorySync {
   const documents = createDocumentVoices(deps.prefs);
+  // A failed startup step can leave the default and the legacy memory on
+  // opposite sides of a transfer. Do not copy an unverified choice (#468).
+  const pending = pendingCompatibleVoice(deps.prefs, readDefaultVoice(deps.prefs));
+  const openDocument = (key: string) => pending && /^(compatible|openai-official)::/.test(readDefaultVoice(deps.prefs)?.id ?? '')
+    ? documents.get(key) : documents.open(key);
   const sessions = new WeakMap<object, VoiceChoice | null>();
   let picking = 0;
   /** The managers (waived) a Player pick is running on, counted outside the sync's own moves and the Handoff's preview. */
   const inPick = new WeakSet<object>();
   const waive = (value: unknown): any => (deps.waiveXrays ? deps.waiveXrays(value) : value);
   const migration = PREF_PREFIX + 'documentVoiceMigrated';
-  if (deps.documentKey && deps.prefs.get(migration) !== true) {
+  if (!pending && deps.documentKey && deps.prefs.get(migration) !== true) {
     // Only a real previous global choice is migrated; never guess a default
     // from an arbitrary language's native fallback.
     if (!readDefaultVoice(deps.prefs)) writeDefaultVoice(deps.prefs, readMemory(deps.prefs).voice);
@@ -282,7 +288,7 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
     if (picked) return picked;
     if (manager?.active && sessions.has(manager)) return sessions.get(manager) ?? null;
     const key = deps.documentKey?.(reader);
-    const choice = key ? documents.open(key)?.voice ?? null : null;
+    const choice = key ? openDocument(key)?.voice ?? null : null;
     if (manager?.active) sessions.set(manager, choice);
     return choice;
   }
@@ -292,7 +298,7 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
     return deps.documentKey ? { ...stored, voice: readDefaultVoice(deps.prefs) } : stored;
   };
   const initial = memory();
-  if (initial.speed === null && (deps.documentKey || initial.voice === null)) {
+  if (!pending && initial.speed === null && (deps.documentKey || initial.voice === null)) {
     const native = memoryFromVoices(snapshot);
     const guessed = deps.documentKey ? { speed: native.speed, voice: initial.voice } : native;
     if (guessed.speed !== null || guessed.voice !== null) writeMemory(deps.prefs, guessed);
@@ -1136,7 +1142,7 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
 
   function attach(reader: any): boolean {
     const key = reader && deps.documentKey?.(reader);
-    if (key) documents.open(key);
+    if (key) openDocument(key);
     const internal = reader?._internalReader;
     if (!internal || typeof internal._syncPersistedVoicesToManager !== 'function') return false;
     owners.set(internal, reader);

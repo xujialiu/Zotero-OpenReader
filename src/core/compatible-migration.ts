@@ -15,7 +15,17 @@ const oldKeys = Object.keys(oldDefaults).map(field => old + field);
 export type MigrationReport = { official: boolean; conflict: boolean };
 type TagStatus = 'raw' | 'scoped';
 type TaggedRows = Partial<Record<string, TagStatus>>;
-type Checkpoint = MigrationReport & { stamp: number; undatedSwitch?: boolean; cleanup?: boolean; prefix?: string; tags?: TaggedRows };
+type Evidence = TagStatus | 'legacy-tags' | undefined;
+type Checkpoint = MigrationReport & {
+  stamp: number; undatedSwitch?: boolean; cleanup?: boolean; prefix?: string; tags?: TaggedRows;
+  format?: TagStatus; globals?: TaggedRows; prepared?: boolean;
+  batch?: { tags?: TaggedRows };
+};
+
+// Document rows carry their own temporary proof. Keep only the three
+// fixed preferences in the checkpoint, even for a very large library.
+const BATCH_SIZE = 64;
+const legacyProgress = COMPATIBLE_MIGRATION + '.progress';
 
 function select(source: Record<string, unknown>): MigrationReport {
   const a = section(source, old, oldDefaults);
@@ -36,54 +46,109 @@ function voicePrefix(setup: CompatibleSetup): string {
   return setup.baseURL.trim() ? compatibleVoicePrefix(setup.baseURL) : '';
 }
 
-function tagged(id: unknown): boolean {
-  const tag = typeof id === 'string' && scopedVoice.exec(id)?.[1];
-  return tag === '!' || tag === '~';
+function looksScoped(id: unknown): boolean {
+  return typeof id === 'string' && scopedVoice.test(id);
 }
 
-// A preference is written as a unit, including the whole favorites array.
-// Identical bytes in another row may still mean a different speaker (#468).
+// Full backups have carried officialKey since #306. A registered default
+// is excluded by held(). Conflicting generations cannot prove a choice.
+function choiceFormat(source: Record<string, unknown>, prefix: string): TagStatus | undefined {
+  if (!('compatible.officialKey' in source)) return prefix ? 'raw' : undefined;
+  if (typeof source['compatible.officialKey'] !== 'boolean' || oldKeys.some(key => key in source)) return undefined;
+  return 'scoped';
+}
+
+// A changed manual choice can have the same ID as an old raw name.
 function fingerprint(key: string, value: string): string {
   return sha256Hex(new TextEncoder().encode(JSON.stringify([key, value])));
 }
 
+// The two services being migrated cannot be picked while the transfer
+// is pending. Other hearts remain editable. Check only the affected set
+// before and after the atomic list write, keeping the user's current order.
+function evidenceValue(key: string, raw: string, ids: unknown[]): string {
+  if (key !== favorites) return raw;
+  const affected = ids.filter(id => typeof id === 'string' && /^(compatible|openai-official)::/.test(id));
+  return JSON.stringify([...new Set(affected)].sort());
+}
+
+function readChoice(key: string, raw: unknown) {
+  if (typeof raw !== 'string' || !raw || !(key === favorites || key === DEFAULT_VOICE_KEY || key === memory || isDocumentVoiceKey(key))) return;
+  let parsed;
+  try { parsed = JSON.parse(raw); } catch { return; }
+  const voice = key === DEFAULT_VOICE_KEY ? parsed : parsed?.voice;
+  const ids: unknown[] = key === favorites ? parsed : [voice?.id];
+  if (Array.isArray(ids)) return { raw, parsed, voice, ids };
+}
+
+function priorEvidence(tags: TaggedRows | undefined, hash: string): Evidence {
+  if (!tags) return;
+  const previous = tags[hash];
+  return tags['v2:' + hash] ?? (previous === 'scoped' ? 'legacy-tags' : previous);
+}
+
+// The marker and the exact local record are one preference write. A new
+// pick replaces both. The public Document voice parser omits this field.
+function marked(key: string, row: Record<string, unknown>, status: TagStatus): string {
+  const digest = fingerprint(key, JSON.stringify([status, row]));
+  return JSON.stringify({ ...row, compatibleTransfer: { status, digest } });
+}
+
+function takeDocumentEvidence(key: string, row: Record<string, unknown>): TagStatus | undefined {
+  const marker = row.compatibleTransfer as { status?: unknown; digest?: unknown } | undefined;
+  delete row.compatibleTransfer;
+  if (marker && (marker.status === 'raw' || marker.status === 'scoped')
+    && marker.digest === fingerprint(key, JSON.stringify([marker.status, row]))) return marker.status;
+}
+
 function convertChoices(source: Record<string, unknown>, report: MigrationReport, prefix: string,
-  migration?: { fresh: boolean; tags: TaggedRows }): FlatSettings {
+  format: TagStatus | undefined, proof?: { previous?: TaggedRows; next: TaggedRows } | 'documents'): FlatSettings {
   const converted: Record<string, string> = {};
-  const idFor = (id: unknown, status: TagStatus | undefined) => {
+  const idFor = (id: unknown, status: Evidence) => {
     if (typeof id !== 'string') return id;
     const scope = scopedVoice.exec(id);
-    if (scope && (status === 'scoped' || !scope[1] || scope[1] === ':')) return id;
     const match = /^(openai-official|compatible)::([\s\S]+)$/.exec(id);
     if (!match) return id;
-    if (scope && !status) {
-      // Older checkpoints cannot distinguish a raw name from a completed
-      // write. Only a name too long to have been raw proves it was scoped.
+    if (scope && status !== 'raw') {
+      if (status === 'scoped' || !scope[1]) return id;
+      // The previous writer verified only ! and ~, even in an array that
+      // also held colon IDs. An unproven ID must not authorize a namesake.
+      if (status === 'legacy-tags' && (scope[1] === '!' || scope[1] === '~')) return id;
       const unavailable = 'compatible::@unavailable:' + match[2];
+      // A complete ID beyond the old speaker budget could never be raw.
       return validVoiceId(unavailable) ? unavailable : id;
     }
     const keep = prefix && report.official === (match[1] === 'openai-official');
     return 'compatible::' + (keep ? compatibleSpeakerId(prefix, match[2]) : '@unavailable:' + match[2]);
   };
-  for (const [key, raw] of Object.entries(source)) {
-    if (typeof raw !== 'string' || !raw || !(key === favorites || key === DEFAULT_VOICE_KEY || key === memory || isDocumentVoiceKey(key))) continue;
-    let parsed;
-    try { parsed = JSON.parse(raw); } catch { continue; }
-    const voice = key === DEFAULT_VOICE_KEY ? parsed : parsed?.voice;
-    const ids: unknown[] = key === favorites ? parsed : [voice?.id];
-    if (!Array.isArray(ids)) continue;
-    // Full backups have carried officialKey since server scoping (#306).
-    let status: TagStatus | undefined = 'compatible.officialKey' in source ? 'scoped' : 'raw';
-    if (migration && ids.some(tagged)) {
-      const before = fingerprint(key, raw);
-      if (migration.fresh) migration.tags[before] = 'raw';
-      status = migration.tags[before];
+  for (const [key, value] of Object.entries(source)) {
+    const choice = readChoice(key, value);
+    if (!choice) continue;
+    const { raw, parsed, voice, ids } = choice;
+    let status: Evidence = format;
+    if (proof === 'documents') {
+      status = takeDocumentEvidence(key, parsed);
+    } else if (proof && ids.some(looksScoped)) {
+      const selected = evidenceValue(key, raw, ids);
+      const before = fingerprint(key, selected);
+      // Older checkpoints covered the entire serialized list.
+      status = priorEvidence(proof.previous, before)
+        ?? (proof.previous && selected !== raw ? priorEvidence(proof.previous, fingerprint(key, raw)) : undefined)
+        ?? format;
+      if (status === 'legacy-tags') proof.next[before] = 'scoped';
+      else if (status) proof.next['v2:' + before] = status;
     }
     const next = ids.map(id => idFor(id, status));
     if (next.every((id, i) => id === ids[i])) continue;
     if (key !== favorites) voice.id = next[0];
-    converted[key] = JSON.stringify(key === favorites ? next : parsed);
-    if (migration && next.some(tagged)) migration.tags[fingerprint(key, converted[key])] = 'scoped';
+    if (proof === 'documents') {
+      converted[key] = marked(key, parsed, 'scoped');
+    } else {
+      converted[key] = JSON.stringify(key === favorites ? next : parsed);
+      if (proof && next.some(looksScoped)) {
+        proof.next['v2:' + fingerprint(key, evidenceValue(key, converted[key], next))] = 'scoped';
+      }
+    }
   }
   return converted;
 }
@@ -92,7 +157,8 @@ function convertChoices(source: Record<string, unknown>, report: MigrationReport
 export function convertCompatibleBackup(source: FlatSettings) {
   const report = select(source);
   const setup = selectedSetup(source, report);
-  const result = { ...source, ...convertChoices(source, report, voicePrefix(setup)) };
+  const prefix = voicePrefix(setup);
+  const result = { ...source, ...convertChoices(source, report, prefix, choiceFormat(source, prefix)) };
   if (oldKeys.some(key => key in source) || compatibleKeys.some(key => key in source)) {
     for (const key of oldKeys) delete result[key];
     for (const [field, value] of Object.entries(setup)) result['compatible.' + field] = value;
@@ -100,10 +166,25 @@ export function convertCompatibleBackup(source: FlatSettings) {
   return { settings: result, report };
 }
 
-/**
- * ADR 0031. Checkpoint the decision and fingerprints of ambiguous choices
- * before writing any of them. Cleanup needs only the original decision.
- */
+// Mark original names that already resemble a scoped ID before converting
+// anything. Once prepared, a scoped spelling without its own evidence is
+// ambiguous. Replacing a row or changing speed cannot affect its neighbors.
+function prepareDocuments(source: Record<string, unknown>, keys: string[], pending: Checkpoint, previous: TaggedRows | undefined,
+  write: (key: string, value: string) => void): void {
+  for (const key of keys) {
+    const choice = readChoice(key, source[key]);
+    if (!choice || !looksScoped(choice.voice?.id)) continue;
+    const { raw, parsed, voice } = choice;
+    if (takeDocumentEvidence(key, parsed)) continue;
+    const status = (previous && priorEvidence(previous, fingerprint(key, raw))) ?? pending.format;
+    if (!status || (status === 'legacy-tags' && scopedVoice.exec(voice.id)?.[1] === ':')) continue;
+    const value = marked(key, parsed, status === 'raw' ? 'raw' : 'scoped');
+    write(key, value);
+    source[key] = value;
+  }
+}
+
+/** ADR 0031. Keep the decision through retries. Cleanup needs no choice evidence. */
 export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
   const state = prefs.get(COMPATIBLE_MIGRATION);
   if (state === 'done') return null;
@@ -118,15 +199,32 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
   const sync = readSyncState(prefs);
   // The losing server's timestamps must not make the retained account
   // win a sync. Store the original time in the checkpoint for retries.
-  const pending: Checkpoint = typeof state === 'string' && state
+  let pending: Checkpoint = typeof state === 'string' && state
     ? JSON.parse(state)
     : { ...select(source), stamp: Math.max(1, ...oldKeys.map(key => sync.stamps[key] ?? 0)) };
+  // An earlier build may already have written evidence for the whole
+  // library. Leave that marker read-only until its last batch is verified.
+  const previous = pending.tags ?? pending.batch?.tags;
+  delete pending.tags;
+  const progress = previous ? legacyProgress : COMPATIBLE_MIGRATION;
+  const saved = previous && prefs.get(progress);
+  if (typeof saved === 'string' && saved) pending = JSON.parse(saved);
+  // A prior batch may already have converted some names. Its original
+  // format proves nothing about a row without an individual fingerprint.
+  if (pending.batch) {
+    delete pending.batch;
+    delete pending.format;
+  }
   const report = { official: pending.official, conflict: pending.conflict };
   const write = (key: string, value: SettingValue) => {
     prefs.set(P + key, value);
     if (prefs.get(P + key) !== value) {
       throw Error('Could not verify migrated setting ' + key);
     }
+  };
+  const save = (key: string, value: string) => {
+    prefs.set(key, value);
+    if (prefs.get(key) !== value) throw Error('Cannot checkpoint the OpenAI migration.');
   };
   if (!pending.cleanup) {
     const setup = selectedSetup(source, report);
@@ -135,17 +233,34 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
     if (report.official) pending.undatedSwitch ??= !!sync.undatedDisables?.includes('openai-official');
     // A change of address before retry must not move unwritten choices.
     pending.prefix ??= voicePrefix(setup);
-    pending.tags ??= {};
-    const choices = convertChoices(source, report, pending.prefix, { fresh: !state, tags: pending.tags });
-    if (!state && !oldKeys.some(held) && !Object.keys(choices).length) {
+    if (!state) pending.format = choiceFormat(source, pending.prefix);
+    const globals = { [DEFAULT_VOICE_KEY]: source[DEFAULT_VOICE_KEY], [favorites]: source[favorites], [memory]: source[memory] };
+    const tags: TaggedRows = {};
+    const changes = convertChoices(globals, report, pending.prefix, pending.globals ? undefined : pending.format,
+      { previous: pending.globals ?? previous, next: tags });
+    const keys = Object.keys(source).filter(key => isDocumentVoiceKey(key)
+      && /^(compatible|openai-official)::/.test(readChoice(key, source[key])?.voice?.id ?? '')).sort();
+    if (!state && !oldKeys.some(held) && !keys.length && !Object.keys(changes).length) {
       prefs.set(COMPATIBLE_MIGRATION, 'done');
       return null;
     }
-    const saved = JSON.stringify(pending);
-    prefs.set(COMPATIBLE_MIGRATION, saved);
-    if (prefs.get(COMPATIBLE_MIGRATION) !== saved) throw Error('Cannot checkpoint the OpenAI migration.');
+    pending.globals = tags;
+    save(progress, JSON.stringify(pending));
+    if (!pending.prepared) {
+      prepareDocuments(source, keys, pending, previous, write);
+      pending.prepared = true;
+      save(progress, JSON.stringify(pending));
+    }
     if (report.official) writeCompatible(setup, section(source, 'compatible.', DEFAULTS.compatible), write);
-    for (const [key, value] of Object.entries(choices)) write(key, value);
+    for (const [key, value] of Object.entries(changes)) write(key, value);
+    for (let i = 0; i < keys.length; i += BATCH_SIZE) {
+      const batch = Object.fromEntries(keys.slice(i, i + BATCH_SIZE).map(key => [key, source[key]]));
+      const converted = convertChoices(batch, report, pending.prefix, undefined, 'documents');
+      for (const [key, value] of Object.entries(converted)) {
+        write(key, value);
+        source[key] = value;
+      }
+    }
     if (report.official) {
       resolveSwitchTime(sync, 'compatible');
       if (pending.undatedSwitch) (sync.undatedDisables ??= []).push('compatible');
@@ -162,8 +277,17 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
     }
     writeSyncState(prefs, sync);
     const cleanup = JSON.stringify({ ...report, stamp: pending.stamp, cleanup: true });
-    prefs.set(COMPATIBLE_MIGRATION, cleanup);
-    if (prefs.get(COMPATIBLE_MIGRATION) !== cleanup) throw Error('Cannot finish the OpenAI migration.');
+    save(COMPATIBLE_MIGRATION, cleanup);
+  }
+  for (const [key, value] of Object.entries(source)) {
+    if (!isDocumentVoiceKey(key) || typeof value !== 'string' || !value.includes('"compatibleTransfer"')) continue;
+    const choice = readChoice(key, value);
+    if (choice && takeDocumentEvidence(key, choice.parsed)) write(key, JSON.stringify(choice.parsed));
+  }
+  if (prefs.get(legacyProgress)) {
+    if (prefs.clear) prefs.clear(legacyProgress);
+    else prefs.set(legacyProgress, '');
+    if (prefs.get(legacyProgress)) throw Error('Could not clear the Compatible migration progress.');
   }
   for (const key of oldKeys) {
     if (!held(key)) continue;
@@ -172,6 +296,6 @@ export function migrateCompatible(prefs: PrefsBackend): MigrationReport | null {
       if (prefs.has?.(P + key)) throw Error('Could not clear retired setting ' + key);
     } else prefs.set(P + key, oldDefaults[key.slice(old.length) as keyof typeof oldDefaults]);
   }
-  prefs.set(COMPATIBLE_MIGRATION, 'done');
+  save(COMPATIBLE_MIGRATION, 'done');
   return report;
 }

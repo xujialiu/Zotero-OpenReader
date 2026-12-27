@@ -1,7 +1,7 @@
 import { t } from '../core/l10n';
 import { MULTILINGUAL } from '../core/providers/types';
 import { clampSpeed, isZoteroLangKey, readReadAloudVoices, resolveVoiceLang, type VoiceEntry, type VoicesMap } from '../core/read-aloud-speed';
-import { PREF_PREFIX, type PrefsBackend } from '../core/settings';
+import { COMPATIBLE_MIGRATION, PREF_PREFIX, type PrefsBackend } from '../core/settings';
 import { compareVoiceLabels, decodeVoiceId, pluginVoiceTier, type ListedVoice } from './voice-catalog';
 
 /**
@@ -76,9 +76,17 @@ export function readMemory(prefs: PrefsBackend): ReadAloudMemory {
   return { speed: readGlobalSpeed(prefs), voice: readVoiceChoice(prefs) };
 }
 
+export function pendingCompatibleVoice(prefs: PrefsBackend, choice: VoiceChoice | null): boolean {
+  const transfer = prefs.get(COMPATIBLE_MIGRATION);
+  const affected = (v: VoiceChoice | null) => /^(compatible|openai-official)::/.test(v?.id ?? '');
+  return !!transfer && transfer !== 'done' && (affected(choice) || affected(readVoiceChoice(prefs)));
+}
+
 /** The speed to its pref (none for a memory that holds none), the voice to the JSON. An unchanged value notifies no observer. */
 export function writeMemory(prefs: PrefsBackend, memory: ReadAloudMemory): void {
   if (memory.speed !== null) prefs.set(SPEED_PERCENT_PREF, toPercent(memory.speed));
+  // A speed edit must not replace or clear a voice awaiting migration.
+  if (pendingCompatibleVoice(prefs, memory.voice)) return;
   prefs.set(READ_ALOUD_MEMORY_PREF, JSON.stringify({ voice: memory.voice }));
 }
 
