@@ -1474,6 +1474,12 @@ const RETURN_KEY_BRANCH: Record<ReadAloudViewKind, string> = {
   none: 'no view',
 };
 
+// A toolbar Player waiting for a Position is visible before Read Aloud
+// opens. The Reading guard still uses only the native open flags (#507).
+function stopKeyReaders(): Set<any> {
+  return new Set([...playerStop.open(), ...(pluginPlayer?.visibleReaders() ?? [])]);
+}
+
 function startReadAloudShortcuts(pluginID: string): void {
   stopReadAloudShortcuts();
   readAloudShortcuts = createReadAloudShortcuts({
@@ -1496,10 +1502,12 @@ function startReadAloudShortcuts(pluginID: string): void {
     // guard's own close. The toast goes where the key was pressed — the
     // reader, or the window the listener sits on when no reader was picked
     // (the library tab selected, a player paused in another tab)
-    anyPlayerOpen: () => !!readingStart?.hasPending() || playerStop.open().length > 0,
+    anyPlayerOpen: () => !!readingStart?.hasPending() || stopKeyReaders().size > 0,
     stopAllPlayers: () => {
       readingStart?.cancelAll();
-      return playerStop.stopAll().length;
+      const stopped = new Set(playerStop.stopAll());
+      for (const reader of pluginPlayer?.closeStopped() ?? []) stopped.add(reader);
+      return stopped.size;
     },
     showStopToast: (reader: any, count: number, fallbackDoc: any) => {
       const doc = reader ? toastDoc(reader) : fallbackDoc;
@@ -4225,11 +4233,11 @@ const diagnostics = {
    * looking closed.
    */
   stopKey: async (press = false) => {
-    const open = () => playerStop.open().map((r: any) => safe(() => r?.itemID));
+    const open = () => [...stopKeyReaders()].map(r => safe(() => r?.itemID));
     const before = open();
     const shortcut = loadSettings(prefs).shortcuts.stopReading;
     // `taken`: a press would be consumed — the key is bound and there is something to stop
-    const result: Record<string, unknown> = { shortcut, taken: shortcut !== '' && before.length > 0, open: before };
+    const result: Record<string, unknown> = { shortcut, taken: shortcut !== '' && (!!readingStart?.hasPending() || before.length > 0), open: before };
     if (!press) return JSON.stringify(result, null, 1);
     const win = mainWindows()[0];
     const reader = pickReader(Zotero.Reader._readers ?? [], win, win?.Zotero_Tabs ? win.Zotero_Tabs.selectedID : null, (r: any) => isSpeaking(readAloudManager(r)));

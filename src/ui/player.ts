@@ -1,5 +1,6 @@
 import { floatingMenuPlacement } from './player-menu';
 import { FRAME_Z, barBand, coveredEdges, popupRules, type Band, type Covered } from './player-cover';
+import { isPlayerOpen } from '../read-aloud/player-stop';
 import type { PlayerSnapshot } from '../read-aloud/player-controller';
 import { PREF_PREFIX, playerLayout, setPlayerLayout, type PrefsBackend } from '../core/settings';
 import { t } from '../core/l10n';
@@ -451,6 +452,25 @@ export function createPluginPlayer(deps: {
         frames: doc.querySelectorAll('#ztts-player-frame').length, actionError: entry.actionError,
         state: deps.snapshot(entry.reader),
       })) };
+    },
+    visibleReaders(): unknown[] {
+      return [...entries].filter(([doc, entry]) => entry.open && live(doc)).map(([, entry]) => entry.reader);
+    },
+    // The toolbar can show the Player before the Position pull opens the
+    // native popup. Stop may therefore leave both native flags unchanged
+    // (#507). Keep the controls if a native close failed and audio is live.
+    closeStopped(): unknown[] {
+      const closed: unknown[] = [];
+      for (const [doc, entry] of entries) {
+        if (!live(doc) || isPlayerOpen(entry.reader)) continue;
+        entry.nativeOpened = false;
+        if (!entry.open) continue;
+        entry.open = false;
+        entry.openedAt = 0;
+        try { paint(doc); closed.push(entry.reader); }
+        catch (error) { deps.error(error); }
+      }
+      return closed;
     },
     isOpen(reader: unknown): boolean {
       for (const [doc, entry] of entries) {

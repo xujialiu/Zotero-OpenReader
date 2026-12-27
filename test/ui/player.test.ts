@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPluginPlayer } from '../../src/ui/player';
-import type { PlayerSnapshot } from '../../src/read-aloud/player-controller';
+import { DEFAULTS } from '../../src/core/settings';
+import { createReadAloudShortcuts } from '../../src/ui/read-aloud-shortcuts';
+import { createReadingStart } from '../../src/read-aloud/reading-start';
+import { createPlayerStop } from '../../src/read-aloud/player-stop';
+import { loadZoteroReadAloud } from '../read-aloud/engine/zotero';
+import { createPlayerController, type PlayerSnapshot } from '../../src/read-aloud/player-controller';
 import { t } from '../../src/core/l10n';
 
 const HIDING_RULE = '.read-aloud-popup, #read-aloud { display: none !important; }';
@@ -496,4 +501,111 @@ describe('Player geometry and recovery', () => {
     expect(player.isOpen(reader)).toBe(false);
     player.dispose();
   });
+});
+
+describe('Stop during a Position pull (#507)', () => {
+  beforeEach(() => { vi.useFakeTimers(); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  function tab() {
+    const { reader, doc } = fakeReader();
+    const { ReadAloudManager } = loadZoteroReadAloud();
+    const segments = vi.fn();
+    const manager = new ReadAloudManager({ onRequestSegments: segments, onStateChange() {} });
+    manager._voice = { id: 'system::sam', language: 'en-US', segmentGranularity: 'sentence' };
+    const state = { popupOpen: false };
+    const close = vi.fn(() => { state.popupOpen = false; manager.deactivate(); });
+    const internal = {
+      _readAloudManager: manager, _state: { readAloudState: state },
+      startReadAloudAtPosition() { state.popupOpen = true; manager.activate(); },
+      toggleReadAloudPopup: close,
+    };
+    return { reader: { ...reader, _internalReader: internal }, doc, manager, segments, close };
+  }
+
+  it.each(['toolbar', 'hidden paused', 'keyboard', 'toolbar close', 'activated', 'superseded'])(
+    'closes and counts each Player once with a held lookup — %s', async mode => {
+      const a = tab(), b = tab();
+      const readers = () => [a.reader, b.reader];
+      const native = createPlayerStop({ readers });
+      if (mode === 'hidden paused') {
+        b.manager.activate();
+        b.manager.pause();
+      }
+      const start = createReadingStart({
+        readers, ownsCatalog: () => true, choice: () => ({ id: 'system::sam', lang: 'en' }),
+        catalog: () => null, report() {}, error(error) { throw error; },
+      });
+      for (const reader of readers()) start.attach(reader);
+      const { deps } = setup();
+      const toasts: number[] = [];
+      let release!: () => void;
+      const lookup = new Promise<void>(resolve => { release = resolve; });
+      const keys = createReadAloudShortcuts({
+        prefs: deps.prefs, getBindings: () => DEFAULTS.shortcuts, getManager: () => a.manager,
+        canReadAloud: () => true, prepareStart: start.prepare,
+        startReadAloud: () => a.reader._internalReader.startReadAloudAtPosition(),
+        resumeLastPosition(reader) {
+          const token = start.token(reader);
+          void lookup.then(() => {
+            if (start.current(reader, token)) start.continueAt(reader, () => a.reader._internalReader.startReadAloudAtPosition());
+          });
+          return true;
+        },
+        anyPlayerOpen: () => start.hasPending() || native.open().length > 0 || player.visibleReaders().length > 0,
+        stopAllPlayers() {
+          start.cancelAll();
+          return new Set([...native.stopAll(), ...player.closeStopped()]).size;
+        },
+        showStopToast: (_, count) => toasts.push(count),
+      });
+      const controller = createPlayerController({
+        prefs: deps.prefs, labels: () => ({}), followMode: () => 'A', hasSavedVoice: () => true,
+        clone: (_, value) => value, message: key => key, start: keys.smartPlay, close: r => r._internalReader.toggleReadAloudPopup(false),
+        togglePaused() {}, rememberSpeed() {}, follow() {}, navigate() {}, manual() {}, anyReading: () => false,
+      });
+      const player = createPluginPlayer({ ...deps, ...controller });
+      const press = (code: string) => keys.handleKeyDown({
+        code, key: code === 'Space' ? ' ' : 'S', shiftKey: true, ctrlKey: false, metaKey: false, altKey: false,
+        preventDefault() {}, stopPropagation() {},
+      }, () => a.reader);
+      try {
+        for (const reader of readers()) player.attach(reader);
+        if (mode === 'keyboard') expect(press('Space')).toBe(true);
+        else toggleOf(a.doc).click();
+        await vi.advanceTimersByTimeAsync(300);
+        expect(player.isOpen(a.reader)).toBe(mode !== 'keyboard');
+        expect(frameOf(b.doc).hidden).toBe(true);
+        expect(start.hasPending()).toBe(true);
+        expect(a.segments).not.toHaveBeenCalled();
+        if (mode === 'activated') {
+          release();
+          await vi.advanceTimersByTimeAsync(300);
+          expect(a.manager.active).toBe(true);
+        }
+        if (mode === 'superseded') start.cancel(a.reader);
+        if (mode === 'toolbar close') toggleOf(a.doc).click();
+        else expect(press('KeyS')).toBe(true);
+        expect(player.visibleReaders()).toEqual([]);
+        expect(frameOf(a.doc).hidden).toBe(true);
+        expect(start.hasPending()).toBe(false);
+        release();
+        await vi.advanceTimersByTimeAsync(550);
+        expect(frameOf(a.doc).hidden).toBe(true);
+        expect(toggleOf(a.doc).getAttribute('aria-expanded')).toBe('false');
+        expect(a.segments).toHaveBeenCalledTimes(mode === 'activated' ? 1 : 0);
+        expect(a.close).toHaveBeenCalledTimes(mode === 'activated' || mode === 'toolbar close' ? 1 : 0);
+        expect(b.close).toHaveBeenCalledTimes(mode === 'hidden paused' ? 1 : 0);
+        expect(native.open()).toEqual([]);
+        expect(toasts).toEqual(mode === 'toolbar close' ? [] : [mode === 'hidden paused' ? 2 : mode === 'keyboard' ? 0 : 1]);
+        expect(press('KeyS')).toBe(false);
+        toggleOf(a.doc).click();
+        await vi.advanceTimersByTimeAsync(300);
+        expect(frameOf(a.doc).hidden).toBe(false);
+        expect(a.manager.active).toBe(true);
+      } finally {
+        player.dispose();
+        start.dispose();
+      }
+    });
 });
