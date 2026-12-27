@@ -202,3 +202,23 @@ and 5.9, added after the split.
     - Repeat with a simulated return to signed-in before release. Only
       the current list appears. A new Play starts the saved Voice once.
     - Restore the doubles and flags. Remove fixtures and restore preferences.
+
+### 5.14
+
+14. **A delayed refusal across two reader windows** (#524). Use an
+    isolated installation with WebDAV off. Install doubles for the
+    account state, Voice lists, Credits and speech before opening either
+    fixture. Block all external requests. Never use the real sign-in,
+    sign-out or account controls.
+    - Open Premium fixtures in a tab and a separate reader window. Pause
+      one and hold the other's speech response. Simulate the account
+      notification and verify that the reader flags change. Repeat with
+      the simulated account restored before the old response arrives.
+    - Return a Daily limit from the old request. Both Players must remain
+      open. Check the visible tier switch, absence of a reminder and the
+      unchanged last action in `diagnostics.zoteroRefusals()`.
+    - Return the same refusal on a fresh request with no account change.
+      Both Players close once. Premium switches off, one reminder appears
+      and the diagnostic reports `daily-limit` with two closed readers.
+    - Restore the doubles and fixture preferences, including the tier
+      switches. Remove fixtures and their local records.

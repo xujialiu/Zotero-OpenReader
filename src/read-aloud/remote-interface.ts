@@ -126,6 +126,8 @@ export type RemoteInterfaceDeps = {
    */
   cache?(): AudioCache | undefined;
   pendingAudio?: PendingAudio;
+  /** Changes on account notifications even when native requests stay reader-local. */
+  nativeAccountRevision?(): number;
   /** Only a native interface targeting a stable chrome window can serve another reader (#439). */
   sharedNativeAudio?(): { pending: PendingNativeAudio; remote: Pick<NativeRemoteInterface, 'getAudio'> } | null;
   /** Receives the raw error before it is collapsed to a Zotero error string. */
@@ -699,13 +701,14 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
         // whose audio the plugin does not keep
         if (held) return { audio: null, error: 'not-held' };
         try {
+          const account = deps.nativeAccountRevision?.();
           const shared = segment === 'sample' ? null : deps.sharedNativeAudio?.();
           const iface = shared?.remote ?? native();
           if (!iface) return { audio: null, error: 'unknown' };
           const nativePending = shared?.pending ?? localNativePending;
           const key = JSON.stringify([voiceId, cacheVersion, prepared.text]);
           const version = segment === 'sample' ? 0 : retryVersions.get(key) ?? 0;
-          const requestKey = segment === 'sample' ? null : JSON.stringify([key, version, locale]);
+          const requestKey = segment === 'sample' ? null : JSON.stringify([key, version, locale, account]);
           let request = requestKey === null ? undefined : nativePending.get(requestKey);
           if (!request) {
             // A shared call must be able to read both inputs after the
@@ -723,6 +726,10 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
           options?.onRequest?.();
           const result = await abortable(request, signal);
           if (signal?.aborted) return { audio: null, error: 'network' };
+          // An old request can still serve its original waiters, but its
+          // refusal cannot start a tier action against a new account (#524).
+          if ((result?.error === 'daily-limit-exceeded' || result?.error === 'quota-exceeded')
+              && account !== deps.nativeAccountRevision?.()) return { audio: null, error: 'network' };
           if (!result?.audio) return result;
           if (segment !== 'sample') {
             if (result.noStore) nativeAttempts.get(segment)?.delete(voiceId);

@@ -78,6 +78,58 @@ it('keeps native no-store responses on the original version (#391)', async () =>
   expect(getAudio).toHaveBeenLastCalledWith(segment, voice);
 });
 
+describe('Zotero speech across account changes (#524)', () => {
+  it.each([true, false])('separates old and new waiters with shared native audio %s', async shared => {
+    for (const error of ['daily-limit-exceeded', 'quota-exceeded']) {
+      let revision = 0, pending = new Map();
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const getAudio = vi.fn(async () => ({ audio: null, error })).mockImplementationOnce(async () => {
+        await held;
+        return { audio: null, error };
+      });
+      const make = () => createRemoteInterface({
+        ...deps, nativeAccountRevision: () => revision,
+        sharedNativeAudio: () => shared ? { pending, remote: { getAudio } } : null,
+        native: () => ({ getAudio, getVoices: vi.fn(), getCreditsRemaining: vi.fn(), resetCredits: vi.fn() }),
+      });
+      const a = make(), b = shared ? make() : a;
+      const stop = new AbortController();
+      const first = a.getAudio(segment, voice, { signal: stop.signal });
+      const second = b.getAudio(segment, voice);
+      expect(getAudio).toHaveBeenCalledOnce();
+      stop.abort();
+      revision++;
+      pending = new Map();
+      const fresh = b.getAudio(segment, voice);
+      release();
+      expect((await first).error).toBe('network');
+      expect((await second).error).toBe('network');
+      expect((await fresh).error).toBe(error);
+      expect(getAudio).toHaveBeenCalledTimes(2);
+    }
+  });
+
+  it('keeps the full speech deadline and retries under the new account', async () => {
+    vi.useFakeTimers();
+    try {
+      let revision = 0;
+      const getAudio = vi.fn(async () => ({ audio: new Blob(['retry']) }))
+        .mockImplementationOnce(() => new Promise<never>(() => {}));
+      const reader = createRemoteInterface({
+        ...deps, nativeAccountRevision: () => revision,
+        native: () => ({ getAudio, getVoices: vi.fn(), getCreditsRemaining: vi.fn(), resetCredits: vi.fn() }),
+      });
+      const first = reader.getAudio(segment, voice);
+      revision++;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect((await first).error).toBe('network');
+      expect(await (await reader.getAudio(segment, voice)).audio?.text()).toBe('retry');
+      expect(getAudio).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe('native speech pending in another reader (#439)', () => {
   function readers() {
     let pending = new Map();

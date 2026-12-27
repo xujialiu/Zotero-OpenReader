@@ -1248,7 +1248,8 @@ it('prefills a full selection across a supplementary character at unit 200 (#367
 /** Keep the native manager alive when the plugin bundle is replaced. */
 function retainedReader(itemID = 1) {
   const { ReadAloudManager } = loadZoteroReadAloud();
-  const getAudio = vi.fn(async (_segment: { text: string }, _voice: { id: string }) => ({ audio: fakeAudio(2) }));
+  const getAudio = vi.fn(async (_segment: { text: string }, _voice: { id: string }):
+    Promise<{ audio: ReturnType<typeof fakeAudio> | null; error?: string }> => ({ audio: fakeAudio(2) }));
   const getVoices = vi.fn(async () => ({
     voices: voicesResponse(['fixture-a', 'fixture-b'], 'premium'), premiumCreditsRemaining: 50,
   }));
@@ -1410,6 +1411,78 @@ describe('Zotero account changes during Voice discovery (#523)', () => {
       expect(tab.manager.selectedVoiceID).toBe('local::af_heart');
       expect(tab.getAudio).not.toHaveBeenCalled();
     } finally { held.resolve(); vi.unstubAllGlobals(); }
+  });
+});
+
+describe('account changes while a Premium sentence is pending (#524)', () => {
+  it.each(['unlink', 'replace', 'current', 'pending Credits', 'disable'])('limits the refusal to the requesting account: %s', async mode => {
+    const a = retainedReader(), b = retainedReader(2);
+    const account = accountEvents(a, b);
+    const setup = readerSetup();
+    const audio = deferredStep(), credits = deferredStep();
+    const readCredits = vi.fn(async () => { await credits.promise; return { premiumCreditsRemaining: 0 }; });
+    const { diagnostics, prefs } = await start([a.reader, b.reader], {
+      prefs: setup.prefs,
+      zotero: { ...setup.zotero, Notifier: account.Notifier, Sync: {
+        Data: { Local: { getAPIKey: async () => undefined } },
+        Runner: { getAPIClient: () => ({ getReadAloudCreditsRemaining: readCredits }) },
+      } },
+    });
+    Services.appShell.hiddenDOMWindow = mode === 'unlink' ? null : { Promise };
+    const tier = 'extensions.zotero.zotero-tts.zotero-premium.enabled';
+    const set = vi.spyOn(Zotero.Prefs, 'set');
+    const reminders: string[] = [];
+    const doc = {
+      getElementById: () => null, createElementNS: () => anything(),
+      body: { appendChild(node: { id: string }) { if (node.id === 'ztts-zotero-reminder') reminders.push(node.id); } },
+    };
+    a.reader._window = { document: doc };
+    a.getAudio.mockImplementationOnce(async () => {
+      await audio.promise;
+      return { audio: null, error: mode === 'pending Credits' ? 'quota-exceeded' : 'daily-limit-exceeded' };
+    });
+    try {
+      b.internal.startReadAloudAtPosition();
+      await flush();
+      b.manager.pause();
+      b.deliver();
+      a.internal.startReadAloudAtPosition();
+      await flush();
+      a.deliver();
+      await flush();
+      expect(a.getAudio).toHaveBeenCalledOnce();
+      expect(b.getAudio).not.toHaveBeenCalled();
+      expect(b.manager.active && b.manager.paused).toBe(true);
+      if (mode === 'pending Credits') {
+        audio.resolve();
+        await flush();
+        expect(readCredits).toHaveBeenCalledOnce();
+      }
+      if (mode === 'disable') {
+        await running.shutdown(4);
+        running = null;
+      } else if (mode !== 'current') {
+        account.change(false);
+        if (mode !== 'unlink') account.change(true);
+      }
+      audio.resolve();
+      credits.resolve();
+      await flush();
+      const current = mode === 'current';
+      const closeCount = current || mode === 'disable' ? 1 : 0;
+      expect([a.closed.mock.calls.length, b.closed.mock.calls.length]).toEqual([closeCount, closeCount]);
+      expect(reminders).toHaveLength(current ? 1 : 0);
+      expect(set.mock.calls.filter(([key]) => key === tier)).toHaveLength(current ? 1 : 0);
+      expect(prefs.get(tier)).toBe(!current);
+      expect(JSON.parse(diagnostics.zoteroRefusals()).last?.action).toBe(current ? 'daily-limit' : undefined);
+      if (mode === 'unlink' || mode === 'replace') expect(a.manager.error).toBe('network');
+    } finally {
+      audio.resolve();
+      credits.resolve();
+      set.mockRestore();
+      a.manager.deactivate();
+      b.manager.deactivate();
+    }
   });
 });
 

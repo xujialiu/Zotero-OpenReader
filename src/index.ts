@@ -503,12 +503,14 @@ const pendingAudio: PendingAudio = new Map();
 // Without account notifications the reader-local interface remains in use.
 let pendingNativeAudio: PendingNativeAudio | null = null;
 let nativeAccountObserver: string | null = null;
+let nativeAccountRevision = 0;
 
 function startNativeAudioSharing(): void {
   stopNativeAudioSharing();
   try {
     nativeAccountObserver = Zotero.Notifier.registerObserver({
       notify: () => {
+        nativeAccountRevision++;
         zoteroRefusals.invalidate();
         if (pendingNativeAudio) pendingNativeAudio = new Map();
         // A new account may offer the same Voice. Retire the old Play
@@ -525,6 +527,7 @@ function startNativeAudioSharing(): void {
 }
 
 function stopNativeAudioSharing(): void {
+  nativeAccountRevision++;
   pendingNativeAudio = null;
   if (nativeAccountObserver == null) return;
   try { Zotero.Notifier.unregisterObserver(nativeAccountObserver); }
@@ -744,6 +747,7 @@ function buildReaderInterface(reader: any, targetWindow: any, native: () => unkn
     // (including its use of the chrome window's Cache API, which only
     // ever crashed when driven from this sandbox).
     native: () => native() as NativeRemoteInterface | null,
+    nativeAccountRevision: () => nativeAccountRevision,
     sharedNativeAudio: () => {
       if (!pendingNativeAudio) return null;
       try {
