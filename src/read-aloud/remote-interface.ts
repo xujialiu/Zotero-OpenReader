@@ -3,7 +3,7 @@ import { LruMap } from '../core/engine/lru';
 import { composeSpeechText, mapTimestampsToDocument, type ReplacedSpan } from '../core/replacements';
 import { prepareSegmentSpeech, snapshotSpeechSegment, type SpeechSegment, type TextCleaningContext } from '../core/text-cleaning';
 import { fishLanguageHint } from '../core/fish-language-hint';
-import { ModelCatalogRequired } from '../core/providers/model-voices';
+import { ModelCatalogRequired, type ModelCatalogScope } from '../core/providers/model-voices';
 import { SynthesisError, toZoteroError } from '../core/providers/errors';
 import { silentWav } from '../core/silence';
 import type { ProviderId, SynthesisResult, Timestamp, TTSProvider } from '../core/providers/types';
@@ -11,20 +11,18 @@ import { withTimeout } from '../core/timeout';
 import { unlistedProviders, type CatalogEntry, type UnlistedProvider } from './catalog';
 import { countVoicesResponse, favoritesLimitList, filterCatalogToFavorites, filterVoicesResponseToFavorites } from './favorites';
 import { isInvisibleSegment } from './invisible-text';
-import { buildVoicesResponse, decodeVoiceId, listVoicesResponse, playableVoices, tierForProvider, withoutTiers,
+import { buildVoicesResponse, decodeVoiceId, encodeVoiceId, listVoicesResponse, playableVoices, tierForProvider, withoutTiers,
   type CatalogSource, type CatalogVoice, type ListedVoice, type ListingState, type VoiceCatalogSnapshot } from './voice-catalog';
 import { ZOTERO_TIERS } from './zotero-voices';
 
 export const SAMPLE_TEXT = 'The quick brown fox jumps over the lazy dog.';
 
 /**
- * A stand-in used only when no AbortController factory was injected. It is a
- * plain object shaped like an AbortController whose signal can never fire, so
- * providers that call `signal.aborted` / `addEventListener` keep working. It
- * deliberately does NOT construct a real AbortController — that global does
- * not exist in the plugin sandbox, which is the whole reason this exists.
+ * The plugin sandbox has no AbortController. If a chrome window cannot supply
+ * one, record cancellation so a late listing cannot publish after timeout.
+ * This stand-in cannot interrupt I/O or dispatch events.
  */
-function neverAbort(): Pick<AbortController, 'signal' | 'abort'> {
+function passiveController(): Pick<AbortController, 'signal' | 'abort'> {
   const signal = {
     aborted: false,
     reason: undefined,
@@ -36,7 +34,7 @@ function neverAbort(): Pick<AbortController, 'signal' | 'abort'> {
       return false;
     },
   };
-  return { signal: signal as unknown as AbortSignal, abort() {} };
+  return { signal: signal as unknown as AbortSignal, abort() { signal.aborted = true; } };
 }
 
 export interface AudioCache {
@@ -52,7 +50,27 @@ type AudioAnswer = { result: SynthesisResult; cached: boolean };
 // A subsequent put or normal eviction releases the bad answer.
 const undecodable = new WeakSet<SynthesisResult>();
 /** Ordinary requests shared by the readers of one plugin instance, only until they settle. */
-export type PendingAudio = Map<string, { answer: Promise<AudioAnswer>; submitted: Promise<void>; consumers: Array<() => boolean> }>;
+export type PendingAudio = Map<string, {
+  answer: Promise<AudioAnswer>;
+  submitted: Promise<void>;
+  consumers: Array<() => boolean>;
+  current?(): boolean;
+}>;
+
+// A fresh choice must not join a cache lookup that will fail its setup check.
+function pendingFor(jobs: PendingAudio, key: string) {
+  const job = jobs.get(key);
+  return job?.current?.() === false ? undefined : job;
+}
+
+// Foreground validation only. Background catalog refreshes publish independently.
+type PendingListing = {
+  scope: ModelCatalogScope;
+  promise: Promise<unknown>;
+  controller: Pick<AbortController, 'signal' | 'abort'>;
+  waiters: number;
+};
+const coldListings = new WeakMap<PendingAudio, Map<string, PendingListing>>();
 
 type ZoteroSegment = SpeechSegment | 'sample';
 type ZoteroVoice = { id: string; locale?: string; cacheVersion?: string | number };
@@ -393,7 +411,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     signal?: AbortSignal,
   ): Promise<SynthesisResult> {
     const provider = deps.getProvider(providerId);
-    const controller = deps.newAbortController?.() ?? neverAbort();
+    const controller = deps.newAbortController?.() ?? passiveController();
     const timeoutMs = deps.synthesisTimeoutMs ?? DEFAULT_SYNTHESIS_TIMEOUT_MS;
     // A provider that never answers must surface as an error, not as a
     // spinner that never stops; the abort also stops the request itself.
@@ -444,6 +462,44 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     return JSON.stringify([identity, text, languageHint]);
   };
 
+  const pending: PendingAudio = deps.pendingAudio ?? new Map();
+  const listings = coldListings.get(pending) ?? new Map<string, PendingListing>();
+  coldListings.set(pending, listings);
+
+  /** Share discovery across readers, but give each its own cancellation and deadline. */
+  async function discoverChoice(
+    scope: ModelCatalogScope, providerId: ProviderId, choice: string, required: boolean, signal?: AbortSignal,
+  ) {
+    let job = listings.get(choice);
+    if (job?.scope !== scope) {
+      const controller = deps.newAbortController?.() ?? passiveController();
+      const promise = deps.getProvider(providerId).listVoices({ signal: controller.signal }).finally(() => {
+        if (listings.get(choice) === job) listings.delete(choice);
+      });
+      job = { scope, promise, controller, waiters: 0 };
+      listings.set(choice, job);
+    }
+    job.waiters++;
+    let waiting = true;
+    const leave = () => {
+      if (!waiting) return;
+      waiting = false;
+      if (--job.waiters === 0) {
+        if (listings.get(choice) === job) listings.delete(choice);
+        job.controller.abort();
+      }
+    };
+    // A reader with a published choice waits only for ordering. A failed
+    // refresh cannot supersede that mapping (#470). Recheck it after waiting.
+    const listing = required ? job.promise : job.promise.catch(() => {});
+    await withTimeout(
+      abortable(listing, signal, leave),
+      deps.catalogTimeoutMs ?? DEFAULT_CATALOG_TIMEOUT_MS,
+      () => new SynthesisError('network', 'Voice listing timed out'),
+      leave,
+    );
+  }
+
   /**
    * One synthesis per cache key, however many callers ask: two tabs reading
    * one document, a voice being prepared beside the reading, a held lookup
@@ -451,7 +507,6 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
    * synthesized (and billed) more than once. Registered synchronously, before the cache is consulted,
    * so two calls interleaving at the await cannot both start a synthesis.
    */
-  const pending: PendingAudio = deps.pendingAudio ?? new Map();
   const preparations = new WeakMap<AbortSignal, typeof pending>();
   async function ensureAudio(
     providerId: ProviderId,
@@ -467,32 +522,40 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     // sharing this text/voice. Deduplicate within each preparation instead.
     if (signal?.aborted) throw cancelled();
     const languageHint = hintFor(providerId, text, locale);
-    const keyForChoice = () => cacheKeyFor(providerId, voiceId, text, languageHint);
-    let key: string;
+    let scope: ModelCatalogScope | undefined;
+    const current = () => !scope || scope.current();
+    const keyForChoice = () => {
+      const key = cacheKeyFor(providerId, voiceId, text, languageHint);
+      // A newer setup may offer the same ID while discovery or the cache was pending.
+      if (!current()) throw cancelled();
+      return key;
+    };
+    const choice = encodeVoiceId(providerId, voiceId);
+    let knownKey: string | undefined;
     try {
-      key = keyForChoice();
+      knownKey = keyForChoice();
+      if (held) return heldAudio(knownKey, keyForChoice);
+      // A background listing can publish between two Plays. The second
+      // still overlaps the first lookup, even if it now knows the audio key.
+      const active = listings.get(choice);
+      if (active?.scope.current()) scope = active.scope;
     } catch (error) {
       if (!(error instanceof ModelCatalogRequired)) throw error;
       if (held) throw new NotHeld();
-      // A cold aggregate must validate the pair before joining a request or
-      // reading the cache. Discovery itself must never submit speech (#527).
-      const controller = deps.newAbortController?.() ?? neverAbort();
-      await withTimeout(
-        abortable(deps.getProvider(providerId).listVoices({ signal: controller.signal }), signal, () => controller.abort()),
-        deps.catalogTimeoutMs ?? DEFAULT_CATALOG_TIMEOUT_MS,
-        () => new SynthesisError('network', 'Voice listing timed out'),
-        () => controller.abort(),
-      );
-      if (signal?.aborted || !shouldSubmit()) throw cancelled();
-      key = keyForChoice();
+      scope = error.scope;
     }
-    if (held) return heldAudio(key, keyForChoice);
+    if (scope) {
+      await discoverChoice(scope, providerId, choice, knownKey === undefined, signal);
+      if (signal?.aborted || !shouldSubmit() || !current()) throw cancelled();
+      knownKey = undefined;
+    }
+    const key = knownKey ?? keyForChoice();
     let jobs = pending;
     if (signal) {
       if (!preparations.has(signal)) preparations.set(signal, new Map());
       jobs = preparations.get(signal)!;
     }
-    let job = jobs.get(key);
+    let job = pendingFor(jobs, key);
     if (!job) {
       const consumers = [shouldSubmit];
       // Other readers can join while the Provider is still resolving a speaker.
@@ -507,11 +570,13 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
         // Readers share the cache lookup. A closed reader must not cancel a live one.
         if (!stillNeeded()) throw cancelled();
         if (languageHint) deps.debug?.(`fish: language hint ${languageHint.trim()} for short speech`);
+        // Once submitted, the resolved Model and speaker identify shared audio (#429).
+        scope = undefined;
         const audio = synthesize(providerId, voiceId, text, key, languageHint, stillNeeded, signal);
         notify();
         return { result: await audio, cached: false };
       })();
-      job = { answer, submitted, consumers };
+      job = { answer, submitted, consumers, current };
       jobs.set(key, job);
       void answer.finally(() => {
         if (jobs.get(key) === job) jobs.delete(key);
@@ -526,7 +591,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
 
   /** The audio already here for a key: cached, or a synthesis of it on its way; never a new one (issue #163). */
   async function heldAudio(key: string, current: () => string): Promise<AudioAnswer> {
-    const existing = pending.get(key);
+    const existing = pendingFor(pending, key);
     if (existing) return existing.answer;
     const hit = await deps.cache?.()?.match(key);
     if (hit && !undecodable.has(hit) && current() === key) return { result: hit, cached: true };
@@ -603,7 +668,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
 
     adoptPreparation(signal) {
       const jobs = preparations.get(signal);
-      if (jobs) for (const [key, job] of jobs) if (!pending.has(key)) pending.set(key, job);
+      if (jobs) for (const [key, job] of jobs) if (!pendingFor(pending, key)) pending.set(key, job);
       // Text still in preparation will join ordinary synthesis when it is ready.
       preparations.set(signal, pending);
     },

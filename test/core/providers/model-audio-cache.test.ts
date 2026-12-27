@@ -15,7 +15,7 @@ const models = {
   fish: ['s3-pro-free', 's3-pro'],
 };
 
-function fixture(id: keyof typeof models) {
+function fixture(id: keyof typeof models, newAbortController?: () => AbortController | null) {
   const settings = structuredClone(DEFAULTS);
   settings.compatible.baseURL = 'https://one.invalid/v1/';
   Object.assign(settings[id], { enabled: true, apiKey: 'fixture', voices: id === 'fish' ? '' : 'Mia' });
@@ -24,9 +24,13 @@ function fixture(id: keyof typeof models) {
   const posts: string[] = [];
   let listed = models[id];
   let delay: Promise<void> | undefined;
-  let discovery: Promise<void> | undefined;
+  const listings: (AbortSignal | undefined)[] = [];
+  let discovery: Promise<void | number> | undefined;
   const fetch: typeof globalThis.fetch = async (url, init) => {
-    if (init?.method !== 'POST') await discovery;
+    if (init?.method !== 'POST') {
+      const status = await discovery;
+      if (status) return new Response(null, { status });
+    }
     if (String(url).endsWith('/models')) return Response.json({ data: listed.map(model => id === 'fish'
       ? { id: 'fish-audio/' + model, architecture: { modality: 'text->speech' } } : { id: model }) });
     if (String(url).includes('self=true')) return Response.json({ items: [] });
@@ -47,13 +51,24 @@ function fixture(id: keyof typeof models) {
   const cache = createMemoryCache({ maxBytes: 1024 });
   const pendingAudio: PendingAudio = new Map();
   const identity = (provider: ProviderId, voice: string) => audioIdentity(settings, provider, voice, fetch);
-  const reader = (version = 'v1') => createRemoteInterface({
-    listCatalog: async () => [], getProvider: make, cache: () => cache, pendingAudio,
+  const reader = (version = 'v1', catalogTimeoutMs?: number) => createRemoteInterface({
+    listCatalog: async () => [], cache: () => cache, pendingAudio, catalogTimeoutMs,
+    newAbortController,
+    getProvider() {
+      const provider = make();
+      return {
+        ...provider,
+        listVoices(options) {
+          listings.push(options?.signal);
+          return provider.listVoices(options);
+        },
+      };
+    },
     cacheVersion: provider => version + '|' + audioSetup(settings, provider),
     audioIdentity: (provider, voice) => version + '|' + identity(provider, voice),
   });
-  return { make, reader, pick, settings, posts, identity, cache,
-    holdDiscovery: (gate: Promise<void>) => { discovery = gate; },
+  return { make, reader, pick, settings, posts, identity, cache, listings,
+    holdDiscovery: (gate: Promise<void | number>) => { discovery = gate; },
     setModels: (next: string[]) => { listed = next; }, hold: (gate: Promise<void>) => { delay = gate; } };
 }
 
@@ -81,6 +96,159 @@ for (const id of ['compatible', 'mimo', 'fish'] as const) {
     });
   }
 }
+
+function delayedList() {
+  let release!: (status?: number) => void;
+  const wait = new Promise<number | void>(resolve => { release = resolve; });
+  return { wait, release };
+}
+
+it.each(['compatible', 'mimo', 'fish'] as const)('shares one cold %s listing and validates the saved pair for both readers (#527)', async id => {
+  const saved = await fixture(id).pick(ALL_MODELS);
+  const f = fixture(id), gate = delayedList();
+  f.settings[id].model = ALL_MODELS;
+  f.holdDiscovery(gate.wait);
+  expect((await f.reader().getAudio(sentence, saved, { held: true })).error).toBe('not-held');
+  expect(f.listings).toHaveLength(0);
+  const a = f.reader().getAudio(sentence, saved);
+  const b = f.reader().getAudio(sentence, saved);
+  expect(f.posts).toEqual([]);
+  gate.release();
+  const [first, second] = await Promise.all([a, b]);
+  expect(first.audio).toBeTruthy();
+  expect(second.audio).toBe(first.audio);
+  expect(f.posts).toEqual([models[id][0]]);
+  expect(f.listings).toHaveLength(1);
+});
+
+it.each([429, 503])('releases failed cold discovery after HTTP %i so the next Play can retry (#527)', async status => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible'), gate = delayedList();
+  f.holdDiscovery(gate.wait);
+  const read = () => f.reader().getAudio(sentence, saved);
+  const both = Promise.all([read(), read()]);
+  gate.release(status);
+  const error = status === 429 ? 'quota-exceeded' : 'unknown';
+  expect((await both).map(answer => answer.error)).toEqual([error, error]);
+  expect(f.posts).toEqual([]);
+  f.holdDiscovery(Promise.resolve());
+  expect((await read()).audio).toBeTruthy();
+  expect(f.posts).toHaveLength(1);
+  expect(f.listings).toHaveLength(2);
+});
+
+it.each(['first', 'second', 'both'])('cancels only the requested waits during cold discovery: %s (#527)', async stop => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible', () => new AbortController()), gate = delayedList();
+  f.holdDiscovery(gate.wait);
+  const a = new AbortController(), b = new AbortController();
+  const read = (signal?: AbortSignal) => f.reader().getAudio(sentence, saved, { signal });
+  const first = read(a.signal), second = read(b.signal);
+  if (stop !== 'second') a.abort();
+  if (stop !== 'first') b.abort();
+  if (a.signal.aborted) expect((await first).error).toBe('network');
+  if (b.signal.aborted) expect((await second).error).toBe('network');
+  expect.soft(f.listings.map(s => s?.aborted)).toEqual([stop === 'both']);
+  gate.release();
+  const replies = await Promise.all([first, second]);
+  expect(replies.map(r => !!r.audio)).toEqual([!a.signal.aborted, !b.signal.aborted]);
+  expect(f.posts).toHaveLength(stop === 'both' ? 0 : 1);
+  if (stop === 'both') {
+    expect((await read()).audio).toBeTruthy();
+    expect(f.listings).toHaveLength(2);
+  }
+});
+
+it('lets a second reader finish cold discovery after the first times out (#527)', async () => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible'), gate = delayedList();
+  f.holdDiscovery(gate.wait);
+  const first = f.reader('v1', 10).getAudio(sentence, saved);
+  const second = f.reader().getAudio(sentence, saved);
+  expect((await first).error).toBe('network');
+  gate.release();
+  expect((await second).audio).toBeTruthy();
+  expect(f.posts).toHaveLength(1);
+  expect(f.listings).toHaveLength(1);
+});
+
+it('ignores a late list after the last wait expires without a chrome AbortController (#527)', async () => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible', () => null), gate = delayedList();
+  f.holdDiscovery(gate.wait);
+  expect((await f.reader('v1', 10).getAudio(sentence, saved)).error).toBe('network');
+  gate.release();
+  await new Promise<void>(resolve => setImmediate(resolve));
+  f.setModels([models.compatible[1]]);
+  expect((await f.reader().getAudio(sentence, saved)).audio).toBeNull();
+  expect(f.listings).toHaveLength(2);
+  expect(f.posts).toEqual([]);
+});
+
+it('keeps a published choice usable if the outstanding foreground list fails (#470, #527)', async () => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible'), gate = delayedList();
+  f.holdDiscovery(gate.wait);
+  const first = f.reader().getAudio(sentence, saved);
+  f.holdDiscovery(Promise.resolve());
+  await f.make().listVoices();
+  const second = f.reader().getAudio(sentence, saved);
+  gate.release(503);
+  expect((await first).error).toBe('unknown');
+  expect((await second).audio).toBeTruthy();
+  expect(f.posts).toHaveLength(1);
+});
+
+it('keeps a newer removal when two cold readers finish an older listing (#527)', async () => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible'), gate = delayedList();
+  f.holdDiscovery(gate.wait);
+  const a = f.reader().getAudio(sentence, saved), b = f.reader().getAudio(sentence, saved);
+  f.holdDiscovery(Promise.resolve());
+  f.setModels([models.compatible[1]]);
+  await f.make().listVoices();
+  f.setModels(models.compatible);
+  gate.release();
+  expect((await Promise.all([a, b])).map(answer => answer.audio)).toEqual([null, null]);
+  expect(f.posts).toEqual([]);
+});
+
+it.each(['account', 'headers', 'server', 'voices'])('discards a late cold listing after a change of %s (#527)', async change => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible'), gate = delayedList();
+  f.holdDiscovery(gate.wait);
+  const stale = f.reader().getAudio(sentence, saved);
+  const current = fixture('compatible');
+  for (const setup of [f.settings.compatible, current.settings.compatible]) {
+    if (change === 'account') setup.apiKey = 'other-fixture';
+    if (change === 'headers') setup.headers = 'X-Source: other';
+    if (change === 'server') setup.baseURL = 'https://two.invalid';
+    if (change === 'voices') setup.voices = 'Mia,Nova';
+  }
+  f.holdDiscovery(Promise.resolve());
+  const selected = await current.pick(ALL_MODELS);
+  expect((await f.reader().getAudio(sentence, selected)).audio).toBeTruthy();
+  gate.release();
+  expect((await stale).audio).toBeNull();
+  expect(f.listings).toHaveLength(2);
+  expect(f.posts).toHaveLength(1);
+});
+
+it('keeps a fresh account independent while the previous cold request waits for the cache (#527)', async () => {
+  const saved = await fixture('compatible').pick(ALL_MODELS);
+  const f = fixture('compatible'), gate = delayedList();
+  f.cache.match = async () => { await gate.wait; return null; };
+  const stale = f.reader().getAudio(sentence, saved);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  f.settings.compatible.apiKey = 'other-fixture';
+  const current = f.reader().getAudio(sentence, saved);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  gate.release();
+  expect((await stale).audio).toBeNull();
+  expect((await current).audio).toBeTruthy();
+  expect(f.listings).toHaveLength(2);
+  expect(f.posts).toHaveLength(1);
+});
 
 it('checks a cold aggregate pair before reuse and never submits after Stop (#527)', async () => {
   const saved = await fixture('compatible').pick(ALL_MODELS);

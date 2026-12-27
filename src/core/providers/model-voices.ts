@@ -1,11 +1,18 @@
 import { SynthesisError } from './errors';
 import { compatibleVoicePrefix, distinctPairPrefix, modelQualified, reservedSpeaker, scopedVoice } from './compatible-voice';
 import { ALL_MODELS } from './model-list';
-import type { ListVoicesOptions, ProviderId, TTSProvider, VoiceInfo } from './types';
+import type { ListVoicesOptions, ProviderId, SynthesisOptions, TTSProvider, VoiceInfo } from './types';
 
 type Target = { model: string; voice: string };
 type Setup = { model: string; baseURL?: string };
-type Catalog = { settings: string; targets?: Map<string, Target>; revision: number; published: number };
+export type ModelCatalogScope = { current(): boolean };
+type Catalog = {
+  settings: string;
+  scope: ModelCatalogScope;
+  targets?: Map<string, Target>;
+  revision: number;
+  published: number;
+};
 const sessions = new WeakMap<typeof fetch, Map<ProviderId, Catalog>>();
 
 const VOICE_LIMIT = 2048;
@@ -39,23 +46,45 @@ export function validVoiceId(id: string): boolean {
   } catch { return false; }
 }
 
+function catalogFor(fetch: typeof globalThis.fetch, provider: ProviderId, config: Setup): Catalog {
+  const settings = JSON.stringify(config);
+  const byProvider = sessions.get(fetch) ?? new Map<ProviderId, Catalog>();
+  const previous = byProvider.get(provider);
+  if (previous?.settings === settings) return previous;
+  // Share an opaque scope, never the settings (which include credentials).
+  // Returning to an earlier configuration still starts a fresh catalog.
+  const catalog: Catalog = {
+    settings, revision: 0, published: 0,
+    scope: { current: () => byProvider.get(provider) === catalog },
+  };
+  byProvider.set(provider, catalog);
+  sessions.set(fetch, byProvider);
+  return catalog;
+}
+
 /** A retained reader can resume before its first catalog arrives (#527).
  * Only a current listing can turn an aggregate ID into a speech target. */
 export class ModelCatalogRequired extends SynthesisError {
-  constructor() { super('unavailable-choice', 'The Model and voice have not been listed yet.'); }
+  constructor(readonly scope: ModelCatalogScope) {
+    super('unavailable-choice', 'The Model and voice have not been listed yet.');
+  }
 }
 
 export function listedModelVoice(fetch: typeof globalThis.fetch, provider: ProviderId, config: Setup, voice: string): Target {
-  const catalog = sessions.get(fetch)?.get(provider);
-  if (!catalog?.targets || catalog.settings !== JSON.stringify(config)) {
+  const catalog = catalogFor(fetch, provider, config);
+  if (!catalog.targets) {
     // A concrete choice already supplies both parts of the eventual mapping.
     // Never infer a Model from the spelling of a saved speaker.
-    if (config.model === ALL_MODELS || modelQualified(voice)) throw new ModelCatalogRequired();
+    if (config.model === ALL_MODELS || modelQualified(voice)) throw new ModelCatalogRequired(catalog.scope);
     return { model: config.model, voice };
   }
   const target = catalog.targets.get(voice);
   if (!target) throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
   return target;
+}
+
+function checkDemand(options: SynthesisOptions) {
+  if (options.signal?.aborted || options.shouldSubmit?.() === false) throw new SynthesisError('network', 'Speech request canceled');
 }
 
 /** These Providers publish one shared speaker library. Only All models
@@ -69,12 +98,7 @@ export function withModelVoices(
   const pairPrefix = serverPrefix ? distinctPairPrefix(serverPrefix) : '';
   const speakerName = (speaker: VoiceInfo) => speaker.id.slice(serverPrefix.length);
   const fits = (speaker: VoiceInfo) => base.id.length + 2 + speakerName(speaker).length <= VOICE_LIMIT;
-  const settings = JSON.stringify(config);
-  const byProvider = sessions.get(fetch) ?? new Map<ProviderId, Catalog>();
-  sessions.set(fetch, byProvider);
-  const previous = byProvider.get(base.id);
-  const catalog: Catalog = previous?.settings === settings ? previous : { settings, revision: 0, published: 0 };
-  byProvider.set(base.id, catalog);
+  const catalog = catalogFor(fetch, base.id, config);
 
   // A newer request can fail or be canceled before this one succeeds.
   // Only a newer successful publication supersedes a usable mapping.
@@ -100,10 +124,11 @@ export function withModelVoices(
         if (modelQualified(options.voice)) {
           // A compatible server can itself use arbitrary voice IDs, even one
           // with a similar prefix. Only a genuinely published raw ID is valid.
-          const voices = await base.listVoices({ signal: options.signal });
-          if (!voices.some(v => v.id === options.voice)) throw new SynthesisError('unavailable-choice', 'Choose a voice for the selected Model.');
+          const listed = catalog.targets?.has(options.voice)
+            ?? (await base.listVoices({ signal: options.signal })).some(v => v.id === options.voice);
+          if (!listed) throw new SynthesisError('unavailable-choice', 'Choose a voice for the selected Model.');
         }
-        if (options.signal?.aborted || options.shouldSubmit?.() === false) throw new SynthesisError('network', 'Speech request cancelled');
+        checkDemand(options);
         return base.synthesize(text, options);
       },
     };
@@ -149,7 +174,7 @@ export function withModelVoices(
       }
       const targets = catalog.targets ?? (await loadCatalog({ signal: options.signal })).targets;
       const target = targets.get(options.voice);
-      if (options.signal?.aborted || options.shouldSubmit?.() === false) throw new SynthesisError('network', 'Speech request cancelled');
+      checkDemand(options);
       if (!target) throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
       return make(target.model).synthesize(text, { ...options, voice: target.voice });
     },

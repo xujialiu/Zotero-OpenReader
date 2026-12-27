@@ -1369,6 +1369,104 @@ it.each(['ready', 'delayed'])('shares a retained Compatible sentence after an up
   }
 });
 
+it.each([
+  'staggered', 'together', 'cached', 'second 503', 'second offline', 'close first', 'background first',
+  'concrete', 'concrete second 429',
+])('validates a retained Compatible choice once before speech after upgrade: %s (#527)', async mode => {
+  const concrete = mode.startsWith('concrete');
+  const tabs = concrete ? [retainedReader()] : [retainedReader(1), retainedReader(2)];
+  const readers = tabs.map(t => t.reader);
+  const prefix = 'extensions.zotero.zotero-tts.', address = 'https://fixture.invalid';
+  const speaker = concrete ? '@model/solo' : 'Eve';
+  const id = 'compatible::' + compatibleVoicePrefix(address) + (concrete ? speaker : '@model/demo-tts/Eve');
+  const host = {
+    prefs: {
+      [prefix + 'compatible.enabled']: true, [prefix + 'compatible.baseURL']: address,
+      [prefix + 'compatible.model']: concrete ? 'demo-tts' : '', [prefix + 'compatible.voices']: concrete ? '' : speaker,
+      [prefix + 'cacheAudio']: concrete || mode === 'cached' || mode.startsWith('second'),
+      [prefix + 'readAloud.defaultVoice']: JSON.stringify({ id, lang: 'mul' }),
+    },
+    zotero: { ...readerSetup().zotero, getMainWindow: () => stub({ Blob, AbortController }) },
+  };
+  const background = deferredStep(), first = deferredStep(), second = deferredStep();
+  const posts: unknown[] = [];
+  let phase = 'setup', lookups = 0;
+  const wire = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    if (url === address + (concrete ? '/v1/audio/voices' : '/v1/models')) {
+      if (phase === 'background') await background.promise;
+      else if (phase === 'play') {
+        if (++lookups === 1) await first.promise;
+        else {
+          await second.promise;
+          if (mode === 'second offline') throw Error('Offline');
+          if (mode === 'second 503') return new Response(null, { status: 503 });
+          if (mode === 'concrete second 429') return new Response(null, { status: 429 });
+        }
+      }
+      return Response.json(concrete ? { voices: [speaker] } : { data: [{ id: 'demo-tts' }] });
+    }
+    if (url === address + '/v1/audio/speech' && init?.method === 'POST') {
+      posts.push(JSON.parse(String(init.body)));
+      return new Response(new Float64Array([2]).buffer, { headers: { 'Content-Type': 'audio/mpeg' } });
+    }
+    throw Error('Unexpected request');
+  });
+  try {
+    const previous = await start(readers, host);
+    for (const tab of tabs) {
+      tab.internal.startReadAloudAtPosition({ pageIndex: 0 });
+      await flush();
+      tab.manager.pause();
+      tab.internal._captureReadAloudStart();
+      // Longer than the short-text silence threshold so a failed list is visible.
+      tab.manager.setSegments([{ text: 'Identical target sentence.' }], 0, null);
+      await flush();
+      expect(tab.manager._controller).toBeTruthy();
+    }
+    await running.shutdown(ADDON_UPGRADE);
+    running = null;
+    phase = 'background';
+    const next = await start(readers, { ...host, prefs: Object.fromEntries(previous.prefs) });
+    await flush();
+    phase = 'play';
+    for (const tab of tabs) {
+      expect(tab.manager.paused).toBe(true);
+      tab.internal.toggleReadAloudPaused();
+      await flush();
+      if (mode === 'background first' && tab === tabs[0]) {
+        expect(lookups).toBe(1);
+        background.resolve();
+        await flush();
+      }
+    }
+    const last = tabs.at(-1)!;
+    if (!concrete) expect(tabs[0].manager.paused).toBe(true);
+    expect(last.manager.paused).toBe(false);
+    expect(posts).toEqual([]);
+    if (mode === 'close first') tabs[0].internal.toggleReadAloudPopup(false);
+    first.resolve();
+    if (mode !== 'together') await flush();
+    second.resolve();
+    await flush();
+    expect.soft(last.manager.error).toBeNull();
+    expect.soft(last.manager.active && !last.manager.paused).toBe(true);
+    expect.soft(posts).toMatchObject([{ model: 'demo-tts', voice: speaker, input: 'Identical target sentence.' }]);
+    expect.soft(lookups).toBe(1);
+    background.resolve();
+    await flush();
+    expect(posts).toHaveLength(1);
+    if (mode === 'close first') {
+      for (const error of next.errors) expect(error).toMatchObject({ kind: 'network', message: expect.stringMatching(/cancel/) });
+    } else expect(next.errors).toEqual([]);
+  } finally {
+    first.resolve();
+    second.resolve();
+    background.resolve();
+    for (const tab of tabs) tab.internal.toggleReadAloudPopup(false);
+    wire.mockRestore();
+  }
+});
+
 function accountEvents(...tabs: ReturnType<typeof retainedReader>[]) {
   let notify!: () => void;
   const Notifier = {
