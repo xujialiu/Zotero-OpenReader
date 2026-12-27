@@ -19,8 +19,31 @@
 | `11-218-final-diagnostics.js` | Repeats four diagnostics after the voice change and targets the gone index | gone row plus live index 1; live `selected` is non-null `fishspeech::cedar` before and after the no-op | `state.deadReader`, `state.liveReader` |
 | `11-218-final-diagnostics.js` | Repeats the four diagnostics after beta3-over-beta3 reinstall and startup | same gone/live order; unchanged non-null Cedar on the live row | `state.deadReader`, `state.liveReader` |
 | `13-218-cleanup-restore.js` | Splices A's dead entry, closes B, restores every captured named pref, Document voice/native values and user-bits, reselects baseline A and minimizes | baseline A/B items remain; exact prefs and Document voice restored; WebDAV false; one selected A reader; host minimized | `state.fixtureA/B`, `state.beta3Baseline` |
+| `_shared/positions-gate.js` | Prepared build and each cleanup reinstall | Both digests match READY, 33/33, v6, quiet, muted | none |
+| `account-base.js` | Empty disposable profile, snapshots, HTTP and fetch guards | Folder explicitly off, four empty tables, volume 0 | issue 523 or 524 |
+| `account-pair.js` | In-memory account, catalogs, Credits and speech before PDF import | Tab and separate window both signed in through the double | fixturesDir |
+| `account-list.js` | 5.13, hold Premium across notifications | Local ready, Zotero loading, no stale start, first sentence once on fresh Play | back false then true |
+| `account-pane.js` | 5.14, clock, pause tab and watch both frames and Settings | Advancing clock, Premium shows Disable | none |
+| `account-refusal.js` | 5.14, hold window speech and deliver Daily limit | Stale leaves both open, fresh closes each once with one reminder | mode out, back, fresh |
+| `account-clean.js` | 3.26, remove fixtures and hooks, compare tables | Selection, attachments and readers 0, database exact | none |
+| `account-post.js` | After same-XPI cleanup reinstall and shared gate | Fetch guard verified again, volume 0 and folder off | none |
+| `_shared/positions-audit.js` | 7, restore named preferences with memory last | Exact values and flags, no HTTP, minimized. Classify injected errors | none |
 
 Before you start:
+
+- For 5.13 and 5.14 use only the account rows above, starting each
+  with session-bound ping, plugin list and the shared gate. Use the
+  empty, offline READY profile with WebDAV explicitly off and the
+  synthetic prefetch-A.pdf and prefetch-B.pdf in fixturesDir.
+- Keep runner state between steps. Use issue 523 with list twice,
+  then a separate baseline for 524 with pane and refusal three times.
+  Opening via the toolbar starts Play. While waiting, Play is disabled.
+  The double answers Settings model menus and Local entirely in memory.
+- Always run account-clean, check exact tables, reinstall the pinned XPI
+  in place to clear memory tombstones, check list and gate, then post
+  and audit. Check errors and reset before the next baseline.
+
+Historical 5.9 setup:
 
 - Build and bridge: `zotero_ping`; `zotero_plugin_list` for the installed
   version; install the xpi; `zotero_plugin_list` again; grep the installed
@@ -58,6 +81,11 @@ Before you start:
 
 Limits:
 
+- #524 setup blocked three Settings menus until the double returned
+  empty lists. No real account or audible output was tested.
+- The #524 audit flags two injected network errors and one
+  daily-limit-exceeded. Verify these against the baseline ring and
+  check all other audit fields independently.
 - **The PDF viewer is a NESTED iframe**, not the document `01` first
   checked — found live 2026-09-25: `reader._iframeWindow.document` is the
   reader-ui chrome (toolbar/sidebar); the pdf.js content is at
@@ -74,41 +102,11 @@ Limits:
   Map's insertion order), cross-checked against a direct DOM query of that
   reader's own document for `#ztts-player-toggle`/`#ztts-player-style`/
   `#ztts-player-frame`.
-- **Shift+Space's `playerOpen` timing varied widely** on a fixture never
-  read before (first provider/voice-list load): `03`'s first live run took
-  11.9s to flip it, past its old 12s ceiling, with `active` still false at
-  the cutoff; `03b`'s isolated re-run (idle reader, no prior toggle clicks)
-  flipped `playerOpen` at 216ms — matching plugin-player's own "~250ms"
-  figure — but `active` had still not fired 30s later either time, with no
-  `m().error` and nothing provider-related in the errors read. `03`'s
-  ceiling is now 20s and its pass condition is `playerOpen` alone, matching
-  plugin-player item 2's own `open:true` claim, not `active`; run `03b` for
-  a clean read when timing is borderline. Not re-attributed to issue #143
-  (no `Zotero.Reader._readers` walk is involved in opening the Player).
-- **Zotero's own session-state autosave throws on a live dead entry.**
-  Three `can't access dead object` errors at
-  `chrome://zotero/content/xpcom/reader.js:0:114` (no stack) landed 49-260s
-  after the reinstall's `started`, all before `04`'s splice and none after
-  it; the debug store's surrounding trace at those points is
-  `Zotero.Session`'s debounced save (`session.js`), not any
-  `zotero-tts.js` frame. This is Zotero's own periodic save walking the
-  dead entry this case deliberately leaves listed for several minutes —
-  distinct from `02`'s own check (0 dead-object lines in the debug store
-  from the reinstall's `stopped` marker, read immediately after) — and
-  consistent with the already-documented fact that Zotero's own
-  `Reader.open()` is likewise poisoned by a live dead entry (see
-  `plugin-player`'s kit Limits): the entry's mere presence is the trigger,
-  not the plugin's reinstall.
-- **A native `_readAloudJumpButton` throw on a fast open/close.** Two
-  `TypeError: can't access property "hide", this._readAloudJumpButton is
-  undefined` (`reader.js:76908`, native `_hideReadAloudJumpButton`) fired
-  during `03`'s own toolbar-button close, immediately after opening the
-  same panel with no session ever active; the stack passes through
-  `zotero-tts.js` (`command`/`toggle`/`createLiveVoiceList attach hook`) on
-  the way into Zotero's own `toggleReadAloudPopup`/`close`. Reproduced on
-  this run's own open-sample-close-immediately sequence; not seen on the
-  owner's reader or the dead entry, and unrelated to issue #143 (no reader
-  array walk involved) — flagged for the main session, not chased further.
+- On a first list load Shift+Space took 11.9 seconds to open the
+  Player. The idle recheck took 216 ms. Neither proved activation.
+  A fast close also hit a native missing jump button.
+- A deliberately dead window can cause native session autosave errors.
+  Distinguish those stacks from plugin failures around reinstall.
 - **Beta3 Shift+Space activation passed on B while A was gone.** The
   pre-press `documentVoices()` row saved manual `fishspeech::cedar`; the
   single key was consumed, Player opened at 100ms, and the manager became
@@ -139,5 +137,6 @@ Runs:
 
 | Run | Coverage | Result |
 |---|---|---|
-| 2026-09-25 / 1.14.4-beta7 (issue #143, item 5.9; xpi SHA-256 `53894aa6028828df62f7b555ada96044f07480b86b2513aa49c7f84cab856bd0`) | Build proof (beta6→beta7, `readerGone` 0→4); dead window entry created and confirmed (`_window`/`_internalReader`/`_iframeWindow` all dead); live tab listed after it; in-place reinstall over the dead entry; `startup()`, debug log, all six per-reader diagnostics, `liveVoiceList`, `highlight` patched; a third post-reinstall fixture attached via `renderToolbar`; toolbar button and Shift+Space both open the Player with Zotero's own popup never shown; cleanup (splice, close, erase, restore) | PASS on every expectation in the brief; see Limits above for incidental, unattributed findings (session-autosave dead-object throws, a native jump-button throw, and the Shift+Space `active` timing) surfaced along the way |
+| 2026-09-25 / 1.14.4-beta7 ([issue #143](https://github.com/xujialiu/Zotero-OpenReader/issues/143), item 5.9; xpi SHA-256 `53894aa6028828df62f7b555ada96044f07480b86b2513aa49c7f84cab856bd0`) | Build proof (beta6→beta7, `readerGone` 0→4); dead window entry created and confirmed (`_window`/`_internalReader`/`_iframeWindow` all dead); live tab listed after it; in-place reinstall over the dead entry; `startup()`, debug log, all six per-reader diagnostics, `liveVoiceList`, `highlight` patched; a third post-reinstall fixture attached via `renderToolbar`; toolbar button and Shift+Space both open the Player with Zotero's own popup never shown; cleanup (splice, close, erase, restore) | PASS on every expectation in the brief; see Limits above for incidental, unattributed findings (session-autosave dead-object throws, a native jump-button throw, and the Shift+Space `active` timing) surfaced along the way |
 | 2026-11-22 / 1.17.3-beta3 ([issue #218 verification](https://github.com/xujialiu/Zotero-OpenReader/issues/218#issuecomment-7069152402), item 5.9; xpi SHA-256 `25787d3dd5843e94ed5c9f734b7a890be46f3ccb6653dcd9e7a7ddab6eb1b657`, bundle SHA-256 `6363a0ef2fa0b93d6885febdf875dd1696724fa4cf05ddd738ccc8ea6265fcf3`) | Four diagnostics/order, B Document voice precondition, one Shift+Space on B while A is gone, zero new plugin takeOver errors, local voice round-trip, speed, beta3-over-beta3 reinstall/startup, cleanup | PASS on all requested checks. Manager active at 100ms; live Cedar no-op and speed/voice restore passed. Zotero-native autosave errors while A was listed remain in Limits. |
+| 2026-12-27 / 1.17.10-beta11 ([#523](https://github.com/xujialiu/Zotero-OpenReader/issues/523#issuecomment-8111757065), [#524](https://github.com/xujialiu/Zotero-OpenReader/issues/524#issuecomment-8111757799)) | Account and shared rows above, real tab and window with in-memory doubles | PASS 5.13 and 5.14, including fresh Play and fresh refusal |
