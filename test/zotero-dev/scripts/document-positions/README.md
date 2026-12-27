@@ -53,28 +53,36 @@
 | `47-296-restore-window.js`, `47b-296-record-attachment-path.js`, `48-296-enable-sync-and-baseline.js` | #296 setup: restore for reader initialization, retain the imported attachment path, snapshot the empty native/shared stores and enable only position sync | native rows 0; shared documents/items 0; folder true; other sync/backup switches false | `fixturePath`, `fixtureTitle` | 2026-12-03 |
 | `49-296-pause-sync-and-assert.js` | #296: pause a real local-System read and verify the edition's item/quote in the isolated Positions File | A then B IDs differ; B keeps its own quote; A's exact quote remains after replacement and reinstall; pause sync `ok`, uploaded true | `edition`, `expectedDocumentId`, `otherDocumentId`, `requireBoth` | 2026-12-03 |
 | `50-296-replace-and-open.js`, `51-296-close-before-reinstall.js`, `52-296-open-current-after-restart.js` | #296: replace bytes under the same attachment key, close, reinstall beta3 in place, and reopen with the readiness poll | same item/key/storage path; edition B opens within 703 ms after replacement and 700 ms after reinstall | `fixtureBPath` | 2026-12-03 |
-| `positions-gate.js`, `positions-baseline.js` | 19/20 and reading-positions 5.3.1, on each fresh baseline | Startup all ok, installed XPI and bundle match the brief, folder off, empty tables and tabs, signed out, muted | `issue` as 486, 487 or 431 | 2026-12-27 |
-| `positions-silence.js`, `positions-open.js` | Bind the current sandbox and open only the fixture | No unexpected requests, one scoped Compatible voice listed, idle manager, matching Document voice | `inputs` directory, PDF also needs `stubPort` | 2026-12-27 |
-| `38-harvest-positions.js`, `positions-controls.js` | Read the ten actual EPUB selectors, prepare the Manager and state callbacks | Each round trip true, no selection | `stateKey: "fixture"`, `requests` for A0–A9 or B0–B9, matching block indices, sentence 0 | 2026-12-27 |
+| `_shared/positions-gate.js`, `_shared/positions-baseline.js` | 19/20 and reading-positions 5.3.1, on each fresh baseline | Startup all ok, installed XPI and bundle match the brief, folder off, empty tables and tabs, signed out, muted | `issue` as 486, 487 or 431 | 2026-12-27 |
+| `_shared/positions-silence.js`, `_shared/positions-open.js` | Bind the current sandbox and open only the fixture | No unexpected requests, one scoped Compatible voice listed, idle manager, matching Document voice | `inputs` directory, PDF also needs `stubPort` | 2026-12-27 |
+| `38-harvest-positions.js`, `_shared/positions-controls.js` | Read the ten actual EPUB selectors, prepare the Manager and state callbacks | Each round trip true, no selection | `stateKey: "fixture"`, `requests` for A0–A9 or B0–B9, matching block indices, sentence 0 | 2026-12-27 |
 | `486-pause.js`, `positions-files.js` | 19 on schema 5, pause at 1 and adopt 8 from both files | One adoption each, incoming 1, equal newer times, same manager still paused at 1, switches off | Runner state | 2026-12-27 |
-| `486-pending.js`, `positions-silence.js`, `486-resume.js` | After upgrade and gate, check before replay, rebind, replay unchanged and Play twice with a pause | Same manager and voice, zero adoptions, first active and playing 8, Jumps 1 then 0, incoming 0, unchanged files and times | Runner state | 2026-12-27 |
-| `positions-files.js`, `487-replace.js`, `positions-open.js`, `38-harvest-positions.js`, `487-late.js` | 20 on schema 6, adopt A1/100 and A8/200 without playback, replace the linked copy, harvest B, hold desktop GET until B4/150 persists | Same key, new ID, cutoff 100, A8 maps to B8, stored null, both quotations intact | `inputs`, B requests | 2026-12-27 |
-| `positions-close.js`, `positions-open.js`, `487-late.js`, `positions-close.js` | Repeat the late reply after an idle reopen, then close for reinstall | No new adoption, stored null, both quotations intact, transport idle | `reinstall` false then true | 2026-12-27 |
-| `positions-silence.js`, `positions-open.js`, `487-play.js` | After reinstall and gate, verify both stores then press Shift+Space | A8/200 and B4/150 persist, B4 plays first, both quotations survive pause | `inputs` | 2026-12-27 |
-| `positions-teardown.js`, reinstall, `positions-gate.js`, `positions-audit.js` | Close, restore linked bytes, erase only the fixture and keyed rows, reload and compare | Idle, four tables exact, all named prefs and flags restored, no hooks, errors from the plugin or remote calls, minimized | Runner state | 2026-12-27 |
+| `486-pending.js`, `_shared/positions-silence.js`, `486-resume.js` | After upgrade and gate, check before replay, rebind, replay unchanged and Play twice with a pause | Same manager and voice, zero adoptions, first active and playing 8, Jumps 1 then 0, incoming 0, unchanged files and times | Runner state | 2026-12-27 |
+| `positions-files.js`, `487-replace.js`, `_shared/positions-open.js`, `38-harvest-positions.js`, `487-late.js` | 20 on schema 6, adopt A1/100 and A8/200 without playback, replace the linked copy, harvest B, hold desktop GET until B4/150 persists | Same key, new ID, cutoff 100, A8 maps to B8, stored null, both quotations intact | `inputs`, B requests | 2026-12-27 |
+| `_shared/positions-close.js`, `_shared/positions-open.js`, `487-late.js`, `_shared/positions-close.js` | Repeat the late reply after an idle reopen, then close for reinstall | No new adoption, stored null, both quotations intact, transport idle | `reinstall` false then true | 2026-12-27 |
+| `_shared/positions-silence.js`, `_shared/positions-open.js`, `487-play.js` | After reinstall and gate, verify both stores then press Shift+Space | A8/200 and B4/150 persist, B4 plays first, both quotations survive pause | `inputs` | 2026-12-27 |
+| `_shared/positions-teardown.js`, reinstall, `_shared/positions-gate.js`, `_shared/positions-audit.js` | Close, restore linked bytes, erase only the fixture and keyed rows, reload and compare | Idle, four tables exact, all named prefs and flags restored, no hooks, errors from the plugin or remote calls, minimized | Runner state | 2026-12-27 |
 
 ## Before you start
 
-- For 19–20 use empty offline READY and simulated sync files in memory.
-  Skip earlier server scripts. Only `38-harvest-positions.js` carries over.
-- Use only `node scripts/test-zotero.mjs call <session> <tool> [argsfile]` and the [runner](../_shared/README.md). Keep one state per item. Inspect each inner result and stop on a failed check. Run teardown even on failure.
-- For 19–20, ping and list first. After each install, list and run the gate immediately. Check both hashes. Use in-place install with the full READY profile. Keep folder and sync off across installs. Rebind before enabling the simulation.
-- From the root, run `python3 test/fixtures/reader-regressions/prepare.py`.
-  Set `inputs` to the printed directory of synthetic [inputs](../../../fixtures/reader-regressions/README.md).
-  Pass `issue` 486 or 487. For script 38 use `harvest.json` → A before controls,
-  then B after replacement for 20. Skip `486-pause.js` for 20. Keep A paused and open across the upgrade for 19.
-- The sandbox serves 15-second silent WAVs and both files in memory. Keep outbound traffic blocked. Never call `defaultVoice()` here because it independently queries Zotero. Check the signed-out reader interface instead. Read errors and reset the runner after the audit.
-- Items 1–18 use the separate test destination. Disable settings sync before muting. The #296 run used an isolated loopback fixture after HTTP 401. See the settings-sync kit for the unintended Standard sample.
+- For 19–20 use empty offline READY with outbound traffic blocked.
+  Simulate both files and 15-second silent WAVs in memory. Only script
+  38 carries over. Run `python3 test/fixtures/reader-regressions/prepare.py`
+  from the root. Pass the
+  [output](../../../fixtures/reader-regressions/README.md)
+  directory as `inputs` and 486 or 487 as `issue`. Use harvest.json A
+  before controls and B after replacement.
+- Use only `node scripts/test-zotero.mjs call <session> <tool> [argsfile]`.
+  Keep one runner state per item. Pass filenames with kit `_shared` for
+  prefixed steps and `document-positions` otherwise. Check inner results.
+  Stop on failure and always tear down. Read errors and reset after audit.
+- Ping and list first. Keep folder and sync off. Install in place with
+  the full READY profile, list, immediately run gate and check both
+  hashes. Rebind before simulation. Keep A open and paused across the
+  upgrade for 19. Skip pause for 20.
+- For 1–18 disable settings sync before muting at the test destination.
+  #296 used isolated loopback after HTTP 401. See settings-sync for the
+  unintended Standard sample.
 - Earlier fixtures: `.tmp/zotero-dev/document-positions/make-fixture.ts` (gitignored — recreated each
   run) builds a real EPUB off `test/core/document-id/zip-fixture.ts`'s `zip()`: chapters, each an
   `<h1>` and several `<p>`s directly in `<body>`, every sentence naming its own position.
@@ -99,42 +107,33 @@
 
 ## Limits
 
-- **`autoUploadSettings: false` does not keep a test pref off the server**: the *shared*
-  settings sync is gated by `webdav.syncSettings` alone, and with it on the next reader-close
-  logged `settings sync (reader-close): 60 remote, 0 applied, 1 pushed, uploaded` — the beta6
-  run's already-restored volume reached the server re-stamped (`by macos`). Switch
-  `webdav.syncSettings` off before muting.
-- **The derive also runs at plugin start**, not only on a tab open: an in-place install
-  re-attaches every open reader, so a named document may already have its item before the
-  first diagnostic reads it. Watch the rise on one with none — `23-item8-candidates.js` lists them.
-- **A native row's `pos` must carry `type`**: Zotero's `EPUBPositionMapper.sourceToSDTPosition`
-  returns null for a position whose `type` isn't `'FragmentSelector'` (reader.js 62506-62509), so
-  `deriveSharedFromNative` exits silently — no `derived`/`not derived` line at all. `38`/`39` keep
-  `pos` whole (`{type, conformsTo, value}`) for exactly this reason (Runs, 2026-09-24).
+- The OS blocked three native catalog GETs from `defaultVoice()`.
+  After cleanup, the beta8 rerun used the signed-out reader's
+  scoped voice and a moving clock. Two idle catalog waits expired.
+- #486 needed an Xray observer correction and explicit false restore.
+  #487 stopped before mutation. Minimize and repeat the baseline.
+- Disable `webdav.syncSettings` before muting. Despite auto-upload being
+  off, reader close pushed the restored volume with a new stamp in beta6.
+- Startup reattaches readers and can derive items before inspection.
+  Use `23-item8-candidates.js` to find a document without an item.
+- Keep the entire native `pos` in 38/39. Without `type: 'FragmentSelector'`
+  the mapper returns null and derivation exits silently (2026-09-24).
 - **A held shared item never expires locally**: once this machine adopts an item for a Document
   Id, `zotero-tts.sqlite` keeps it forever, and the next reader-open/close of ANY attachment with
   that content re-uploads it to whatever `webdav.url` is current — the owner's real folder, if the
   switch back happened first (found live 2026-09-24, a stale `b`-fixture phone item in the owner's
   real file, outside the test-folder scope — reported, not this run's doing). Use a fixture whose
   Document Id this machine has never held.
-- **Two bridge calls hang with nothing in the error console**: a second
-  `Zotero.DBConnection('zotero-tts')` opened from chrome never returns (also leaves the
-  connection open — use `diagnostics.position()` instead); that call itself can hang right after
-  an in-place install, while Zotero logs `database table is locked` for its own DB — it answered
-  a minute later. Race the second one against a timeout.
-- **The two resume pulls finish in either order**: `pullBeforeResume` awaits both transports,
-  so `position sync (resume)`/`shared position sync (resume)` appear either way round (shared
-  first on beta5, native first on beta6-phone) — only `shared position sync (resume)` **before**
-  `resumed from the shared position of …` is a contract.
-- **The 60 s failure window**: after an errored sync every poke inside `SHARED_SYNC_RETRY_MS`
-  is `skipped` (overwrites `lastOutcome`), though a `flush` (the resume pull) is forced and
-  still runs. `14-version-2.js` (closes *and* reopens a tab) reads `skipped`, the erroring run's
-  own numbers surviving it; the `error` reading needs `16-single-poke.js` after the wait, `running`
-  false first.
-- **Item 12's switch-off half belongs on the PDF** (`target: 'pdf'`, `pullBeforePlay` tests the
-  switch before it looks for a Document Id). **A second play press has to land early**: the pull
-  can finish inside 600 ms, and a press on a session already playing is an ordinary pause
-  (106 ms held it; 616 ms measured nothing).
+- A second chrome DB connection hangs and stays open. Use
+  `diagnostics.position()` with a timeout. After install a database
+  lock delayed even that call for a minute.
+- Resume waits for both pulls in either order. Only shared sync must
+  precede `resumed from the shared position of …`.
+- Within 60 s of failure, pokes overwrite `lastOutcome` with `skipped`.
+  Resume still forces a flush. Script 14 sees skipped. For the error
+  use `16-single-poke.js` after the wait with `running` false.
+- Item 12 needs PDF for switch-off. Press again during the pull
+  (106 ms worked, 616 ms missed) or the second press pauses playback.
 - **Item 11's craft target must not be the book's last block**: `/6/6!/4/2/10` reads to the end
   of the fixture within `17-player-play.js`'s own window, and the manager pauses itself there —
   indistinguishable from a "second toggle" bug in `after.paused`. `unpausedMs` and the segment at
@@ -147,4 +146,4 @@
 | --- | --- | --- | --- |
 | Prior runs, 2026-09–2026-10 | 1.13.2-beta5 through 1.16.12-beta5, Zotero 10.0.3–11.0-beta.1 | Items 1–17 | Historical coverage retained in the scripts and git history; items 8, 15–17 were subsequently verified on their fixes as recorded in earlier run reports. |
 | 2026-12-03 | 1.17.7-beta3, Zotero 10.0.9, macOS | Item 18 / #296 | PASS before and after an in-place reinstall. Same attachment itemID 1/key `ZZGARH7L`; A ID `sha256:d09f62f5…0f5a`, B ID `sha256:79715dcb…f438`. A's quote stayed under A; B's later quotes were stored under B, including after reinstall. Installed XPI `ab6432…`, bundle `6c9a5b2b…`; local System Daniel, volume 0. The isolated server was emptied and native rows returned to 0. Two shared items and five tombstones remain locally by design until main disposes the session. [#296](https://github.com/xujialiu/Zotero-OpenReader/issues/296#issuecomment-7371173526) |
-| 2026-12-27 | 1.17.10-beta8 → beta9, Zotero 10.0.11 | 19 / [#486](https://github.com/xujialiu/Zotero-OpenReader/issues/486) and 20 / [#487](https://github.com/xujialiu/Zotero-OpenReader/issues/487) | PASS in the main-session positions report. An initial catalog diagnostic hit the outbound block. The rerun used the local list, and both audits recorded no external attempts. No real WebDAV. |
+| 2026-12-27 | 1.17.10-beta8 → beta9, Zotero 10.0.11 | 19 / [#486](https://github.com/xujialiu/Zotero-OpenReader/issues/486#issuecomment-8110444937) and 20 / [#487](https://github.com/xujialiu/Zotero-OpenReader/issues/487#issuecomment-8110445280) | PASS. Both final audits showed zero external attempts. No real WebDAV. |

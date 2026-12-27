@@ -1,13 +1,17 @@
-# Scripts: the shared kit — the runner, and the steps every case uses
+# Shared runner and kit steps
 
 [Checklist index](../../README.md) · [All scripts](../README.md) · [Tester workflow](../../../../.agents/zotero-tester.md)
 
-Not a case's folder: what every kit uses. Today that is the runner. The
-steps several kits repeat — the baseline snapshot, mute and sync off, the
-fixture import, cleanup and restore, the startup identity check — move in
-here the next time a run exercises one of them, taken from the kit that
-ran it, and the kits then name them instead of carrying a copy; nothing is
-written here that has not run.
+Use kit `_shared` with bare filenames and retain runner state when
+switching kits. Move common steps here only after successful execution.
+
+- Follow (2026-12-27) shares seven `flw-*.js` steps between
+  [auto-scroll](../auto-scroll/README.md) and
+  [player-following](../player-following/README.md). Each kit keeps
+  its own open and teardown scripts.
+- [Document positions](../document-positions/README.md) and
+  [reading positions](../reading-positions/README.md) share eight
+  `positions-*.js` steps (2026-12-27). Follow each kit's table.
 
 ## `restore-fix4.js` — the 2026-10-18 run's final restore (executed 2026-10-18)
 

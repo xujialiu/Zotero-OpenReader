@@ -1,3 +1,30 @@
+| Script in order | Live check | Expected | Parameters |
+| --- | --- | --- | --- |
+| _shared/flw-gate.js then _shared/flw-baseline.js | Startup, hashes and isolation, named snapshot | All steps ok, v6, empty DB, muted and offline | issue 517 or 526 |
+| _shared/flw-stage.js | Guard fetch and set 1× local voice | Loopback only, sentence mode at 50% | stubPort, mode snapshot/pdf/epub |
+| flw-open.js | Import, snapshot parent and SDT when applicable | One listed synthetic voice | mode, inputs directory for snapshot |
+| _shared/flw-tools.js | Clock and trusted key helpers | Running, moving clock | mode |
+| flw-article.js | 517, native start then paused returns | Inner +306 at fixed 422, clamped endpoints move root once each | — |
+| flw-gap.js | 526, PageDown while reading, Shift+R in gap | Retained mark, same stored row, return in 4000 ms, next target distinct, M still | — |
+| _shared/flw-exit.js then flw-teardown.js | Close, restore flow, remove items including parent and keyed SQL | Empty tables, idle | — |
+| _shared/flw-idle.js then _shared/flw-gate.js and _shared/flw-audit.js | Stop stub and reinstall same XPI between idle and gate | Prefs exact, memory last, empty DB, no hooks, minimized | — |
+
+- Follow [geometry](../auto-scroll/README.md) offline setup and cleanup
+  per format. Skip historical scripts. Use `_shared/run.js` in table order.
+  Call `run.one({ root, kit, script, params })` with filenames only and
+  kit `_shared` for prefixed steps or `player-following` otherwise.
+  Retain state. Case 10 uses snapshot-internal-scroller.html with
+  p0/p12/p24 and a temporary right margin to clear the Floating panel.
+  Case 11 uses fixture-c.pdf and return-key/return-key.epub.
+- **Limits.** The snapshot repeat stopped in M before playback.
+  Use Shift+M to return to A before native start.
+- **Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All rows ran.
+  [#517] PASS, both clamped ends visible.
+  [#526] PASS, first motion 43/48 ms after gap start.
+
+[#517]: https://github.com/xujialiu/Zotero-OpenReader/issues/517#issuecomment-8110821604
+[#526]: https://github.com/xujialiu/Zotero-OpenReader/issues/526#issuecomment-8110822663
+
 # Scripts for Player following (#153, #188, #285)
 
 [Case](../../cases/player-following.md) · [Checklist index](../../README.md) · [Runner](../_shared/README.md)
