@@ -2,7 +2,7 @@ import { displayVoiceId } from './core/providers/compatible-voice';
 import { openRouterPublicReference } from './core/providers/openrouter';
 import { createDocumentVoices, documentVoiceSettings, isDocumentVoiceKey, readDefaultVoice, DOCUMENT_VOICE_CHANGED } from './core/document-voices';
 import { createLiveVoiceList } from './read-aloud/live-voice-list';
-import { createReadingStart, listingProblem, voiceSource, type StartProblem } from './read-aloud/reading-start';
+import { catalogStatus, createReadingStart, type StartProblem } from './read-aloud/reading-start';
 import { createReadingImpact } from './read-aloud/settings-impact';
 import type { FlatSettings } from './core/settings-backup';
 import { createPluginPlayer } from './ui/player';
@@ -282,26 +282,6 @@ function startProblemText(reader: unknown, problem: StartProblem): string {
   return t('ztts-player-voice-list-unreachable', { provider });
 }
 
-function catalogProblem(reader: unknown): StartProblem | null {
-  const failedStart = readingStart?.error(reader);
-  const snapshot = liveVoiceList?.catalog(reader) ?? null;
-  if (!snapshot) return failedStart ?? null;
-  const saved = readAloudMemory?.choice(reader);
-  if (saved && !snapshot.offered.some(voice => voice.id === saved.id)) {
-    const failure = listingProblem(snapshot, voiceSource(saved.id));
-    if (failure) return failure;
-  }
-  const settings = loadSettings(prefs).readAloud;
-  if (settings.favoritesOnly) {
-    for (const favorite of parseFavoriteVoices(settings.favoriteVoices)) {
-      if (snapshot.offered.some(voice => voice.id === favorite)) continue;
-      const failure = listingProblem(snapshot, voiceSource(favorite));
-      if (failure) return failure;
-    }
-  }
-  return failedStart ?? null;
-}
-
 /** A pane check can discover voices without changing a pref (#241); shares the observers' coalesced refresh. */
 let requestVoiceListRefresh: (() => void) | null = null;
 let liveListObservers: unknown[] = [];
@@ -354,11 +334,11 @@ const playerController = createPlayerController({
   catalogLoading: reader => ownsCatalog(reader)
     ? Object.values(liveVoiceList?.catalog(reader)?.sources ?? {}).includes('loading')
     : undefined,
-  hasFailedStart: reader => !!readingStart?.error(reader),
   retryCatalog: reader => liveVoiceList?.refresh(reader),
-  catalogProblem: reader => {
-    const problem = catalogProblem(reader);
-    return problem ? startProblemText(reader, problem) : null;
+  catalogStatus: (reader, favorites) => {
+    const snapshot = liveVoiceList?.catalog(reader) ?? null;
+    return catalogStatus(snapshot, snapshot ? readAloudMemory?.choice(reader) ?? null : null,
+      favorites, readingStart?.error(reader) ?? null, problem => startProblemText(reader, problem));
   },
   // The voice a pending switch is to is the Player's at once (issue #225)
   pendingVoice: reader => voicePick?.pendingVoice(reader) ?? null,

@@ -64,10 +64,8 @@ export interface PlayerControllerDeps {
   hasSavedVoice?(reader: any): boolean;
   waitingForVoice?(reader: any): string | null;
   catalogLoading?(reader: any): boolean | undefined;
-  /** A failed Play still applies until a new choice, Play or close (#415). */
-  hasFailedStart?(reader: any): boolean;
   retryCatalog?(reader: any): Promise<void> | void;
-  catalogProblem?(reader: any): string | null;
+  catalogStatus?(reader: any, favorites: readonly string[]): { error: string; retry: 'catalog' | 'start' } | null;
   /** The voice a pending switch is to, shown in place of the one reading (issue #225). */
   pendingVoice?(reader: any): string | null;
   /** The replacements window for the reader's document (issue #237). */
@@ -182,6 +180,9 @@ export function createPlayerController(deps: PlayerControllerDeps) {
     try { pending = draft || !m ? null : deps.pendingVoice?.(reader) ?? null; }
     catch { pending = null; }
     const followMode = m ? deps.followMode(reader) : 'M';
+    const favorites = parseFavoriteVoices(pref('favoriteVoices'));
+    const playbackError = errorOf(m, labels);
+    const status = playbackError ? null : deps.catalogStatus?.(reader, pref('favoritesOnly') === true ? favorites : []);
     return {
       expandOnOpen: pref('openExpanded') === true,
       remaining: m && pref('remainingTime') !== false && deps.remainingTime ? remainingTimeLines(deps.remainingTime(reader), deps.message) : [],
@@ -195,9 +196,9 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       followMode, automatic: followMode === 'A', providers, locales,
       // Without a tier the manager pools speakers across Providers (#455).
       voices: provider ? voicesOf(draft ? entryVoices(m.allVoices, draft.tier, draft.locale) : m.voicesForLanguage) : [],
-      favorites: parseFavoriteVoices(pref('favoriteVoices')),
-      error: errorOf(m, labels) ?? deps.catalogProblem?.(reader) ?? null,
-      retry: m?.active && m.error ? 'playback' : !m?.active && deps.hasFailedStart?.(reader) ? 'start' : 'catalog',
+      favorites,
+      error: playbackError ?? status?.error ?? null,
+      retry: m?.active && playbackError ? 'playback' : !m?.active && status?.retry === 'start' ? 'start' : 'catalog',
       waitingForVoice: deps.waitingForVoice?.(reader),
       hasSavedVoice: deps.hasSavedVoice?.(reader),
       catalogLoading: deps.catalogLoading?.(reader),

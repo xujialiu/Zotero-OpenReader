@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
 import { describe, expect, it, vi } from 'vitest';
+import { localeReader } from '../read-aloud/locale-reader';
+import { t } from '../../src/core/l10n';
 
 /**
  * The Player's own page (addon/content/player.js + player-controls.js) runs
@@ -474,4 +476,170 @@ it('sends numeric speed changes from the slider and presets while Play waits (#5
   const preset = p.body.querySelector('.presets')!.children.find(b => b.textContent === '1.50×')!;
   (preset.onclick as () => void)();
   expect(send.mock.calls).toEqual([['speed', 1.25], ['speed', 1.5]]);
+});
+
+describe('Retry beside a saved Standard Voice (#528)', () => {
+  const azureError = t('ztts-player-voice-list-unreachable', { provider: 'Azure' });
+  function connect(f: ReturnType<typeof localeReader>) {
+    const page = loadPlayer('top');
+    let sent: Promise<void> | undefined;
+    const update = () => page.update({ ...f.state(), strings: { retry: t('ztts-player-retry') } });
+    page.sandbox.zttsCommand = (action: string, value?: string) => { sent = f.command(action, value); };
+    update();
+    return {
+      update,
+      status() {
+        if (!page.isOpen()) (page.status.onclick as () => void)();
+        const retry = page.body.querySelector('.retry')!;
+        expect(retry.textContent).toBe(t('ztts-player-retry'));
+        return { message: page.body.querySelector('.error-message')?.textContent,
+          operation: retry.dataset.operation, click: retry.onclick as () => void };
+      },
+      async click(button: () => void) {
+        sent = undefined;
+        button();
+        expect(sent).toBeDefined();
+        await sent;
+        await f.clock.advance(5);
+        update();
+      },
+      isOpen: page.isOpen,
+      play: () => {
+        expect((page.play as unknown as HTMLButtonElement).disabled).toBe(false);
+        (page.play.onclick as () => void)();
+      },
+    };
+  }
+
+  it.each(['recovered', 'still missing', 'returns on Retry', 'no previous Play'])('retries the Azure listing without starting speech, UK Voice case: %s', async mode => {
+    const locales = ['en-US'];
+    const f = localeReader('en-GB', locales, { azureFavorite: true });
+    await f.refresh();
+    const page = connect(f);
+    if (mode !== 'no previous Play') {
+      await page.click(page.play);
+      expect(f.problem()).toEqual({ kind: 'unavailable', id: 'b' });
+      expect(f.pending()).toBeNull();
+    }
+    expect(f.speech).toEqual([]);
+    if (mode === 'recovered' || mode === 'no previous Play') locales.push('en-GB');
+    await f.refresh();
+    page.update();
+    const retry = page.status();
+    expect(retry.message).toBe(azureError);
+    expect.soft(retry.operation).toBe('catalog');
+    const before = mode === 'no previous Play' ? 2 : 3;
+    expect([f.listings(), f.azureListings()]).toEqual([before, before]);
+    if (mode === 'returns on Retry') locales.push('en-GB');
+    await page.click(retry.click);
+    expect.soft(f.speech).toEqual([]);
+    expect.soft([f.listings(), f.azureListings()]).toEqual([before + 1, before + 1]);
+    expect(f.manager.active).toBe(false);
+    if (mode === 'still missing') {
+      expect(f.problem()).toEqual({ kind: 'unavailable', id: 'b' });
+      expect(f.state().voice).toBe('');
+    } else {
+      expect(f.problem()).toBeNull();
+      expect(f.state()).toMatchObject({ voice: 'b', locale: 'en-GB', playing: false });
+      await page.click(page.play);
+      expect(f.speech).toEqual(['en-GB', 'en-GB', 'en-GB']);
+      expect(f.manager.selectedVoiceID).toBe('b');
+    }
+  });
+
+  it.each(['refresh', 'Retry'])('keeps the missing UK error until the exact choice returns on %s', async action => {
+    const locales = ['en-US'];
+    const f = localeReader('en-GB', locales);
+    await f.play();
+    const page = connect(f);
+    const retry = page.status();
+    expect(retry).toMatchObject({ message: t('ztts-document-voice-unavailable', { voice: 'B' }), operation: 'start' });
+    await f.refresh();
+    page.update();
+    expect(page.status().operation).toBe('start');
+    expect(f.speech).toEqual([]);
+    locales.push('en-GB');
+    if (action === 'refresh') {
+      await f.refresh();
+      page.update();
+      expect(page.isOpen()).toBe(false);
+      expect(f.state()).toMatchObject({ active: false, error: null, voice: 'b', locale: 'en-GB' });
+      await page.click(retry.click);
+      expect(f.speech).toEqual([]);
+    } else {
+      await page.click(retry.click);
+      expect(f.speech).toEqual(['en-GB']);
+      expect(f.manager.active).toBe(true);
+    }
+    expect(f.listings()).toBe(3);
+    expect(f.problem()).toBeNull();
+  });
+
+  it('distinguishes the same connection error from two different sources', async () => {
+    const locales = ['en-US'];
+    const f = localeReader('en-GB', locales, { azureFavorite: true, failFirstZoteroList: true });
+    await f.play();
+    const page = connect(f);
+    expect(page.status()).toMatchObject({
+      message: t('ztts-player-voice-list-unreachable', { provider: 'Zotero' }), operation: 'start',
+    });
+    await f.refresh();
+    page.update();
+    expect(f.problem()).toEqual({ kind: 'unreachable', source: 'zotero' });
+    const retry = page.status();
+    expect(retry).toMatchObject({ message: azureError, operation: 'catalog' });
+    locales.push('en-GB');
+    await page.click(retry.click);
+    expect(f.problem()).toBeNull();
+    expect(f.speech).toEqual([]);
+    expect([f.listings(), f.azureListings()]).toEqual([3, 3]);
+  });
+
+  it('does not honor a stale start button after the UK Voice returns and Azure fails', async () => {
+    const locales = ['en-US'];
+    const f = localeReader('en-GB', locales, { azureFavorite: true });
+    f.setAzureOffline(false);
+    await f.play();
+    const page = connect(f);
+    const stale = page.status();
+    expect(stale.operation).toBe('start');
+    expect(f.problem()).toEqual({ kind: 'unavailable', id: 'b' });
+    locales.push('en-GB');
+    f.setAzureOffline(true);
+    await f.refresh();
+    // The old page can send its last command before the host's next poll.
+    await page.click(stale.click);
+    expect(f.speech).toEqual([]);
+    expect(f.problem()).toBeNull();
+    expect(page.status()).toMatchObject({ message: azureError, operation: 'catalog' });
+    expect([f.listings(), f.azureListings()]).toEqual([2, 2]);
+  });
+
+  it.each([false, true])('keeps a pending Play distinct from a catalog Retry, expired = %s', async expired => {
+    let release!: () => void;
+    const waitForZotero = new Promise<void>(resolve => { release = resolve; });
+    const f = localeReader('en-GB', ['en-GB'], { azureFavorite: true, waitForZotero, timeoutMs: 30 });
+    await f.play();
+    expect(f.pending()).toBe('b');
+    if (expired) await f.clock.advance(30);
+    const page = connect(f);
+    const retry = page.status();
+    expect(retry.message).toBe(azureError);
+    expect.soft(retry.operation).toBe('catalog');
+    const clicked = page.click(retry.click);
+    await f.clock.advance(1);
+    expect.soft(f.pending()).toBe(expired ? null : 'b');
+    expect(f.speech).toEqual([]);
+    release();
+    await clicked;
+    expect.soft([f.listings(), f.azureListings()]).toEqual([2, 2]);
+    expect(f.speech).toEqual(expired ? [] : ['en-GB', 'en-GB', 'en-GB']);
+    if (expired) {
+      f.setAzureOffline(false);
+      await f.refresh();
+      page.update();
+      expect(page.status()).toMatchObject({ message: t('ztts-player-voice-list-timeout', { provider: 'Zotero' }), operation: 'start' });
+      expect(f.speech).toEqual([]);
+    }
+  });
 });

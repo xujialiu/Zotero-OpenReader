@@ -10,7 +10,7 @@ import { createVoicePick } from '../../src/read-aloud/engine/voice-pick';
 import { createLiveVoiceList } from '../../src/read-aloud/live-voice-list';
 import { createReadAloudMemorySync } from '../../src/read-aloud/memory-sync';
 import { createPlayerController } from '../../src/read-aloud/player-controller';
-import { createReadingStart, listingProblem } from '../../src/read-aloud/reading-start';
+import { catalogStatus, createReadingStart } from '../../src/read-aloud/reading-start';
 import { createRemoteInterface } from '../../src/read-aloud/remote-interface';
 import { createReadAloudShortcuts } from '../../src/ui/read-aloud-shortcuts';
 import { VirtualClock } from '../core/engine/harness';
@@ -117,8 +117,8 @@ function fixture(saved: string, { failFirstSpeech = false, failListing = true } 
     start: shortcuts.smartPlay, togglePaused: () => manager.togglePaused(), close() {},
     choose: pick.choose, draft: pick.draft, needsVoice: pick.needsVoice,
     beforeVoiceChoice(r) { start.cancel(r); start.clearError(r); },
-    catalogProblem: r => listingProblem(lists.catalog(r), 'azure') ? 'Cannot reach Azure' : null,
-    hasFailedStart: r => !!start.error(r),
+    catalogStatus: (r, marked) => catalogStatus(lists.catalog(r), memory.choice(r), marked, start.error(r),
+      problem => problem.kind === 'unreachable' && problem.source === 'azure' ? 'Cannot reach Azure' : problem.kind),
     retryCatalog: lists.refresh,
     rememberSpeed() {}, follow() {}, navigate() {}, followMode: () => 'M', manual() {}, anyReading: () => manager.active,
   });

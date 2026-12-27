@@ -3,17 +3,40 @@ import type { AnyFn, ProtoPatchDeps } from './proto-patches';
 import type { VoiceChoice } from './read-aloud-memory';
 import { decodeVoiceId, matchesVoiceChoice, type CatalogSource, type VoiceCatalogSnapshot } from './voice-catalog';
 
+type ListingProblem = { kind: 'key' | 'unreachable'; source: CatalogSource };
 export type StartProblem =
   | { kind: 'no-voice' }
   | { kind: 'unavailable'; id: string }
-  | { kind: 'key' | 'unreachable' | 'timeout'; source: CatalogSource };
+  | { kind: 'timeout'; source: CatalogSource }
+  | ListingProblem;
 
 export const voiceSource = (id: string): CatalogSource => decodeVoiceId(id)?.provider ?? 'zotero';
 
 /** A failed listing says nothing about whether the Provider removed this voice. */
-export function listingProblem(snapshot: VoiceCatalogSnapshot | null, source: CatalogSource): StartProblem | null {
+export function listingProblem(snapshot: VoiceCatalogSnapshot | null, source: CatalogSource): ListingProblem | null {
   if (snapshot?.sources[source] !== 'failed') return null;
   return { kind: source !== 'zotero' && snapshot.rejectedKeys.includes(source) ? 'key' : 'unreachable', source };
+}
+
+/** Retry can repeat a failed Play only when the Player shows that failure
+ * (#415). A different favorite's listing error only retries discovery (#528). */
+export function catalogStatus(
+  snapshot: VoiceCatalogSnapshot | null, saved: VoiceChoice | null, favorites: readonly string[],
+  failedStart: StartProblem | null, describe: (problem: StartProblem) => string,
+): { error: string; retry: 'catalog' | 'start' } | null {
+  let listing: ListingProblem | null = null;
+  if (snapshot) {
+    if (saved && !snapshot.offered.some(v => matchesVoiceChoice(saved, v.id, v.language))) {
+      listing = listingProblem(snapshot, voiceSource(saved.id));
+    }
+    for (const favorite of favorites) {
+      if (listing) break;
+      if (!snapshot.offered.some(v => v.id === favorite)) listing = listingProblem(snapshot, voiceSource(favorite));
+    }
+  }
+  if (!listing) return failedStart ? { error: describe(failedStart), retry: 'start' } : null;
+  const blockedPlay = failedStart?.kind === listing.kind && failedStart.source === listing.source;
+  return { error: describe(listing), retry: blockedPlay ? 'start' : 'catalog' };
 }
 
 interface Clock {
@@ -118,16 +141,16 @@ export function createReadingStart(deps: ReadingStartDeps) {
   }
 
   function catalogChanged(reader: unknown): void {
-    // A refresh can resolve a listing failure after fail() retired the Play.
-    // Keeping that error would let a stale Retry start the recovered Voice (#458).
+    // A refresh can restore a missing locale or resolve a listing failure
+    // after fail() retired the Play. Keep timeouts and live attempts separate
+    // from those recovered errors (#458, #528).
     const entry = entries.get(reader);
     const failure = entry?.error;
-    if (entry && (failure?.kind === 'unreachable' || failure?.kind === 'key')) {
+    if (entry && (failure?.kind === 'unavailable' || failure?.kind === 'unreachable' || failure?.kind === 'key')) {
       const snapshot = deps.catalog(reader);
-      if (snapshot?.sources[failure.source] === 'ready') {
-        const choice = deps.choice(reader);
-        if (choice && snapshot.offered.some(voice => matchesVoiceChoice(choice, voice.id, voice.language))) delete entry.error;
-      }
+      const choice = deps.choice(reader);
+      const recovered = failure.kind === 'unavailable' ? choice?.id === failure.id : snapshot?.sources[failure.source] === 'ready';
+      if (recovered && choice && snapshot?.offered.some(v => matchesVoiceChoice(choice, v.id, v.language))) delete entry.error;
     }
     const attempt = pending;
     if (!attempt || attempt.reader !== reader || !attempt.armed) return;

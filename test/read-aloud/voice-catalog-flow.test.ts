@@ -10,11 +10,11 @@ import { SynthesisError } from '../../src/core/providers/errors';
 import { createDocumentVoices, writeDefaultVoice } from '../../src/core/document-voices';
 import { createProvider } from '../../src/core/providers/factory';
 import { compatibleVoicePrefix } from '../../src/core/providers/compatible-voice';
-import { DEFAULTS } from '../../src/core/settings';
+import { DEFAULTS, PREF_PREFIX } from '../../src/core/settings';
 import { createReadAloudShortcuts } from '../../src/ui/read-aloud-shortcuts';
 import { READ_ALOUD_VOICES_PREF } from '../../src/core/read-aloud-speed';
 import { createReadAloudMemorySync } from '../../src/read-aloud/memory-sync';
-import { createReadingStart, listingProblem, type StartProblem } from '../../src/read-aloud/reading-start';
+import { catalogStatus, createReadingStart, type StartProblem } from '../../src/read-aloud/reading-start';
 import type { VoiceChoice } from '../../src/read-aloud/read-aloud-memory';
 import type { VoiceCatalogSnapshot } from '../../src/read-aloud/voice-catalog';
 import { VirtualClock } from '../core/engine/harness';
@@ -58,6 +58,10 @@ function fixture(options: { primary?: CatalogEntry; slowAzure?: boolean; favorit
   const nativeVoice = 'zotero-b';
   const values = new Map<string, unknown>([[READ_ALOUD_VOICES_PREF, JSON.stringify({ en: { voice: nativeVoice, speed: 1.2, tierVoices: { standard: nativeVoice } } })]]);
   const prefs = { get: (key: string) => values.get(key), set: (key: string, value: unknown) => { values.set(key, value); } };
+  if (options.favorites) {
+    prefs.set(PREF_PREFIX + 'readAloud.favoritesOnly', true);
+    prefs.set(PREF_PREFIX + 'readAloud.favoriteVoices', JSON.stringify(options.favorites));
+  }
   const nativePrefs = () => JSON.parse(String(prefs.get(READ_ALOUD_VOICES_PREF)));
   const nativeList = { voices: { standard: [{ voices: { 'zotero-a': { label: 'Zotero A' }, [nativeVoice]: { label: 'Zotero B' } },
     locales: { en: ['zotero-a', nativeVoice] }, segmentGranularity: 'sentence' }] } };
@@ -171,11 +175,9 @@ function fixture(options: { primary?: CatalogEntry; slowAzure?: boolean; favorit
     clone: (_, value) => value,
     start: () => options.keepNativeVoice ? internal.startReadAloudAtPosition() : manager.activate(),
     close: () => internal.toggleReadAloudPopup(false),
-    catalogProblem: r => {
-      const problem = listingProblem(lists.catalog(r), 'azure') ?? start.error(r);
-      return problem?.kind === 'unreachable' ? 'Cannot reach Azure' : problem?.kind ?? null;
-    },
-    hasFailedStart: r => !!start.error(r), retryCatalog: lists.refresh,
+    catalogStatus: (r, favorites) => catalogStatus(lists.catalog(r), memory?.choice(r) ?? null, favorites, start.error(r),
+      problem => problem.kind === 'unreachable' && problem.source === 'azure' ? 'Cannot reach Azure' : problem.kind),
+    retryCatalog: lists.refresh,
     documentLanguage: memory?.documentLanguage,
     togglePaused: () => manager.togglePaused(), rememberSpeed: speed => memory?.learnSpeed(speed), follow: () => {},
     navigate: () => {}, followMode: () => 'M', manual: () => {}, anyReading: () => manager.active,

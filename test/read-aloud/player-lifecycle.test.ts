@@ -38,7 +38,7 @@ function fixture(active = true) {
 it('retries a catalog failure without changing playback (#315)', async () => {
   const retry = vi.fn(), retryCatalog = vi.fn();
   const reader = { _internalReader: { _readAloudManager: { active: true, paused: true, retry, error: '' } } };
-  const controller = createPlayerController({ retryCatalog, catalogProblem: () => 'offline', labels: () => ({}),
+  const controller = createPlayerController({ retryCatalog, catalogStatus: () => ({ error: 'offline', retry: 'catalog' }), labels: () => ({}),
     prefs: { get() {} }, followMode: () => 'M', message: () => 'failure' } as any);
   await controller.command(reader, 'retry');
   expect(retryCatalog).toHaveBeenCalledWith(reader);
