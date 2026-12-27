@@ -991,3 +991,5 @@ then) and is in the git history before that day.
 - Late replies and account changes (issues #440–#443, #520–#521, #523–#525)
 - What a clean build can miss (issues #495–#503)
 - Which mark a pane can reveal (issues #515–#518, #526)
+- When a repeat request is justified (issues #527, #528, #421, #468, #509)
+- What the installed reader resumed and highlighted (issues #486, #487, #431, #493, #494, #515)
