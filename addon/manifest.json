@@ -1,9 +1,9 @@
 {
   "manifest_version": 2,
   "name": "OpenReader",
-  "version": "1.18.0",
+  "version": "1.18.1-beta",
   "author": "Xujia Liu",
-  "description": "Text-to-speech for Zotero 10: more voices, word and sentence highlighting in your colors, keyboard shortcuts, settings backup and reading-position sync",
+  "description": "Text-to-speech for Zotero 10 and 11 with more voices, custom word and sentence highlighting, keyboard shortcuts, settings backup and reading-position sync",
   "icons": {
     "48": "content/icons/favicon@0.5x.png",
     "96": "content/icons/favicon.png"
@@ -13,7 +13,7 @@
       "id": "zotero-tts@xujialiu.top",
       "update_url": "https://raw.githubusercontent.com/xujialiu/Zotero-OpenReader/main/update.json",
       "strict_min_version": "9.999",
-      "strict_max_version": "10.*"
+      "strict_max_version": "11.*"
     }
   }
 }

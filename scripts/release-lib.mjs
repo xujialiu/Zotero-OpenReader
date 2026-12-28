@@ -42,16 +42,19 @@ export function releaseLink(version) {
 }
 
 /**
- * update.json's text pointed at `version`: its one `"version"` and its one
- * `"update_link"` replaced, nothing else touched. Throws when either key is
- * missing or appears twice — the file holds one entry by design.
+ * Publish the package's compatibility range with its download link. Changing
+ * the range earlier would offer the preceding XPI to newly supported readers.
+ * Each key must occur exactly once in the single-entry update file.
  */
-export function pointUpdateJson(text, version) {
+export function pointUpdateJson(text, version, bounds) {
   let out = text;
   for (const [key, value] of [
     ['version', version],
     ['update_link', releaseLink(version)],
+    ['strict_min_version', bounds.strict_min_version],
+    ['strict_max_version', bounds.strict_max_version],
   ]) {
+    if (!value) throw new Error(`Missing release value for ${key}`);
     const matches = [...out.matchAll(new RegExp(`("${key}"\\s*:\\s*")([^"]*)(")`, 'g'))];
     if (matches.length !== 1) throw new Error(`update.json has ${matches.length} "${key}" values, expected one`);
     const m = matches[0];

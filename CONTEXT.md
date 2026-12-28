@@ -1,11 +1,11 @@
 # Zotero-OpenReader
 
-The language of Zotero-OpenReader, a Zotero 10 plugin that reads documents aloud
-with the user's own text-to-speech services. The plugin began on Zotero's
-Read Aloud and is moving off it piece by piece, so this glossary names each
-piece of reading aloud and the things around it. Definitions only: what was
-decided and why is in `docs/design/` (for the owner) and `docs/adr/` (for
-engineers and agents), what was measured and when in `notes/`.
+The language of Zotero-OpenReader, a plugin for Zotero 10 and 11 that reads
+documents aloud with the user's own text-to-speech services. The plugin began
+on Zotero's Read Aloud and is moving off it piece by piece, so this glossary
+names each piece of reading aloud and the things around it. Definitions only.
+Decisions and their rationale are in `docs/design/` (for the owner) and
+`docs/adr/` (for engineers and agents). Measurements are in `notes/`.
 
 ## Language
 
@@ -283,7 +283,7 @@ _Avoid_: quota
 ### Zotero's side and the plugin's
 
 **Read Aloud**:
-Zotero 10's own built-in reading feature: its player, engine,
+Zotero's built-in reading feature: its player, engine,
 segmentation, highlight and position. The name is used for Zotero's part
 only.
 _Avoid_: TTS (the technology), reader

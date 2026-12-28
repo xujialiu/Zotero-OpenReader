@@ -837,9 +837,14 @@ function buildReaderInterface(reader: any, targetWindow: any, native: () => unkn
   // The Engine asks this very interface for audio, on the plugin's side (read-aloud/engine/)
   if (reader && typeof reader === 'object') readerSources.set(reader, composite);
   const { getVoices, getAudio, getCreditsRemaining, resetCredits } = composite;
-  const iface = windowWrapper.wrap(targetWindow, { getVoices, getAudio, getCreditsRemaining, resetCredits });
-  (iface as Record<string, unknown>).__zoteroTTSInstance = interfaceInstanceToken;
-  return iface;
+  return {
+    ...windowWrapper.wrap(targetWindow, { getVoices, getAudio, getCreditsRemaining, resetCredits }),
+    // Zotero 11 checks this flag synchronously. The Player owns its voice
+    // choice (ADR 0026), so leave native Premium history alone in both directions.
+    getSwitchedFromPremium: () => false,
+    setSwitchedFromPremium: (_value: boolean) => {},
+    __zoteroTTSInstance: interfaceInstanceToken,
+  };
 }
 
 /** An HTML file, not a remote URL. Zotero's snapshot predicate excludes imported/linked files (#228). */

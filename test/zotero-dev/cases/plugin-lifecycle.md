@@ -6,7 +6,7 @@ What an install, an in-place reinstall with a tab open and a plugin
 reload leave behind. Item 5.7's reload is the last thing a pass drives.
 
 Items 1.1, 5.6 and 5.7 of the checklist, under their original numbers,
-and 5.9, added after the split.
+and 5.9–5.15, added after the split.
 
 ### 1.1
 
@@ -225,3 +225,22 @@ and 5.9, added after the split.
       and the diagnostic reports `daily-limit` with two closed readers.
     - Restore the doubles and fixture preferences, including the tier
       switches. Remove fixtures and their local records.
+
+### 5.15
+
+15. **Zotero 11 reader compatibility** (#534). Use the prepared, muted
+    Zotero 11 instance with WebDAV off. Check baseline 0 and open only
+    fixture A in a new tab. No reinstall or paid speech is needed.
+    - Confirm the add-on is compatible and active. Check clean startup
+      and `diagnostics.patches().interfaces` for a hijacked reader with
+      both slots current. Call the delivered interface's synchronous
+      Premium setter with true. Its getter must still return boolean
+      false and the native Premium switch preference must stay unchanged.
+    - Use the PDF's new document session via `_loadSDT()`. Expect
+      nonempty content and a mapper. Check that a search jump through
+      `_searchController._onNavigate` using a valid PDF position changes
+      `diagnostics.sentenceInView()` from automatic to manual Follow
+      with reason `find`. Check the destination reached native navigation.
+    - Restore any touched settings and close and erase the fixture
+      (3.26). Complete cleanup 7. The version bounds and the Zotero 10
+      callback are covered by the local build and PDF Follow tests.

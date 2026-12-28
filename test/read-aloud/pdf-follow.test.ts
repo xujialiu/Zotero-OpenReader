@@ -274,6 +274,20 @@ describe('PDF follow ownership (#90)', () => {
     expect(f.controller.inspect(f.view)).toMatchObject({ following: false, reason: 'find' });
   });
 
+  it('enters manual follow on a Zotero 11 PDF search jump and restores the callback on teardown', () => {
+    const f = fixture();
+    const search = { _onNavigate: f.find };
+    Reflect.deleteProperty(f.view, '_findController');
+    Object.assign(f.view, { _searchController: search });
+    f.start();
+    const position = { pageIndex: 2, rects: [[0, 0, 50, 10]] };
+    search._onNavigate(position);
+    expect(f.find).toHaveBeenCalledWith(position);
+    expect(f.controller.inspect(f.view)).toMatchObject({ following: false, reason: 'find' });
+    f.controller.dispose();
+    expect(search._onNavigate).toBe(f.find);
+  });
+
   it('cancels hidden scrolling on pause and centers the latest state only on resume', () => {
     const f = fixture(); f.win.windowState = 2; f.start();
     f.view.setReadAloudState({ ...f.state(9), paused: true });

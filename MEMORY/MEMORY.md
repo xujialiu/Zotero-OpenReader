@@ -2,8 +2,8 @@
 
 This is the version-controlled project rule book, not session memory.
 Read it in full every session. Paths are relative to the repository root
-unless a pointer says otherwise. Zotero-OpenReader is a Zotero 10 plugin;
-current capabilities and provider setup are documented in `README.md` and
+unless a pointer says otherwise. Zotero-OpenReader supports Zotero 10 and 11.
+Current capabilities and provider setup are documented in `README.md` and
 `tutorials/`.
 
 ## Read by task

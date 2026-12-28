@@ -2,7 +2,7 @@
  * The plugin's Read Aloud interface, wrapped for the reader window that
  * calls it.
  *
- * Zotero's own implementation wraps every return value in
+ * Zotero's own implementation wraps asynchronous results in
  * `new targetWindow.Promise(...)` and `Cu.cloneInto`s it into the reader
  * iframe, because reading across scopes otherwise triggers a permission
  * error (comment at reader.js:1746). The plugin's interface returns a plain
@@ -42,7 +42,7 @@ export interface LateResultsReport {
 
 export interface WindowWrapper {
   /** The interface's methods, each answering with the window's own promise. */
-  wrap(targetWindow: any, iface: object): unknown;
+  wrap(targetWindow: any, iface: object): Record<string, unknown>;
   report(): LateResultsReport;
 }
 
@@ -67,7 +67,7 @@ export function createWindowWrapper(deps: WindowWrapperDeps): WindowWrapper {
     deps.debug?.(`late ${what} dropped: ${method} answered after its reader window was gone`);
   }
 
-  function wrap(targetWindow: any, iface: object): unknown {
+  function wrap(targetWindow: any, iface: object): Record<string, unknown> {
     const wrapped: Record<string, unknown> = {};
     const methods = iface as Record<string, (...args: unknown[]) => Promise<unknown>>;
     for (const [name, fn] of Object.entries(methods)) {

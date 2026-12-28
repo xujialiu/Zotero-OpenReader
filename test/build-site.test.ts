@@ -72,7 +72,7 @@ describe('build-site', () => {
     const h = head('index.html');
     expect(read('index.html')).toMatch(/^<!doctype html>\n<html lang="en">/);
     expect(h).toContain('<title>Zotero-OpenReader</title>');
-    expect(h).toMatch(/<meta name="description" content="Text-to-speech for Zotero 10: more voices/);
+    expect(h).toMatch(/<meta name="description" content="Text-to-speech for Zotero 10 and 11/);
     expect(h).toContain(`<link rel="canonical" href="${SITE.base}">`);
     expect(h).toContain(`<link rel="alternate" hreflang="en" href="${SITE.base}">`);
     expect(h).toContain(`<link rel="alternate" hreflang="zh-CN" href="${SITE.base}index.zh.html">`);
@@ -84,7 +84,7 @@ describe('build-site', () => {
     const h = head('index.zh.html');
     expect(read('index.zh.html')).toMatch(/^<!doctype html>\n<html lang="zh-CN">/);
     expect(h).toContain('<title>Zotero-OpenReader</title>');
-    expect(h).toMatch(/<meta name="description" content="Zotero 10 的文字转语音插件/);
+    expect(h).toMatch(/<meta name="description" content="Zotero 10 和 11 的文字转语音插件/);
     expect(h).toContain(`<link rel="canonical" href="${SITE.base}index.zh.html">`);
     expect(h).toContain(`<link rel="alternate" hreflang="en" href="${SITE.base}">`);
     expect(h).toContain(`<link rel="alternate" hreflang="zh-CN" href="${SITE.base}index.zh.html">`);

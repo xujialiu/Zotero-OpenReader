@@ -7,8 +7,8 @@ Zotero's Read Aloud.**
 
 ## Why it exists
 
-I use Zotero-OpenReader every day to listen to papers and novels. Zotero 10's Read
-Aloud makes design choices and trade-offs that do not suit me. The plugin
+I use Zotero-OpenReader every day to listen to papers and novels. Zotero's
+Read Aloud makes design choices and trade-offs that do not suit me. The plugin
 began by adding voices to it and now changes it wherever I want it to work
 differently; step by step, it will stop depending on Read Aloud.
 
@@ -33,7 +33,8 @@ differently; step by step, it will stop depending on Read Aloud.
 4. **Uninstalling is safe.** Remove the plugin and Zotero keeps working.
 5. **Every hook written down.** Where the plugin reaches into Zotero's
    internals, each hook is verified against Zotero's source, recorded in
-   [notes/NOTES.md](../notes/NOTES.md) and pinned to one Zotero major.
+   [notes/NOTES.md](../notes/NOTES.md) and checked again for each new
+   major version we support.
 6. **A setting must do something.** A setting that turns out to have no
    effect is removed, as the synthesis speed was.
 7. **Choose Providers that read faithfully.** I prefer services that

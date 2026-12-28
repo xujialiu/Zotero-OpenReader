@@ -1015,3 +1015,4 @@ then) and is in the git history before that day.
 ### [2026-12-28](NOTES_2026-12-28.md)
 
 - A Fish preview can outlive a Model filter change (issue #532)
+- Zotero 11 installation, Premium history and PDF Find (issue #534)

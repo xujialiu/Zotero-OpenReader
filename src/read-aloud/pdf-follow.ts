@@ -148,7 +148,9 @@ export function createPdfFollow(deps: Deps) {
   }
 
   function bindFind(r: OwnedView): void {
-    const find = waive(r.view._findController);
+    // Zotero 11 routes both text and document analysis matches through
+    // the search controller. Zotero 10 calls the find controller directly.
+    const find = waive(r.view._searchController ?? r.view._findController);
     if (!find || find === r.find || typeof find._onNavigate !== 'function') return;
     const descriptor = Object.getOwnPropertyDescriptor(find, '_onNavigate');
     const original = find._onNavigate;

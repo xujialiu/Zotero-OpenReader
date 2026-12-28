@@ -70,26 +70,36 @@ describe('update.json', () => {
     );
   });
 
-  it('is pointed at a release with nothing else touched', () => {
+  it('publishes the new package bounds with the release that supports them', () => {
+    const before = read('update.json').replace(/"strict_max_version": "[^"]+"/, '"strict_max_version": "10.*"');
+    const bounds = { strict_min_version: '9.999', strict_max_version: '11.*' };
+    const after = pointUpdateJson(before, '1.18.1', bounds);
+    expect(JSON.parse(after).addons[PLUGIN_ID].updates[0].applications.zotero).toEqual(bounds);
+    expect(JSON.parse(before).addons[PLUGIN_ID].updates[0].applications.zotero.strict_max_version).toBe('10.*');
+  });
+
+  it('leaves unrelated bytes untouched when pointing at a release', () => {
     // The live file may name a release published as zotero-tts.xpi, before
     // the asset took the plugin's name (#177): the round trip starts from it
     // pointed at a release, and the rest is compared with the live file.
     const live = read('update.json');
-    const before = pointUpdateJson(live, '1.0.0');
-    const after = pointUpdateJson(before, '9.9.9');
+    const bounds = JSON.parse(live).addons[PLUGIN_ID].updates[0].applications.zotero;
+    const before = pointUpdateJson(live, '1.0.0', bounds);
+    const after = pointUpdateJson(before, '9.9.9', bounds);
     const entry = JSON.parse(after).addons[PLUGIN_ID].updates[0];
     expect(entry.version).toBe('9.9.9');
     expect(entry.update_link).toBe(releaseLink('9.9.9'));
-    expect(pointUpdateJson(after, '1.0.0')).toBe(before);
+    expect(pointUpdateJson(after, '1.0.0', bounds)).toBe(before);
     const rest = (text: string) => text.replace(/"version": "[^"]*"/, '').replace(/"update_link": "[^"]*"/, '');
     expect(rest(after)).toBe(rest(live));
   });
 
   it('refuses a file with more than one entry, or none', () => {
     const one = read('update.json');
+    const bounds = JSON.parse(read('addon/manifest.json')).applications.zotero;
     const two = one.replace(/"update_link": "[^"]+",/, (line) => `${line}\n          ${line}`);
-    expect(() => pointUpdateJson(two, '9.9.9')).toThrow('2 "update_link" values');
-    expect(() => pointUpdateJson('{}', '9.9.9')).toThrow('0 "version" values');
+    expect(() => pointUpdateJson(two, '9.9.9', bounds)).toThrow('2 "update_link" values');
+    expect(() => pointUpdateJson('{}', '9.9.9', bounds)).toThrow('0 "version" values');
   });
 });
 

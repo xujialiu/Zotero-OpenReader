@@ -41,7 +41,7 @@ describe('compareVersions', () => {
 });
 
 describe('acceptsPlugin', () => {
-  const bounds = { strict_min_version: '9.999', strict_max_version: '10.*' };
+  const bounds = { strict_min_version: '9.999', strict_max_version: '11.*' };
 
   it('accepts a Zotero 10.0 built from source', () => {
     // The build in issue #8: "10.0.SOURCE.<hash>" ranks below "10.0".
@@ -62,8 +62,9 @@ describe('acceptsPlugin', () => {
     }
   });
 
-  it('still rejects Zotero 11, where the internals we patch may have moved', () => {
-    expect(acceptsPlugin('11.0', bounds)).toBe(false);
+  it('accepts Zotero 11 but stops at the next stable major', () => {
+    expect(acceptsPlugin('11.0', bounds)).toBe(true);
+    expect(acceptsPlugin('12.0', bounds)).toBe(false);
   });
 
   it('would accept anything below 10 if the minimum were dropped', () => {

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
 import { describe, expect, it } from 'vitest';
 import { buildDateString } from '../scripts/build-date.mjs';
+import { pointUpdateJson } from '../scripts/release-lib.mjs';
 import { acceptsPlugin } from './zotero-version';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -79,26 +80,29 @@ describe('build', () => {
   // trailing non-numeric part *below* nothing ("1.0pre" < "1.0"). A minimum of
   // "10.0" therefore locked out every Zotero 10.0 built from source, whose
   // version is "10.0.SOURCE.<hash>" (issue #8). Both the shipped manifest and
-  // update.json — which gates auto-updates the same way — must accept them.
+  // the next release's update entry must accept them.
   it.each([
     ['10.0', 'a Zotero 10.0 release'],
     ['10.0.4', 'a later Zotero 10 release'],
     ['10.0.2-beta.1+33297dd19', 'a Zotero 10 beta'],
     ['10.0.SOURCE.22f08d1ce', 'a Zotero 10.0 built from source'],
+    ['11.0', 'Zotero 11'],
+    ['11.0.1', 'a later Zotero 11 release'],
   ])('is installable on %s (%s)', (version) => {
     execFileSync('node', ['scripts/build.mjs'], { cwd: root, stdio: 'pipe' });
     const entry = new AdmZip(xpi).getEntry('manifest.json');
     const { zotero } = JSON.parse(entry!.getData().toString('utf8')).applications;
     expect(acceptsPlugin(version, zotero)).toBe(true);
 
-    const update = JSON.parse(readFileSync(join(root, 'update.json'), 'utf8'));
+    const update = JSON.parse(pointUpdateJson(readFileSync(join(root, 'update.json'), 'utf8'), '9.9.9', zotero));
     const { applications } = update.addons['zotero-tts@xujialiu.top'].updates[0];
     expect(acceptsPlugin(version, applications.zotero)).toBe(true);
   });
 
   it.each([
     ['7.0.9', 'Zotero 7'],
-    ['11.0', 'Zotero 11'],
+    ['9.0', 'Zotero 9'],
+    ['12.0', 'Zotero 12'],
   ])('is not installable on %s (%s)', (version) => {
     execFileSync('node', ['scripts/build.mjs'], { cwd: root, stdio: 'pipe' });
     const entry = new AdmZip(xpi).getEntry('manifest.json');

@@ -592,6 +592,19 @@ it('lets the second reader receive a shared speech request after the first reade
   }
 });
 
+it('keeps Zotero 11 Premium resume synchronous and separate from the Player voice (#534)', async () => {
+  const reader = readerInstance({ _type: 'pdf' });
+  const native = { getSwitchedFromPremium: vi.fn(() => true), setSwitchedFromPremium: vi.fn() };
+  Object.getPrototypeOf(reader)._getReadAloudRemoteInterface = () => native;
+  await start([reader]);
+  const remote = reader._getReadAloudRemoteInterface({ Promise });
+  expect(remote.getSwitchedFromPremium()).toBe(false);
+  expect(remote.setSwitchedFromPremium(true)).toBeUndefined();
+  expect(remote.getSwitchedFromPremium()).toBe(false);
+  expect(native.getSwitchedFromPremium).not.toHaveBeenCalled();
+  expect(native.setSwitchedFromPremium).not.toHaveBeenCalled();
+});
+
 describe('a voice list that lands after its tab closed (issue #165)', () => {
   it('is planned against nothing: the closed reader is not read, and nothing is logged', async () => {
     const manager = { active: false, paused: true };

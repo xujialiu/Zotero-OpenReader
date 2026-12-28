@@ -1,11 +1,12 @@
-<!-- translated-from: README.md sha256:9efb9baf0164 -->
+<!-- translated-from: README.md sha256:6f333c976236 -->
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader 图标"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
-<p align="center"><em>Zotero 10 的文字转语音插件：更多语音、按你的颜色逐词与逐句高亮、键盘快捷键。</em></p>
+<p align="center"><em>Zotero 10 和 11 的文字转语音插件，提供更多语音、自定义逐词与逐句高亮和键盘快捷键。</em></p>
 
 <p align="center">
   <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-10-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 10"></a>
+  <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-11-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 11"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/releases/latest"><img src="https://img.shields.io/github/v/release/xujialiu/Zotero-OpenReader?style=flat-square&label=Release" alt="最新发行版"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/releases"><img src="https://img.shields.io/github/downloads/xujialiu/Zotero-OpenReader/total?style=flat-square&label=Downloads" alt="下载量"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/commits/main"><img src="https://img.shields.io/github/last-commit/xujialiu/Zotero-OpenReader?style=flat-square&label=Last%20commit" alt="最近一次提交"></a>
@@ -20,7 +21,7 @@
 
 ## 它增加了什么
 
-Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都是播放器第一个下拉框里的一个条目，而 Zotero 自己的标准和高级是另外两个，各自都有自己的开关。它按作者自己的阅读习惯来做——[为什么这样做、往哪里去](docs/PHILOSOPHY.zh.md)。
+Zotero-OpenReader 为 Zotero 10 和 11 增加了语音和播放器。第一个下拉框列出各个服务商，包括 Zotero 标准和高级。每个服务商都可以单独开关。插件按作者自己的阅读习惯来做——[为什么这样做、往哪里去](docs/PHILOSOPHY.zh.md)。
 
 - 🗣️ **朗读播放器里更多语音**，每个服务商都是一个条目——Fish Audio（免费，最值得先试）、Azure Speech、Cloudflare Workers AI、OpenRouter、Speechify、装在你机器上的 [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) 或 [Fish Speech](https://github.com/fishaudio/fish-speech) 服务器、Xiaomi MiMo 或你通过 OpenAI Compatible 选择的服务器——旁边是 Zotero 自己的标准和高级，各自都有一个开关。[→ 服务商](#服务商)
 - 🎛️ **三种布局的播放器**——底部栏、工具栏下方的顶部栏，或悬浮面板。更改布局不会中断朗读。[→ 播放器](#播放器)
@@ -340,7 +341,7 @@ Zotero-OpenReader 为 Zotero 10 增加了语音和播放器：每个服务商都
 
 ## 兼容性
 
-- 桌面版 Zotero 10，任何 10.x 版本都行，自己从源码构建的也算。Windows 和 macOS 上都在用；Linux 应该一样，但没测过。
+- 桌面版 Zotero 10 或 11，包括从源码构建的版本。Zotero 10 在 Windows 和 macOS 上测试过，Zotero 11 在 macOS 上测试过。Linux 尚未测试。
 - **本地 HTML**——兼容性修复帮助朗读能够显示却无法朗读的已导入或链接的 HTML，不修改原文件或附件设置。这些修复适用于不超过 16 MB 的文件，但不保证每个 HTML 页面都能正常朗读。如果准备失败，请关闭并重新打开文档后重试。
 
 ## 开发

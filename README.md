@@ -1,10 +1,11 @@
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader icon"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
-<p align="center"><em>Text-to-speech for Zotero 10: more voices, word-and-sentence highlighting in your colors, keyboard shortcuts.</em></p>
+<p align="center"><em>Text-to-speech for Zotero 10 and 11 with more voices, custom word and sentence highlighting, and keyboard shortcuts.</em></p>
 
 <p align="center">
   <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-10-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 10"></a>
+  <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-11-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 11"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/releases/latest"><img src="https://img.shields.io/github/v/release/xujialiu/Zotero-OpenReader?style=flat-square&label=Release" alt="Latest release"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/releases"><img src="https://img.shields.io/github/downloads/xujialiu/Zotero-OpenReader/total?style=flat-square&label=Downloads" alt="Downloads"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/commits/main"><img src="https://img.shields.io/github/last-commit/xujialiu/Zotero-OpenReader?style=flat-square&label=Last%20commit" alt="Last commit"></a>
@@ -19,10 +20,10 @@
 
 ## What it adds
 
-Zotero-OpenReader adds voices and a player to Zotero 10: each provider is an entry
-of the player's first dropdown, and Zotero's own Standard and Premium are
-two more, each behind a switch of its own. It
-is built for the way its author reads —
+Zotero-OpenReader adds voices and a player to Zotero 10 and 11. The first
+dropdown lists each provider, including Zotero Standard and Premium. You
+can turn each one on or off separately. The plugin is built for the way
+its author reads —
 [why, and where it is going](docs/PHILOSOPHY.md).
 
 - 🗣️ **More voices in the Read Aloud player**, one entry per provider — Fish Audio (free, and the one to start with), Azure Speech, Cloudflare Workers AI, OpenRouter, Speechify, a [Kokoro-FastAPI](https://github.com/remsky/Kokoro-FastAPI) or a [Fish Speech](https://github.com/fishaudio/fish-speech) server on your machine, Xiaomi MiMo or a server you choose through OpenAI Compatible — with Zotero's own Standard and Premium beside them, each behind a switch. [→ Providers](#providers)
@@ -792,8 +793,8 @@ password.
 
 ## Compatibility
 
-- Zotero 10 on the desktop, any 10.x build, source builds included. In use
-  on Windows and macOS; Linux should be the same, but is untested.
+- Zotero 10 or 11 on the desktop, including source builds. Zotero 10 has
+  been tested on Windows and macOS, and Zotero 11 on macOS. Linux is untested.
 - **Local HTML** — compatibility fixes help with imported or linked HTML
   that displays but cannot be read aloud, without changing the original
   file or attachment settings. These fixes cover files up to 16 MB, not

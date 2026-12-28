@@ -30,18 +30,22 @@ async function head(url) {
 
 if (!version || !VERSION_RE.test(version)) fail('usage: node scripts/release-point.mjs X.Y.Z [--verify]');
 const link = releaseLink(version);
+const manifest = JSON.parse(readFileSync(join(root, 'addon', 'manifest.json'), 'utf8'));
+if (manifest.version !== version) fail(`Manifest version ${manifest.version} differs from ${version}`);
+const bounds = manifest.applications.zotero;
 
 if (flag === '--verify') {
-  const manifest = JSON.parse(readFileSync(join(root, 'addon', 'manifest.json'), 'utf8'));
-  const updateUrl = manifest.applications.zotero.update_url;
+  const updateUrl = bounds.update_url;
   const res = await fetch(updateUrl, { redirect: 'follow', signal: AbortSignal.timeout(30_000) });
   if (res.status !== 200) fail(`${updateUrl} answered ${res.status}`);
   const served = JSON.parse(await res.text()).addons[PLUGIN_ID].updates[0];
-  if (served.version !== version || served.update_link !== link) {
+  if (served.version !== version || served.update_link !== link ||
+      served.applications?.zotero?.strict_min_version !== bounds.strict_min_version ||
+      served.applications?.zotero?.strict_max_version !== bounds.strict_max_version) {
     const maxAge = Number(/max-age=(\d+)/.exec(res.headers.get('cache-control') ?? '')?.[1] ?? 300);
     const age = Number(res.headers.get('age') ?? 0);
     fail(
-      `the raw update.json still serves ${served.version} (${served.update_link}); ` +
+      `the raw update.json does not match the release version, link or Zotero range for ${version}. ` +
         `the copy is cached for ${maxAge} s and is ${age} s old — try again in ${Math.max(maxAge - age, 15)} s`,
       2,
     );
@@ -57,7 +61,7 @@ if (flag === '--verify') {
   const updatePath = join(root, 'update.json');
   const text = readFileSync(updatePath, 'utf8');
   const before = JSON.parse(text).addons[PLUGIN_ID].updates[0].version;
-  writeFileSync(updatePath, pointUpdateJson(text, version));
+  writeFileSync(updatePath, pointUpdateJson(text, version, bounds));
   console.log(`update.json: ${before} → ${version} (${link})`);
   console.log(
     `Next: commit update.json alone as "chore: point update.json at ${version}", push, ` +
