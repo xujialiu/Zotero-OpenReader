@@ -1644,6 +1644,7 @@ function positionsView(toDisplayedRange: (sel: any) => unknown, timestamp: Recor
     _resolveSegmentSelector(state: any) {
       return state.activeSegment?.selector ?? null;
     }
+    _positionToSelector(position: unknown) { return position; }
     setState(state: any) {
       this.state = state;
       if (!state.popupOpen || !state.activeSegment) return null;
@@ -1655,11 +1656,11 @@ function positionsView(toDisplayedRange: (sel: any) => unknown, timestamp: Recor
   view._readAloud = new ReadAloud(view);
   const error = vi.fn();
   const cloneIntoReader = vi.fn((_reader: unknown, value: unknown) => value);
-  createHighlightStyling({ style: () => STYLE, error, cloneIntoReader }).attach({
-    _internalReader: { _primaryView: view, _readAloudManager: { activeTimestamp: timestamp } },
-  });
+  const reader = { _internalReader: { _primaryView: view, _readAloudManager: { activeTimestamp: timestamp } } };
+  const highlight = createHighlightStyling({ style: () => STYLE, error, cloneIntoReader });
+  highlight.attach(reader);
   const read = (segment: { selector: unknown; text: string }, word: unknown) =>
-    view._readAloud.setState({ popupOpen: true, activeSegment: segment, activeWordSourcePosition: word });
+    view._readAloud.setState({ active: true, popupOpen: true, activeSegment: segment, activeWordSourcePosition: word });
   /** What the view draws for a slot, as text; null when it resolves to nothing. */
   const drawn = (key: string) => {
     const sel = view._spotlights.get(key);
@@ -1668,10 +1669,102 @@ function positionsView(toDisplayedRange: (sel: any) => unknown, timestamp: Recor
     return range == null ? null : String(range);
   };
   const primary = () => ({ color: view._getSpotlightColor('ReadAloudActiveSegment'), text: drawn('ReadAloudActiveSegment') });
-  return { view, error, cloneIntoReader, read, drawn, primary };
+  return { reader, highlight, view, error, cloneIntoReader, read, drawn, primary };
 }
 
 const wholeOf = (text: string) => ({ start: 0, end: WHOLE_SEGMENT_END_SECONDS, charStart: 0, charEnd: text.length });
+
+describe('EPUB Highlight and Follow across inline elements (#537)', () => {
+  const cfi = (path: string) => ({ type: 'FragmentSelector', conformsTo: 'cfi', value: `epubcfi(/6/2!/4/2${path})` });
+
+  it('keeps the whole sentence from emphasis through a linked number, including the final period', () => {
+    const p = paragraph([{ span: ['Site'] }, ' here [', { span: ['33'] }, '].']);
+    const [site, rest, , end] = p.texts;
+    const segment = { text: 'Site here [33].', selector: cfi(',/2/1:0,/5:2') };
+    const resolve = (sel: any) => {
+      switch (sel.value) {
+        case cfi('/2/1,:0,:4').value: return p.range(site, 0, site, 4);
+        case cfi('/2/1,:0,:1').value: return p.range(site, 0, site, 1);
+        case cfi('/1,:0,:1').value: return p.range(rest, 0, rest, 1);
+        case cfi(',/2/1:0,/3:2').value: return p.range(site, 0, end, 2);
+      }
+      return null;
+    };
+    const r = positionsView(resolve, { ...REAL_TIMESTAMP, charEnd: 4 });
+    r.read(segment, cfi('/2/1,:0,:4'));
+    expect(r.primary()).toEqual({ text: 'Site', color: WORD });
+    expect.soft(r.drawn(TAIL)).toBe(' here [33].');
+    expect.soft(r.view._readAloud._resolveSegmentSelector(r.view._readAloud.state)).toEqual(cfi(',/2/1:0,/3:2'));
+    expect(segment.selector).toEqual(cfi(',/2/1:0,/5:2'));
+    const whole = positionsView(resolve, wholeOf(segment.text));
+    whole.read(segment, segment.selector);
+    expect.soft(whole.primary()).toEqual({ text: segment.text, color: SENTENCE });
+    whole.read({ ...segment, text: 'Site there [33].' }, segment.selector);
+    expect(whole.primary().color).toBe('#00000000');
+    expect(whole.drawn(HEAD)).toBeUndefined();
+    expect(whole.error).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('maps the final nested text step independently, nested start = %s', nested => {
+    const p = paragraph(nested
+      ? [{ span: [{ span: [] }, 'A '] }, { span: [{ span: [{ span: [] }, 'test.'] }] }]
+      : [{ span: [] }, 'A ', { span: [{ span: [{ span: [] }, 'test.'] }] }]);
+    const [a, b] = p.texts;
+    const from = nested ? '/2' : '';
+    const segment = { text: 'A test.', selector: cfi(`,${from}/3:0,/4/2/3:5`) };
+    const r = positionsView(sel => {
+      if (sel.value === cfi(`${from}/1,:0,:1`).value) return p.range(a, 0, a, 1);
+      if (sel.value === cfi('/4/2/1,:0,:1').value) return p.range(b, 0, b, 1);
+      if (sel.value === cfi(`,${from}/1:0,/4/2/1:5`).value) return p.range(a, 0, b, 5);
+      return null;
+    }, wholeOf(segment.text));
+    r.read(segment, segment.selector);
+    expect(r.primary()).toEqual({ text: segment.text, color: SENTENCE });
+  });
+
+  it('follows the corrected word on the same line and moves only at a real line change', () => {
+    const p = paragraph([{ span: ['Start'] }, ' DBAs ', { span: ['end.'] }, BR, ' SREs ']);
+    const [start, dbas, end, sres] = p.texts;
+    const segment = { text: 'Start DBAs end.', selector: cfi(',/2/1:0,/4/1:4') };
+    const line = (range: ReturnType<typeof p.range>, top: number) => Object.assign(range, {
+      getClientRects: () => [{ left: 0, right: 100, width: 100, top, bottom: top + 20, height: 20 }],
+    });
+    const timestamp = { ...REAL_TIMESTAMP };
+    const r = positionsView(sel => {
+      switch (sel.value) {
+        case segment.selector.value: return line(p.range(start, 0, end, 4), 700);
+        case cfi('/2/1,:0,:5').value: return line(p.range(start, 0, start, 5), 700);
+        case cfi('/3,:1,:5').value: return line(p.range(sres, 1, sres, 5), 900);
+        case cfi('/1,:0,:1').value: return line(p.range(dbas, 0, dbas, 1), 700);
+        case cfi('/1,:1,:5').value: return line(p.range(dbas, 1, dbas, 5), 700);
+        case cfi('/4/1,:0,:3').value: return line(p.range(end, 0, end, 3), 720);
+      }
+      return null;
+    }, timestamp);
+    const scrollTo = vi.fn();
+    Object.assign(r.view, {
+      initialized: true, flowMode: 'scrolled',
+      iframeDocument: { documentElement: { clientHeight: 800, clientWidth: 600, scrollHeight: 4800, scrollWidth: 600 } },
+      iframeWindow: { scrollTo, scrollY: 0, scrollX: 0 },
+    });
+    const follow = createDOMFollow({ error: r.error, mode: () => 'line', line: () => 50,
+      wordTiming: r.highlight.wordTiming, segmentTiming: () => 'real', epubWordPosition: r.highlight.epubWordPosition });
+    follow.attach(r.reader);
+    r.read(segment, cfi('/2/1,:0,:5'));
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 310 }));
+    Object.assign(timestamp, { charStart: 6, charEnd: 10 });
+    r.read(segment, cfi('/3,:1,:5'));
+    expect(r.primary()).toEqual({ text: 'DBAs', color: WORD });
+    expect.soft(scrollTo).toHaveBeenCalledTimes(1);
+    Object.assign(timestamp, { charStart: 11, charEnd: 14 });
+    r.read(segment, cfi('/4/1,:0,:3'));
+    expect(scrollTo).toHaveBeenLastCalledWith(expect.objectContaining({ top: 330 }));
+    expect.soft(scrollTo).toHaveBeenCalledTimes(2);
+    expect(r.error).not.toHaveBeenCalled();
+    follow.dispose();
+    r.highlight.dispose();
+  });
+});
 
 describe('EPUB word highlights after several inline elements (#535)', () => {
   const cfi = (suffix: string) => ({ type: 'FragmentSelector', conformsTo: 'cfi', value: `epubcfi(/6/2!/4/2${suffix})` });

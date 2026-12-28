@@ -1019,3 +1019,4 @@ then) and is in the git history before that day.
 - An EPUB word beyond the fifth text node (issue #535)
 - A publisher uses footnote attributes for citations (issue #536)
 - Citation markers inside retained notes (issue #536)
+- An EPUB word can scroll to a different line than the one it highlights (issue #537)

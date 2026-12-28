@@ -173,6 +173,20 @@ describe('EPUB auto-scroll', () => {
     f.push(f.range('a', 900, 950));
     expect(f.nativeNavigate).not.toHaveBeenCalled();
   });
+  it('measures the corrected sentence as soon as its EPUB section mounts (#537)', () => {
+    const f = fixture();
+    f.mode('sentence');
+    let mounted = false;
+    const corrected = f.range('verified', 700, 740);
+    f.helper._resolveSegmentSelector = () => mounted ? corrected : 'unmounted';
+    f.nativeNavigate.mockImplementation(() => { mounted = true; });
+    f.module.attach(f.reader);
+    f.push('unmounted');
+    expect(f.nativeNavigate).toHaveBeenCalledTimes(1);
+    expect(f.win.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 1220 }));
+    expect(f.module.inspect(f.reader).pending).toBe(false);
+    f.module.dispose();
+  });
   it('defers hidden playback and recovers only the latest sentence while still following', () => {
     const f = fixture(); f.mode('sentence'); f.module.attach(f.reader);
     f.view.iframeDocument.hidden = true;
@@ -222,6 +236,28 @@ describe('EPUB scroll at every line', () => {
     const top = () => f.win.scrollTo.mock.lastCall?.[0]?.top;
     return { ...f, top };
   }
+  it('turns a page only for a verified off-page word, leaving a manual pane alone (#537)', () => {
+    const f = fixture();
+    f.view.flowMode = 'paginated';
+    f.mode('line');
+    const raw = f.range('wrong', 1400, 1420);
+    const verified = f.range('visible', 420, 440);
+    const next = f.range('next', 1150, 1170);
+    const epubWordPosition = vi.fn().mockReturnValueOnce(verified).mockReturnValueOnce(null).mockReturnValue(next);
+    const follow = createDOMFollow({ ...f.deps, epubWordPosition });
+    follow.attach(f.reader);
+    const sentence = f.range('s', 400, 480);
+    f.push(sentence, raw);
+    f.push(sentence, raw);
+    expect(f.nativeNavigate).not.toHaveBeenCalled();
+    f.push(sentence, raw);
+    expect(f.nativeNavigate).toHaveBeenCalledWith(next, expect.anything());
+    follow.manual(f.reader);
+    f.push(sentence, raw);
+    expect(f.nativeNavigate).toHaveBeenCalledTimes(1);
+    expect(epubWordPosition).toHaveBeenCalledTimes(3);
+    follow.dispose();
+  });
   it('places the line of each new word and holds still along a line in a scrolled EPUB', () => {
     const f = lines(); const key = f.range('s', 700, 760);
     f.push(key, f.range('w1', 700, 720));

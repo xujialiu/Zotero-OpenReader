@@ -220,6 +220,8 @@ export interface HighlightStyling {
    * (#157) reads it before the first word of a sentence is spoken.
    */
   segmentTiming(reader: unknown): WordTiming;
+  /** Follow measures an EPUB word before the view draws it. Null means the word could not be verified. */
+  epubWordPosition(reader: unknown, helper: unknown, state: unknown): unknown;
   /** Prototypes held, and how many of them a closed tab has not taken with it. */
   patchCounts(): { total: number; live: number };
   /** Put every patched prototype back. */
@@ -676,8 +678,8 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
    *   that way (a word "A", a heading "7"), and the EPUB view resolves a
    *   point to an empty range (issue #235). It is the range `P,:o,:o+1`,
    *   which then goes through the text-step rewrites below as well.
-   * - A single text step or two endpoints under the same parent
-   *   (`,/3:64,/5:130`) are mapped through the parent's actual children.
+   * - Each text step is mapped through its own parent's actual children.
+   *   A range can start inside emphasis and end in the paragraph (#537).
    *   A word may be in a later node than any of the probes (#535).
    * - A snapshot's `body > x:last-child` or `:last-of-type`: Zotero names
    *   the block from the source file, while the view has appended elements
@@ -725,13 +727,20 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       }
       return null;
     }
-    const cross = /^epubcfi\(([^,[\]]+),\/(\d*[13579])(:\d+),\/(\d*[13579])(:\d+)\)$/.exec(value);
+    const cross = /^epubcfi\(([^,[\]]+),([^,[\]]+),([^,[\]]+)\)$/.exec(value);
     if (cross) {
-      const map = textStepsForPath(view, cross[1], mk);
-      const start = map?.get(Number(cross[2]));
-      const end = map?.get(Number(cross[4]));
+      // Preserve every element step and each character offset. Only the
+      // terminal text step uses the view's different numbering.
+      const endpoint = /^((?:\/\d*[02468])*)\/(\d*[13579])(:\d+)$/;
+      const start = endpoint.exec(cross[2]);
+      const end = endpoint.exec(cross[3]);
       if (!start || !end) return null;
-      const candidate = mk(`epubcfi(${cross[1]},/${start}${cross[3]},/${end}${cross[5]})`);
+      const first = textStepsForPath(view, cross[1] + start[1], mk);
+      const last = start[1] === end[1] ? first : textStepsForPath(view, cross[1] + end[1], mk);
+      const a = first?.get(Number(start[2]));
+      const b = last?.get(Number(end[2]));
+      if (!a || !b) return null;
+      const candidate = mk(`epubcfi(${cross[1]},${start[1]}/${a}${start[3]},${end[1]}/${b}${end[3]})`);
       if (showsText(view, candidate, text)) return candidate;
     }
     return null;
@@ -764,40 +773,41 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
    * plugin cannot reposition what it cannot repair). Re-evaluated on every
    * push, since a real word moves with every word event.
    */
-  function repairWordPosition(reader: unknown, helper: any, state: any): void {
+  function repairWordPosition(reader: unknown, helper: any, state: any): unknown {
     const view = helper?._view;
-    if (!view || typeof view.toDisplayedRange !== 'function') return;
+    const selector = state?.activeWordSourcePosition;
+    if (!view || typeof view.toDisplayedRange !== 'function') return selector;
     if (!state?.popupOpen) {
       hiddenPrimary.set(helper, false);
-      return;
+      return null;
     }
     const segment = state.activeSegment;
-    const selector = state.activeWordSourcePosition;
     if (domRawGranularity(helper, state) !== 'word') {
       // At sentence the primary IS the sentence: a transparent flag left over
       // from word would hide it until the popup closed (issue #74)
       hiddenPrimary.set(helper, false);
-      return;
+      return selector;
     }
-    if (!segment || !selector) return;
+    if (!segment || !selector) return null;
     const { kind, timestamp } = activeWordInfo(reader);
-    if (kind === 'none') return;
+    if (kind === 'none') return null;
     const wholeText = String(segment.text ?? '');
     const expected = normText(kind === 'real' && timestamp ? wholeText.slice(timestamp.charStart, timestamp.charEnd) : wholeText);
-    if (!expected) return;
+    if (!expected) return null;
     if (showsText(view, selector, expected)) {
       hiddenPrimary.set(helper, false);
-      return;
+      return selector;
     }
     const repaired = repairSelectorForText(reader, view, selector, expected);
     if (repaired) {
       logChange('word-repair', 'highlight: word position repaired before drawing');
       state.activeWordSourcePosition = repaired;
       hiddenPrimary.set(helper, false);
-      return;
+      return repaired;
     }
     logChange('word-repair', 'highlight: word position shows the wrong text and no rewrite fixes it; painting the primary transparent');
     hiddenPrimary.set(helper, true);
+    return null;
   }
 
   /** The segment's selector, verified (and repaired) once per segment. */
@@ -951,13 +961,20 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     const viewProto = ownerOf(view, '_getSpotlightColor');
     const helperProto = helper ? ownerOf(helper, 'setState') : null;
     if (!viewProto || !helperProto || typeof helper._resolveSegmentSelector !== 'function') return false;
-    // Both Follow and native DOM drawing resolve the waiting sentence here.
+    // Follow and native drawing both ask here, before or without the
+    // sentence pieces. Keep the original selector available to mount an
+    // unloaded section, and leave the Segment used for Position untouched.
     const selectorProto = ownerOf(helper, '_resolveSegmentSelector');
     if (selectorProto) patches.shadow(selectorProto, '_resolveSegmentSelector', original => function(this: any, raw: any) {
       const selector = Reflect.apply(original, this, [raw]);
       const state = waive(raw);
-      if (!selector || !state?.openReaderWaiting) return selector;
-      return resolvableSelector(reader, waive(this)._view, waive(selector), state.activeSegment) ?? selector;
+      if (!selector || !state?.activeSegment) return selector;
+      const value = waive(selector).value;
+      if (!state.openReaderWaiting && !(typeof value === 'string' && value.startsWith('epubcfi(') && value.includes(','))) return selector;
+      const helper = waive(this);
+      const cached = oursDOM.get(helper);
+      if (cached && cached.segment === state.activeSegment) return cached.selector;
+      return resolvableSelector(reader, helper._view, waive(selector), state.activeSegment) ?? selector;
     });
     patches.shadow(viewProto, '_getSpotlightColor', (original) =>
       function (this: any, key: unknown) {
@@ -1158,5 +1175,6 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     patches.restoreAll();
   }
 
-  return { attach, inspect, wordTiming: activeWordTimestamp, segmentTiming, patchCounts: patches.counts, dispose };
+  return { attach, inspect, wordTiming: activeWordTimestamp, segmentTiming,
+    epubWordPosition: repairWordPosition, patchCounts: patches.counts, dispose };
 }

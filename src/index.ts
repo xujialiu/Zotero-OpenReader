@@ -2690,6 +2690,7 @@ function startSentenceInView(): void {
     ...deps,
     pdfReady: reader => sentenceInView?.attach(reader),
     attachHighlight: reader => highlightStyling?.attach(reader),
+    epubWordPosition: (reader, helper, state) => highlightStyling?.epubWordPosition(reader, helper, state),
   });
   followResumeGuard = createResumeGuard({ ...deps, beforeResume: pullBeforePlay });
   // One walk per module: one module's throw on a reader does not keep the next one off it

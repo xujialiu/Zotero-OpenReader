@@ -33,6 +33,7 @@ interface Owned extends LineViewport {
 export function createDOMFollow(deps: SentenceInViewDeps & {
   pdfReady?(reader: any): void;
   attachHighlight?(reader: any): void;
+  epubWordPosition?(reader: unknown, helper: unknown, state: unknown): unknown;
 }) {
   const intents = deps.intents ?? createFollowIntents(undefined, deps.waiveXrays);
   const records = new Map<any, Owned>();
@@ -159,9 +160,18 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     if (state.paused && !r.force && !newWaitingTarget) return;
     if (!r.intent.automatic && !r.force) return;
     if (!visible(r)) { r.pending = true; return; }
-    const selector = r.force && !state.activeSegment && r.gapSelector
+    let selector = r.force && !state.activeSegment && r.gapSelector
       ? r.gapSelector : r.helper._resolveSegmentSelector(state);
     if (!selector) return;
+    let range = r.view.toDisplayedRange(selector);
+    if (!range) {
+      // Navigation mounts an unopened section. Only then can Highlight
+      // check the text steps against the chapter's actual children.
+      navigate(r, selector);
+      if (r.kind === 'epub' && state.activeSegment) selector = r.helper._resolveSegmentSelector(state) ?? selector;
+      range = r.view.toDisplayedRange(selector);
+    }
+    if (!range) { r.pending = true; return; }
     const key = JSON.stringify(selector);
     const mode = autoScrollMode(deps.mode?.());
     const line = readingLine(deps.line?.());
@@ -171,11 +181,6 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     const reset = r.pending || changedMode || r.force;
     if (reset) r.last = null;
     if (entered || changedMode) { r.regime = null; r.placedLine = null; }
-    let range = r.view.toDisplayedRange(selector);
-    // Unmounted EPUB sections have no displayed range. Native navigation
-    // mounts the section before highlighting; remeasure the complete range.
-    if (!range) { navigate(r, selector); range = r.view.toDisplayedRange(selector); }
-    if (!range) { r.pending = true; return; }
     const win = r.view.iframeWindow;
     const doc = r.view.iframeDocument;
     const root = doc.scrollingElement ?? doc.documentElement;
@@ -191,12 +196,20 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
       r.placedLine = null;
     }
     const timing = deps.wordTiming?.(r.reader) ?? 'none';
-    const words = mode === 'line'
+    let words = mode === 'line'
       ? lineWords({ wordShown: !state.openReaderWaiting && (deps.wordShown?.() ?? true), active: timing,
         segment: deps.segmentTiming?.(r.reader) ?? 'none' })
       : null;
-    const wordSelector = timing === 'real' && state.activeWordSourcePosition
-      ? r.helper._positionToSelector(state.activeWordSourcePosition) : null;
+    // Follow runs before drawing. The raw CFI can resolve to a different
+    // word several lines away even when the Highlight is correct (#537).
+    let word = timing === 'real' ? state.activeWordSourcePosition : null;
+    if (word && r.kind === 'epub' && deps.epubWordPosition) {
+      word = deps.epubWordPosition(r.reader, r.helper, state);
+      // Don't return to the sentence head for a single unverifiable
+      // word mid-sentence. Keep the last line until the next real word.
+      if (!word && words === 'word' && r.regime === 'line') words = 'coming';
+    }
+    const wordSelector = word ? r.helper._positionToSelector(word) : null;
     const wordRange = wordSelector && r.view.toDisplayedRange(wordSelector);
     let wordBoxes = rects(wordRange);
     const inset = { ...insetOf(r, height) };
@@ -433,7 +446,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
           r.active = !!state?.active; r.paused = !!state?.paused;
           if (!r.active || !state.popupOpen) { r.force = false; r.pending = false; }
           // Mount/navigate before native spotlight rendering, as Zotero does.
-          attempt(r, rawState);
+          attempt(r, state);
           return Reflect.apply(original, this, [rawState]);
         });
         shadow(r, view, 'navigate', original => function(this: any, ...args: any[]) {
