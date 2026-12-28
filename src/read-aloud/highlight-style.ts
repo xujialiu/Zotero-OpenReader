@@ -585,9 +585,8 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
    * among all children (the CFI spec) — a paragraph that starts with an
    * element (the pagebreak anchors of printed EPUBs) gets a selector the
    * resolver cannot find, and Zotero's own primary goes dark with it
-   * (issue #3). When the sentence selector does not resolve, rewrite the
-   * final text step through the resolver's own convention and keep the
-   * first rewrite that shows exactly the segment's text (`showsText`).
+   * (issue #3). If a word or sentence misses, translate the text step to
+   * the resolver's convention and verify the displayed text (`showsText`).
    */
   // NFC first: Zotero hands the segment text NFC-normalized while
   // toDisplayedRange() returns the document's own form, so a document stored
@@ -654,6 +653,21 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       return null;
     }
   }
+  const probeSteps = [1, 3, 5, 7, 9];
+
+  /** Any short range in the same parent exposes all of its text nodes. */
+  function textStepsForPath(view: any, path: string, makeSelector: (value: string) => unknown): Map<number, number> | null {
+    for (const step of probeSteps) {
+      try {
+        const range = view.toDisplayedRange(makeSelector(`epubcfi(${path}/${step},:0,:1)`));
+        const parent = range?.startContainer?.parentNode;
+        if (parent) return textStepMap(parent);
+      } catch (e) {
+        deps.error(e);
+      }
+    }
+    return null;
+  }
   /**
    * Rewrite the selector into one that shows `text`; only a rewrite whose
    * displayed text equals `text` counts. The shapes:
@@ -662,11 +676,9 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
    *   that way (a word "A", a heading "7"), and the EPUB view resolves a
    *   point to an empty range (issue #235). It is the range `P,:o,:o+1`,
    *   which then goes through the text-step rewrites below as well.
-   * - A path ending in a text step (offsets bare, one text node) is retried
-   *   with the candidate steps (issues #3/#4).
-   * - A range whose endpoints sit in different text nodes of the same
-   *   parent (`,/3:64,/5:130`) is rewritten through the parent's real child
-   *   structure, discovered with a one-character probe.
+   * - A single text step or two endpoints under the same parent
+   *   (`,/3:64,/5:130`) are mapped through the parent's actual children.
+   *   A word may be in a later node than any of the probes (#535).
    * - A snapshot's `body > x:last-child` or `:last-of-type`: Zotero names
    *   the block from the source file, while the view has appended elements
    *   of its own to the live `<body>` (issue #236). It is counted back over
@@ -702,8 +714,12 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     }
     const single = /^epubcfi\(([^,[\]]*)\/(\d*[13579])(,[^,[\]]*,[^,[\]]*)?\)$/.exec(value);
     if (single) {
-      for (const step of [1, 3, 5, 7, 9]) {
-        if (String(step) === single[2]) continue;
+      const source = Number(single[2]);
+      const mapped = textStepsForPath(view, single[1], mk)?.get(source);
+      // Only guess when the mapping is unavailable. An earlier sibling
+      // can spell the same word at the same offsets.
+      for (const step of mapped === undefined ? probeSteps : [mapped]) {
+        if (step === source) continue;
         const candidate = mk(`epubcfi(${single[1]}/${step}${single[3] ?? ''})`);
         if (showsText(view, candidate, text)) return candidate;
       }
@@ -711,17 +727,7 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     }
     const cross = /^epubcfi\(([^,[\]]+),\/(\d*[13579])(:\d+),\/(\d*[13579])(:\d+)\)$/.exec(value);
     if (cross) {
-      let parent: any = null;
-      for (const step of [1, 3, 5, 7, 9]) {
-        try {
-          const range = view.toDisplayedRange(mk(`epubcfi(${cross[1]}/${step},:0,:1)`));
-          parent = range?.startContainer?.parentNode ?? null;
-          if (parent) break;
-        } catch (e) {
-          deps.error(e);
-        }
-      }
-      const map = textStepMap(parent);
+      const map = textStepsForPath(view, cross[1], mk);
       const start = map?.get(Number(cross[2]));
       const end = map?.get(Number(cross[4]));
       if (!start || !end) return null;

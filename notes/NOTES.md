@@ -1016,3 +1016,4 @@ then) and is in the git history before that day.
 
 - A Fish preview can outlive a Model filter change (issue #532)
 - Zotero 11 installation, Premium history and PDF Find (issue #534)
+- An EPUB word beyond the fifth text node (issue #535)

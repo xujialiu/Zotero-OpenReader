@@ -1673,6 +1673,65 @@ function positionsView(toDisplayedRange: (sel: any) => unknown, timestamp: Recor
 
 const wholeOf = (text: string) => ({ start: 0, end: WHOLE_SEGMENT_END_SECONDS, charStart: 0, charEnd: text.length });
 
+describe('EPUB word highlights after several inline elements (#535)', () => {
+  const cfi = (suffix: string) => ({ type: 'FragmentSelector', conformsTo: 'cfi', value: `epubcfi(/6/2!/4/2${suffix})` });
+
+  // Empty index anchors separated by newlines, then <em>Start</em> and
+  // prose. The worker counts elements, the view counts direct text nodes.
+  function reading(count: number, first = '\n') {
+    const children: Child[] = [];
+    for (let i = 0; i < count; i++) children.push({ span: [] }, i ? '\n' : first);
+    const p = paragraph([...children, { span: ['Start'] }, ', continue. Finish.']);
+    const direct = p.texts.filter(node => node.parentNode === p.root);
+    const emphasis = 2 * (count + 1);
+    const step = emphasis + 1;
+    const timestamp = { start: 0.1, end: 0.4, charStart: 0, charEnd: 5 };
+    const startWord = cfi(`/${emphasis}/1,:0,:5`);
+    const resolve = (sel: { value: string }) => {
+      if (sel.value === startWord.value) return p.range(p.texts[count], 0, p.texts[count], 5);
+      const match = /\/(\d+),:(\d+),:(\d+)\)$/.exec(sel.value);
+      if (!match) return null;
+      const node = direct[(Number(match[1]) - 1) / 2];
+      if (!node || Number(match[3]) > node.data.length) return null;
+      return p.range(node, Number(match[2]), node, Number(match[3]));
+    };
+    return { ...positionsView(resolve, timestamp), timestamp, emphasis, step, startWord };
+  }
+
+  it.each([5, 16])('keeps the word color across the inline boundary and next sentence after %i anchors', count => {
+    const r = reading(count);
+    const segment = { selector: cfi(`,/${r.emphasis}/1:0,/${r.step}:11`), text: 'Start, continue.' };
+    r.read(segment, r.startWord);
+    expect(r.primary()).toEqual({ color: WORD, text: 'Start' });
+    Object.assign(r.timestamp, { charStart: 7, charEnd: 15 });
+    r.read(segment, cfi(`/${r.step},:2,:10`));
+    expect.soft(r.primary()).toEqual({ color: WORD, text: 'continue' });
+    Object.assign(r.timestamp, { charStart: 0, charEnd: 6 });
+    r.read({ selector: cfi(`/${r.step},:12,:19`), text: 'Finish.' }, cfi(`/${r.step},:12,:18`));
+    expect.soft(r.primary()).toEqual({ color: WORD, text: 'Finish' });
+    expect.soft(r.drawn(TAIL)).toBe('.');
+    expect(r.error).not.toHaveBeenCalled();
+  });
+
+  it('uses the actual sibling even when an earlier node spells the same word', () => {
+    const r = reading(5, ', continue.');
+    r.timestamp.charEnd = 8;
+    r.read({ selector: cfi('/13,:2,:11'), text: 'continue.' }, cfi('/13,:2,:10'));
+    expect(r.view._spotlights.get('ReadAloudActiveSegment')).toEqual(cfi('/11,:2,:10'));
+  });
+
+  it('checks the character at a repaired point before showing it', () => {
+    // An incorrect 'V' must not light the earlier node at the same offset.
+    const r = reading(5, ', continue. Vanish.');
+    r.timestamp.charEnd = 1;
+    const selector = cfi('/13,:12,:19');
+    r.read({ selector, text: 'Finish.' }, cfi('/13:12'));
+    expect.soft(r.primary()).toEqual({ color: WORD, text: 'F' });
+    r.read({ selector, text: 'Vanish.' }, cfi('/13:12'));
+    expect(r.primary().color).toBe('#00000000');
+  });
+});
+
 describe('a one-character span in an EPUB, which Zotero writes as a point CFI (issue #235)', () => {
   // Zotero writes `epubcfi(P:o)` when a span is one character and
   // `epubcfi(P,:o,:e)` otherwise (Zotero 10.0.6 reader.js:62321-62353); the
