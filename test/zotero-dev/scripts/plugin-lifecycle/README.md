@@ -43,9 +43,14 @@
 | `switch-cycle.js` | 5.11 host entries, pending state and callbacks | Off clears globals, on starts once, overlaps never start late | mode off, on, locale or close |
 | `switch-readers.js` | Real readers, toolbar and isolated push setter | Disabled all zero, enabled one each and one working Player | mode off, fresh or on |
 | `switch-keys.js` | Before keyed cleanup | Only fixture rows and linked document IDs | none |
+| `reader-11.js` | 5.15 Premium, document session, Find and teardown | Both slots current, false getter and unchanged native pref, content and mapper, automatic → manual (find), page 1 → 2, exact restore | fixturesDir |
 
 Before you start:
 
+- For 5.15 ping, list, run the shared gate and compare errors before and after.
+  Use a minimized empty Zotero 11 READY session, fixture-a.pdf only, no reinstall.
+  Waiting alone timed out. Find before ownership only initialized Follow.
+  Use native page 1 navigation if needed before checking automatic Follow.
 - For 5.11 use the same empty offline session and PDFs as 5.10.
   Ping, list, shared gate, update-base (518 setup only), update-db,
   update-open A. Require both guards, explicit folder off and mute.
@@ -61,7 +66,6 @@ Before you start:
   restored methods, callback order and no fallback before proceeding.
 - Run update-check, switch-keys and update-close (finish true), then
   the cleanup reinstall and audit below. No pending work may cross calls.
-
 - For 5.10 run each role separately with issue 519. Use session ping,
   list, shared gate, update-base, update-db and update-open. Supply the
   synthetic prefetch-A.pdf and prefetch-B.pdf in fixturesDir. Proceed only
@@ -82,8 +86,6 @@ Before you start:
   the library ID, fixture key and document ID match the same fixture.
   The plugin database connection closes
   after each use. In-memory deletion counts clear on reinstall.
-
-
 - For 5.13 and 5.14 use only the account rows above, starting each
   with session-bound ping, plugin list and the shared gate. Use the
   empty, offline READY profile with WebDAV explicitly off and the
@@ -97,7 +99,6 @@ Before you start:
   and audit. Check errors and reset before the next baseline.
 
 Historical 5.9 setup:
-
 - Ping, isolate WebDAV and list before install. List and check startup
   after each install. Verify readerGone in beta7, absent in beta6.
   Never touch WebDAV credentials. Use fixture-a.pdf for the dead window,
@@ -109,7 +110,6 @@ Historical 5.9 setup:
   reinstall with A dead and B live. Restore flags and selection in 13.
 
 Limits:
-
 - #520 delayed delivery only after the locale read or database close
   succeeded. SQLite stalls and artificial timeouts belong to host tests.
   The first cleanup reinstall used incorrect argument names and never
@@ -146,3 +146,4 @@ Runs:
 | 2026-12-27 / 1.17.10-beta11 ([#523](https://github.com/xujialiu/Zotero-OpenReader/issues/523#issuecomment-8111757065), [#524](https://github.com/xujialiu/Zotero-OpenReader/issues/524#issuecomment-8111757799)) | Account and shared rows above, real tab and window with in-memory doubles | PASS 5.13 and 5.14, including fresh Play and fresh refusal |
 | 2026-12-27 / 1.18.0-beta ([#519](https://github.com/xujialiu/Zotero-OpenReader/issues/519#issuecomment-8114023023), [#522](https://github.com/xujialiu/Zotero-OpenReader/issues/522#issuecomment-8114023612)) | beta11 upgrade, 5.10 gap and post-startup delivery, 5.12 keyboard and native resume | PASS on retry, including source counts and keyed cleanup |
 | 2026-12-27 / 1.18.0-beta ([#520](https://github.com/xujialiu/Zotero-OpenReader/issues/520#issuecomment-8114197850)) | 5.11 normal toggles and delayed locale and database close results | PASS callback order, reader overrides, toolbar and cleanup |
+| 2026-12-28 / 1.18.1-beta ([#534](https://github.com/xujialiu/Zotero-OpenReader/issues/534#issuecomment-8137126507)) | 5.15 shared gate and reader-11.js on Zotero 11.0 | PASS after initializing ownership, 5 blocks, page 2, reason find, cleanup exact |
