@@ -118,6 +118,17 @@ describe('createBackup', () => {
     expect(SYNCABLE_KEYS).toContain('readAloud.skipEpubFootnotes');
   });
 
+  it('keeps EPUB citations by default and syncs the independent choice (#536)', () => {
+    const key = 'readAloud.skipEpubCitationMarkers';
+    const target = fakePrefs();
+    expect(loadSettings(target).readAloud.skipEpubCitationMarkers).toBe(false);
+    applyBackup(target, parseBackup(serializeBackup(createBackup(fakePrefs({ [PREF_PREFIX + key]: true })))));
+    expect(loadSettings(target).readAloud).toMatchObject({
+      skipEpubCitationMarkers: true, skipEpubFootnoteMarkers: false, skipEpubFootnotes: false,
+    });
+    expect(SYNCABLE_KEYS).toContain(key);
+  });
+
   it('backs up the two default-off PDF note settings independently', () => {
     const source = fakePrefs({ [PREF_PREFIX + 'readAloud.skipPdfFootnotes']: true });
     const target = fakePrefs();

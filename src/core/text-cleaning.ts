@@ -34,6 +34,7 @@ export interface FootnoteOmissions {
   /** UTF-16 positions in the original normalized Segment, before long-Segment subdivision. */
   markers: number[];
   notes: number[];
+  citations?: number[];
 }
 
 export interface SpeechPreparationOptions {
@@ -69,16 +70,59 @@ function chineseWhitespace(text: string): number[] {
   return removed;
 }
 
+/** Drop the separator beside an omitted citation in [1, 2]. A surviving
+ * number, a Replacement or a locator such as "Table 3" keeps its place. */
+function citationDeletions(text: string, offsets: number[], protectedAt: (at: number) => boolean): Set<number> {
+  const gone = new Set(offsets.filter(at => !protectedAt(at)));
+  if (!gone.size) return gone;
+  const separator = (at: number) => /[,;，、–—-]/u.test(text[at]) && !protectedAt(at);
+  let bracket = false;
+  for (let i = 0; i < text.length;) {
+    if (!gone.has(i)) {
+      if (text[i] === '[') bracket = true;
+      if (text[i] === ']') bracket = false;
+      i++;
+      continue;
+    }
+    const first = i;
+    let multiple = false;
+    for (;;) {
+      while (gone.has(i)) i++;
+      if (!separator(i)) break;
+      const next = i + (text[i + 1] === ' ' && !protectedAt(i + 1) ? 2 : 1);
+      if (!gone.has(next)) break;
+      multiple = true;
+      while (i < next) gone.add(i++);
+    }
+    if (bracket && separator(i)) {
+      gone.add(i);
+      if (text[i + 1] === ' ' && !protectedAt(i + 1)) gone.add(i + 1);
+    } else if (bracket && text[i] === ']') {
+      const before = first - (text[first - 1] === ' ' ? 2 : 1);
+      if (separator(before)) {
+        for (let at = before; at < first; at++) if (!protectedAt(at)) gone.add(at);
+      }
+    } else if (!bracket && multiple && text[i] === ']' && !protectedAt(i)) {
+      // Some books print a linked list with only the closing bracket.
+      gone.add(i);
+    }
+  }
+  return gone;
+}
+
 function footnoteDeletions(text: string, spans: readonly ReplacedSpan[], footnotes: FootnoteOmissions): number[] {
   const gone = new Set(footnotes.notes);
   const protectedAt = (i: number) => spans.some(span => i >= span.from && i < span.to);
   for (const at of footnotes.markers) if (!protectedAt(at)) gone.add(at);
+  const citations = citationDeletions(text, footnotes.citations ?? [], protectedAt);
+  for (const at of citations) gone.add(at);
   // An EPUB can put the brackets around a linked digit outside the link.
   // Remove the pair only when its entire content is the omitted marker.
   const closing: Record<string, string> = { '[': ']', '(': ')', '【': '】', '（': '）' };
   for (let i = 0; i < text.length;) {
     if (!gone.has(i)) { i++; continue; }
     let start = i;
+    const citation = citations.has(start);
     i++;
     while (gone.has(i)) i++;
     if (start > 0 && i < text.length && closing[text[start - 1]] === text[i]
@@ -92,7 +136,8 @@ function footnoteDeletions(text: string, spans: readonly ReplacedSpan[], footnot
       gone.add(i);
       i++;
     }
-    if (i === text.length && text[start - 1] === ' ' && !protectedAt(start - 1)) gone.add(start - 1);
+    if ((i === text.length || (citation && /[.,;:!?]/.test(text[i])))
+      && text[start - 1] === ' ' && !protectedAt(start - 1)) gone.add(start - 1);
   }
   return [...gone];
 }
@@ -160,7 +205,10 @@ export function snapshotSpeechSegment(segment: SpeechSegment | string): SpeechSe
   const { text, openReaderOriginal, openReaderOffset } = segment;
   const input: SpeechSegment = { text, openReaderOriginal, openReaderOffset };
   const notes = segment.openReaderFootnotes;
-  if (notes) input.openReaderFootnotes = { markers: Array.from(notes.markers), notes: Array.from(notes.notes) };
+  if (notes) input.openReaderFootnotes = {
+    markers: Array.from(notes.markers), notes: Array.from(notes.notes),
+    ...(notes.citations?.length ? { citations: Array.from(notes.citations) } : {}),
+  };
   return input;
 }
 

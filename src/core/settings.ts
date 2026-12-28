@@ -123,6 +123,7 @@ export interface Settings {
     remainingTime: boolean;
     skipEpubFootnoteMarkers: boolean;
     skipEpubFootnotes: boolean;
+    skipEpubCitationMarkers: boolean;
     skipEpubTables: boolean;
     skipEpubFigures: boolean;
     skipPdfFootnoteMarkers: boolean;
@@ -337,6 +338,7 @@ export const DEFAULTS: Settings = {
     remainingTime: true,
     skipEpubFootnoteMarkers: false,
     skipEpubFootnotes: false,
+    skipEpubCitationMarkers: false,
     skipEpubTables: false,
     skipEpubFigures: false,
     skipPdfFootnoteMarkers: false,
@@ -532,6 +534,7 @@ export function loadSettings(prefs: PrefsBackend): Settings {
       openExpanded: bool(prefs, 'readAloud.openExpanded', DEFAULTS.readAloud.openExpanded),
       skipEpubFootnoteMarkers: bool(prefs, 'readAloud.skipEpubFootnoteMarkers', DEFAULTS.readAloud.skipEpubFootnoteMarkers),
       skipEpubFootnotes: bool(prefs, 'readAloud.skipEpubFootnotes', DEFAULTS.readAloud.skipEpubFootnotes),
+      skipEpubCitationMarkers: bool(prefs, 'readAloud.skipEpubCitationMarkers', DEFAULTS.readAloud.skipEpubCitationMarkers),
       skipEpubTables: bool(prefs, 'readAloud.skipEpubTables', DEFAULTS.readAloud.skipEpubTables),
       skipEpubFigures: bool(prefs, 'readAloud.skipEpubFigures', DEFAULTS.readAloud.skipEpubFigures),
       skipPdfFootnoteMarkers: bool(prefs, 'readAloud.skipPdfFootnoteMarkers', DEFAULTS.readAloud.skipPdfFootnoteMarkers),

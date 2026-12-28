@@ -33,6 +33,7 @@ export const GUARDED_READING_SWITCHES: readonly GuardedReadingSwitch[] = [
   { id: 'ztts-favorites-only', pref: 'readAloud.favoritesOnly', observer: FAVORITES_ONLY_OBSERVER },
   { id: 'ztts-skip-epub-footnote-markers', pref: 'readAloud.skipEpubFootnoteMarkers', observer: 'zotero-tts.readAloud.skipEpubFootnoteMarkers' },
   { id: 'ztts-skip-epub-footnotes', pref: 'readAloud.skipEpubFootnotes', observer: 'zotero-tts.readAloud.skipEpubFootnotes' },
+  { id: 'ztts-skip-epub-citation-markers', pref: 'readAloud.skipEpubCitationMarkers', observer: 'zotero-tts.readAloud.skipEpubCitationMarkers' },
   { id: 'ztts-skip-epub-tables', pref: 'readAloud.skipEpubTables', observer: 'zotero-tts.readAloud.skipEpubTables' },
   { id: 'ztts-skip-epub-figures', pref: 'readAloud.skipEpubFigures', observer: 'zotero-tts.readAloud.skipEpubFigures' },
   { id: 'ztts-skip-pdf-footnote-markers', pref: 'readAloud.skipPdfFootnoteMarkers', observer: 'zotero-tts.readAloud.skipPdfFootnoteMarkers' },

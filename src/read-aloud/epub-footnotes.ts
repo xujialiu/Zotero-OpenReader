@@ -3,12 +3,27 @@ import { rawBoundaries } from './long-segments';
 import type { FootnoteOmissions, SpeechSegment } from '../core/text-cleaning';
 
 export interface NoteChoices { markers: boolean; notes: boolean }
-export interface NotePaths { markers: Set<string>; notes: Set<string> }
+export interface EpubNoteChoices extends NoteChoices { citations?: boolean }
+export interface NotePaths { markers: Set<string>; notes: Set<string>; citations: Set<string> }
 
 const EPUB_NS = 'http://www.idpf.org/2007/ops';
 const noteTypes = new Set(['footnote', 'endnote', 'rearnote', 'note', 'footnotes', 'endnotes', 'rearnotes',
   'doc-footnote', 'doc-endnote', 'doc-endnotes']);
-const nonNoteLinks = new Set(['biblioref', 'glossref', 'backlink', 'doc-biblioref', 'doc-glossref', 'doc-backlink']);
+const ignoredLinks = new Set(['glossref', 'backlink', 'doc-glossref', 'doc-backlink']);
+
+// HTMLBook uses identical data-type labels for notes and bibliography entries.
+// Require the destination's list to identify itself as a bibliography (#536).
+function inReferenceList(target: Element): boolean {
+  if (target.getAttribute('data-type') !== 'footnote') return false;
+  const list = target.parentElement;
+  if (list?.getAttribute('data-type') !== 'footnotes') return false;
+  for (let child = list.firstChild; child; child = child.nextSibling) {
+    if (child.nodeType !== 1) continue;
+    return /^h[1-6]$/i.test((child as Element).localName)
+      && /^(?:references|bibliography|works cited|参考文献)$/i.test(child.textContent?.trim() ?? '');
+  }
+  return false;
+}
 
 function isMarkerLabel(label: string): boolean {
   const inner = label.replace(/^[\[(【（]\s*|\s*[\])】）]$/gu, '');
@@ -59,7 +74,7 @@ function referencedNote(target: Element): Element | null {
 
 /** Read author-supplied labels from the parsed book, including chapters that are off screen. */
 export function epubNotePaths(book: Book | undefined): NotePaths {
-  const paths: NotePaths = { markers: new Set(), notes: new Set() };
+  const paths: NotePaths = { markers: new Set(), notes: new Set(), citations: new Set() };
   if (!book?.spine?.spineItems) return paths;
   const { register, pathOf } = createEpubSourcePaths();
   const noteElements = new Set<Element>();
@@ -75,13 +90,21 @@ export function epubNotePaths(book: Book | undefined): NotePaths {
       const el = items[j];
       const kinds = semantics(el);
       if (kinds.some(kind => noteTypes.has(kind))) noteElements.add(el);
-      if (el.localName !== 'a' || kinds.some(kind => nonNoteLinks.has(kind))) continue;
+      if (el.localName !== 'a' || kinds.some(kind => ignoredLinks.has(kind))) continue;
+      const biblio = kinds.includes('biblioref') || kinds.includes('doc-biblioref');
       const explicit = kinds.includes('noteref') || kinds.includes('doc-noteref');
       const label = (el.textContent ?? '').trim();
       // An ordinary link can have a marker for its label. Leave linked prose audible.
       if (!explicit && !isMarkerLabel(label)) continue;
       const target = noteTarget(book, section, el.getAttribute('href') ?? '');
       if (!target) continue;
+      if (biblio || (!explicit && el.getAttribute('data-type') === 'noteref' && inReferenceList(target))) {
+        if (/^(?:\p{Nd}+|\[\p{Nd}+\])$/u.test(label)) {
+          const path = pathOf(el);
+          if (path) paths.citations.add(path);
+        }
+        continue;
+      }
       links.push({ el, target, explicit });
       if (explicit) {
         const body = referencedNote(target);
@@ -119,13 +142,17 @@ interface Segment extends SpeechSegment { anchor?: string | null }
 interface Collection { segments: Segment[]; _sources?: WeakMap<object, Source> }
 interface Span { start: number; end: number; kind: keyof NotePaths }
 
-function pathKind(path: string, paths: NotePaths): keyof NotePaths | null {
-  let marker = false;
+function pathKind(path: string, paths: NotePaths, retainNotes: boolean): keyof NotePaths | null {
+  let marker: keyof NotePaths | null = null;
   for (let key = path; key.includes('/'); key = key.slice(0, key.lastIndexOf('/'))) {
     if (paths.notes.has(key)) return 'notes';
-    if (paths.markers.has(key)) marker = true;
+    if (paths.markers.has(key)) marker = 'markers';
+    if (paths.citations.has(key)) {
+      if (retainNotes) return 'citations';
+      marker = 'citations';
+    }
   }
-  return marker ? 'markers' : null;
+  return marker;
 }
 
 function noteAncestor(content: ArrayLike<Block>, ref: ArrayLike<number>): boolean {
@@ -138,11 +165,13 @@ function noteAncestor(content: ArrayLike<Block>, ref: ArrayLike<number>): boolea
   return false;
 }
 
-function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths): Span[] {
+function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths, choices: EpubNoteChoices): Span[] {
   const spans: Span[] = [];
+  const inspectInsideNotes = choices.citations === true && !choices.notes;
   for (let i = 0; i < chain.mappings.length; i++) {
     const m = chain.mappings[i];
-    if (noteAncestor(content, m.blockRef)) {
+    const inNote = noteAncestor(content, m.blockRef);
+    if (inNote && !inspectInsideNotes) {
       spans.push({ start: m.absStart, end: m.absEnd, kind: 'notes' });
       continue;
     }
@@ -155,9 +184,11 @@ function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths): 
       const space = line.indexOf(' ');
       const length = space < 0 ? m.node.text.length : Number(line.slice(0, space));
       const to = from + length;
-      const kind = pathKind(base + line.slice(space + 1), paths);
+      const kind = pathKind(base + line.slice(space + 1), paths, inspectInsideNotes);
       const start = Math.max(from, m.start), end = Math.min(to, m.end);
-      if (kind && end > start) spans.push({ start: m.absStart + start - m.start, end: m.absStart + end - m.start, kind });
+      if (kind && end > start && (!inNote || kind === 'citations')) {
+        spans.push({ start: m.absStart + start - m.start, end: m.absStart + end - m.start, kind });
+      }
       from = to;
     }
   }
@@ -165,7 +196,7 @@ function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths): 
 }
 
 /** Keep the native Segment and its source registration. Omit complete note bodies from navigation. */
-export function inspectEpubSegments(collection: Collection, content: ArrayLike<Block>, paths: NotePaths, choices: NoteChoices,
+export function inspectEpubSegments(collection: Collection, content: ArrayLike<Block>, paths: NotePaths, choices: EpubNoteChoices,
   copy: (value: FootnoteOmissions) => FootnoteOmissions, omitted = new Set<SpeechSegment>()) {
   let marked = 0;
   const chains = new WeakMap<Chain, Span[]>();
@@ -176,7 +207,7 @@ export function inspectEpubSegments(collection: Collection, content: ArrayLike<B
     if (!source) continue;
     let spans = chains.get(source.chain);
     if (!spans) {
-      spans = chainSpans(source.chain, content, paths);
+      spans = chainSpans(source.chain, content, paths, choices);
       chains.set(source.chain, spans);
     }
     // Find the first relevant span even if this late sentence shares a very long paragraph.
@@ -190,7 +221,7 @@ export function inspectEpubSegments(collection: Collection, content: ArrayLike<B
     if (source.chain.text.slice(source.rawStart, source.rawEnd).replace(/\s+/g, ' ').trim() !== segment.text) continue;
     const raw = rawBoundaries(source);
     if (raw.length !== segment.text.length + 1) continue;
-    const removed: FootnoteOmissions = { markers: [], notes: [] };
+    const removed: Required<FootnoteOmissions> = { markers: [], notes: [], citations: [] };
     let entireNote = true;
     for (let at = 0; at < segment.text.length; at++) {
       while (lo < spans.length && spans[lo].end <= raw[at]) lo++;
@@ -200,9 +231,9 @@ export function inspectEpubSegments(collection: Collection, content: ArrayLike<B
       if (kind !== 'notes' && /\S/.test(segment.text[at])) entireNote = false;
     }
     if (choices.notes && entireNote) omitted.add(segment);
-    else if (removed.markers.length || removed.notes.length) {
+    else if (removed.markers.length || removed.notes.length || removed.citations.length) {
       segment.openReaderFootnotes = copy(removed);
-      if (removed.markers.length) marked++;
+      if (removed.markers.length || removed.citations.length) marked++;
     }
   }
   return { omitted, marked };

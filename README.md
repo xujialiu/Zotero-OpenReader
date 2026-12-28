@@ -575,6 +575,11 @@ provider (or Zotero's Standard / Premium), language, voice.
   Starting in a skipped note moves to the next passage, or ends the
   reading if it was the last one. Changing either setting offers to close
   the affected EPUB players first.
+- *Skip EPUB citation markers (beta)* skips linked reference numbers
+  such as `[24]` and `[1, 2]` when the book identifies them as citations.
+  The bibliography and unlinked numbers stay in the reading. This switch
+  starts off and works independently of the footnote switches. An
+  explicit Replacement can still give a citation a spoken label.
 - *Skip EPUB tables (beta)* starts off. Turn it on to skip the tables
   Zotero recognizes in any EPUB. You may miss notes in cells or passages
   laid out in a table. Separate titles and notes follow your usual

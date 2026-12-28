@@ -2,9 +2,10 @@ import { createSegmentPreparation } from '../../src/read-aloud/segment-preparati
 import { describe, expect, it, vi } from 'vitest';
 import { epubNotePaths, inspectEpubSegments, type NotePaths } from '../../src/read-aloud/epub-footnotes';
 import { prepareSegmentSpeech, snapshotSpeechSegment } from '../../src/core/text-cleaning';
+import { mapTimestampsToDocument } from '../../src/core/replacements';
 
 const base = '/6/2!/4/2';
-const paths: NotePaths = { notes: new Set(['/6/4!/4/4']), markers: new Set([base + '/2']) };
+const paths: NotePaths = { notes: new Set(['/6/4!/4/4']), markers: new Set([base + '/2']), citations: new Set() };
 function sample(label = '1', targetText = 'ARIA endnote.') {
   const content = [
     { type: 'paragraph', anchor: { selectorMap: base }, content: [
@@ -114,7 +115,8 @@ describe('EPUB footnotes (#267)', () => {
 });
 
 
-function navigation(f: ReturnType<typeof sample>, book?: Parameters<typeof epubNotePaths>[0]) {
+function navigation(f: ReturnType<typeof sample>, book?: Parameters<typeof epubNotePaths>[0],
+  choices = { markers: !!book, notes: true, citations: false }) {
   class Manager {
     active = true;
     segmentGranularity = 'sentence';
@@ -137,10 +139,95 @@ function navigation(f: ReturnType<typeof sample>, book?: Parameters<typeof epubN
     toggleReadAloudPopup(open: boolean) { this._readAloudManager.active = open; }
   }
   const reader = new Reader();
-  const patch = createSegmentPreparation({ epubChoices: () => ({ markers: !!book, notes: true }), error: e => { throw e; } });
+  const patch = createSegmentPreparation({ epubChoices: () => choices, error: e => { throw e; } });
   patch.attach({ _internalReader: reader });
   return { reader, patch };
 }
+
+describe('Skip EPUB citation markers (#536)', () => {
+  const references = '<div data-type="footnotes">\n<h5>References</h5>' +
+    '<p data-type="footnote" id="ref">[<a href="#back">24</a>] Source.</p></div>';
+  const link = '<a data-type="noteref" id="back" href="ch1.xhtml#ref">24</a>';
+  const book = (body: string) => ({
+    spine: { spineItems: [chapter(body)], get: () => undefined }, path: { relative: (p: string) => p },
+  });
+
+  it.each([false, true])('keeps the bibliography and ordinary number with citation skipping %s', citations => {
+    const f = sample('24', '[24] Source.');
+    f.content[2].anchor = { selectorMap: '/6/2!/4/4/4' };
+    const b = book('<p>Keep 1 then ' + link + ' here.</p>' + references);
+    const { reader, patch } = navigation(f, b, { citations, markers: !citations, notes: !citations });
+    reader._materializeSourcePositions(f.segments);
+    reader._readAloudManager.setSegments(f.segments, 0);
+    const list = reader._readAloudManager.segments!;
+    expect(list.map(s => s.text)).toContain('[24] Source.');
+    expect(prepareSegmentSpeech(snapshotSpeechSegment(list[0]), [], {}).text)
+      .toBe(citations ? 'Keep 1 then here.' : 'Keep 1 then 24 here.');
+    patch.dispose();
+  });
+
+  it('distinguishes a reference list from actual notes, broken links, chapter numbers and linked prose', () => {
+    const b = book('<p>' + link + '<a data-type="noteref" href="#fn">1</a>' +
+      '<a href="#ref">24</a><a data-type="noteref" href="#ref">paper</a>' +
+      '<a role="doc-biblioref" href="#missing">5</a><a role="doc-biblioref" href="https://example.org/#ref">6</a>' +
+      '<a href="#ch">7</a><a role="doc-biblioref" href="#ref">8</a>' +
+      '<a role="doc-noteref" href="#real">9</a></p>' +
+      '<div data-type="footnotes"><h5>Footnotes</h5><p data-type="footnote" id="fn">Detail.</p></div>' +
+      references + '<p id="ch">Chapter</p><p id="real" role="doc-footnote">A note.</p>');
+    const paths = epubNotePaths(b);
+    expect([...paths.citations]).toEqual([base + '/2', base + '/16']);
+    expect([...paths.markers]).toEqual([base + '/18']);
+    expect([...paths.notes]).toEqual(['/6/2!/4/10']);
+  });
+
+  // The document worker can merge inline links and prose into one text node.
+  function grouped(middle: string, end: string, second = true, before = 'Keep 24 [') {
+    const text = before + '24' + middle + '27' + end;
+    const b = book('<p>' + before + link + middle + '<a href="#ref"' +
+      (second ? ' data-type="noteref"' : '') + '>27</a>' + end + '</p>' + references);
+    const node = { text, anchor: { selectorMap: [
+      before.length + ' /1', '2 /2/1', middle.length + ' /3', '2 /4/1', end.length + ' /5',
+    ].join('\n') } };
+    const segment = { text };
+    const block = { anchor: { selectorMap: base } };
+    const mappings = [{ node, block, blockRef: [0], start: 0, end: text.length, absStart: 0, absEnd: text.length }];
+    const _sources = new WeakMap([[segment, { chain: { text, mappings }, rawStart: 0, rawEnd: text.length }]]);
+    inspectEpubSegments({ segments: [segment], _sources }, [block], epubNotePaths(b),
+      { markers: true, notes: true, citations: true }, x => structuredClone(x));
+    return snapshotSpeechSegment(segment);
+  }
+
+  it.each([true, false])('removes only linked numbers with bracket removal %s and keeps word offsets', stripBrackets => {
+    const segment = grouped(', ', '] here [24].');
+    const speech = prepareSegmentSpeech(segment, [], { stripBrackets });
+    expect(speech.text).toBe(stripBrackets ? 'Keep 24 here 24.' : 'Keep 24 here [24].');
+    const at = segment.text.indexOf('here');
+    expect(mapTimestampsToDocument([{ start: 1, end: 2, charStart: 8, charEnd: 12 }], speech.pieces))
+      .toEqual([{ start: 1, end: 2, charStart: at, charEnd: at + 4 }]);
+  });
+
+  it('keeps punctuation, a surviving number and an explicit Replacement', () => {
+    const segment = grouped(', ', '].');
+    expect(prepareSegmentSpeech(segment, [], {}).text).toBe('Keep 24.');
+    expect(prepareSegmentSpeech(grouped(', ', '].', false), [], { stripBrackets: false }).text).toBe('Keep 24 [27].');
+    const readAs = [{ from: 9, to: 11, text: 'source', row: 0 }];
+    expect(prepareSegmentSpeech(segment, readAs, {}).text).toBe('Keep 24 source.');
+  });
+
+  it('cleans up adjacent confirmed numbers even when the opening bracket is missing', () => {
+    expect(prepareSegmentSpeech(grouped(', ', '].', true, 'Keep 24 '), [], {}).text).toBe('Keep 24.');
+    expect(prepareSegmentSpeech(grouped(', ', '.', true, 'Keep 24 '), [], {}).text).toBe('Keep 24.');
+  });
+
+  it.each([true, false])('skips citations inside a note while respecting skip note text %s', notes => {
+    const f = sample('24');
+    f.content[0].type = 'note';
+    const paths = epubNotePaths(book('<p role="doc-footnote">Keep 1 then ' + link + ' here.</p>' + references));
+    const { omitted } = inspectEpubSegments(f.collection, f.content, paths, { notes, citations: true, markers: false }, x => x);
+    expect(omitted.has(f.segments[0])).toBe(notes);
+    if (!notes) expect(prepareSegmentSpeech(snapshotSpeechSegment(f.segments[0]), [], {}).text).toBe('Keep 1 then here.');
+  });
+});
 
 it.each([
   ' https://example.org/ch1.xhtml#n', ' //example.org/ch1.xhtml#n', 'https://example.org/ch1.xhtml#n',

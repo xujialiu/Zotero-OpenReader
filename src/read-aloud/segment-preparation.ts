@@ -2,7 +2,7 @@
 import { type AnyFn, createProtoPatches, type ProtoPatchDeps } from './proto-patches';
 import { pdfTableLabels } from './pdf-table-labels';
 import { divideLongSegments } from './long-segments';
-import { epubNotePaths, inspectEpubSegments, type NoteChoices, type NotePaths } from './epub-footnotes';
+import { epubNotePaths, inspectEpubSegments, type EpubNoteChoices, type NotePaths } from './epub-footnotes';
 import type { FootnoteOmissions, SpeechSegment } from '../core/text-cleaning';
 import { epubFigurePaths, inspectEpubFigures } from './epub-figures';
 import { pdfFigureBlocks } from './pdf-figures';
@@ -105,7 +105,7 @@ function wholeSegments(collection: SpanCollection, belongs: (span: Span, segment
 
 export function createSegmentPreparation(deps: ProtoPatchDeps & {
   waiveXrays?<T>(value: T): T;
-  epubChoices?(): NoteChoices;
+  epubChoices?(): EpubNoteChoices;
   skipEpubTables?(): boolean;
   skipPdfTables?(): boolean;
   skipEpubFigures?(): boolean;
@@ -286,7 +286,7 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & {
           } catch (error) { deps.error(error); }
           const beforeNotes = omitted?.size ?? 0;
           const choices = content && deps.epubChoices?.();
-          if (choices && (choices.markers || choices.notes)) {
+          if (choices && (choices.markers || choices.notes || choices.citations)) {
             const book = self._primaryView?.book;
             let paths = book && bookPaths.get(book);
             if (!paths) {

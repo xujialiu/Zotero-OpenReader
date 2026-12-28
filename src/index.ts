@@ -2738,6 +2738,7 @@ function startSegmentPreparation(): void {
     epubChoices: () => ({
       markers: prefs.get(PREF_PREFIX + 'readAloud.skipEpubFootnoteMarkers') === true,
       notes: prefs.get(PREF_PREFIX + 'readAloud.skipEpubFootnotes') === true,
+      citations: prefs.get(PREF_PREFIX + 'readAloud.skipEpubCitationMarkers') === true,
     }),
     copyOmissions: (value, win) => Components.utils.cloneInto(value, win),
     exportFunction: (fn, target) => Components.utils.exportFunction(fn, target),

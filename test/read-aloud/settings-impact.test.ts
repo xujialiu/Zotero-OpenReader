@@ -13,7 +13,7 @@ describe('settings changes during reading', () => {
       expect(impact.affectedTabs({ [pref]: true })).toEqual(['pdf']);
       expect(impact.affectedTabs({ [pref]: false })).toEqual([]);
     }
-    for (const pref of ['readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes', 'readAloud.skipEpubTables', 'readAloud.skipEpubFigures']) {
+    for (const pref of ['readAloud.skipEpubFootnoteMarkers', 'readAloud.skipEpubFootnotes', 'readAloud.skipEpubCitationMarkers', 'readAloud.skipEpubTables', 'readAloud.skipEpubFigures']) {
       expect(impact.affectedTabs({ [pref]: true })).toEqual(['epub']);
       expect(impact.affectedTabs({ [pref]: false })).toEqual([]);
     }

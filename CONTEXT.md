@@ -37,6 +37,11 @@ includes notes at the foot of a page and endnotes collected at the end
 of a chapter or book.
 _Avoid_: footnote marker (the reference in the main text)
 
+**Citation marker**:
+An in-text reference to a bibliographic entry, such as the number in
+`[24]`. Several citation markers can share a pair of brackets.
+_Avoid_: footnote marker (points to a note), bibliography (the entries)
+
 **Table content**:
 The text in a table's cells, including row and column headings, notes
 in cells and passages laid out in a table. A separate caption, notes
