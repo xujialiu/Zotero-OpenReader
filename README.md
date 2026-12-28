@@ -4,8 +4,7 @@
 <p align="center"><em>Text-to-speech for Zotero 10 and 11 with more voices, custom word and sentence highlighting, and keyboard shortcuts.</em></p>
 
 <p align="center">
-  <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-10-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 10"></a>
-  <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-11-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 11"></a>
+  <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-10%2C%2011-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 10, 11"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/releases/latest"><img src="https://img.shields.io/github/v/release/xujialiu/Zotero-OpenReader?style=flat-square&label=Release" alt="Latest release"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/releases"><img src="https://img.shields.io/github/downloads/xujialiu/Zotero-OpenReader/total?style=flat-square&label=Downloads" alt="Downloads"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/commits/main"><img src="https://img.shields.io/github/last-commit/xujialiu/Zotero-OpenReader?style=flat-square&label=Last%20commit" alt="Last commit"></a>

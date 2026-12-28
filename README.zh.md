@@ -1,12 +1,11 @@
-<!-- translated-from: README.md sha256:6f333c976236 -->
+<!-- translated-from: README.md sha256:0b93ee63ff1f -->
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader 图标"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
 <p align="center"><em>Zotero 10 和 11 的文字转语音插件，提供更多语音、自定义逐词与逐句高亮和键盘快捷键。</em></p>
 
 <p align="center">
-  <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-10-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 10"></a>
-  <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-11-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 11"></a>
+  <a href="https://www.zotero.org"><img src="https://img.shields.io/badge/Zotero-10%2C%2011-green?style=flat-square&logo=zotero&logoColor=CC2936" alt="Zotero 10, 11"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/releases/latest"><img src="https://img.shields.io/github/v/release/xujialiu/Zotero-OpenReader?style=flat-square&label=Release" alt="最新发行版"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/releases"><img src="https://img.shields.io/github/downloads/xujialiu/Zotero-OpenReader/total?style=flat-square&label=Downloads" alt="下载量"></a>
   <a href="https://github.com/xujialiu/Zotero-OpenReader/commits/main"><img src="https://img.shields.io/github/last-commit/xujialiu/Zotero-OpenReader?style=flat-square&label=Last%20commit" alt="最近一次提交"></a>
