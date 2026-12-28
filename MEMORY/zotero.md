@@ -83,13 +83,14 @@ source-tree inventory. Preserve the dated observations when revising it.
 - Zotero source for verification: unpack the installed `omni.ja` into the
   scratch directory (`unzip -q` or Python `zipfile`) —
   Windows `C:\Program Files\Zotero\app\omni.ja`,
-  macOS `/Applications/Zotero.app/Contents/Resources/app/omni.ja`.
+  macOS [select the bundle and profile](../docs/agents/zotero-mac.md)
+  for the version under investigation.
   Reader bundle: `resource/reader/reader.js` (~85k lines; search, then
   bounded file reads); chrome side:
   `chrome/content/zotero/xpcom/reader.js`; prefs:
   `defaults/preferences/zotero.js`; plugin sandbox: `xpcom/plugins.js`.
 - Zotero profile prefs: Windows `%APPDATA%\Zotero\Zotero\Profiles\*\prefs.js`,
-  macOS `~/Library/Application Support/Zotero/Profiles/*/prefs.js`.
+  macOS `prefs.js` in the selected profile.
 
 ## Test server discovery
 

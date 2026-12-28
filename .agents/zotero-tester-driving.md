@@ -304,9 +304,8 @@ value notifies no observer.
   Prefs: `%APPDATA%\Zotero\Zotero\Profiles\*\prefs.js`.
   Bash is Git Bash; long heredocs have failed. Use Write or a Python
   heredoc for long file content.
-- macOS `omni.ja`:
-  `/Applications/Zotero.app/Contents/Resources/app/omni.ja`.
-  Prefs: `~/Library/Application Support/Zotero/Profiles/*/prefs.js`.
+- On macOS [select the bundle](../docs/agents/zotero-mac.md) matching
+  the running version. Read `prefs.js` from the verified session profile.
 - Unpack into scratch with `unzip -q` or Python `zipfile`. Reader bundle:
   `resource/reader/reader.js`; chrome side:
   `chrome/content/zotero/xpcom/reader.js`; sandbox: `xpcom/plugins.js`;

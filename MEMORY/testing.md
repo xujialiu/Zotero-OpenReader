@@ -26,6 +26,10 @@ a new beta version and handing off the XPI are steps for a live run.
 
 ## Select the test instance
 
+On the development Mac, read [Zotero targets](../docs/agents/zotero-mac.md)
+before selecting a binary, opening a personal profile or configuring MCP.
+Include the requested Zotero version in the brief.
+
 For live plugin tests, the main session gives `perpare-zotero` the case,
 starting XPI and required setup. Forward its READY record with the
 verification brief to `zotero-tester`. Both agents use the recorded
@@ -104,7 +108,9 @@ and names exactly what to check by eye.
 
 Use the **zotero-dev MCP bridge**, `introfini/mcp-server-zotero-dev`,
 with *MCP Bridge for Zotero*. Disposable runs use the assigned loopback
-port in the READY record; the normal installation defaults to port 6100.
+port in the READY record. For a personal installation, match the ping to
+the intended version, port, profile and data directory. Keep that port
+explicit on every call when multiple ports are configured.
 "Test with zotero dev" / "用 zotero dev 测试" means this bridge, not another
 route (settled 2026-08-28). Main-session direct research follows
 `.agents/zotero-tester.md`; delegation leaves that workflow with the
@@ -197,9 +203,10 @@ topic-specific mechanics live in its shared workflow.
   sounds, whether the word highlight keeps pace, how the popup behaves in
   motion (screenshots are static; nothing here records) — or when the
   bridge on the user’s own installation is down (`zotero_ping` fails
-  and a restart is needed; `netstat -ano -p tcp | grep 6100` shows whether the
-  listener is up). Then a hand round in the old form: at most 3
-  self-contained steps, each with (1) what to do in Zotero, naming the UI
+  and a restart is needed). Check the selected port with
+  `lsof -nP -iTCP:"$port" -sTCP:LISTEN` on macOS or
+  `netstat -ano -p tcp | grep ":$port "` in Git Bash. Give the user at
+  most 3 self-contained steps, each with (1) what to do in Zotero, naming the UI
   by what it says on screen — "tab 1" / "tab 2", "the player" for the Read
   Aloud popup, "the language dropdown", "the ♥ next to Azure-Brandon" —
   never a letter or a variable name for a thing on screen; (2) the

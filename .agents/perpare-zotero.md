@@ -15,10 +15,11 @@ functional checks to `zotero-tester` and owns the session until disposal.
    `@introfini/mcp-server-zotero-dev` package directory (including its
    SDK dependency), and the MCP Bridge for Zotero XPI. The desktop app,
    bridge add-on and external MCP server are three separate inputs.
-   On macOS the executable inside the app is
-   `Zotero.app/Contents/MacOS/zotero`. On other platforms use the
+   On macOS [select the binary](../docs/agents/zotero-mac.md) for the
+   requested version and include the verified version in READY. Elsewhere use the
    installed executable that owns the Zotero process. Resolve the server
-   from the configured zotero-dev installation or the npm exec cache.
+   from the configured zotero-dev installation or match its pinned version
+   in the npm exec cache.
    A profile's `extensions/mcp-rdp@zotero.org.xpi` can supply the bridge
    package. Read just the add-on artifact. Leave library files, personal
    preferences, login data and the installed application in place.

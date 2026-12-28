@@ -53,6 +53,8 @@ each step's output in the report:
    names the wait; wait it out and retry, up to three times, before
    calling it a failure.
 8. The main session checks that the installed copy is offered the update.
+   On macOS [select the installation](../docs/agents/zotero-mac.md)
+   running the beta and use its port for both calls.
    Load `zotero_ping` and `zotero_execute_js` from the configured zotero-dev
    bridge: ToolSearch for deferred Claude tools, or `codemode` in a pi
    main session. Ping, then run this verbatim:

@@ -23,7 +23,7 @@ cases or permanent kits. Read only the driving-reference topics below that
 the operation needs. The tester loads no `MEMORY/`: applicable policy is
 carried here. A main session doing live research follows the same rules.
 
-## Disposable test instance
+## Select the instance
 
 For a live plugin test, obtain the `perpare-zotero` READY record from the
 main session before connecting. Run `node scripts/test-zotero.mjs call
@@ -35,7 +35,12 @@ blocker to the main session for recovery. Check the handoff’s case-specific
 settings at their declared keys before starting the case. Return the root and
 release the instance to the main session for disposal.
 
-For a brief explicitly targeting the user's installation, bridge access is
+For a brief explicitly targeting the user's installation on macOS, read
+[Zotero targets](../docs/agents/zotero-mac.md) before connecting. Match
+the ping to the intended version, port, profile and data directory. Keep
+that port explicit on every call when multiple ports are configured.
+
+For a personal installation, bridge access is
 `mcp__zotero-dev__*` in Claude Code (ToolSearch if
 deferred), `mcp__zotero_dev__*` in pi children via their `mcp:zotero-dev`
 allowlist. A pi main session reaches bridge tools through `codemode`.
