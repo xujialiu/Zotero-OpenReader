@@ -3,12 +3,12 @@
     "zotero-tts@xujialiu.top": {
       "updates": [
         {
-          "version": "1.18.0",
-          "update_link": "https://github.com/xujialiu/Zotero-OpenReader/releases/download/v1.18.0/Zotero-OpenReader.xpi",
+          "version": "1.18.1",
+          "update_link": "https://github.com/xujialiu/Zotero-OpenReader/releases/download/v1.18.1/Zotero-OpenReader.xpi",
           "applications": {
             "zotero": {
               "strict_min_version": "9.999",
-              "strict_max_version": "10.*"
+              "strict_max_version": "11.*"
             }
           }
         }
