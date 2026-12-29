@@ -890,20 +890,19 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       if (!externalRefreshPending) void voiceBrowserRows.load();
       hooks.settingsRestored?.();
     },
-    // A restore writes the provider switches straight to the prefs, so it
-    // ends in the check Enable would have run: a provider the restored
-    // settings turn on but that does not work here goes back off, with its
-    // failure beside it (ui/provider-rows.ts, issue #21). The WebDAV
-    // folder's switch is checked the same way, at the same time (issue #175)
-    verifyProviders: async (restored: FlatSettings, source: 'file' | 'server' = 'file') =>
-      sentences(...(await Promise.all([providerRows?.verifyEnabled() ?? Promise.resolve(''), webdavRows?.verifyEnabled(restored['webdav.enabled'] as boolean | undefined, source) ?? Promise.resolve('')]))),
   };
-  initBackupRows(doc, { ...backupFileIO(win), ...restoreDeps, positions: hooks.positionsIO });
+  // Check enabled Providers and the WebDAV folder together after either restore (#21, #175).
+  const verifyProviders = (source: 'file' | 'server') => async (restored: FlatSettings, ...skipped: SwitchId[]) =>
+    sentences(...await Promise.all([
+      providerRows?.verifyEnabled(skipped),
+      webdavRows?.verifyEnabled(restored['webdav.enabled'] as boolean | undefined, source),
+    ]));
+  initBackupRows(doc, { ...backupFileIO(win), ...restoreDeps, verifyProviders: verifyProviders('file'), positions: hooks.positionsIO });
   // The sandbox's own fetch, and the pane window's AbortController, whose
   // abort closes the connection of a reply that stalled (issue #169)
   webdavRows = initWebDAVRows(doc, {
     ...restoreDeps,
-    verifyProviders: restored => restoreDeps.verifyProviders(restored, 'server'),
+    verifyProviders: verifyProviders('server'),
     queueUpload: hooks.queueSettingsUpload,
     createClient: (cfg, isCurrent) => createWebDAVClient(cfg, { fetch, isCurrent, newAbortController: newPaneAbortController }),
     machineId: {

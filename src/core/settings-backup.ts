@@ -6,7 +6,7 @@ import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, localDocumentValue,
 import { documentReplacementSettings, isDocumentReplacementsKey } from './document-replacements';
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
-import { fishModelOfFreeOnly, loadSettings, PREF_PREFIX, settleShortcutConflicts, WEBDAV_ENABLED_PREF, type PrefsBackend } from './settings';
+import { fishModelOfFreeOnly, loadSettings, PREF_PREFIX, settleShortcutConflicts, WEBDAV_ENABLED_PREF, type PrefsBackend, type SwitchId } from './settings';
 import { WEBDAV_MAX_REPLY_BYTES } from './webdav';
 
 export { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings, type SettingValue } from './settings-values';
@@ -70,6 +70,8 @@ export interface ParsedBackup {
   settings: FlatSettings;
   /** Keys that were skipped: unknown to this version, or holding a value of the wrong kind. */
   ignored: string[];
+  /** Account groups rejected as a whole. Do not probe the retained accounts on their behalf. */
+  skippedProviders?: SwitchId[];
   pluginVersion?: string;
   exportedAt?: string;
   machine?: string;
@@ -88,7 +90,7 @@ export function parseBackup(text: string): ParsedBackup {
   }
   const settings: FlatSettings = {};
   const converted = convertCompatibleBackup(backup.settings);
-  const ignored: string[] = converted.ignored;
+  const ignored = [...converted.ignored];
   if (!validSetup(compatibleSetup(converted.settings))) throw new BackupError('The OpenAI key requires the official address.');
   for (const [key, raw] of Object.entries(converted.settings)) {
     if (isDocumentVoiceKey(key)) {
@@ -123,6 +125,7 @@ export function parseBackup(text: string): ParsedBackup {
   return {
     settings,
     ignored,
+    ...(converted.ignored.length ? { skippedProviders: ['compatible'] } : {}),
     ...(converted.report.conflict ? { conflict: converted.report } : {}),
     pluginVersion: typeof backup.pluginVersion === 'string' ? backup.pluginVersion : undefined,
     exportedAt: typeof backup.exportedAt === 'string' ? backup.exportedAt : undefined,

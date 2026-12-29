@@ -1,8 +1,8 @@
 import { sentences, t } from '../core/l10n';
 import { loadSettings, WEBDAV_ENABLED_PREF, type PrefsBackend, type Settings } from '../core/settings';
-import { applyBackup, createBackup, machineSettingsFilename, parseBackup, serializeBackup, SETTINGS_FILE_PATTERN, webDAVRestoreRevision, type FlatSettings } from '../core/settings-backup';
+import { applyBackup, createBackup, machineSettingsFilename, parseBackup, serializeBackup, SETTINGS_FILE_PATTERN, webDAVRestoreRevision } from '../core/settings-backup';
 import { isPlainHttpURL, webDAVResourceURL, type WebDAVClient, type WebDAVConfig, type WebDAVFile } from '../core/webdav';
-import { checkingProviders, verifyRestoredProviders } from './backup-rows';
+import { checkingProviders, verifyRestoredProviders, type BackupRowsDeps } from './backup-rows';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
 import { isSecretField, setSecretLocked } from './secret-rows';
 
@@ -77,7 +77,7 @@ export interface WebDAVRowsDeps extends Partial<ReadingGuardDeps> {
   /** Runs after a restore, for rows that must redraw themselves. */
   onRestored?(): void;
   /** The connection check a restore ends in, as the file restore runs it (ui/backup-rows.ts, issue #21). */
-  verifyProviders?(restored: FlatSettings): Promise<string>;
+  verifyProviders?: BackupRowsDeps['verifyProviders'];
 }
 
 interface ElementLike {
@@ -361,7 +361,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     const restored = sentences(t('ztts-restored', { count: applied, path: webDAVResourceURL(client.url, file.name) }), skipped, parsed.conflict ? t(parsed.conflict.official ? 'ztts-compatible-kept-official' : 'ztts-compatible-kept-server') : '');
     if (!deps.verifyProviders) return restored;
     backupLine(sentences(restored, checkingProviders()));
-    const verdict = await verifyRestoredProviders(deps, parsed.settings);
+    const verdict = await verifyRestoredProviders(deps, parsed);
     return sentences(restored, verdict);
   });
 

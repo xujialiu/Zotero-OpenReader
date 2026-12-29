@@ -78,7 +78,7 @@ export interface ProviderRowsDeps extends ReadingGuardDeps {
 
 export interface ProviderRows {
   refresh(): void;
-  verifyEnabled(): Promise<string>;
+  verifyEnabled(skipped?: readonly SwitchId[]): Promise<string>;
   dispose(): void;
 }
 
@@ -392,12 +392,14 @@ export function initProviderRows(
    * own timeout, and four in a row would be a minute of a pane that looks
    * frozen. Returns the summary for the restore's message line.
    */
-  async function verifyEnabled(): Promise<string> {
+  async function verifyEnabled(skipped: readonly SwitchId[] = []): Promise<string> {
     if (disposed) return '';
     const inUse = (id: SwitchId) => !!deps.affectedTabs?.({ [`${id}.enabled`]: false }).length;
     // Restore wrote enabled prefs up front. Commit each current result even if
     // the pane closes, leaving only the redraw and callbacks tied to its lifetime.
-    const wanted = SWITCH_IDS.filter((id) => enabled(id) && !inUse(id));
+    // A missing section still gets the ordinary check (#21). A rejected
+    // account group must leave the existing account untouched (#642).
+    const wanted = SWITCH_IDS.filter(id => !skipped.includes(id) && enabled(id) && !inUse(id));
     if (!wanted.length) return '';
     const turnedOff: SwitchId[] = [];
     const keptOn: SwitchId[] = [];

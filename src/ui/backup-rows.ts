@@ -1,6 +1,6 @@
 import { sentences, t } from '../core/l10n';
-import type { PrefsBackend } from '../core/settings';
-import { applyBackup, BACKUP_FILENAME, createBackup, parseBackup, serializeBackup, type FlatSettings } from '../core/settings-backup';
+import type { PrefsBackend, SwitchId } from '../core/settings';
+import { applyBackup, BACKUP_FILENAME, createBackup, parseBackup, serializeBackup, type FlatSettings, type ParsedBackup } from '../core/settings-backup';
 import { parsePositions, POSITIONS_FILENAME, serializePositions } from '../read-aloud/position-file';
 import type { PositionEntry } from '../read-aloud/read-aloud-position';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
@@ -62,7 +62,7 @@ export interface BackupRowsDeps extends BackupFileIO, Partial<ReadingGuardDeps> 
    * Returns the sentence to append, or '' when there was nothing to check.
    * Omitted, a restore behaves as it did before there was one.
    */
-  verifyProviders?(restored: FlatSettings): Promise<string>;
+  verifyProviders?(restored: FlatSettings, ...skipped: SwitchId[]): Promise<string>;
 }
 
 interface ElementLike {
@@ -86,10 +86,10 @@ export const checkingProviders = (): string => t('ztts-checking-providers');
  * settings are on disk and in the prefs either way, so a check that breaks
  * is reported beside the restore, never as a failed restore.
  */
-export async function verifyRestoredProviders(deps: { verifyProviders?(restored: FlatSettings): Promise<string> }, restored: FlatSettings): Promise<string> {
+export async function verifyRestoredProviders(deps: Pick<BackupRowsDeps, 'verifyProviders'>, parsed: ParsedBackup): Promise<string> {
   if (!deps.verifyProviders) return '';
   try {
-    return (await deps.verifyProviders(restored)) || '';
+    return (await deps.verifyProviders(parsed.settings, ...parsed.skippedProviders ?? [])) || '';
   } catch (e) {
     return t('ztts-providers-uncheckable', { detail: describe(e) });
   }
@@ -155,7 +155,7 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
       message(sentences(restored, checkingProviders()));
       // Already applied settings still need their checks. A newer file
       // restore owns the result line even if this verdict arrives last.
-      const verdict = await verifyRestoredProviders(deps, parsed.settings);
+      const verdict = await verifyRestoredProviders(deps, parsed);
       if (current()) message(sentences(restored, verdict));
     } catch (e) {
       if (current()) message(t('ztts-restore-failed', { detail: describe(e) }));

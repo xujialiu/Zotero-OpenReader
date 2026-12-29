@@ -5,7 +5,7 @@ import { createProvider } from '../../src/core/providers/factory';
 import { collectCatalog } from '../../src/read-aloud/catalog';
 import { createRemoteInterface } from '../../src/read-aloud/remote-interface';
 import { audioIdentity, DEFAULTS, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type ZoteroTier } from '../../src/core/settings';
-import { applyBackup, flattenSettings } from '../../src/core/settings-backup';
+import { applyBackup, BACKUP_FILENAME, BACKUP_FORMAT, flattenSettings } from '../../src/core/settings-backup';
 import { createZoteroRefusals } from '../../src/read-aloud/zotero-refusals';
 import { createSettingsSyncTransport, type SettingsSyncApplied } from '../../src/core/settings-sync-transport';
 import { serializeSharedSettings, SYNCABLE_KEYS, type SyncState } from '../../src/core/settings-sync';
@@ -109,7 +109,9 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   });
   vi.stubGlobal('fetch', fetch);
   const elements = new Map<string, Element>();
-  for (const id of Object.values(POSITIONS_IDS)) elements.set(id, new Element());
+  for (const id of [...Object.values(POSITIONS_IDS), 'ztts-restore', 'ztts-webdav-download', 'ztts-backup-message']) {
+    elements.set(id, new Element());
+  }
   for (const id of ['azure', 'cloudflare', 'compatible', 'fish', 'openrouter', 'system', 'zotero-standard', 'zotero-premium'] as const) {
     for (const key of Object.values(providerRowIds(id))) elements.set(key, new Element());
   }
@@ -1283,3 +1285,65 @@ it('keeps the sample slider independent of the Global default voice in Settings 
   p.prefs.set(PREF_PREFIX + 'readAloud.globalSpeed', true);
   expect(slider.value).toBe('1');
 });
+
+function restoreFile(settings: Record<string, unknown>) {
+  const content = JSON.stringify({ format: BACKUP_FORMAT, version: 1, settings });
+  class FilePicker {
+    file = 'fixture.json';
+    returnOK = 1;
+    init() {}
+    appendFilter() {}
+    async show() { return this.returnOK; }
+  }
+  vi.stubGlobal('ChromeUtils', { importESModule: () => ({ FilePicker }) });
+  vi.stubGlobal('Services', { prompt: { confirm: () => true } });
+  vi.stubGlobal('IOUtils', { readUTF8: async () => content });
+  return content;
+}
+
+it.each(['damaged', 'server', 'retired', 'valid', 'omitted', 'unknown field'])(
+  'distinguishes skipped Compatible accounts from ordinary restore checks: %s (#642)', async kind => {
+    const speech: string[] = [];
+    let checkedRouter = 0;
+    const p = pane({
+      ...compatible, 'compatible.enabled': true, 'openrouter.enabled': true, 'openrouter.apiKey': 'fixture',
+      'webdav.enabled': kind === 'server', 'webdav.url': 'https://dav.invalid/folder/',
+    }, providerHooks(async (input, init) => {
+      const url = String(input);
+      if (init?.method === 'POST') {
+        speech.push(new URL(url).host);
+        return new Response(null, { status: 503 });
+      }
+      if (url.endsWith('/key')) {
+        checkedRouter++;
+        return Response.json({ data: { label: 'fixture' } });
+      }
+      if (url.endsWith('/audio/speech/models')) return Response.json({ data: [speechModel('vendor/speech', ['Speaker'])] });
+      return Response.json({ data: [{ id: 'tts-1' }] });
+    }));
+    await settlePane();
+    const account = kind === 'retired' ? { 'openai-official.apiKey': [] }
+      : kind === 'omitted' ? {} : kind === 'unknown field' ? { 'compatible.future': [] }
+      : { ...compatible, 'compatible.enabled': true, 'compatible.baseURL': 'https://other.invalid',
+          'compatible.apiKey': kind === 'valid' ? 'second' : [] };
+    const content = restoreFile({ 'readAloud.volume': 60, ...account });
+    if (kind === 'server') {
+      vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => init.method === 'PROPFIND'
+        ? new Response('<multistatus xmlns="DAV:"><response><href>/folder/</href><propstat><prop><resourcetype>' +
+          '<collection/></resourcetype></prop></propstat></response><response><href>/folder/' + BACKUP_FILENAME +
+          '</href></response></multistatus>', { status: 207 }) : new Response(content));
+    }
+    await p.elements.get(kind === 'server' ? 'ztts-webdav-download' : 'ztts-restore')!.fire();
+    const report = p.elements.get('ztts-backup-message')!.textContent;
+    expect(p.prefs.get(PREF_PREFIX + 'readAloud.volume'), report).toBe(60);
+    expect(checkedRouter).toBe(1);
+    const skipped = ['damaged', 'server', 'retired'].includes(kind);
+    expect(speech).toEqual(skipped ? [] : [kind === 'valid' ? 'other.invalid' : 'good.example']);
+    expect(p.prefs.get(ENABLED_PREF)).toBe(skipped);
+    expect(p.prefs.get(URL_PREF)).toBe(kind === 'valid' ? 'https://other.invalid' : compatible['compatible.baseURL']);
+    if (skipped) {
+      expect(report).toContain('Skipped');
+      expect(report).not.toContain('Turned off OpenAI Compatible');
+    }
+  },
+);
