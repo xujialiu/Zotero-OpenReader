@@ -1050,3 +1050,41 @@ it.each(['queued', 'PUT', 'MKCOL'])('retires a manual upload at plugin shutdown 
   await next.el(WEBDAV_IDS.upload).fire('command');
   expect(methods).toEqual(['PUT', 'MKCOL', 'PUT']);
 });
+
+it.each(['probe first', 'restore first', 'restore failed', 'disable'])(
+  'a read-only Test connection does not decide a pending WebDAV restore: %s (#636)', async order => {
+    const enabled = PREF_PREFIX + 'webdav.enabled';
+    const first = setup({ prefs: { [enabled]: false } });
+    let releaseRestore!: () => void;
+    const restoreReply = new Promise<void>(resolve => { releaseRestore = resolve; });
+    first.client.check.mockImplementationOnce(async () => {
+      await restoreReply;
+      if (order === 'restore failed') throw Error('Unavailable');
+    });
+    const restoring = first.rows.verifyEnabled(true);
+    await first.win.fire('unload');
+
+    const next = setup({ shared: first.prefs });
+    let releaseTest!: () => void;
+    next.client.check.mockImplementationOnce(() => new Promise(resolve => { releaseTest = resolve; }));
+    const probing = next.el(WEBDAV_IDS.test).fire('command');
+    expect(next.client.check).toHaveBeenCalledWith({ create: false });
+    if (order === 'restore first') {
+      releaseRestore();
+      expect(await restoring).toBe('');
+    }
+    releaseTest();
+    await probing;
+    expect(next.prefs.get(enabled)).toBe(order === 'restore first');
+    if (order === 'disable') {
+      await next.el(WEBDAV_IDS.toggle).fire('command');
+      await next.el(WEBDAV_IDS.toggle).fire('command');
+    }
+    releaseRestore();
+    const report = await restoring;
+    const passed = order === 'probe first' || order === 'restore first';
+    expect(next.prefs.get(enabled)).toBe(passed);
+    if (passed) expect(report).toBe('');
+    if (order === 'restore failed') expect(report).toContain('failed its check');
+  },
+);

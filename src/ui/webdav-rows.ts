@@ -137,7 +137,8 @@ export interface WebDAVRows {
 }
 
 // All Settings windows in this plugin instance use the same WebDAV folder.
-// A later check or Disable must supersede work from an earlier window (#569).
+// Only a later switch decision supersedes work from an earlier window
+// (#569). Test connection is read-only, even if a restore is pending (#636).
 let checkRevision = 0;
 let disabledRevision = 0;
 let registration = 0;
@@ -227,7 +228,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     if (create) doc.getElementById(WEBDAV_IDS.toggle)?.setAttribute('label', t('ztts-switch-checking'));
     connectionLine(progress);
     const warning = isPlainHttpURL(cfg.url) ? t('ztts-webdav-plain-http') : '';
-    const revision = ++checkRevision;
+    const revision = create ? ++checkRevision : checkRevision;
     const pending = { cfg, create, revision, restoring, restoreRevision: webDAVRestoreRevision };
     const current = () => !retired() && revision === checkRevision && (!closed || pending.restoring) &&
       pending.restoreRevision === webDAVRestoreRevision && sameFolder(cfg, loadSettings(deps.prefs).webdav);
