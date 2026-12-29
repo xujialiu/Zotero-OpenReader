@@ -1015,13 +1015,14 @@ export function initVoiceBrowserRows(
   }
 
   async function load(): Promise<void> {
+    if (disposed) return;
+    // A second Disable must withdraw preview demand before the next listing (#544).
+    invalidate();
     if (loading) {
       again = true;
       return;
     }
-    if (disposed) return;
     loading = true;
-    invalidate();
     const current = revision;
     status(t('ztts-listing-voices'));
     try {

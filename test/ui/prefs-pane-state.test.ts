@@ -1111,3 +1111,31 @@ for (const id of ['azure', 'cloudflare'] as const) {
     expect(p.row(id).result.textContent).toContain(reply === 'audio' ? 'Synthesis works.' : 'synthesis failed');
   });
 }
+
+it.each([true, false])('checks a connecting preview during another listing when Azure remains enabled = %s (#544)', async keep => {
+  const wire = deferredAzure();
+  const listing = deferred();
+  let requests = 0;
+  const p = pane({ ...compatible, 'compatible.enabled': true, 'azure.enabled': true, 'azure.apiKey': 'fixture' }, {
+    providerDeps: () => ({
+      getWebSocket: wire.getWebSocket, newRequestId: () => 'request',
+      fetch: async url => {
+        if (!String(url).endsWith('/voices/list')) return Response.json({ data: [] });
+        if (++requests === 2) await listing.promise;
+        return Response.json([{ ShortName: 'en-US-AvaNeural', Locale: 'en-US' }]);
+      },
+    }),
+  });
+  await settlePane();
+  await p.voices()[0].children[0].fire('click');
+  await p.row('compatible').toggle.fire();
+  expect(requests).toBe(2);
+  if (!keep) await p.row('azure').toggle.fire();
+  const [socket] = wire.sockets;
+  socket.onopen?.();
+  socket.reply();
+  await settlePane();
+  listing.resolve();
+  expect(wire.ssml).toHaveLength(keep ? 1 : 0);
+  expect(p.played).toEqual(keep ? ['a'] : []);
+});
