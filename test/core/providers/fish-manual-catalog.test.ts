@@ -87,3 +87,33 @@ it('keeps an authentication failure visible on later manual cache hits (#563)', 
   expect(lookups).toBe(2);
   expect(await fish().listVoices({ refresh: true })).toMatchObject([{ label: 'Recovered' }]);
 });
+
+it.each(['OpenRouter first', 'Fish Audio first', 'specific Model'])('refreshes each enabled Fish source once with %s (#571)', async order => {
+  let personal = 0, official = 0, lookups = 0;
+  const p = providers(async input => {
+    const url = String(input);
+    if (url.endsWith('/models')) return routes();
+    if (url.endsWith('self=true&page_size=1')) return Response.json({ items: [] });
+    if (url.includes('self=true')) {
+      personal++;
+      return Response.json({ items: [] });
+    }
+    if (url.includes('author_id=')) {
+      const title = ++official === 1 ? 'Old official' : 'New official';
+      return Response.json({ items: [{ _id: other, title, languages: ['en'] }] });
+    }
+    if (url.endsWith('/model/' + ref)) return ++lookups === 1 ? new Response(null, { status: 404 }) : metadata(ref);
+    throw Error('Unexpected request');
+  });
+  const direct = () => p.fish({ includeOfficial: true, includeOwn: true });
+  const router = () => p.router({ model: order === 'specific Model' ? model : '', includeOwn: true, includeManual: false });
+  expect((await direct().listVoices()).map(v => v.label)).toContain(ref + ' (not found)');
+  await direct().checkConnection!();
+  if (order !== 'Fish Audio first') await router().listVoices();
+  if (order === 'specific Model') expect(personal).toBe(1);
+  const current = await direct().listVoices();
+  if (order === 'Fish Audio first') await router().listVoices();
+  expect(current.map(v => v.label)).toEqual(['New official', 'Recovered', 'Default']);
+  expect(await direct().listVoices()).toEqual(current);
+  expect({ personal, official, lookups }).toEqual({ personal: 2, official: 2, lookups: 2 });
+});

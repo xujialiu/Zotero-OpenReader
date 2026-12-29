@@ -83,6 +83,7 @@ const str = (value: unknown): string => (typeof value === 'string' ? value.trim(
 const MODEL_ID = /[0-9a-f]{32}/gi;
 const ONE_MODEL_ID = /^[0-9a-f]{32}$/i;
 
+type FishSource = 'official' | 'own' | 'manual';
 type ManualSnapshot = { voice: VoiceInfo; lastError?: unknown };
 type FishListSnapshot = { voices: VoiceInfo[]; limited: boolean };
 type CacheSlot<T> = {
@@ -107,7 +108,7 @@ export class FishVoiceCache {
   /** Fish's model list, for the Model dropdown (issue #182): keyless, so one for every account; never counted in the stats, which are the voices'. */
   readonly models: { value?: FishModelList; expires: number; inFlight?: Promise<FishModelList> } = { expires: 0 };
   readonly official = new Map<string, CacheSlot<FishListSnapshot>>();
-  readonly refreshOnNextList = new Set<string>();
+  readonly refreshOnNextList = new Map<string, Set<FishSource>>();
   /** OpenRouter verifies its own key separately from anonymous Fish metadata. */
   publicManualRefresh = new Set<string>();
   /** IDs still due for refresh after the shared official and personal lists settle. */
@@ -913,8 +914,14 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       const signal = options?.signal;
       if (signal?.aborted) throw abortedError('Fish Audio voice list');
       const account = apiKey();
-      const requested = cache.refreshOnNextList.delete(account);
-      const refresh = requested || options?.refresh === true;
+      // All models on OpenRouter can list this account's personal voices
+      // before Fish Audio gets to refresh its other sources (#571).
+      const pending = cache.refreshOnNextList.get(account);
+      const refresh = (source: FishSource) => {
+        const requested = pending?.delete(source);
+        if (pending?.size === 0) cache.refreshOnNextList.delete(account);
+        return requested || options?.refresh === true;
+      };
       const deadline = Date.now() + listTimeoutMs;
       const includeOfficial = cfg.includeOfficial !== false;
       const includeOwn = cfg.includeOwn !== false;
@@ -922,7 +929,7 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       // Register before the first await. Either caller can reach manual discovery
       // first, and the caller that requested the refresh can leave early.
       const manual = includeManual ? fishVoiceIds(cfg.voices) : [];
-      if (refresh && includeManual) {
+      if (includeManual && refresh('manual')) {
         if (publicListing) cache.publicManualRefresh = new Set(manual);
         else cache.manualRefresh.set(account, new Set(manual));
       }
@@ -934,10 +941,10 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       // cancels only this listing consumer, leaving the shared request useful
       // to other callers.
       const officialRaw = includeOfficial
-        ? cached(officialSlot, account, refresh, (loadDeadline, loadSignal) => officialVoices(loadSignal, account, loadDeadline), 'Fish Audio official voice list', deadline)
+        ? cached(officialSlot, account, refresh('official'), (loadDeadline, loadSignal) => officialVoices(loadSignal, account, loadDeadline), 'Fish Audio official voice list', deadline)
         : null;
       const ownRaw = includeOwn
-        ? cached(ownSlot, account, refresh, (loadDeadline, loadSignal) => ownVoices(loadSignal, account, loadDeadline), 'Fish Audio voice list', deadline)
+        ? cached(ownSlot, account, refresh('own'), (loadDeadline, loadSignal) => ownVoices(loadSignal, account, loadDeadline), 'Fish Audio voice list', deadline)
         : null;
       const officialResultPromise = officialRaw
         ? attemptShared(officialRaw, cachedValue(officialSlot, account), signal, 'Fish Audio official voice list')
@@ -1014,7 +1021,11 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       if (!response.ok) throw refusal(response, await response.text().catch(() => ''), what);
       const reply = await response.json();
       if (!Array.isArray(reply?.items)) throw new SynthesisError('unknown', 'Fish Audio returned an invalid account reply');
-      cache.refreshOnNextList.add(apiKey());
+      const sources = new Set<FishSource>();
+      if (cfg.includeOfficial !== false) sources.add('official');
+      if (cfg.includeOwn !== false) sources.add('own');
+      if (cfg.includeManual !== false) sources.add('manual');
+      cache.refreshOnNextList.set(apiKey(), sources);
     },
     /** Two letters on the voice, discarded: proves the model answers — and, on a paid one, that the credit is there. */
     async checkSynthesis(voice: string, signal?: AbortSignal): Promise<void> {
