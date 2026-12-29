@@ -24,7 +24,12 @@ export function localeForKokoroVoice(voiceId: string): string {
 }
 
 function base64ToBytes(b64: string): ArrayBuffer {
-  const binary = atob(b64);
+  let binary: string;
+  try {
+    binary = atob(b64);
+  } catch (e) {
+    throw new SynthesisError('decode-failed', `Kokoro audio is not valid base64: ${e}`);
+  }
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
   return bytes.buffer;
@@ -151,12 +156,7 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
           throw new SynthesisError('decode-failed', `Kokoro captioned response is not valid JSON: ${e}`);
         }
         if (typeof body.audio === 'string') {
-          let audioBlob: Blob;
-          try {
-            audioBlob = new Blob([base64ToBytes(body.audio)], { type: 'audio/mpeg' });
-          } catch (e) {
-            throw new SynthesisError('decode-failed', `Kokoro audio is not valid base64: ${e}`);
-          }
+          const audioBlob = new Blob([base64ToBytes(body.audio)], { type: 'audio/mpeg' });
           const words = toTimedWords(body.timestamps);
           if (!words.length) return { audio: audioBlob, note: 'the captioned reply came without word timestamps' };
           // The server speaks a rewritten text and returns its words (issue
@@ -194,27 +194,43 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
      * connection can say so while the user is still in the pane.
      */
     async checkWordTimestamps(voice: string, signal?: AbortSignal): Promise<{ ok: boolean; detail?: string }> {
+      const input = 'Test.';
       const init: RequestInit = {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         signal,
-        body: JSON.stringify({ model: 'kokoro', input: 'Test.', voice, response_format: 'mp3', return_timestamps: true, stream: false }),
+        body: JSON.stringify({ model: 'kokoro', input, voice, response_format: 'mp3', return_timestamps: true, stream: false }),
       };
       const notKokoro = 'this looks like a plain OpenAI-compatible server (those belong in OpenAI Compatible), or an old Kokoro-FastAPI';
       const captioned = await call('/dev/captioned_speech', init);
-      if ([401, 402, 403, 429].includes(captioned.status)) {
-        throw statusError('Kokoro speech', captioned.status);
-      }
-      if (!captioned.ok) {
+      if (captioned.status === 404 || captioned.status === 405) {
         return { ok: false, detail: `/dev/captioned_speech returned ${captioned.status} — ${notKokoro}` };
+      }
+      if (!captioned.ok) throw statusError('Kokoro speech', captioned.status);
+      let reply: string;
+      try {
+        reply = await captioned.text();
+      } catch {
+        throw new SynthesisError('network', 'Kokoro captioned reply download failed');
       }
       let body: CaptionedResponse;
       try {
-        body = (await captioned.json()) as CaptionedResponse;
+        body = JSON.parse(reply);
       } catch {
-        return { ok: false, detail: `the reply to /dev/captioned_speech is not captioned JSON — ${notKokoro}` };
+        // A plain server can send uncaptioned audio even on this route (#1).
+        const type = captioned.headers.get('content-type') ?? '';
+        if (reply && (/^(audio\/|application\/octet-stream)/i.test(type) || /^(RIFF|ID3|OggS)/.test(reply))) {
+          return { ok: false, detail: `the reply to /dev/captioned_speech is not captioned JSON — ${notKokoro}` };
+        }
+        throw new SynthesisError('decode-failed', 'Kokoro captioned response is not valid JSON');
       }
-      return toTimedWords(body.timestamps).length
+      if (typeof body?.audio !== 'string' || !base64ToBytes(body.audio).byteLength) {
+        throw new SynthesisError('decode-failed', 'Kokoro returned no audio for the speech check');
+      }
+      // Real Kokoro timings may start just before sample zero.
+      const words = toTimedWords(body.timestamps).filter(({ start, end }) =>
+        Number.isFinite(start) && Number.isFinite(end) && end > Math.max(0, start));
+      return alignWords(words, input).timestamps.length
         ? { ok: true }
         : { ok: false, detail: 'the server answered /dev/captioned_speech without word timestamps' };
     },
