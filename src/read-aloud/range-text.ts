@@ -21,6 +21,8 @@
 const TEXT_NODE = 3;
 const ELEMENT_NODE = 1;
 const MAX_GROUP_LINKS = 16;
+const MAX_MARKER_WRAPPERS = 8;
+const inlineWrappers = new Set(['span', 'em', 'strong', 'i', 'b', 'small', 'sup', 'sub']);
 
 /** Where an inline image sits in a range. */
 export const IMAGE: unique symbol = Symbol('image');
@@ -47,6 +49,18 @@ function linkedMarker(node: any, mode: 'wrapped' | 'native' | 'all'): boolean {
     || (!!inner && /^m{0,3}(?:cm|cd|d?c{0,3})(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})$/i.test(inner));
 }
 
+// Only pass through formatting around one link. Sibling text, breaks and
+// images must stay in the comparison, even when textContent is empty.
+function groupMarker(node: any): boolean {
+  for (let depth = 0; depth <= MAX_MARKER_WRAPPERS; depth++) {
+    const name = node.localName?.toLowerCase();
+    if (name === 'a') return linkedMarker(node, 'wrapped');
+    if (!inlineWrappers.has(name) || node.childNodes?.length !== 1) return false;
+    node = node.childNodes[0];
+  }
+  return false;
+}
+
 // A single pair can enclose several links (#493). Commit the omission only
 // after seeing the closing character inside the range. The intervening
 // siblings must alternate between compact links and marker separators.
@@ -55,7 +69,7 @@ function groupEnd(range: any, nodes: ArrayLike<any>, first: number, open: string
   for (let i = first; i + 1 < nodes.length && i < first + 2 * MAX_GROUP_LINKS; i += 2) {
     const link = nodes[i];
     const after = nodes[i + 1];
-    if (link.localName?.toLowerCase() !== 'a' || !linkedMarker(link, 'wrapped')
+    if (!groupMarker(link)
       || after.nodeType !== TEXT_NODE || !range.intersectsNode(after)
       || (after === range.endContainer && !range.endOffset)) break;
     const data = after.data;

@@ -74,6 +74,45 @@ describe('rangeSpells: the Segment around the images (issue #209)', () => {
 });
 
 describe('linked reference groups in the comparison range (#493)', () => {
+  function wrapped(extra: Child[] = [], href = '#n', label = '1', multiple = false) {
+    const marker = { span: [label] };
+    const group: Child[] = [{ span: [marker, ...extra] }];
+    if (multiple) group.push(', ', { span: [{ span: [{ span: ['2'] }] }] });
+    const p = paragraph(['The claim[', ...group, '] still holds.']);
+    for (const text of p.texts) {
+      if (text.data !== label && text.data !== '2') continue;
+      Object.assign(text.parentNode, {
+        localName: 'a', textContent: text.data,
+        getAttribute: (name: string) => name === 'href' ? href : null,
+      });
+    }
+    if (multiple) p.texts.at(-2)!.parentNode.parentNode!.localName = 'em';
+    const last = p.texts.at(-1)!;
+    return { ...p, all: p.range(p.texts[0], 0, last, last.data.length) };
+  }
+
+  it.each([false, true])('looks through pure inline wrappers for a complete linked group (multiple=%s)', multiple => {
+    const { all } = wrapped([], '#n', '1', multiple);
+    const shown = all.toString();
+    for (const mode of ['native', true] as const) {
+      const parts = rangeParts(all, mode)!;
+      expect(rangeSpells(parts, 'The claim still holds.', norm)).toBe(true);
+      expect(rangeSpells(parts, 'The claim never holds.', norm)).toBe(false);
+    }
+    expect(rangeParts(all)!.join('')).toBe(shown);
+  });
+
+  it('requires both brackets and refuses wrappers with unrelated content or links', () => {
+    const { texts, range } = wrapped();
+    for (const partial of [range(texts[0], 10, texts[2], 14), range(texts[0], 0, texts[2], 0)]) {
+      expect(rangeParts(partial, 'native')!.join('')).toBe(partial.toString());
+    }
+    for (const { all } of [wrapped([' text']), wrapped([{ img: {} }]), wrapped([BR]),
+      wrapped([], 'https://example.org/#n'), wrapped([], '#n', 'mild')]) {
+      expect(rangeParts(all, 'native')).toEqual(rangeParts(all));
+    }
+  });
+
   function group(left = 'A[', between = ', ', right = ']B', label = '2', href = '#b') {
     const p = paragraph([left, { span: ['1'] }, between, { span: [label] }, right]);
     const nodes = p.root.childNodes;
