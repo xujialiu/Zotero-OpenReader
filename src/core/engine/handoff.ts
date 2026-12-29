@@ -347,7 +347,6 @@ export class Handoff<Clip extends EngineClip> {
       const checking = pages?.prepare(index, false);
       if (checking) await checking;
       if (!this.valid() || landing !== this.landingRevision || pages?.omitted(index)) return;
-      const revision = pages?.revision(index);
       speechRevision = this.store.revision(index);
       const request = ahead ? this.store.prepareAhead(index) : this.store.get(index);
       if (!request) return;
@@ -357,7 +356,7 @@ export class Handoff<Clip extends EngineClip> {
       report.slowestMs = this.slowest;
       if (!this.session.waitsForPlay) await this.openOutput();
       if (!this.valid()) return;
-      if (pages?.revision(index) !== revision || this.store.revision(index) !== speechRevision) return;
+      if (pages?.omitted(index) || this.store.revision(index) !== speechRevision) return;
       this.ready.add(index);
       report.prepared = [...this.ready];
       const observed: AudioReady = {

@@ -1234,3 +1234,78 @@ it.each([
   await f.clock.advance(1000);
   expect(f.audio.current?.clip.name).toBe('A:Next.');
 });
+
+it.each([true, false])('keeps pending and decoded pieces after late PDF evidence (native %s, #565)', async native => {
+  const texts = ['First', 'second', 'claim 1 done 2 now.'];
+  const f = setup(texts, native), first = gate();
+  const prefix = native ? 'premium:' : 'A:';
+  const original = texts.join(' ');
+  for (let i = 0; i < texts.length; i++) {
+    Object.assign(f.s.segments![i], { openReaderOriginal: original, openReaderOffset: original.indexOf(texts[i]) });
+  }
+  let revision = 0;
+  f.s.notePages = { prepare: () => undefined, omitted: () => false, revision: () => revision };
+  f.s.bind({ segments: f.s.segments!, voice: f.s.voice!, backwardStopIndex: 0, forwardStopIndex: null, jump: true });
+  f.delays.set(prefix + 'First', first.wait);
+  f.play();
+  await f.clock.advance(100);
+  // A link on another page first identifies a marker while the opening is
+  // pending. Later evidence changes the final piece after it has decoded.
+  const update = (markers: number[]) => {
+    revision++;
+    for (let i = 0; i < texts.length; i++) Object.assign(f.s.segments![i], { openReaderFootnotes: { markers, notes: [] } });
+    f.s.footnotesChanged(new Set([0, 1, 2]));
+  };
+  update([original.indexOf('1')]);
+  first.release();
+  await f.clock.advance(100);
+  expect(f.calls).toContain(prefix + 'claim done 2 now.');
+  update([original.indexOf('1'), original.indexOf('2')]);
+  await f.clock.advance(12_000);
+  expect(f.calls.filter(call => call === prefix + 'First')).toHaveLength(1);
+  expect(f.calls.filter(call => call === prefix + 'second')).toHaveLength(1);
+  expect(f.audio.started.map(source => source.clip.name)).toEqual(['First', 'second', 'claim done now.'].map(text => prefix + text));
+});
+
+it.each([true, false])('keeps a protected PDF marker in an outstanding request (native %s, #565)', async native => {
+  const f = setup(['claim 1 done.'], native), sent = gate();
+  const expected = (native ? 'premium:' : 'A:') + 'claim note one done.';
+  f.rule('1', 'note one');
+  f.delays.set(expected, sent.wait);
+  let revision = 0;
+  f.s.notePages = { prepare: () => undefined, omitted: () => false, revision: () => revision };
+  f.s.bind({ segments: f.s.segments!, voice: f.s.voice!, backwardStopIndex: 0, forwardStopIndex: null, jump: true });
+  f.play();
+  await f.clock.advance(10);
+  expect(f.calls).toEqual([expected]);
+  revision++;
+  Object.assign(f.s.segments![0], { openReaderFootnotes: { markers: [6], notes: [] } });
+  f.s.footnotesChanged(new Set([0]));
+  sent.release();
+  await f.clock.advance(100);
+  expect(f.calls).toEqual([expected]);
+  expect(f.audio.current?.clip.name).toBe(expected);
+  expect(Array.from(f.s.timings!).slice(1, 3).map(word => [word.charStart, word.charEnd])).toEqual([[6, 7], [6, 7]]);
+});
+
+it.each([false, true])('rechecks a pending Handoff against late PDF evidence (whole note %s, #565)', async whole => {
+  const f = setup(['First.', 'claim 1 done.', 'Next.'], false, {}, false), sent = gate();
+  const expected = 'B:claim note one done.';
+  f.rule('1', 'note one');
+  f.delays.set(expected, sent.wait);
+  let revision = 0;
+  f.s.notePages = { prepare: () => undefined, omitted: i => i === 1 && whole && revision > 0, revision: i => i === 1 ? revision : 0 };
+  f.s.bind({ segments: f.s.segments!, voice: f.s.voice!, backwardStopIndex: 0, forwardStopIndex: null, jump: true });
+  f.play();
+  await f.clock.advance(100);
+  f.pick();
+  await f.clock.advance(200);
+  expect(f.calls).toContain(expected);
+  revision++;
+  Object.assign(f.s.segments![1], { openReaderFootnotes: { markers: [6], notes: [] } });
+  f.s.footnotesChanged(new Set([1]));
+  sent.release();
+  await f.clock.advance(4000);
+  expect(f.calls.filter(name => name === expected)).toHaveLength(1);
+  expect(f.audio.current?.clip.name).toBe(whole ? 'B:Next.' : expected);
+});

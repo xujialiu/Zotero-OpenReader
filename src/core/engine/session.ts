@@ -293,8 +293,8 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     // The live source owns its decoded audio and word clock until its end.
     // A later visit (and any not-yet-started clip) needs the new decision.
     this.store?.clearEdits();
-    this.store?.forget(indices);
-    this.handoff?.forget(indices);
+    this.store?.forget(this.store.changedByFootnotes(indices));
+    this.handoff?.forget(this.handoff.store.changedByFootnotes(indices));
     const preview = this.previewIndex;
     if (preview !== null && indices.has(preview) && this.notePages?.omitted(preview)) {
       this.showWaiting(null);
@@ -1069,14 +1069,14 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     if (!this.deps.audio.running()) this.deps.audio.resume();
     this.setBuffering(true);
     this.waitForAudio();
-    const changed = () => pageRevision !== this.notePages?.revision(index);
+    const changed = () => pageRevision !== this.notePages?.revision(index) && speechRevision !== store.revision(index);
     const start = (clip: Clip): void => {
       if (changed()) { this.speakInternal(); return; }
       this.setBuffering(false);
       if (this.ended || this.paused) return;
       this.currentIndex = index;
       this.playingVoice = this.voice?.id;
-      this.playingRevision = pageRevision ?? 0;
+      this.playingRevision = this.notePages?.revision(index) ?? 0;
       this.playingAudio = store.snapshot(index, clip);
       this.landed = false;
       this.segmentStart(segment, index);

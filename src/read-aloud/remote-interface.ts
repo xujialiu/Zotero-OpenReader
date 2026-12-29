@@ -819,7 +819,10 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
         ? { ...composeSpeechText(originalText, [], []), bracketsRemoved: 0, cleaning: [] }
         : prepareSegmentSpeech(input, spans, { stripBrackets: strip, bracketPairs: pairs, context });
       if (options?.shouldSubmit && !options.shouldSubmit()) return { audio: null, error: 'network' };
-      options?.onPrepared?.(prepared.text);
+      // Reapply late PDF evidence with the same matches, without running
+      // the worker again or retaining a reader object in the callback.
+      options?.onPrepared?.(prepared.text, updated =>
+        prepareSegmentSpeech(snapshotSpeechSegment(updated), spans, { stripBrackets: strip, bracketPairs: pairs, context }));
       if (prepared.changed && !prepared.text.trim()) {
         options?.onSilence?.();
         const pause = silentWav(SILENT_PAUSE_MS);

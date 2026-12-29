@@ -9,6 +9,8 @@
  * callback (MEMORY/code.md, Compartments).
  */
 
+import type { SpeechText } from '../replacements';
+
 /** One segment as the reader's segmentation hands it over: a sentence, with where a paragraph starts. */
 export interface EngineSegment {
   readonly text: string;
@@ -42,7 +44,8 @@ export interface SpeechRequest {
   shouldSubmit(): boolean;
   onWithdrawn?(): void;
   onPreparingText?(): void;
-  onPrepared(text: string): void;
+  /** Reuse the original Replacement matches if new PDF evidence arrives. */
+  onPrepared(text: string, recheck?: (segment: EngineSegment) => SpeechText): void;
   onTimings(timings: ArrayLike<WordTiming>): void;
   onSilence(): void;
 }

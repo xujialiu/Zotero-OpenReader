@@ -114,6 +114,7 @@ export class ClipStore<Clip extends EngineClip> {
   /** Bumped per segment by `forget`: an answer asked for before it is handed to its caller but not kept. */
   private readonly epochs = new Map<number, number>();
   private readonly rawTimings = new Map<number, ArrayLike<WordTiming>>();
+  private readonly footnoteChecks = new Map<number, (segment: EngineSegment) => SpeechText>();
   private readonly remapping = new Map<number, readonly SpeechPiece[]>();
   private readonly silent = new Set<number>();
   private readonly preparingText = new Set<number>();
@@ -235,6 +236,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.inflight.delete(index);
     this.wanted.delete(index);
     this.preparingText.delete(index);
+    if (!this.clips.has(index)) this.footnoteChecks.delete(index);
   }
 
   private count(request: Decoding<Clip>): void {
@@ -309,6 +311,29 @@ export class ClipStore<Clip extends EngineClip> {
 
   /** Reuse the provider timings when the same audio now covers different document text. */
   remap(index: number, pieces: readonly SpeechPiece[]): boolean {
+    // A Replacement edit supersedes the matches captured during preparation.
+    this.footnoteChecks.delete(index);
+    return this.applyMapping(index, pieces);
+  }
+
+  /** A link can update every piece of a divided sentence. Reconsider the
+   * complete original text, but only discard speech that actually changed. */
+  changedByFootnotes(indices: ReadonlySet<number>): Set<number> {
+    const changed = new Set<number>();
+    for (const index of indices) {
+      const check = this.footnoteChecks.get(index);
+      if (!check || this.deps.omitted?.(index)) {
+        changed.add(index);
+        continue;
+      }
+      const prepared = check(this.segments[index]);
+      if (prepared.text !== this.speech.get(index)) changed.add(index);
+      else this.applyMapping(index, prepared.pieces);
+    }
+    return changed;
+  }
+
+  private applyMapping(index: number, pieces: readonly SpeechPiece[]): boolean {
     if (this.inflight.has(index)) this.remapping.set(index, pieces);
     const raw = this.rawTimings.get(index);
     if (!raw) return false;
@@ -412,6 +437,7 @@ export class ClipStore<Clip extends EngineClip> {
     if (oldest !== undefined && !this.clips.has(oldest)) {
       this.timings.delete(oldest);
       this.rawTimings.delete(oldest);
+      this.footnoteChecks.delete(oldest);
     }
     if (mapped) this.timings.set(index, mapped);
     else this.timings.delete(index);
@@ -440,11 +466,15 @@ export class ClipStore<Clip extends EngineClip> {
       // Its old demand cannot authorize a new request in the receiving store.
       if (request instanceof ClipRequest && request.stage === 'preparing') continue;
       this.joinDecode(index, request, from.prefetchAttempts.has(index), from.remapping.get(index));
+      const check = from.footnoteChecks.get(index);
+      if (check) this.footnoteChecks.set(index, check);
     }
     for (const [index, clip] of from.clips) {
       if (except.has(index) || !this.needsPrefetch(index)) continue;
       this.failedSpeech.delete(index);
       this.keep(index, clip, from.timings.get(index), from.rawTimings.get(index));
+      const check = from.footnoteChecks.get(index);
+      if (check) this.footnoteChecks.set(index, check);
       if (from.silent.has(index)) this.silent.add(index);
       const speech = from.speech.get(index);
       if (speech !== undefined) this.speech.set(index, speech);
@@ -477,6 +507,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.failedSpeech.clear();
     this.speech.clear();
     this.rawTimings.clear();
+    this.footnoteChecks.clear();
     this.remapping.clear();
     this.preparingText.clear();
     this.silent.clear();
@@ -513,8 +544,9 @@ export class ClipStore<Clip extends EngineClip> {
         this.preparingText.add(index);
         this.deps.readabilityChanged?.(this, index);
       },
-      onPrepared: text => {
+      onPrepared: (text, recheck) => {
         if (!current()) return;
+        if (recheck && this.deps.omitted) this.footnoteChecks.set(index, recheck);
         request.speechText = text;
         this.speech.set(index, text);
         if (this.preparingText.delete(index)) this.deps.readabilityChanged?.(this, index);
@@ -576,7 +608,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.timeModel?.record(index, clip.duration, this.silent.has(index));
     const pieces = this.remapping.get(index);
     if (pieces) {
-      this.remap(index, pieces);
+      this.applyMapping(index, pieces);
       this.remapping.delete(index);
     }
     const speech = decoding.speechText;
