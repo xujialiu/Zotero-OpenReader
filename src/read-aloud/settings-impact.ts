@@ -34,11 +34,12 @@ function turnsOn(key: string, value: unknown): boolean {
   return value === true && key === `${sectionOf(key)}.enabled` && (SWITCH_IDS as readonly string[]).includes(sectionOf(key));
 }
 
-/** An All models Fish reference may also be available without the personal library. */
-export function needsPersonalFishKey(voiceId: string, manualVoices: string, publicReference?: (id: string) => boolean): boolean {
+/** Does this All models Fish reference lack another enabled source? */
+export function unlistedFishReference(voiceId: string, manualVoices: string, listed?: (id: string, speaker: string) => boolean): boolean {
   const choice = openRouterChoice(voiceId);
   if (!choice?.voice || !isOpenRouterFishModel(choice.model) || !/^[a-f0-9]{32}$/i.test(choice.voice)) return false;
-  return !fishVoiceIds(manualVoices).includes(choice.voice) && !publicReference?.(voiceId);
+  const speaker = choice.voice.toLowerCase();
+  return !fishVoiceIds(manualVoices).includes(speaker) && !listed?.(voiceId, speaker);
 }
 
 /** The proposed batch is inspected before any preference is written. */
@@ -60,7 +61,7 @@ function affectedSessions<S extends ReadingSession>(current: FlatSettings, chang
     const decoded = decodeVoiceId(id);
     if (decoded?.provider !== 'openrouter') return false;
     const manual = current['openrouter.includeManual'] ? String(current['openrouter.voices'] ?? '') : '';
-    return needsPersonalFishKey(decoded.voiceId, manual, publicReference);
+    return unlistedFishReference(decoded.voiceId, manual, publicReference);
   };
   const playbackChanged = changed.some(key => PLAYBACK_SETTINGS.has(key));
   const epubReadingChanged = changed.some(key => key === 'readAloud.skipEpubFootnoteMarkers'

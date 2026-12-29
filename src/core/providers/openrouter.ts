@@ -35,9 +35,14 @@ const catalogs = new WeakMap<typeof fetch, { revision: number; routes: Catalog }
 let nextRevision = 0;
 const publicSpeakers = new WeakMap<typeof fetch, Set<string>>();
 
+/** A speaker in OpenRouter's own catalog is independent of the Fish source switches in All models. */
+export function openRouterPublishedVoice(fetch: typeof globalThis.fetch, id: string): boolean {
+  return !!catalogs.get(fetch)?.routes.has(id);
+}
+
 /** A published speaker or a public Fish reference needs no personal key. */
 export function openRouterPublicReference(fetch: typeof globalThis.fetch, id: string): boolean {
-  return !!catalogs.get(fetch)?.routes.has(id) || !!publicSpeakers.get(fetch)?.has(openRouterChoice(id)?.voice ?? '');
+  return openRouterPublishedVoice(fetch, id) || !!publicSpeakers.get(fetch)?.has(openRouterChoice(id)?.voice ?? '');
 }
 
 export function openRouterChoice(id: string) {

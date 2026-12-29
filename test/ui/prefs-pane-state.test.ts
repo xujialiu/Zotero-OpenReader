@@ -1392,3 +1392,61 @@ it.each([
     expect(p.elements.get('ztts-backup-message')!.textContent).toContain(current ? 'all working' : 'Turned off Zotero Premium');
   }
 });
+
+describe('OpenRouter preview eligibility across a settings restore (#653)', () => {
+  const noOfficial = { 'openrouter.includeOfficial': false };
+  const noPersonal = { 'openrouter.includeOwn': false };
+  const bothOff = { ...noOfficial, ...noPersonal };
+  it.each([
+    { name: 'official off first', changes: bothOff, play: false },
+    { name: 'personal off first', changes: { ...noPersonal, ...noOfficial }, play: false },
+    { name: 'key cleared', changes: { ...noOfficial, 'fish.apiKey': '' }, play: false },
+    { name: 'key replaced first', changes: { 'fish.apiKey': 'replacement', ...noOfficial }, play: false },
+    { name: 'official', changes: noPersonal, play: true },
+    { name: 'personal', changes: noOfficial, play: true },
+    { name: 'published', changes: bothOff, play: true },
+    { name: 'manual', changes: bothOff, play: true },
+  ])('keeps only an independently available reference: $name', async ({ name, changes, play }) => {
+    const model = 'fish-audio/s3-pro', id = 'd'.repeat(32);
+    const audio = deferred(), listing = deferred();
+    let refreshing = false, posts = 0, reloads = 0;
+    const p = pane({
+      'openrouter.enabled': true, 'openrouter.apiKey': 'fixture', 'openrouter.includeOwn': true,
+      'openrouter.includeOfficial': true, 'openrouter.includeManual': name === 'manual',
+      'openrouter.voices': id, 'fish.apiKey': 'fixture',
+    }, providerHooks(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/key')) return Response.json({ data: { label: 'fixture' } });
+      if (url.endsWith('/audio/speech/models')) {
+        if (refreshing) { reloads++; await listing.promise; }
+        return Response.json({ data: [speechModel(model, name === 'published' ? [id] : [])] });
+      }
+      if (url.includes('self=true')) return Response.json({ items: refreshing && name !== 'personal'
+        ? [] : [{ _id: id, title: 'Personal', languages: [] }] });
+      if (url.includes('author_id=')) return Response.json({ items: [{ _id: id, title: 'Official', languages: [] }] });
+      if (url.endsWith('/model/' + id)) return Response.json({ _id: id, title: 'Manual', languages: [] });
+      if (init?.method === 'POST') {
+        posts++;
+        await audio.promise;
+        return new Response('preview', { headers: { 'content-type': 'audio/mpeg' } });
+      }
+      return Response.json({ data: [] });
+    }));
+    await settlePane();
+    const row = p.voices().find(row => row.children[2].textContent.includes('Personal'));
+    await row!.children[0].fire('click');
+    await settlePane();
+    expect(posts).toBe(1);
+    refreshing = true;
+    restoreFile(changes);
+    await p.elements.get('ztts-restore')!.fire();
+    audio.resolve();
+    await settlePane();
+    const beforeListing = [...p.played];
+    listing.resolve();
+    await settlePane();
+    expect(reloads).toBe(1);
+    expect(beforeListing).toEqual(play ? ['preview'] : []);
+    expect(posts).toBe(1);
+  });
+});

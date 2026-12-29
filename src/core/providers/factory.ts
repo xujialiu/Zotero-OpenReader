@@ -4,11 +4,11 @@ import type { Settings } from '../settings';
 import { createAzureProvider } from './azure';
 import { createCloudflareProvider } from './cloudflare';
 import { createSpeechifyProvider } from './speechify';
-import { createFishProvider, publicFishVoiceLibrary, FishVoiceCache, loadFishModelList, type FishModelList, type FishVoiceCacheStats } from './fish';
+import { createFishProvider, decodeFishVoice, publicFishVoiceLibrary, FishVoiceCache, loadFishModelList, type FishModelList, type FishVoiceCacheStats } from './fish';
 import { createFishSpeechProvider } from './fishspeech';
 import { SynthesisError } from './errors';
 import { getLocalEngine } from './local/registry';
-import { createOpenRouterProvider } from './openrouter';
+import { createOpenRouterProvider, openRouterPublishedVoice } from './openrouter';
 import { createMiMoProvider } from './mimo';
 import { createCompatibleCatalogProvider } from './compatible';
 import { createSystemProvider, type SystemProviderDeps } from './system';
@@ -43,6 +43,18 @@ function fishCache(fetchImpl: typeof fetch): FishVoiceCache {
     fishCaches.set(key, cache);
   }
   return cache;
+}
+
+/** Check an All models preview against the sources still enabled while a new catalog loads (#653). */
+export function listsOpenRouterReference(settings: Settings, fetch: typeof globalThis.fetch, voiceId: string, speaker: string): boolean {
+  if (openRouterPublishedVoice(fetch, voiceId)) return true;
+  const cache = fishCache(fetch);
+  const listed = (source: 'official' | 'own', account: string) =>
+    cache[source].get(account)?.value?.voices.some(voice => decodeFishVoice(voice.id)?.id.toLowerCase() === speaker);
+  // OpenRouter uses anonymous official metadata, even with a personal key configured.
+  const key = settings.fish.apiKey.trim();
+  return !!((settings.openrouter.includeOfficial && listed('official', '')) ||
+    (settings.openrouter.includeOwn && key && listed('own', key)));
 }
 
 /** Fish's model list for the pane's Model dropdown (issue #182), kept in the provider's session cache. */
