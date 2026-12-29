@@ -349,7 +349,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
    * the manager says. Answers which it did.
    */
   bind(request: BindRequest): 'carried-on' | 'started' {
-    const sameVoice = this.voice !== null && this.voice.id === request.voice.id;
+    const sameVoice = this.voice?.id === request.voice.id && this.voice.lang === request.voice.lang;
     if (this.selectingDraft && !this.ended && this.segments === request.segments) {
       const fresh = { ...request, backwardStopIndex: this.position };
       if (sameVoice) this.reset(fresh);

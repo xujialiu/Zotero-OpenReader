@@ -1406,3 +1406,30 @@ it('accepts a fresh Skip after a deferred PDF inspection rejects', async () => {
   expect(t.session.currentSegment).toBe(t.list[3]);
   expect(t.audio.started).toEqual([]);
 });
+
+it.each(['draft', 'rebuild'])('keeps a shared Voice ID in the selected Language on %s (#581)', async how => {
+  const t = setup({ texts: ['First.', 'Second.', 'Third.', 'Fourth.', 'Fifth.'] });
+  const languages: string[] = [];
+  t.fetch.answer = (segment, v) => {
+    languages.push(v.lang);
+    return { audio: { name: v.lang + ':' + segment.text, duration: 1 } };
+  };
+  t.open();
+  await t.clock.advance(100);
+  expect(languages).toEqual(Array(4).fill('en-US'));
+  const choose = () => {
+    t.session.bind({ segments: t.list, voice: voice(t.v.id, 'en-GB'), backwardStopIndex: 0, forwardStopIndex: null });
+    t.session.setPaused(true);
+  };
+  if (how === 'draft') {
+    t.session.suspendPrefetch();
+    t.session.setPaused(true);
+    t.session.selectFromDraft(choose);
+  } else choose();
+  await t.clock.advance(100);
+  expect(languages).toHaveLength(4);
+  t.session.setPaused(false);
+  await t.clock.advance(5100);
+  expect(languages.slice(4)).toEqual(Array(5).fill('en-GB'));
+  expect(t.audio.started.slice(1).map(entry => entry.clip.name)).toEqual(t.list.map(s => 'en-GB:' + s.text));
+});
