@@ -364,8 +364,12 @@ export class ClipStore<Clip extends EngineClip> {
         continue;
       }
       const prepared = check(this.segments[index]);
-      if (prepared.text !== this.speech.get(index)) changed.add(index);
-      else this.applyMapping(index, prepared.pieces);
+      if (prepared.text !== this.speech.get(index)) {
+        // A pending edit may still protect this marker (#660). Retire the
+        // clip now, but allow an exact speech match to recover the result.
+        this.rememberEdits([index], true);
+        changed.add(index);
+      } else this.applyMapping(index, prepared.pieces);
     }
     return changed;
   }
@@ -422,7 +426,7 @@ export class ClipStore<Clip extends EngineClip> {
 
   /** Keep an already submitted result for an exact reversal. This entry
    * alone never authorizes a submission or publishes a clip. */
-  rememberEdits(indices: Iterable<number>): void {
+  rememberEdits(indices: Iterable<number>, retiring = false): void {
     const undo = this.undo;
     for (const index of indices) {
       const speechText = this.speech.get(index);
@@ -430,6 +434,8 @@ export class ClipStore<Clip extends EngineClip> {
       const clip = this.clips.get(index);
       const audio = clip ? this.snapshot(index, clip) : this.pending.get(index);
       if (!audio || (audio instanceof ClipRequest && audio.stage === 'preparing')) continue;
+      // Move a retiring clip's slot to history before enforcing the limit.
+      if (retiring && clip) this.clips.delete(index);
       const key = index + ':' + speechText;
       const entry: PriorSpeech<Clip> = { index, audio };
       undo.set(key, entry);
@@ -451,7 +457,7 @@ export class ClipStore<Clip extends EngineClip> {
   restoreEdits(prepared: ReadonlyMap<number, string | EditedSpeech> | undefined, position: number, source?: Decoding<Clip>): void {
     if (!prepared || (!source && !this.undo.size)) return;
     for (const [index, value] of prepared) {
-      if (!this.needsPrefetch(index)) continue;
+      if (!this.needsPrefetch(index) || this.deps.omitted?.(index)) continue;
       const text = typeof value === 'string' ? value : value.text;
       const key = index + ':' + text;
       const prior = this.undo.get(key);

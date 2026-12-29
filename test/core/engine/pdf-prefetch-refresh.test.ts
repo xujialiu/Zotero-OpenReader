@@ -17,10 +17,11 @@ const unrelated: Replacement = { text: 'unrelated', readAs: 'absent', matchCase:
 
 // All three pieces are on page one. Page two identifies the destination
 // of a generic link as a Note after the initial Prefetch.
-async function reading(id: string, initial: Replacement[] = [], { pending, failure, waitAt }: {
-  pending?: boolean;
+async function reading(id: string, initial: Replacement[] = [], { pending, failure, waitAt, preceding = 0 }: {
+  pending?: string;
   failure?: 'network' | 'decode';
   waitAt?: string;
+  preceding?: number;
 } = {}) {
   const clock = new VirtualClock(), audio = new FakeAudio(clock);
   const original = [opening, middle, last].join(' ');
@@ -29,15 +30,18 @@ async function reading(id: string, initial: Replacement[] = [], { pending, failu
     return { text, openReaderOriginal: original, openReaderOffset: offset,
       sourcePosition: { pageIndex: 0, rects: [[offset, 0, offset + text.length, 2]] } };
   });
-  if (waitAt === following) segments.push({ text: following, openReaderOriginal: following, openReaderOffset: 0,
+  const outside = (text: string) => ({ text, openReaderOriginal: text, openReaderOffset: 0,
     sourcePosition: { pageIndex: 0, rects: [[0, 5, 10, 7]] } });
+  if (waitAt === following) segments.push(outside(following));
+  segments.unshift(...Array.from({ length: preceding }, (_, i) => outside(`Earlier ${i}.`)));
+  const start = preceding * 4000;
   const rect = (at: number) => [at, 0, at + 1, 2];
   const marker = rect(original.indexOf('1'));
   const pdf = {
     numPages: 2, getMetadata: async () => ({ hasStructTree: true }),
     getDestination: async () => [1, { name: 'XYZ' }, 0, 1, null],
     getPage: async (page: number) => {
-      if (page === 2) await new Promise<void>(resolve => clock.setTimeout(resolve, 250));
+      if (page === 2) await new Promise<void>(resolve => clock.setTimeout(resolve, start + 250));
       return {
         getAnnotations: async () => page === 1 ? [{ subtype: 'Link', rect: marker, dest: 'ref' }] : [],
         getStructTree: async () => page === 2 ? { role: 'Note', children: [{ type: 'content', id: 'n' }] } : null,
@@ -51,9 +55,14 @@ async function reading(id: string, initial: Replacement[] = [], { pending, failu
   const calls: { text: string; at: number }[] = [];
   const synthesize = async (text: string) => {
     calls.push({ text, at: clock.now() });
-    if (pending && text === middle) await new Promise<void>(resolve => clock.setTimeout(resolve, 500));
+    if (text === pending) await new Promise<void>(resolve => clock.setTimeout(resolve, 500));
     if (failure === 'network' && text === last) throw new Error('offline');
-    return { audio: new Blob([text]), noStore: true };
+    const timestamps = id === 'premium' && text === last ? [
+      { start: 0, end: 1, charStart: 0, charEnd: 5 },
+      { start: 1, end: 2, charStart: 6, charEnd: 7 },
+      { start: 2, end: 4, charStart: 8, charEnd: 12 },
+    ] : undefined;
+    return { audio: new Blob([text]), noStore: true, timestamps };
   };
   const remote = createRemoteInterface({
     listCatalog: async () => [], cacheVersion: () => 'v1', replacements: text => findReplacements(text, rows),
@@ -95,7 +104,7 @@ async function reading(id: string, initial: Replacement[] = [], { pending, failu
   });
   session.bind({ voice: voice(id), segments, backwardStopIndex: 0, forwardStopIndex: null });
   session.setPaused(false);
-  await clock.advance(100);
+  await clock.advance(start + 100);
   expect(calls.map(c => c.text)).toEqual(segments.map(s => s.text));
   const edit = async (updated: Replacement[]) => {
     rows = updated;
@@ -103,7 +112,7 @@ async function reading(id: string, initial: Replacement[] = [], { pending, failu
   };
   const finish = async () => {
     await clock.advance(12_000);
-    expect(session.notePages?.revision(1)).toBe(1);
+    expect(session.notePages?.revision(preceding + 1)).toBe(1);
     return audio.started.map(source => source.clip.name);
   };
   return { calls, checks, edit, finish, session, audio, clock, recover: () => { failure = undefined; } };
@@ -112,7 +121,7 @@ async function reading(id: string, initial: Replacement[] = [], { pending, failu
 it.each([
   ['premium', false], ['compatible::A', false], ['premium', true], ['compatible::A', true],
 ] as const)('keeps unchanged %s Prefetch after a nonmatching edit and late PDF evidence (pending %s, #633)', async (id, pending) => {
-  const f = await reading(id, [], { pending });
+  const f = await reading(id, [], { pending: pending ? middle : undefined });
   expect(await f.edit([exact('unrelated', 'absent')])).toBe('none');
   expect(await f.finish()).toEqual([opening, middle, 'claim done.']);
   expect(f.calls.map(c => c.text)).toEqual([opening, middle, last, 'claim done.']);
@@ -184,4 +193,57 @@ it.each(['premium', 'compatible::A'])('uses the latest PDF evidence when removin
     ]);
     expect(f.checks.filter(text => text === last)).toHaveLength(1);
   }
+});
+
+it.each([
+  ['premium', false], ['compatible::A', false], ['premium', true], ['compatible::A', true],
+] as const)('reuses identical %s speech when an edit protects a newly confirmed marker (pending %s, #660)', async (id, pending) => {
+  for (const timing of ['before', 'earlier', 'during', 'later', 'after']) {
+    const waitAt = { earlier: opening, during: last, later: following }[timing];
+    const f = await reading(id, [], { waitAt, pending: pending ? last : undefined });
+    await f.clock.advance(timing === 'before' ? 155 : 145);
+    const edited = f.edit([exact('1', '1'), unrelated]);
+    await f.clock.advance(10);
+    await edited;
+    expect.soft((await f.finish())[2], timing).toBe(last);
+    expect.soft(f.calls.filter(c => c.text.startsWith('claim')), timing).toEqual([{ text: last, at: 0 }]);
+  }
+});
+
+it.each([true, false])('keeps obsolete PDF speech out of playback when the worker changes it (replace %s, #660)', async replace => {
+  const f = await reading('premium', [], { waitAt: last });
+  await f.clock.advance(145);
+  const edited = f.edit(replace ? [exact('1', 'one'), unrelated] : [unrelated]);
+  await f.clock.advance(10);
+  await edited;
+  const expected = replace ? 'claim one done.' : 'claim done.';
+  expect(await f.finish()).toEqual([opening, middle, expected]);
+  expect(f.calls.map(c => c.text)).toEqual([opening, middle, last, expected]);
+});
+
+it('reuses and remaps a displaced PDF clip at the 32-clip limit (#660)', async () => {
+  const f = await reading('premium', [], { preceding: 29, waitAt: last });
+  expect(f.session.store?.clips.size).toBe(32);
+  await f.clock.advance(145);
+  const edited = f.edit([exact('claim 1', 'claim 1'), unrelated]);
+  await f.clock.advance(10);
+  await edited;
+  await f.clock.advance(8000);
+  expect(f.audio.current?.clip.name).toBe(last);
+  expect(f.session.timings).toMatchObject([
+    { charStart: 0, charEnd: 7 }, { charStart: 0, charEnd: 7 }, { charStart: 8, charEnd: 12 },
+  ]);
+  expect(f.calls.filter(c => c.text === last)).toHaveLength(1);
+  expect(f.session.store?.clips.size).toBe(32);
+});
+
+it('waits for playback after a recovered pending request fails to decode (#660, #644)', async () => {
+  const f = await reading('compatible::A', [], { waitAt: last, pending: last, failure: 'decode' });
+  await f.clock.advance(145);
+  const edited = f.edit([exact('1', '1'), unrelated]);
+  await f.clock.advance(500);
+  await edited;
+  f.recover();
+  expect(await f.finish()).toEqual([opening, middle, last]);
+  expect(f.calls.filter(c => c.text === last).map(c => c.at)).toEqual([0, 8000]);
 });
