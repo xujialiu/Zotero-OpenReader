@@ -45,6 +45,37 @@ function chapter(body: string, canonical = '/ch1.xhtml', cfiBase = '/6/2') {
 }
 
 describe('EPUB footnotes (#267)', () => {
+  it.each(['doc-endnote', 'native'])('checks a Footnote marker inside a retained %s note', kind => {
+    const role = kind === 'native' ? '' : ' role="doc-endnote"';
+    const section = chapter('<p' + role + '>Keep 1 then <a role="doc-noteref" href="#n">2</a> here.</p>' +
+      '<p id="n" role="doc-footnote">First note.</p>');
+    const paths = epubNotePaths({ spine: { spineItems: [section], get: () => undefined }, path: { relative: p => p } });
+    for (const notes of [false, true]) for (const markers of [false, true]) for (const citations of [false, true]) {
+      const f = sample('2');
+      if (kind === 'native') f.content[0].type = 'note';
+      const { omitted } = inspectEpubSegments(f.collection, f.content, paths, { notes, markers, citations }, x => x);
+      expect(omitted.has(f.segments[0])).toBe(notes);
+      if (notes) continue;
+      const input = snapshotSpeechSegment(f.segments[0]);
+      const speech = prepareSegmentSpeech(input, [], {});
+      expect(speech.text).toBe(markers ? 'Keep 1 then here.' : 'Keep 1 then 2 here.');
+      if (!markers) continue;
+      const stamp = { start: 0, end: 1, charStart: 12, charEnd: 16 };
+      expect(mapTimestampsToDocument([stamp], speech.pieces)[0]).toMatchObject({ charStart: 14, charEnd: 18 });
+      expect(prepareSegmentSpeech(input, [{ from: 12, to: 13, text: 'note two', row: 0 }], {}).text)
+        .toBe('Keep 1 then note two here.');
+    }
+  });
+
+  it('keeps an explicit numeric backlink in a retained note', () => {
+    const section = chapter('<p role="doc-footnote">Keep 1 then <a role="doc-backlink" href="#n">2</a> here.</p>' +
+      '<p id="n" role="doc-footnote">First note.</p>');
+    const paths = epubNotePaths({ spine: { spineItems: [section], get: () => undefined }, path: { relative: p => p } });
+    const f = sample('2');
+    inspectEpubSegments(f.collection, f.content, paths, { notes: false, markers: true }, x => x);
+    expect(prepareSegmentSpeech(snapshotSpeechSegment(f.segments[0]), [], {}).text).toBe('Keep 1 then 2 here.');
+  });
+
   it.each([
     ['mild', false], ['civil', false], ['vivid', false], ['iv', true], ['XLIX', true],
     ['mmmdccclxxxviii', true], ['a', true], ['12B', true], ['[ix]', true], ['', false],

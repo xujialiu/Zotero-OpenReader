@@ -145,7 +145,8 @@ interface Span { start: number; end: number; kind: keyof NotePaths }
 function pathKind(path: string, paths: NotePaths, retainNotes: boolean): keyof NotePaths | null {
   let marker: keyof NotePaths | null = null;
   for (let key = path; key.includes('/'); key = key.slice(0, key.lastIndexOf('/'))) {
-    if (paths.notes.has(key)) return 'notes';
+    // A retained note can itself contain a link to another note.
+    if (paths.notes.has(key)) return retainNotes ? marker : 'notes';
     if (paths.markers.has(key)) marker = 'markers';
     if (paths.citations.has(key)) {
       if (retainNotes) return 'citations';
@@ -167,11 +168,9 @@ function noteAncestor(content: ArrayLike<Block>, ref: ArrayLike<number>): boolea
 
 function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths, choices: EpubNoteChoices): Span[] {
   const spans: Span[] = [];
-  const inspectInsideNotes = choices.citations === true && !choices.notes;
   for (let i = 0; i < chain.mappings.length; i++) {
     const m = chain.mappings[i];
-    const inNote = noteAncestor(content, m.blockRef);
-    if (inNote && !inspectInsideNotes) {
+    if (choices.notes && noteAncestor(content, m.blockRef)) {
       spans.push({ start: m.absStart, end: m.absEnd, kind: 'notes' });
       continue;
     }
@@ -184,9 +183,9 @@ function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths, c
       const space = line.indexOf(' ');
       const length = space < 0 ? m.node.text.length : Number(line.slice(0, space));
       const to = from + length;
-      const kind = pathKind(base + line.slice(space + 1), paths, inspectInsideNotes);
+      const kind = pathKind(base + line.slice(space + 1), paths, !choices.notes);
       const start = Math.max(from, m.start), end = Math.min(to, m.end);
-      if (kind && end > start && (!inNote || kind === 'citations')) {
+      if (kind && end > start) {
         spans.push({ start: m.absStart + start - m.start, end: m.absStart + end - m.start, kind });
       }
       from = to;
