@@ -15,7 +15,10 @@ const exact = (text: string, readAs: string): Replacement => ({ mode: 'exact', t
 
 // All three pieces are on page one. Page two identifies the destination
 // of a generic link as a Note after the initial Prefetch.
-async function reading(id: string, initial: Replacement[] = [], pending = false) {
+async function reading(id: string, initial: Replacement[] = [], { pending, failure }: {
+  pending?: boolean;
+  failure?: 'network' | 'decode';
+} = {}) {
   const clock = new VirtualClock(), audio = new FakeAudio(clock);
   const original = [opening, middle, last].join(' ');
   const segments = [opening, middle, last].map(text => {
@@ -44,6 +47,7 @@ async function reading(id: string, initial: Replacement[] = [], pending = false)
   const synthesize = async (text: string) => {
     calls.push({ text, at: clock.now() });
     if (pending && text === middle) await new Promise<void>(resolve => clock.setTimeout(resolve, 500));
+    if (failure === 'network' && text === last) throw new Error('offline');
     return { audio: new Blob([text]), noStore: true };
   };
   const remote = createRemoteInterface({
@@ -54,7 +58,11 @@ async function reading(id: string, initial: Replacement[] = [], pending = false)
       getVoices: async () => ({}), getCreditsRemaining: async () => ({}), resetCredits: async () => ({}),
     }),
   });
-  audio.decode = async data => ({ name: await (data as Blob).text(), duration: 4 });
+  audio.decode = async data => {
+    const name = await (data as Blob).text();
+    if (failure === 'decode' && name === last) throw new Error('EncodingError');
+    return { name, duration: 4 };
+  };
   const session = new EngineSession({
     clock, audio, emit() {}, prefetch: () => ({ sentences: 3, requests: 3 }),
     fetch: (segment, v, signal, onRequest, hooks) => remote.getAudio(segment, v, {
@@ -88,13 +96,13 @@ async function reading(id: string, initial: Replacement[] = [], pending = false)
     expect(session.notePages?.revision(1)).toBe(1);
     return audio.started.map(source => source.clip.name);
   };
-  return { calls, edit, finish };
+  return { calls, edit, finish, session, audio, clock, recover: () => { failure = undefined; } };
 }
 
 it.each([
   ['premium', false], ['compatible::A', false], ['premium', true], ['compatible::A', true],
 ] as const)('keeps unchanged %s Prefetch after a nonmatching edit and late PDF evidence (pending %s, #633)', async (id, pending) => {
-  const f = await reading(id, [], pending);
+  const f = await reading(id, [], { pending });
   expect(await f.edit([exact('unrelated', 'absent')])).toBe('none');
   expect(await f.finish()).toEqual([opening, middle, 'claim done.']);
   expect(f.calls.map(c => c.text)).toEqual([opening, middle, last, 'claim done.']);
@@ -114,4 +122,39 @@ it('rechecks audio restored by undo before the PDF link arrives (#633)', async (
   await f.edit([]);
   expect(await f.finish()).toEqual([opening, middle, 'claim done.']);
   expect(f.calls.filter(c => c.text === middle)).toHaveLength(1);
+});
+
+it.each([
+  ['premium', 'network'], ['compatible::A', 'network'], ['premium', 'decode'], ['compatible::A', 'decode'],
+] as const)('waits for playback to retry the same failed %s Prefetch after PDF evidence (%s, #644)', async (id, failure) => {
+  const f = await reading(id, [exact('1', '1')], { failure });
+  const attempts = () => f.calls.filter(c => c.text === last).map(c => c.at);
+  expect(await f.finish()).toEqual([opening, middle]);
+  expect(attempts()).toEqual([0, 8000]);
+  expect(f.session.error).toBeTruthy();
+  f.recover();
+  f.session.retry();
+  await f.clock.advance(50);
+  expect(attempts()).toEqual([0, 8000, 12_100]);
+  expect(f.audio.current?.clip.name).toBe(last);
+  expect(f.session.error).toBeNull();
+});
+
+it.each([true, false])('compares failed Prefetch with the current marker protection (protect %s, #644)', async protect => {
+  const rule = exact('1', '1');
+  const f = await reading('premium', protect ? [] : [rule], { failure: 'network' });
+  expect(await f.edit(protect ? [rule] : [])).toBe('none');
+  f.recover();
+  const expected = protect ? last : 'claim done.';
+  expect(await f.finish()).toEqual([opening, middle, expected]);
+  expect(f.calls.slice(3)).toEqual([{ text: expected, at: protect ? 8000 : 4000 }]);
+});
+
+it('carries failed Prefetch through a text Handoff before a PDF link arrives (#644)', async () => {
+  const rule = exact('1', '1');
+  const f = await reading('compatible::A', [rule], { failure: 'decode' });
+  expect(await f.edit([rule, exact('alpha', 'first')])).toBe('handoff');
+  f.recover();
+  expect(await f.finish()).toEqual([opening, middle, last]);
+  expect(f.calls.filter(c => c.text === last).map(c => c.at)).toEqual([0, 8000]);
 });

@@ -173,12 +173,13 @@ export class ClipStore<Clip extends EngineClip> {
   }
 
   /** Undo a revised Prefetch without submitting the original failed text again (#421). */
-  restoreFailedPrefetch(index: number): void {
+  restoreFailedPrefetch(index: number, recheck?: EditedSpeech['recheck']): void {
     const text = this.failedSpeech.get(index);
     if (text === undefined) return;
     if (this.inflight.has(index)) this.forget([index]);
     this.speech.set(index, text);
     this.prefetchAttempts.add(index);
+    this.setFootnoteCheck(index, recheck);
   }
 
   /** A Skip drops unsent work. Previously submitted audio still fills this store. */
@@ -243,7 +244,9 @@ export class ClipStore<Clip extends EngineClip> {
     this.inflight.delete(index);
     this.wanted.delete(index);
     this.preparingText.delete(index);
-    if (!this.clips.has(index)) this.footnoteChecks.delete(index);
+    // A failed Prefetch still needs to recognize unchanged speech when
+    // PDF evidence arrives before foreground playback (#644).
+    if (!this.clips.has(index) && !this.prefetchAttempts.has(index)) this.footnoteChecks.delete(index);
   }
 
   private count(request: Decoding<Clip>): void {
@@ -341,10 +344,13 @@ export class ClipStore<Clip extends EngineClip> {
   /** Reuse the provider timings when the same audio now covers different document text. */
   remap(index: number, speech: EditedSpeech): boolean {
     // Keep the latest matches even when no word timing moved (#633).
-    if (this.deps.omitted && speech.recheck && (this.clips.has(index) || this.inflight.has(index))) {
-      this.footnoteChecks.set(index, speech.recheck);
-    } else this.footnoteChecks.delete(index);
+    if (this.clips.has(index) || this.inflight.has(index)) this.setFootnoteCheck(index, speech.recheck);
     return this.applyMapping(index, speech.pieces);
+  }
+
+  private setFootnoteCheck(index: number, recheck?: EditedSpeech['recheck']): void {
+    if (this.deps.omitted && recheck) this.footnoteChecks.set(index, recheck);
+    else this.footnoteChecks.delete(index);
   }
 
   /** A link can update every piece of a divided sentence. Reconsider the
@@ -384,13 +390,13 @@ export class ClipStore<Clip extends EngineClip> {
       this.heldLookups.delete(index);
       this.clips.delete(index);
       this.timings.delete(index);
+      this.prefetchAttempts.delete(index);
       this.release(index);
       this.silent.delete(index);
       this.rawTimings.delete(index);
       this.remapping.delete(index);
       this.speech.delete(index);
       this.durations.delete(index);
-      this.prefetchAttempts.delete(index);
       this.epochs.set(index, (this.epochs.get(index) ?? 0) + 1);
     }
     this.timeModel = null;
@@ -457,7 +463,7 @@ export class ClipStore<Clip extends EngineClip> {
         if (typeof value !== 'string') this.remap(index, value);
       } else {
         this.failedSpeech.set(index, text);
-        this.restoreFailedPrefetch(index);
+        this.restoreFailedPrefetch(index, typeof value === 'string' ? undefined : value.recheck);
       }
     }
   }
@@ -492,7 +498,7 @@ export class ClipStore<Clip extends EngineClip> {
       if (except.has(index) || !this.needsPrefetch(index)) continue;
       if (from.speech.get(index) !== text || !from.prefetchFailed(index)) continue;
       this.failedSpeech.set(index, text);
-      this.restoreFailedPrefetch(index);
+      this.restoreFailedPrefetch(index, from.footnoteChecks.get(index));
     }
     for (const [index, request] of from.pending) {
       if (except.has(index) || !this.needsPrefetch(index)) continue;
@@ -552,6 +558,7 @@ export class ClipStore<Clip extends EngineClip> {
 
   private fetchAndDecode(index: number, segment: EngineSegment, request: ClipRequest<Clip>): Promise<Clip> {
     this.requests++;
+    this.footnoteChecks.delete(index);
     this.preparingText.delete(index);
     this.silent.delete(index);
     this.speech.delete(index);
@@ -581,7 +588,7 @@ export class ClipStore<Clip extends EngineClip> {
       },
       onPrepared: (text, recheck) => {
         if (!current()) return;
-        if (recheck && this.deps.omitted) this.footnoteChecks.set(index, recheck);
+        this.setFootnoteCheck(index, recheck);
         request.speechText = text;
         this.speech.set(index, text);
         if (this.preparingText.delete(index)) this.deps.readabilityChanged?.(this, index);

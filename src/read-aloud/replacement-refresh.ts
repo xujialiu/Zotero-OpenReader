@@ -75,7 +75,7 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
       const text = typeof value === 'string' ? value : value.text;
       for (const clips of stores) {
         if (clips.failedPrefetch.get(index) === text) {
-          clips.restoreFailedPrefetch(index);
+          clips.restoreFailedPrefetch(index, typeof value === 'string' ? undefined : value.recheck);
           continue;
         }
         const speech = clips.speechForRefresh(index);
