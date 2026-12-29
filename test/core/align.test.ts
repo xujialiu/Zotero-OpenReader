@@ -83,6 +83,26 @@ describe('alignWordsToText', () => {
     expect(slices(text, alignWordsToText(spoken([...words]), text))).toEqual(expected);
   });
 
+  it.each(['mÉq', 'méq', 'mE\u0301q', 'me\u0301q'])('maps both quantities when the Provider returns %s (#614)', unit => {
+    const words = spoken(['5', unit, '5', unit]);
+    expect(alignWordsToText(words, '5mÉq, 5 mÉq.')).toEqual([
+      { start: 0, end: 0.1, charStart: 0, charEnd: 1 },
+      { start: 0.1, end: 0.2, charStart: 1, charEnd: 4 },
+      { start: 0.2, end: 0.3, charStart: 6, charEnd: 7 },
+      { start: 0.3, end: 0.4, charStart: 8, charEnd: 11 },
+    ]);
+    expect(alignWordsToText(words, '5mE\u0301q, 5 mE\u0301q.')).toEqual([
+      { start: 0, end: 0.1, charStart: 0, charEnd: 1 },
+      { start: 0.1, end: 0.2, charStart: 1, charEnd: 5 },
+      { start: 0.2, end: 0.3, charStart: 7, charEnd: 8 },
+      { start: 0.3, end: 0.4, charStart: 9, charEnd: 13 },
+    ]);
+  });
+
+  it('refuses a different combining accent even with the same decomposed length', () => {
+    expect(alignWordsToText(spoken(['5', 'mèq']), '5mE\u0301q')).toEqual([]);
+  });
+
   it('rejects a partial word match when the Provider omits the rest of the text', () => {
     expect(alignWordsToText(spoken(['5', 'mg']), '5mgx')).toEqual([]);
     expect(alignWordsToText(spoken(['point']), 'branchpoints')).toEqual([]);

@@ -220,16 +220,16 @@ function splitExactTokens(text: string, parts: SpokenToken[]): Token[] {
       const literal = part.word.slice(from, part.token.end);
       let end = start + literal.length;
       if (end > token.end || !text.startsWith(literal, start)) {
-        // A fold can expand a character (İ → i + dot). Walk only the
-        // original code points, never using a folded index as an offset.
+        // Count decomposed units to locate a candidate cut in the original
+        // text. Compare the whole slice so a base and accent can compose.
         end = start;
-        let key = '';
-        while (end < token.end && key.length < part.token.key.length) {
+        let remaining = part.token.key.normalize('NFD').length;
+        while (end < token.end && remaining > 0) {
           const ch = String.fromCodePoint(text.codePointAt(end)!);
-          key += keyOf(ch);
+          remaining -= keyOf(ch).normalize('NFD').length;
           end += ch.length;
         }
-        if (end === start || key !== part.token.key) return source;
+        if (end === start || remaining !== 0 || keyOf(text.slice(start, end)) !== part.token.key) return source;
       }
       if (end === token.end - 1 && APOSTROPHE.test(text[end])) end++;
       split.push({ key: part.token.key, start, end });
