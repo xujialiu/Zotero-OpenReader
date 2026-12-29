@@ -8,7 +8,8 @@ import { findReplacements, needsWorker, type ReplacedSpan, type Replacement, typ
  * regular-expression row runs in one worker, one Segment at a time, under a
  * time limit; a list of exact rows runs on the spot.
  *
- * The worker says which row it starts before each pattern row.
+ * The worker reports every pattern start and transitions back to Exact
+ * rows. Only pattern runs spend the Segment's shared time limit.
  * When the limit passes, the worker is terminated, a new one started, and
  * the Segment run again without the row it was in. The skip holds for that
  * Segment only: a pattern slow on one sentence still serves the others.
@@ -56,8 +57,10 @@ interface Job {
   rows: Replacement[];
   skip: Set<number>;
   resolve(result: RunResult): void;
-  /** The last pattern row the worker said it started. */
+  /** The current pattern, or null while processing Exact rows. */
   row: number | null;
+  patternStart: number;
+  remaining: number;
   started: number;
   timedOut: number[];
 }
@@ -145,7 +148,17 @@ export function createReplacementRunner(deps: ReplacementRunnerDeps) {
     const job = current;
     if (!job || data.id !== job.id) return;
     if (data.type === 'row' && typeof data.row === 'number') {
+      if (job.row === null) {
+        job.patternStart = Date.now();
+        timer = deps.setTimeout(() => expire(job), job.remaining);
+      }
       job.row = data.row;
+      return;
+    }
+    if (data.type === 'exact' && job.row !== null) {
+      stopTimer();
+      job.remaining = Math.max(0, job.remaining - Math.max(0, Date.now() - job.patternStart));
+      job.row = null;
       return;
     }
     if (data.type === 'done' && Array.isArray(data.spans)) {
@@ -170,27 +183,24 @@ export function createReplacementRunner(deps: ReplacementRunnerDeps) {
   function post(job: Job): void {
     current = job;
     job.row = null;
+    job.remaining = limit;
     report.jobs++;
     worker!.postMessage({ id: job.id, text: job.text, rows: job.rows, skip: [...job.skip] });
-    timer = deps.setTimeout(() => expire(job), limit);
   }
 
   /** The worker is stuck in a row: a new worker runs the Segment again without it. */
   function expire(job: Job): void {
     timer = null;
-    if (current !== job) return;
+    if (current !== job || job.row === null) return;
     report.timeouts++;
-    const remaining = patternRows(job.rows).filter((row) => !job.skip.has(row));
-    const row = job.row ?? remaining[0];
+    const row = job.row;
     deps.debug?.(`replacements: row ${row} ran out of ${limit} ms on ${job.text.length} chars; skipped for this sentence`);
-    if (row !== undefined) {
-      job.skip.add(row);
-      job.timedOut.push(row);
-    }
+    job.skip.add(row);
+    job.timedOut.push(row);
     current = null;
     dropWorker();
-    if (!patternRows(job.rows).some((r) => !job.skip.has(r))) {
-      finish(job, exactOnly(job));
+    if (job.skip.size === job.rows.length) {
+      finish(job, { spans: [], skipped: [...job.skip].sort((a, b) => a - b), timedOut: job.timedOut });
     } else {
       queue.unshift(job);
     }
@@ -255,7 +265,8 @@ export function createReplacementRunner(deps: ReplacementRunnerDeps) {
       }
       if (disposed || broken) return exactOnly({ text, rows: list, skip: new Set() });
       return new Promise<RunResult>((resolve) => {
-        queue.push({ id: nextId++, text, rows: list, skip: new Set(), resolve, row: null, started: Date.now(), timedOut: [] });
+        queue.push({ id: nextId++, text, rows: list, skip: new Set(), resolve, row: null,
+          patternStart: 0, remaining: limit, started: Date.now(), timedOut: [] });
         pump();
       });
     },

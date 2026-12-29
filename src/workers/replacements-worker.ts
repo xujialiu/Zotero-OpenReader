@@ -19,6 +19,7 @@ self.onmessage = (event) => {
     const { spans } = findReplacements(String(text), rows, {
       skip: new Set<number>(skip),
       onRow: (row) => self.postMessage({ type: 'row', id, row }),
+      onExact: () => self.postMessage({ type: 'exact', id }),
     });
     self.postMessage({ type: 'done', id, spans });
   } catch (e) {

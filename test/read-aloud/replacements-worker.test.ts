@@ -10,9 +10,11 @@ describe('the replacements worker (ADR 0024)', () => {
     scope.onmessage({ data: { id: 7, text: 'IL-6 rose', skip: [], rows: [
       { text: 'rose', readAs: 'went up', mode: 'exact', matchCase: true },
       { text: 'IL-(\\d+)', readAs: 'interleukin $1', mode: 'regex', matchCase: true },
+      { text: 'rose', readAs: 'ignored', mode: 'exact', matchCase: true },
     ] } });
     expect(posted.slice(1)).toEqual([
       { type: 'row', id: 7, row: 1 },
+      { type: 'exact', id: 7 },
       { type: 'done', id: 7, spans: [{ from: 0, to: 4, text: 'interleukin 6', row: 1 }, { from: 5, to: 9, text: 'went up', row: 0 }] },
     ]);
     for (const text of ['a*', 'a+']) {

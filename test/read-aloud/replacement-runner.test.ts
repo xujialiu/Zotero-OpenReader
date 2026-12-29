@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { findReplacements, type Replacement } from '../../src/core/replacements';
 import { createReplacementRunner, type WorkerLike } from '../../src/read-aloud/replacement-runner';
 
@@ -73,6 +73,57 @@ const flush = async () => {
 };
 
 describe('the replacement runner (ADR 0024)', () => {
+  it('charges only pattern runs to one deadline and retries Exact rows off the main thread', async () => {
+    vi.useFakeTimers();
+    const workers: WorkerLike[] = [];
+    const runner = createReplacementRunner({
+      createWorker() {
+        const worker: WorkerLike = { postMessage: vi.fn(), terminate: vi.fn(), onmessage: null, onerror: null };
+        workers.push(worker);
+        return worker;
+      },
+      setTimeout,
+      clearTimeout: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    });
+    const reply = (data: object) => workers.at(-1)!.onmessage?.({ data: { id: 1, ...data } });
+    try {
+      const pending = runner.run('IL-6 rose', [
+        exact('AB', 'A B'), regex('IL-(\\d+)', 'interleukin $1'), exact('rose', 'went up'), regex('SLOW', 'x'),
+      ]);
+      reply({ type: 'ready' });
+      vi.advanceTimersByTime(500);
+      expect(workers[0].terminate).not.toHaveBeenCalled();
+      reply({ type: 'row', row: 1 });
+      vi.advanceTimersByTime(150);
+      reply({ type: 'exact' });
+      vi.advanceTimersByTime(500);
+      expect(workers[0].terminate).not.toHaveBeenCalled();
+      reply({ type: 'row', row: 3 });
+      vi.advanceTimersByTime(99);
+      expect(workers[0].terminate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(workers[0].terminate).toHaveBeenCalledOnce();
+      reply({ type: 'ready' });
+      expect(workers[1].postMessage).toHaveBeenCalledWith(expect.objectContaining({ skip: [3] }));
+      reply({ type: 'row', row: 1 });
+      reply({ type: 'exact' });
+      vi.advanceTimersByTime(500);
+      const spans = [{ from: 0, to: 4, text: 'interleukin 6', row: 1 }, { from: 5, to: 9, text: 'went up', row: 2 }];
+      reply({ type: 'done', spans });
+      expect(await pending).toEqual({ skipped: [3], timedOut: [3], spans });
+    } finally {
+      runner.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it('does not retry a mixed list synchronously when its only pattern expires', async () => {
+    const s = setup();
+    const pending = s.runner.run('IL', [regex('SLOW', 'x'), exact('IL', 'I L')]);
+    await s.expire();
+    expect(FakeWorker.made).toHaveLength(2);
+    expect(await pending).toEqual({ spans: [{ from: 0, to: 2, text: 'I L', row: 1 }], skipped: [0], timedOut: [0] });
+  });
   it('bounds draft validation, keeping speech available after expiry and shutdown', async () => {
     const s = setup();
     const pending = s.runner.validate(regex('word', 'test'));

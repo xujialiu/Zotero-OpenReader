@@ -237,14 +237,23 @@ function stepFrom(text: string, index: number): number {
 export function findReplacements(
   text: string,
   rows: readonly Replacement[],
-  options: { skip?: ReadonlySet<number>; onRow?(row: number): void } = {},
+  options: { skip?: ReadonlySet<number>; onRow?(row: number): void; onExact?(): void } = {},
 ): { spans: ReplacedSpan[] } {
   const spans: ReplacedSpan[] = [];
+  let inPattern = false;
   for (let k = 0; k < rows.length; k++) {
     if (options.skip?.has(k)) continue;
     const row = rows[k];
     if (isOversizedReplacement(row)) continue;
-    if (row.mode === 'regex') options.onRow?.(k);
+    if (row.mode === 'regex') {
+      inPattern = true;
+      options.onRow?.(k);
+    } else {
+      if (inPattern) options.onExact?.();
+      inPattern = false;
+      // Compiling Unicode word boundaries for hundreds of absent terms is costly.
+      if (row.matchCase && !text.includes(row.text)) continue;
+    }
     const pattern = compile(row);
     // A restored list can bypass the dialog. Check it under the same worker deadline.
     if (!pattern || (row.mode === 'regex' && pattern.test(''))) continue;
