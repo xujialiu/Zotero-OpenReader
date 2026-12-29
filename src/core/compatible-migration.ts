@@ -5,7 +5,7 @@ import { validVoiceId } from './providers/model-voices';
 import { COMPATIBLE_MIGRATION, DEFAULTS, PREF_PREFIX as P, type PrefsBackend } from './settings';
 import { compatibleKeys, section, writeCompatible, type CompatibleSetup } from './compatible-settings';
 import { readSyncState, resolveSwitchTime, writeSyncState } from './settings-sync';
-import type { FlatSettings, SettingValue } from './settings-values';
+import { coerceSetting, type FlatSettings, type SettingValue } from './settings-values';
 
 const oldDefaults = { enabled: false, apiKey: '', model: 'gpt-4o-mini-tts', voices: '' };
 const old = 'openai-official.';
@@ -155,6 +155,19 @@ function convertChoices(source: Record<string, unknown>, report: MigrationReport
 
 /** Convert before unknown-key filtering. Never borrow missing fields from the receiving computer. */
 export function convertCompatibleBackup(source: FlatSettings) {
+  // section() fills in missing fields for older files. Reject a damaged
+  // account before that can turn an invalid value into a deliberate clear.
+  const invalid = (prefix: string, defaults: FlatSettings) => Object.entries(defaults).some(([field, fallback]) =>
+    prefix + field in source && coerceSetting(source[prefix + field], fallback) === undefined);
+  if (invalid('compatible.', DEFAULTS.compatible) || invalid(old, oldDefaults)) {
+    const report = { official: false, conflict: false };
+    // No server was selected. Preserve proven scoped voices but never
+    // attach a legacy name to a guessed destination (#468).
+    const settings = { ...source, ...convertChoices(source, report, '', choiceFormat(source, '')) };
+    const ignored = Object.keys(source).filter(key => compatibleKeys.includes(key) || oldKeys.includes(key));
+    for (const key of ignored) delete settings[key];
+    return { settings, report, ignored };
+  }
   const report = select(source);
   const setup = selectedSetup(source, report);
   const prefix = voicePrefix(setup);
@@ -163,7 +176,7 @@ export function convertCompatibleBackup(source: FlatSettings) {
     for (const key of oldKeys) delete result[key];
     for (const [field, value] of Object.entries(setup)) result['compatible.' + field] = value;
   }
-  return { settings: result, report };
+  return { settings: result, report, ignored: [] };
 }
 
 // Mark original names that already resemble a scoped ID before converting

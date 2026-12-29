@@ -90,8 +90,8 @@ export function parseBackup(text: string): ParsedBackup {
     throw new BackupError('The file is not an OpenReader settings backup');
   }
   const settings: FlatSettings = {};
-  const ignored: string[] = [];
   const converted = convertCompatibleBackup(backup.settings);
+  const ignored: string[] = converted.ignored;
   if (!validSetup(compatibleSetup(converted.settings))) throw new BackupError('The OpenAI key requires the official address.');
   for (const [key, raw] of Object.entries(converted.settings)) {
     if (isDocumentVoiceKey(key)) {

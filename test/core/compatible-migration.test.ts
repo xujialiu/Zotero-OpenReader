@@ -31,6 +31,45 @@ function profile(setup: Record<string, unknown>) {
 
 describe('one Compatible setup (#306)', () => {
   it.each([
+    { 'compatible.model': [] },
+    { 'compatible.enabled': 0, 'compatible.baseURL': 'https://new.example', 'compatible.headers': 'X-Test: new' },
+    { 'openai-official.enabled': true, 'openai-official.apiKey': null, 'compatible.baseURL': other },
+    { 'compatible.officialKey': {}, 'compatible.apiKey': 'new', 'compatible.baseURL': other },
+  ])('skips a damaged account before filling in defaults, case %# (#590)', broken => {
+    const { prefs, read } = profile({ 'compatible.enabled': true, 'compatible.baseURL': 'https://current.example',
+      'compatible.model': 'tts-1', 'compatible.apiKey': 'current', 'compatible.headers': 'X-Test: current' });
+    const before = loadSettings(prefs).compatible;
+    const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings: { ...broken, 'readAloud.volume': 60 } }));
+    expect(parsed.ignored).toEqual(Object.keys(broken));
+    expect(parsed.conflict).toBeUndefined();
+    expect(applyBackup(prefs, parsed, 100)).toBe(1);
+    expect(loadSettings(prefs).compatible).toEqual(before);
+    expect(loadSettings(prefs).readAloud.volume).toBe(60);
+    expect(read('webdav.syncState').stamps).toEqual({ 'readAloud.volume': 100 });
+  });
+
+  it('distinguishes a damaged key in a full backup from an explicit clear (#590)', () => {
+    const source = profile({ 'compatible.baseURL': 'https://new.example', 'compatible.enabled': true }).prefs;
+    const { prefs } = profile({ 'compatible.baseURL': other, 'compatible.apiKey': 'current' });
+    const backup = createBackup(source);
+    const damaged = { ...backup.settings, 'compatible.apiKey': [] };
+    const parsed = parseBackup(JSON.stringify({ ...backup, settings: damaged }));
+    expect(parsed.ignored).toEqual(Object.keys(damaged).filter(key => key.startsWith('compatible.')));
+    applyBackup(prefs, parsed);
+    expect(loadSettings(prefs).compatible).toMatchObject({ baseURL: other, apiKey: 'current', enabled: false });
+    applyBackup(prefs, parseBackup(serializeBackup(backup)));
+    expect(loadSettings(prefs).compatible).toMatchObject({ baseURL: 'https://new.example', apiKey: '', enabled: true });
+  });
+
+  it('preserves proven scoped choices but cannot assign a raw name to a damaged account (#590)', () => {
+    const fields = { 'compatible.baseURL': other, 'compatible.enabled': true, [globalKey]: JSON.stringify(choice('compatible::eve')) };
+    const parse = (settings: Record<string, unknown>) => parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings })).settings;
+    const migrated = parse(fields);
+    expect(parse({ ...migrated, 'compatible.model': [] })[globalKey]).toBe(migrated[globalKey]);
+    expect(parse({ ...fields, 'compatible.model': [] })[globalKey]).toBe(JSON.stringify(choice('compatible::@unavailable:eve')));
+  });
+
+  it.each([
     [true, true, other], [true, false, official], [false, true, other], [false, false, other],
   ] as const)('official %s, compatible %s keeps %s and only its own voices', async (a, b, address) => {
     const { prefs, read, values } = profile({ ...account, 'compatible.model': 'tts-1', 'openai-official.enabled': a, 'compatible.enabled': b });
