@@ -1497,3 +1497,24 @@ it('publishes the current sentence when recovery clears the previous delayed wor
   expect(t.audio.current?.clip.name).toContain('Another sentence.');
   expect(t.log.of('ActiveWordChange')).toEqual([]);
 });
+
+it.each([false, true])('deducts only a resumable offset after Skip away and back (paused first %s, #610)', async pausedFirst => {
+  const t = setup({ texts: ['First.', 'Second.'] });
+  t.fetch.answer = segment => ({ audio: { name: segment.text, duration: 34 } });
+  t.open();
+  await t.clock.advance(15_000);
+  if (pausedFirst) t.session.setPaused(true);
+  t.session.skipAhead('sentence');
+  await t.clock.advance(100);
+  t.session.skipBack('sentence');
+  await t.clock.advance(100);
+  if (!pausedFirst) t.session.setPaused(true);
+  await t.clock.advance(1000);
+  const section = { title: 'Opening', end: 1 };
+  const expected = pausedFirst ? { seconds: 53, sectionSeconds: 19 } : { seconds: 68, sectionSeconds: 34 };
+  expect(t.session.remainingTime(section)).toMatchObject(expected);
+  t.session.setPaused(false);
+  await t.clock.advance(0);
+  expect(t.audio.current?.offset).toBe(pausedFirst ? 15 : 0);
+  expect(t.session.remainingTime(section)).toMatchObject(expected);
+});

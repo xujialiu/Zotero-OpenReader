@@ -1711,7 +1711,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     if (!this.segments.length) return { status: 'unavailable', scope, seconds: null };
     const end = scope === 'selection' ? this.forwardStopIndex! : this.segments.length;
     const offset = this.currentIndex === this.position && !this.inGap && !this.skipPending
-      ? this.resumePoint?.offset ?? (this.isPlaying || this.paused ? this.currentPlaybackTime() : 0) : 0;
+      ? this.resumePoint?.offset ?? (this.isPlaying ? this.currentPlaybackTime() : 0) : 0;
     const gap = this.inGap && this.lastGap ? Math.max(0, this.lastGap.ms - (this.deps.clock.now() - this.lastGap.at)) / 1000 : 0;
     const pauses = this.deps.pauses();
     const estimate = (to: number) => this.store!.remainingTime.seconds(this.position, to, this.speed, pauses, offset);
