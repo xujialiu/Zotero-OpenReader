@@ -100,8 +100,17 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
   const verified = new Set<string>();
   const identifying = new Map<string, Promise<string | null>>();
   const unnamed = new Set<string>();
-  /** The latest capture of an attachment whose id is still on its way. */
-  const waiting = new Map<string, { capture: SharedCapture; at: number; confirm?: (stamp: number) => boolean }>();
+  // Two attachments may turn out to be the same book. Order local
+  // readings when observed, independently of file I/O and peer clocks.
+  interface Reading {
+    order: number;
+    capture: SharedCapture;
+    at: number;
+    confirm?: (stamp: number) => boolean;
+  }
+  let order = 0;
+  const lastReading = new Map<string, number>(); // by Document Id
+  const waiting = new Map<string, Reading>(); // by attachment
   let adopted = 0;
   let lastError: string | null = null;
 
@@ -176,11 +185,16 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       }
       const latest = waiting.get(k);
       waiting.delete(k);
-      if (id && latest) write(id, latest.capture, latest.at, latest.confirm);
+      if (id && latest) publish(id, latest);
       return id;
     })().finally(() => identifying.delete(k));
     identifying.set(k, promise);
     return promise;
+  }
+
+  function publish(id: string, reading: Reading): void {
+    if (reading.order <= (lastReading.get(id) ?? 0)) return;
+    if (write(id, reading.capture, reading.at, reading.confirm)) lastReading.set(id, reading.order);
   }
 
   function write(id: string, capture: SharedCapture, at: number, confirm?: (stamp: number) => boolean): boolean {
@@ -249,11 +263,11 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       const k = keyOf(lib, key);
       const known = byAttachment.get(k);
       if (known && verified.has(k)) {
-        write(known.documentId, capture, at);
+        publish(known.documentId, { order: ++order, capture, at });
         return;
       }
       if (unnamed.has(k)) return;
-      waiting.set(k, { capture, at, confirm });
+      waiting.set(k, { order: ++order, capture, at, confirm });
       void ensureId(lib, key);
     },
     derived: (lib, key, capture, at) => {

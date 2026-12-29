@@ -36,6 +36,42 @@ function harness(over: Partial<DocumentPositionsDeps> = {}) {
 }
 
 describe('createDocumentPositions', () => {
+  it.each([false, true])('keeps the latest reading across two copies when the second also waits: %s (#573)', async delayed => {
+    let release!: (id: string) => void;
+    const first = new Promise<string>(resolve => { release = resolve; });
+    const h = harness({ identify: async (_, key) => key === 'COPY0001' ? first : ID });
+    const b = h.positions.name(1, 'COPY0002', true);
+    if (!delayed) await b;
+    const a = h.positions.name(1, 'COPY0001', true);
+    const confirmations: number[] = [];
+    h.positions.recorded(1, 'COPY0001', capture('Line 1'), 100, stamp => {
+      confirmations.push(stamp);
+      return true;
+    });
+    h.positions.recorded(1, 'COPY0002', capture('Line 8'), 200);
+    await b;
+    release(ID);
+    await a;
+    expect(h.positions.itemFor(1, 'COPY0001')).toMatchObject({ anchor: { exact: 'Line 8' }, stamp: { at: 200 } });
+    expect(h.items).toHaveLength(1);
+    expect(confirmations).toEqual([]);
+    // A real later return still advances above a faster clock.
+    h.positions.recorded(1, 'COPY0001', capture('Line 1'), 110);
+    expect(h.positions.itemFor(1, 'COPY0002')).toMatchObject({ anchor: { exact: 'Line 1' }, stamp: { at: 201 } });
+  });
+
+  it('keeps a delayed capture for a different book (#573)', async () => {
+    const h = harness();
+    h.ids.set('1/SECOND02', OTHER);
+    await h.positions.name(1, 'SECOND02');
+    const opening = h.positions.name(1, 'EPUB0001', true);
+    h.positions.recorded(1, 'EPUB0001', capture('First book'), 100);
+    h.positions.recorded(1, 'SECOND02', capture('Second book'), 200);
+    await opening;
+    expect(h.positions.itemFor(1, 'EPUB0001')?.anchor.exact).toBe('First book');
+    expect(h.positions.itemFor(1, 'SECOND02')?.anchor.exact).toBe('Second book');
+  });
+
   it('keeps an unpaired desktop row unclassified when schema 4 only recorded the cutoff (#487)', () => {
     const h = harness();
     const row = { lib: 1, key: 'EPUB0001', documentId: ID, publicationId: null, identifiedAt: 30, retiredThrough: 100 };
