@@ -122,6 +122,29 @@ describe('fullwidth punctuation at a shared quotation edge (#635)', () => {
   });
 });
 
+describe('a closing quote after the last word (#641)', () => {
+  it.each([["'", "'"], ['‘', '’'], ['＇', '＇']])('keeps the quoted hit in %sDon%s tied with a later copy', (open, close) => {
+    const blocks = blocksOf(open + 'Don' + close + ' and Don.');
+    for (const where of [locator(paths[0]), missingLocator]) {
+      expect(resolveSharedItem(quotation('Don'), where, blocks)).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });
+    }
+  });
+
+  it('ends an exact heading before the closing quote beside Han text', () => {
+    const blocks = blocksOf('‘章１’及‘章２’');
+    expect(resolveSharedItem(quotation('章１'), locator(paths[0]), blocks)).toMatchObject({
+      outcome: 'resolved', start: 1, end: 3, agreement: 'exact',
+    });
+  });
+
+  it('chooses the quoted word alone when the other hit is a contraction', () => {
+    const blocks = blocksOf('‘Don’ and Don’t.');
+    expect(resolveSharedItem(quotation('Don'), locator(paths[0]), blocks)).toMatchObject({
+      outcome: 'resolved', start: 1, end: 4, agreement: 'exact',
+    });
+  });
+});
+
 describe('within-block ambiguity reaches the shared-position caller (#234)', () => {
   it.each([locator(paths[0]), missingLocator])('refuses identical uncontextualized copies with locator %s', (where) => {
     expect(resolveSharedItem(quotation('Yes.'), where, blocksOf('Yes. Yes.'))).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });

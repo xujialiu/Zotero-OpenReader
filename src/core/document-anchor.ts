@@ -326,6 +326,9 @@ function tokenEdgesAgree(anchor: TextAnchor, text: string, tokens: readonly Toke
   const last = tokens[tokenBoundary(tokens, token => token.end > span.end)];
   if (last && last.start < span.end) {
     const after = Array.from(text.slice(span.end, Math.min(last.end, span.end + 4)));
+    // The tokenizer includes a closing quote in the word's range. Only
+    // internal punctuation has another character to attest (#641).
+    if (after.length === 1 && !WORD_START.test(after[0])) return true;
     const edge = WORD_START.test(after[0]) ? after[0] : after.slice(0, 2).join('');
     if (!anchor.suffix.startsWith(edge)) return false;
   }
