@@ -65,6 +65,8 @@ export interface PlayerControllerDeps {
   hasSavedVoice?(reader: any): boolean;
   waitingForVoice?(reader: any): string | null;
   catalogLoading?(reader: any): boolean | undefined;
+  /** Only the current catalog can prove a tagged pair is the same row Settings lists. */
+  restoredPair?(reader: any): { saved: string; ordinary: string } | undefined;
   retryCatalog?(reader: any): Promise<void> | void;
   beforePlaybackRetry?(reader: any): void;
   catalogStatus?(reader: any, favorites: readonly string[]): { error: string; retry: 'catalog' | 'start' } | null;
@@ -183,6 +185,9 @@ export function createPlayerController(deps: PlayerControllerDeps) {
     catch { pending = null; }
     const followMode = m ? deps.followMode(reader) : 'M';
     const favorites = parseFavoriteVoices(pref('favoriteVoices'));
+    const marked = favoriteIds(favorites);
+    const restored = deps.restoredPair?.(reader);
+    if (restored && marked.delete(restored.ordinary)) marked.add(restored.saved);
     const playbackError = errorOf(m, labels);
     const status = playbackError ? null : deps.catalogStatus?.(reader, pref('favoritesOnly') === true ? favorites : []);
     return {
@@ -198,7 +203,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       followMode, automatic: followMode === 'A', providers, locales,
       // Without a tier the manager pools speakers across Providers (#455).
       voices: provider ? voicesOf(draft ? entryVoices(m.allVoices, draft.tier, draft.locale) : m.voicesForLanguage) : [],
-      favorites: [...favoriteIds(favorites)],
+      favorites: [...marked],
       error: playbackError ?? status?.error ?? null,
       retry: m?.active && playbackError ? 'playback' : !m?.active && status?.retry === 'start' ? 'start' : 'catalog',
       waitingForVoice: deps.waitingForVoice?.(reader),
@@ -287,12 +292,17 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         return;
       case 'favorite': {
         const voice = requireChoice(voicesOf(m.allVoices));
-        const next = serializeFavoriteVoices(toggleFavoriteVoice(parseFavoriteVoices(pref('favoriteVoices')), voice));
+        const restored = deps.restoredPair?.(reader);
+        // Remove either spelling of this row, including a duplicate from
+        // an earlier build. A new mark keeps the explicit choice (#654).
+        const removing = state.favorites.includes(voice);
+        const id = removing && restored?.saved === voice ? restored.ordinary : voice;
+        const next = serializeFavoriteVoices(toggleFavoriteVoice(parseFavoriteVoices(pref('favoriteVoices')), id));
         const affected = deps.affectedTabs ? deps.affectedTabs({ 'readAloud.favoriteVoices': next }).length > 0
           : pref('favoritesOnly') === true && deps.anyReading();
         if (affected) throw new Error(deps.message('ztts-player-favorite-guard'));
         write('favoriteVoices', next);
-        if (pref('favoritesOnly') === true && state.favorites.includes(voice) && matchesListedId(readDefaultVoice(deps.prefs)?.id ?? '', voice)) {
+        if (pref('favoritesOnly') === true && removing && matchesListedId(readDefaultVoice(deps.prefs)?.id ?? '', id)) {
           writeDefaultVoice(deps.prefs, null);
         }
         return;

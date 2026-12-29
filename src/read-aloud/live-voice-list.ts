@@ -37,13 +37,17 @@ interface LiveVoiceListDeps {
   error(error: unknown): void;
 }
 
+type ReaderCatalog = VoiceCatalogSnapshot & { restoredPair?: { saved: string; ordinary: string } };
+
 /** Keep an explicitly tagged pair under the saved ID when its colliding
  * literal disappears. Both catalog views and the manager see one row. */
-function restorePair(catalog: VoiceCatalogSnapshot, saved: string | null): VoiceCatalogSnapshot {
+function restorePair(catalog: VoiceCatalogSnapshot, saved: string | null): ReaderCatalog {
   const ordinary = saved && ordinaryModelPair(saved);
-  if (!ordinary || !saved) return catalog;
+  // The original row proves this equivalence for this listing alone (#654).
+  if (!ordinary || !saved || !catalog.published.some(row => row.id === ordinary)) return catalog;
   const restore = (row: CatalogVoice) => row.id === ordinary ? { ...row, id: saved } : row;
-  return { ...catalog, offered: catalog.offered.map(restore), published: catalog.published.map(restore) };
+  return { ...catalog, restoredPair: { saved, ordinary },
+    offered: catalog.offered.map(restore), published: catalog.published.map(restore) };
 }
 
 /** Discover on a separate receiver, then publish choices without touching
@@ -52,7 +56,7 @@ export function createLiveVoiceList(deps: LiveVoiceListDeps) {
   type Entry = { reader: any; manager: any; original: AnyFn; hook: AnyFn;
     revision: number; applied: number; loading: number; retained: number; undoEnd?: () => void;
     /** The last load: what Zotero asked for, and whether the remote list was loaded. */
-    asked: boolean | null; remote: boolean | null; catalog?: VoiceCatalogSnapshot; appliedRevision?: number };
+    asked: boolean | null; remote: boolean | null; catalog?: ReaderCatalog; appliedRevision?: number };
   const entries = new Map<any, Entry>();
   const waive = <T>(value: T): T => deps.waiveXrays ? deps.waiveXrays(value) : value;
   const exported = (fn: AnyFn, target: object) => deps.exportFunction ? deps.exportFunction(fn, target) : fn;

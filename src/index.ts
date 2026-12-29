@@ -344,6 +344,7 @@ const playerController = createPlayerController({
     ? Object.values(liveVoiceList?.catalog(reader)?.sources ?? {}).includes('loading')
     : undefined,
   retryCatalog: reader => liveVoiceList?.refresh(reader),
+  restoredPair: reader => liveVoiceList?.catalog(reader)?.restoredPair,
   beforePlaybackRetry: reader => readingStart?.takeOver(reader),
   catalogStatus: (reader, favorites) => {
     const snapshot = liveVoiceList?.catalog(reader) ?? null;

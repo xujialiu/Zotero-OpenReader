@@ -7,7 +7,7 @@ import { createPlayerController } from '../../src/read-aloud/player-controller';
 import { createRemoteInterface } from '../../src/read-aloud/remote-interface';
 import { collectCatalog, type CatalogEntry } from '../../src/read-aloud/catalog';
 import { SynthesisError } from '../../src/core/providers/errors';
-import { createDocumentVoices, writeDefaultVoice } from '../../src/core/document-voices';
+import { createDocumentVoices, readDefaultVoice, writeDefaultVoice } from '../../src/core/document-voices';
 import { createProvider } from '../../src/core/providers/factory';
 import { compatibleVoicePrefix } from '../../src/core/providers/compatible-voice';
 import { DEFAULTS, PREF_PREFIX } from '../../src/core/settings';
@@ -178,6 +178,7 @@ function fixture(options: { primary?: CatalogEntry; slowAzure?: boolean; favorit
     catalogStatus: (r, favorites) => catalogStatus(lists.catalog(r), memory?.choice(r) ?? null, favorites, start.error(r),
       problem => problem.kind === 'unreachable' && problem.source === 'azure' ? 'Cannot reach Azure' : problem.kind),
     retryCatalog: lists.refresh,
+    restoredPair: r => lists.catalog(r)?.restoredPair,
     documentLanguage: memory?.documentLanguage,
     togglePaused: () => manager.togglePaused(), rememberSpeed: speed => memory?.learnSpeed(speed), follow: () => {},
     navigate: () => {}, followMode: () => 'M', manual: () => {}, anyReading: () => manager.active,
@@ -189,7 +190,7 @@ function fixture(options: { primary?: CatalogEntry; slowAzure?: boolean; favorit
     picker, requestedLocales, record: () => createDocumentVoices(prefs).get('user/FIXTURE1'),
     pendingVoice: () => start.pendingVoice(reader),
     selectPosition(p: number) { selection = p; },
-    command: (action: 'open' | 'provider' | 'locale' | 'voice' | 'retry' | 'speed', value?: string | number) => player.command(reader, action, value),
+    command: (action: 'open' | 'provider' | 'locale' | 'voice' | 'favorite' | 'retry' | 'speed', value?: string | number) => player.command(reader, action, value),
     refreshAzure(reply: CatalogEntry | Promise<CatalogEntry>) {
       azureReply = Promise.resolve(reply);
       lists.invalidate();
@@ -809,6 +810,50 @@ for (const provider of ['compatible', 'mimo'] as const) {
       await f.play();
       expect(f.requests).toEqual([]);
       expect(f.record()).toEqual(original);
+    } finally { await f.close(); }
+  });
+}
+
+for (const provider of ['compatible', 'mimo'] as const) {
+  it.each(['open', 'active', 'duplicate'])('edits a Settings favorite on a restored ' + provider + ' pair (%s, #654)', async mode => {
+    const model = provider === 'mimo' ? 'mimo-v2.5-tts' : 'demo-tts';
+    const list = (voices: string) => createProvider(provider, { ...DEFAULTS,
+      [provider]: { ...DEFAULTS[provider], apiKey: 'fixture', model: 'All models', baseURL: 'https://fixture.invalid', voices },
+    }, { fetch: async () => Response.json({ data: [{ id: model }] }), getWebSocket: () => WebSocket, newRequestId: () => '' }).listVoices();
+    const collision = await list('eve,@model/' + model + '/eve');
+    const primary = { provider, voices: await list('eve,amy') };
+    const saved = provider + '::' + collision[0].id;
+    const ordinary = provider + '::' + primary.voices[0].id;
+    const key = PREF_PREFIX + 'readAloud.favoriteVoices';
+    const f = fixture({ primary, saved, savedLang: 'mul', keepNativeVoice: true, favorites: mode === 'open' ? undefined : [ordinary] });
+    try {
+      f.pendingZotero.resolve({ voices: {} });
+      await f.clock.advance(1);
+      const original = f.record();
+      const stored = () => JSON.parse(String(f.prefs.get(key)));
+      const favorites = ['system::Ava', ordinary, ...(mode === 'duplicate' ? [saved] : [])];
+      f.prefs.set(key, JSON.stringify(favorites));
+      if (mode === 'active') await f.play();
+      expect(f.player().voice).toBe(saved);
+      expect.soft(f.player().favorites).toContain(saved);
+      expect(stored()).toEqual(favorites);
+      if (mode === 'active') f.prefs.set(PREF_PREFIX + 'readAloud.favoritesOnly', false);
+      if (mode === 'duplicate') writeDefaultVoice(f.prefs, { id: ordinary, lang: 'mul' });
+      await f.command('favorite', saved);
+      expect.soft(stored()).toEqual(['system::Ava']);
+      if (mode === 'duplicate') expect.soft(readDefaultVoice(f.prefs)).toBeNull();
+      await f.command('favorite', saved);
+      expect.soft(stored()).toHaveLength(2);
+      expect.soft(f.player().favorites).toContain(saved);
+      expect(f.record()).toEqual(original);
+
+      // A newly returned literal makes the ordinary ID ambiguous again.
+      f.prefs.set(key, JSON.stringify([ordinary]));
+      primary.voices = collision;
+      await f.lists.refresh(f.reader);
+      expect(f.player().favorites).not.toContain(saved);
+      await f.command('favorite', saved);
+      expect(stored()).toEqual([ordinary, saved]);
     } finally { await f.close(); }
   });
 }
