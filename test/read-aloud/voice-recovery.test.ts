@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRemoteInterface, type NativeRemoteInterface } from '../../src/read-aloud/remote-interface';
-import { SynthesisError } from '../../src/core/providers/errors';
+import { ShortInputRefusal } from '../../src/core/providers/errors';
 import { createSpeechifyProvider } from '../../src/core/providers/speechify';
 import { findReplacements } from '../../src/core/replacements';
 
@@ -14,7 +14,7 @@ it.each([['IL', 'interleukin levels'], ['interleukin levels', 'IL']])('measures 
     replacements: input => findReplacements(input, [{ text, readAs, matchCase: true, mode: 'exact' }]),
     getProvider: () => ({
       id: 'compatible', capabilities: { wordTimestamps: false }, listVoices: async () => [],
-      synthesize: async () => { throw new SynthesisError('unknown', 'HTTP 500'); },
+      synthesize: async () => { throw new ShortInputRefusal('HTTP 500'); },
     }),
   });
   const answer = await iface.getAudio({ text }, { id: 'compatible::demo' });

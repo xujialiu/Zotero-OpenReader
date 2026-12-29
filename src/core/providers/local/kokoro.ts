@@ -1,7 +1,7 @@
 import { alignWords, describeAlignment } from '../../align';
 import type { TimedWord } from '../../align';
 import { normalizeBaseURL } from '../base-url';
-import { SynthesisError } from '../errors';
+import { ShortInputRefusal, SynthesisError } from '../errors';
 import type { ListVoicesOptions, SynthesisOptions, SynthesisResult, TTSProvider, VoiceInfo } from '../types';
 
 /** Kokoro voice ids encode language and gender via a prefix, e.g. af_bella = American Female. */
@@ -182,6 +182,9 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
       }
       const plain = await call('/v1/audio/speech', init);
       if (!plain.ok) {
+        if ([400, 422, 500].includes(plain.status) && ShortInputRefusal.matches(plain.status, await plain.text().catch(() => ''))) {
+          throw new ShortInputRefusal(`Kokoro speech returned ${plain.status}: input too short`);
+        }
         throw statusError('Kokoro speech', plain.status);
       }
       return { audio: await plain.blob(), note };

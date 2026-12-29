@@ -1,7 +1,7 @@
 import { freePricing, type ListedModel, compareModels } from './model-list';
 import { alignWords, describeAlignment, type TimedWord } from '../align';
 import { withTimeout } from '../timeout';
-import { SynthesisError } from './errors';
+import { ShortInputRefusal, SynthesisError } from './errors';
 import { isSpeakable } from './speechify';
 import {
   MULTILINGUAL,
@@ -477,6 +477,7 @@ function refusal(response: Response, body: string, what: string): SynthesisError
   if (isQuota(status, response.headers)) return new SynthesisError('quota', `${what}: Fish Audio refused the request (${status})${quoted}`);
   if (status === 401 || status === 403) return new SynthesisError('auth', `${what}: Fish Audio rejected the API key (${status})${quoted}`);
   if (status === 429) return new SynthesisError('rate-limit', `${what}: rate limited (429)${quoted}`);
+  if (ShortInputRefusal.matches(status, message)) return new ShortInputRefusal(`${what}: HTTP ${status}${quoted}`);
   const kind = status === 400 && /^Reference not found\.?$/i.test(message) ? 'unavailable-choice' : 'unknown';
   return new SynthesisError(kind, `${what}: HTTP ${status}${quoted}`);
 }

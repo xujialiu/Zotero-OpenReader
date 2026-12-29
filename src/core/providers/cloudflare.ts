@@ -1,4 +1,4 @@
-import { SynthesisError } from './errors';
+import { ShortInputRefusal, SynthesisError } from './errors';
 import type { ListVoicesOptions, SynthesisOptions, SynthesisResult, TTSProvider, VoiceInfo } from './types';
 
 /**
@@ -218,6 +218,7 @@ async function refusal(response: Response, what: string): Promise<SynthesisError
     return new SynthesisError('quota', `${what}: Cloudflare refused to synthesize (${status})${quoted}`);
   }
   if (status === 429) return new SynthesisError('rate-limit', `${what}: rate limited (429)${quoted}`);
+  if (ShortInputRefusal.matches(status, reason || body)) return new ShortInputRefusal(`${what}: HTTP ${status}${quoted}`);
   return new SynthesisError('unknown', `${what}: HTTP ${status}${quoted}`);
 }
 

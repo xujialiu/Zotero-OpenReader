@@ -4,7 +4,7 @@ import { composeSpeechText, mapTimestampsToDocument, type ReplacedSpan } from '.
 import { prepareSegmentSpeech, snapshotSpeechSegment, type SpeechSegment, type TextCleaningContext } from '../core/text-cleaning';
 import { fishLanguageHint } from '../core/fish-language-hint';
 import { ModelCatalogRequired, type ModelCatalogScope } from '../core/providers/model-voices';
-import { SubmissionWithdrawn, SynthesisError, toZoteroError } from '../core/providers/errors';
+import { ShortInputRefusal, SubmissionWithdrawn, SynthesisError, toZoteroError } from '../core/providers/errors';
 import { silentWav } from '../core/silence';
 import type { ProviderId, SynthesisResult, Timestamp, TTSProvider } from '../core/providers/types';
 import { withTimeout } from '../core/timeout';
@@ -246,10 +246,6 @@ function tinySegmentText(text: unknown): string | null {
   return trimmed.length > 0 && trimmed.length <= TINY_SEGMENT_CHARS ? trimmed : null;
 }
 
-/** A failure the server itself produced for this text — not a key, network or quota problem, which a pause would only hide. */
-function isServerRefusal(e: unknown): e is SynthesisError {
-  return e instanceof SynthesisError && (e.kind === 'unknown' || e.kind === 'decode-failed');
-}
 const DEFAULT_NATIVE_TIMEOUT_MS = 20_000;
 const DEFAULT_SYNTHESIS_TIMEOUT_MS = 60_000;
 const DEFAULT_CATALOG_TIMEOUT_MS = 30_000;
@@ -946,7 +942,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
         // user sees "unknown error". Record it before collapsing.
         log(e);
         const tiny = tinySegmentText(prepared.text);
-        if (tiny !== null && isServerRefusal(e)) {
+        if (tiny !== null && e instanceof ShortInputRefusal) {
           // Not cached: the cache holds what the provider produced, and a
           // server that learns to speak "1." should get the chance.
           options?.onSilence?.();

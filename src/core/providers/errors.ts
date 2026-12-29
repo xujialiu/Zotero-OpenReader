@@ -34,6 +34,15 @@ export class SubmissionWithdrawn extends SynthesisError {
   constructor(message: string) { super('network', message); }
 }
 
+/** Only a refusal of the input itself may become a pause for tiny text. */
+export class ShortInputRefusal extends SynthesisError {
+  constructor(message: string) { super('unknown', message); }
+
+  static matches(status: number, reason: string): boolean {
+    return (status === 400 || status === 422 || status === 500) && /^(input|text)( is)? too short[.!]?$/i.test(reason.trim());
+  }
+}
+
 /**
  * Collapse down to the error strings the native Zotero Read Aloud UI
  * recognizes (syncAPIClient.js:715-733). Details are logged separately

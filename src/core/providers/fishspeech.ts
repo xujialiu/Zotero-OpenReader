@@ -1,5 +1,5 @@
 import { normalizeBaseURL } from './base-url';
-import { SynthesisError } from './errors';
+import { ShortInputRefusal, SynthesisError } from './errors';
 import { isSpeakable } from './speechify';
 import { MULTILINGUAL, type ListVoicesOptions, type SynthesisOptions, type SynthesisResult, type TTSProvider, type VoiceInfo } from './types';
 
@@ -84,6 +84,7 @@ export function createFishSpeechProvider(cfg: FishSpeechConfig, deps: { fetch: t
       const response = await call('/v1/tts', init);
       if (!response.ok) {
         const reason = (await response.text().catch(() => '')).trim().replace(/\s+/g, ' ').slice(0, 200);
+        if (ShortInputRefusal.matches(response.status, reason)) throw new ShortInputRefusal(`${what} returned ${response.status} — ${reason}`);
         throw statusError(what, response.status, reason ? ` — ${reason}` : '');
       }
       const type = (response.headers.get('content-type') || 'audio/mpeg').split(';')[0].trim();

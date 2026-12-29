@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createMemoryCache } from '../../src/core/memory-cache';
 import { createFishSpeechProvider } from '../../src/core/providers/fishspeech';
 import { audioSetup, DEFAULTS } from '../../src/core/settings';
-import { SynthesisError } from '../../src/core/providers/errors';
+import { ShortInputRefusal, SynthesisError } from '../../src/core/providers/errors';
 import type { TTSProvider } from '../../src/core/providers/types';
 import { createRemoteInterface, SAMPLE_TEXT, SILENT_PAUSE_MS, TINY_SEGMENT_CHARS, WHOLE_SEGMENT_END_SECONDS } from '../../src/read-aloud/remote-interface';
 import { encodeVoiceId } from '../../src/read-aloud/voice-catalog';
@@ -1073,7 +1073,7 @@ describe('tiny segments the server refuses', () => {
   const refusing = () =>
     fakeProvider({
       synthesize: async () => {
-        throw new SynthesisError('unknown', 'http://tts/v1/audio/speech: HTTP 500');
+        throw new ShortInputRefusal('http://tts/v1/audio/speech: HTTP 500');
       },
     });
   const whole = (text: string) => [{ start: 0, end: WHOLE_SEGMENT_END_SECONDS, charStart: 0, charEnd: text.length }];

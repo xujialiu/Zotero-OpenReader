@@ -1,6 +1,6 @@
 import { freePricing, type ListedModel } from './model-list';
 import { normalizeBaseURL } from './base-url';
-import { SynthesisError } from './errors';
+import { ShortInputRefusal, SynthesisError } from './errors';
 import { joinMp3, splitText } from './split-text';
 import { MULTILINGUAL, type ListVoicesOptions, type ProviderId, type SynthesisOptions, type SynthesisResult, type TTSProvider, type VoiceInfo } from './types';
 
@@ -193,7 +193,14 @@ async function refusal(response: Response, what: string, id: ProviderId): Promis
   if (id === 'mimo' && response.status === 400 && param && /^Unknown voice:/i.test(param)) {
     return new SynthesisError('unavailable-choice', `${error.message} — ${param}`);
   }
-  return reason ? new SynthesisError('unknown', `${error.message} — ${reason}`) : error;
+  const message = reason ? `${error.message} — ${reason}` : error.message;
+  // Chatterbox can report just HTTP 500 for a one-token input (#591).
+  const chatterbox = id === 'compatible' && response.status === 500 &&
+    (!reason || /alignment_stream_analyzer|Expected reduction dim 1 to have non-zero size/i.test(reason));
+  if (chatterbox || ShortInputRefusal.matches(response.status, reason || body)) {
+    return new ShortInputRefusal(message);
+  }
+  return reason ? new SynthesisError('unknown', message) : error;
 }
 
 /** The base64 audio of a chat completion reply, `choices[0].message.audio.data`; null when the reply carries none. */
