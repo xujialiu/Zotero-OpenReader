@@ -72,6 +72,9 @@ export function createPluginPlayer(deps: {
   }
   const playbackState = (state: PlayerSnapshot) =>
     state.playing ? 'playing' : state.retry === 'playback' ? 'failed' : 'idle';
+  // The hiding rule can outlive a failed build before the controls or even
+  // the initial snapshot exist. Keep it reachable for refusal and Disable (#619).
+  const unfinished = new Map<Document, { reader: any; style: HTMLStyleElement; refused: boolean }>();
   const entries = new Map<Document, { frame: HTMLIFrameElement; style: HTMLStyleElement; button: HTMLButtonElement; open: boolean; reader: any; nativeOpened: boolean; playback: ReturnType<typeof playbackState>;
     /** Why this reader's Player cannot appear, if it cannot: its attach threw, or its frame never finished loading (ADR 0007). */
     failed: 'attach' | 'frame' | null;
@@ -187,6 +190,7 @@ export function createPluginPlayer(deps: {
     style.id = 'ztts-player-style';
     style.textContent = HIDDEN_PARTS + '\n' + HIDE_ZOTERO_PLAYER;
     doc.head.append(style);
+    unfinished.set(doc, { reader, style, refused: false });
     const button = doc.createElement('button');
     button.id = 'ztts-player-toggle';
     button.className = 'toolbar-button';
@@ -203,10 +207,16 @@ export function createPluginPlayer(deps: {
     const frame = doc.createElement('iframe');
     frame.id = 'ztts-player-frame';
     frame.setAttribute('title', 'OpenReader');
+    const connectionFailed = (error: unknown) => {
+      const entry = entries.get(doc);
+      if (entry?.frame === frame && !entry.failed) entry.failed = 'frame';
+      deps.error(error);
+    };
     const listener = (event: MessageEvent) => {
       if (event.source !== frame.contentWindow || typeof event.data !== 'string') return;
       if (event.data === 'ztts-preview-ready') {
-        if (frame.contentWindow) deps.exportResize(frame.contentWindow, resizeMenu);
+        try { if (frame.contentWindow) deps.exportResize(frame.contentWindow, resizeMenu); }
+        catch (error) { connectionFailed(error); return; }
         resize();
         return;
       }
@@ -293,14 +303,10 @@ export function createPluginPlayer(deps: {
       const tryConnect = () => {
         if (!live(doc)) { detach(doc); return; }
         try {
-          if (frame.contentDocument?.querySelector('.player')) { loaded(); return; }
+          if (frame.contentWindow && frame.contentDocument?.querySelector('.player')) { loaded(); return; }
           if (++attempts < 100) connectionTimer = setTimeout(tryConnect, 50);
-          else {
-            const entry = entries.get(doc);
-            if (entry && !entry.failed) entry.failed = 'frame';
-            deps.error(new Error('OpenReader: player did not finish loading.'));
-          }
-        } catch (error) { deps.error(error); }
+          else connectionFailed(new Error('OpenReader: player did not finish loading.'));
+        } catch (error) { connectionFailed(error); }
       };
       connectionTimer = setTimeout(tryConnect, 50);
     };
@@ -327,6 +333,7 @@ export function createPluginPlayer(deps: {
         try { cleanup(); } catch (error) { if (live(doc)) deps.error(error); }
       }
     } });
+    unfinished.delete(doc);
     doc.querySelector('#read-aloud')?.before(button);
     button.addEventListener('click', toggle);
     geometry = new win.ResizeObserver(resize);
@@ -406,8 +413,10 @@ export function createPluginPlayer(deps: {
   }
   // Waiting for the next publish can already cost a speech request (#541).
   function refuseFailedStart(reader: any): boolean {
-    const entry = entries.get(reader?._iframeWindow?.document);
-    if (!entry?.failed) return false;
+    const doc = reader?._iframeWindow?.document;
+    const attached = entries.get(doc);
+    const entry = attached?.failed ? attached : unfinished.get(doc);
+    if (!entry) return false;
     if (isPlayerOpen(reader)) refuse(entry, true);
     else deps.notice(reader, t('ztts-player-failed'));
     return true;
@@ -424,6 +433,10 @@ export function createPluginPlayer(deps: {
   let disposed = false;
   function tick(): void {
     if (disposed) return;
+    for (const [doc, entry] of unfinished) {
+      if (!live(doc)) { unfinished.delete(doc); continue; }
+      try { refuse(entry, isPlayerOpen(entry.reader)); } catch (error) { deps.error(error); }
+    }
     for (const [doc, entry] of entries) {
       if (!live(doc)) { detach(doc); continue; }
       try { publish(doc); } catch (error) { deps.error(error); }
@@ -517,6 +530,10 @@ export function createPluginPlayer(deps: {
     /** `handBack` on a disable or uninstall: Zotero's own player shows again. Otherwise it stays hidden for the successor (ADR 0007). */
     dispose(options: { handBack: boolean } = { handBack: true }) {
       disposed = true; clearTimeout(timer); unwatch();
+      for (const [doc, entry] of unfinished) if (options.handBack && live(doc)) {
+        try { entry.style.remove(); } catch (error) { deps.error(error); }
+      }
+      unfinished.clear();
       for (const doc of [...entries.keys()]) detach(doc, !options.handBack);
       entries.clear();
       settingsDocuments.clear();

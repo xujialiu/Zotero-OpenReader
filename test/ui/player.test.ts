@@ -98,7 +98,7 @@ function fakeReader(options: { frameLoads?: boolean } = {}) {
     createElement(tag: string) {
       const el = fakeElement(tag);
       if (tag === 'iframe') {
-        el.contentWindow = {};
+        el.contentWindow = new EventTarget();
         el.contentDocument = {
           documentElement: { style: { setProperty() {} } },
           querySelector: (selector: string) => (selector === '.player' && frameLoads ? {} : null),
@@ -326,6 +326,68 @@ describe('the Player, the only player (#134)', () => {
     expect(deps.command).toHaveBeenCalledWith(reader, 'close');
     expect(deps.notice).toHaveBeenCalledWith(reader, t('ztts-player-failed'));
     player.dispose({ handBack: true });
+  });
+
+  it.each(['snapshot', 'frame', 'command', 'button'])(
+    'blocks a retained resume after a failed %s setup and recovers on reattachment (#619)', async failure => {
+      const { deps } = setup();
+      const { reader, doc, head } = fakeReader();
+      const { ReadAloudManager } = loadZoteroReadAloud();
+      const manager = new ReadAloudManager({ onStateChange() {} });
+      const speech = vi.fn();
+      manager._active = true;
+      manager._controller = { clearFailures() {}, set paused(value: boolean) { if (!value) speech(); } };
+      const internal = {
+        _readAloudManager: manager,
+        startReadAloudAtPosition: () => manager.play(),
+        toggleReadAloudPaused: () => manager.togglePaused(),
+      };
+      Object.assign(reader, { _internalReader: internal });
+      const fail = () => { throw new Error('setup failed'); };
+      if (failure === 'snapshot') deps.snapshot.mockImplementationOnce(fail);
+      if (failure === 'frame') deps.exportResize = vi.fn().mockImplementationOnce(fail);
+      if (failure === 'command') deps.exportCommand = vi.fn().mockImplementationOnce(fail);
+      if (failure === 'button') {
+        const create = doc.createElement;
+        doc.createElement = (tag: string) => {
+          if (tag === 'button') { doc.createElement = create; fail(); }
+          return create(tag);
+        };
+      }
+      const player = createPluginPlayer(deps);
+      const start = createReadingStart({
+        readers: () => [reader], ownsCatalog: () => true, choice: () => ({ id: 'premium', lang: 'en' }),
+        catalog: () => null, report() {}, error: deps.error, refuseFailedStart: player.refuseFailedStart,
+      });
+      try {
+        player.attach(reader);
+        start.attach(reader);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(deps.error).toHaveBeenCalledOnce();
+        expect(styles(head)[0].textContent).toContain(HIDING_RULE);
+        internal.toggleReadAloudPaused();
+        expect(speech).not.toHaveBeenCalled();
+        expect(manager.paused).toBe(true);
+        expect(deps.notice).toHaveBeenCalledExactlyOnceWith(reader, t('ztts-player-failed'));
+        player.attach(reader);
+        await vi.advanceTimersByTimeAsync(100);
+        expect(styles(head)).toHaveLength(1);
+        expect(speech).not.toHaveBeenCalled();
+        internal.toggleReadAloudPaused();
+        expect(speech).toHaveBeenCalledOnce();
+      } finally { start.dispose(); player.dispose({ handBack: true }); }
+      expect(styles(head)).toHaveLength(0);
+    });
+
+  it('removes the hiding rule on Disable even if the first snapshot failed (#619)', () => {
+    const { deps } = setup();
+    const { reader, head } = fakeReader();
+    deps.snapshot.mockImplementation(() => { throw new Error('snapshot failed'); });
+    const player = createPluginPlayer(deps);
+    player.attach(reader);
+    expect(styles(head)).toHaveLength(1);
+    player.dispose({ handBack: true });
+    expect(styles(head)).toHaveLength(0);
   });
 
   it('shows the message instead of starting a reading when its frame never finished loading', async () => {
