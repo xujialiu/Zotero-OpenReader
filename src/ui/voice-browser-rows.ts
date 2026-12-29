@@ -12,7 +12,7 @@ import { regionOfLocale, setDefaultVoice } from '../read-aloud/default-voice';
 import { parseFavoriteVoices, serializeFavoriteVoices, toggleFavoriteVoice } from '../read-aloud/favorites';
 import { languageNames } from '../read-aloud/language-dropdown';
 import { isMultilingualVoiceId, memoryLangForLocale, readMemory, sameChoice, type VoiceChoice } from '../read-aloud/read-aloud-memory';
-import { compareVoiceLabels, encodeVoiceId, isZoteroTier, providerTierLabel, tierForProvider, zoteroTierLabel, type TierEntry } from '../read-aloud/voice-catalog';
+import { compareVoiceLabels, encodeVoiceId, isZoteroTier, matchesVoiceChoice, providerTierLabel, tierForProvider, zoteroTierLabel, type TierEntry } from '../read-aloud/voice-catalog';
 import { ZOTERO_TIERS, type ZoteroVoice } from '../read-aloud/zotero-voices';
 import { refuseWhileReading, type AffectedTab } from './reading-guard';
 
@@ -305,8 +305,8 @@ export function languageNameOf(tiers: readonly TierGroup[], voice: BrowserVoice)
 }
 
 /**
- * A voice listed in more than one locale keeps the exact language of its
- * row. Older records have just the base language and use the first matching
+ * A new default keeps the exact Language of its row, even if it is the
+ * only one for that ID. Older base-language records use the first matching
  * row, as the reader does. A voice that is global by its id (isMultilingualVoiceId —
  * a choice from before the catalog filed such voices under "Multiple
  * languages") is applied to every document whatever key it was remembered
@@ -314,12 +314,12 @@ export function languageNameOf(tiers: readonly TierGroup[], voice: BrowserVoice)
  */
 export function defaultVoiceRows(voices: readonly BrowserVoice[], choice: VoiceChoice | null): BrowserVoice[] {
   if (!choice) return [];
-  const byId = voices.filter((voice) => voice.encoded === choice.id);
-  const exact = byId.find(voice => voice.locale === choice.lang);
+  const matches = voices.filter(voice => matchesVoiceChoice(choice, voice.encoded, voice.locale));
+  const exact = matches.find(voice => voice.locale === choice.lang);
   if (exact) return [exact];
-  const legacy = byId.find(voice => memoryLangForLocale(voice.locale) === choice.lang);
+  const legacy = matches.find(voice => memoryLangForLocale(voice.locale) === choice.lang);
   if (legacy) return [legacy];
-  return isMultilingualVoiceId(choice.id) ? byId : [];
+  return isMultilingualVoiceId(choice.id) ? matches : [];
 }
 
 /**
@@ -715,8 +715,7 @@ export function initVoiceBrowserRows(
       return;
     }
     if (favoritesOnly() && !readFavorites().includes(voice.encoded)) return;
-    const shared = listed.some(other => other.encoded === voice.encoded && other.locale !== voice.locale);
-    setDefault({ id: voice.encoded, lang: shared ? voice.locale : memoryLangForLocale(voice.locale),
+    setDefault({ id: voice.encoded, lang: voice.locale,
       region: regionOfLocale(voice.locale), tier: voice.tier });
   }
 

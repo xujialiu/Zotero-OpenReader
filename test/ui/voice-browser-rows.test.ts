@@ -430,7 +430,7 @@ describe('loading the catalog', () => {
     await t.pickLocale('Chinese (Taiwan)');
     expect(t.labels()).toEqual(['雲哲']);
     await t.label(0).fire('click');
-    expect(t.memory().voice).toEqual({ id: encodeVoiceId('azure', 'zh-TW-YunJheNeural'), lang: 'zh' });
+    expect(t.memory().voice).toEqual({ id: encodeVoiceId('azure', 'zh-TW-YunJheNeural'), lang: 'zh-TW' });
     expect(t.zoteroVoices()).toBeUndefined();
     expect(t.selectedLocale()).toBe('Chinese (Taiwan) (1)');
     expect(t.status()).toBe('Default voice: Azure | Chinese (Taiwan) | 雲哲 | Global speed: 1.0×');
@@ -1479,7 +1479,7 @@ describe('a row click sets the default', () => {
     await t.rows.load();
     await t.pickLocale('Chinese');
     await t.label(0).fire('click');
-    expect(t.memory().voice).toEqual({ id: xiaoxiao, lang: 'zh' });
+    expect(t.memory().voice).toEqual({ id: xiaoxiao, lang: 'zh-CN' });
     // The tier is the provider's own (issue #110): what the player's memory per provider is keyed by
     expect(t.zoteroVoices()).toBeUndefined();
     expect(t.highlighted()).toEqual(['晓晓']);
@@ -1502,7 +1502,7 @@ describe('a row click sets the default', () => {
     await t.rows.load();
     await t.pickTier('Zotero Premium');
     await t.label(0).fire('click');
-    expect(t.memory().voice).toEqual({ id: 'zotero-premium-aria', lang: 'en' });
+    expect(t.memory().voice).toEqual({ id: 'zotero-premium-aria', lang: 'en-US' });
     expect(t.zoteroVoices()).toBeUndefined();
     expect(t.highlighted()).toEqual(['Aria']);
   });
@@ -1568,7 +1568,7 @@ describe('a row click sets the default', () => {
     await rows.load();
     await t.pickLocale('Chinese');
     await t.label(0).fire('click');
-    expect(t.memory().voice).toEqual({ id: xiaoxiao, lang: 'zh' });
+    expect(t.memory().voice).toEqual({ id: xiaoxiao, lang: 'zh-CN' });
     expect(t.highlighted()).toEqual(['晓晓']);
     expect(t.status()).toBe('Default voice: Azure | Chinese | 晓晓 | Global speed: 1.0×');
   });
@@ -1599,7 +1599,7 @@ describe('only a favorite can be the default while the switch is on', () => {
     expect(t.label(0).attrs.get('style')).not.toContain('opacity');
     expect(t.label(0).attrs.get('title')).toMatch(/make it the default/i);
     await t.label(0).fire('click');
-    expect(t.memory().voice).toEqual({ id: xiaoxiao, lang: 'zh' });
+    expect(t.memory().voice).toEqual({ id: xiaoxiao, lang: 'zh-CN' });
   });
 
   it('lets a default that is no favorite be cleared, and warns about it meanwhile', async () => {
@@ -1669,7 +1669,7 @@ describe('only a favorite can be the default while the switch is on', () => {
     await rows.load();
     await t.pickLocale('Chinese');
     await t.label(0).fire('click');
-    expect(t.memory().voice).toEqual({ id: xiaoxiao, lang: 'zh' });
+    expect(t.memory().voice).toEqual({ id: xiaoxiao, lang: 'zh-CN' });
     expect(() => rows.dispose()).not.toThrow();
   });
 });

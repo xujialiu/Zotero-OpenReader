@@ -80,7 +80,7 @@ it.each([
     expect(errors).toEqual([]);
     expect([...new Set(requests)]).toEqual(from ? [expected] : []);
     expect(manager.selectedVoiceID).toBe(expected);
-    expect(createDocumentVoices(prefs).get(documentKey)).toMatchObject({ voice: { id: expected, lang: 'en' }, manual: true });
+    expect(createDocumentVoices(prefs).get(documentKey)).toMatchObject({ voice: { id: expected, lang: 'en-US' }, manual: true });
   } finally {
     keys.dispose();
     pick.dispose();

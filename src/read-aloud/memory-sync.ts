@@ -837,16 +837,15 @@ export function createReadAloudMemorySync(deps: ReadAloudMemoryDeps): ReadAloudM
     const current = memory();
     const choice = { id, lang };
     if (deps.documentKey) {
-      // Zotero can publish the same ID in two regions of the same language.
-      // A base-language key alone would restore the first region (#395).
+      const reader = readerForManager(manager);
+      // Another Language can acquire this ID after the pick (#608). Only
+      // the legacy native path still needs a base key for unshared IDs.
       const locale = manager._voice?.language;
-      const voices = manager._allVoices;
       if (manager._voice?.id === id && typeof locale === 'string' && locale.includes('-')) {
-        for (let i = 0; i < (voices?.length ?? 0); i++) {
-          if (voices[i].id === id && voices[i].language !== locale) { choice.lang = locale; break; }
+        if (deps.ownsCatalog?.(reader) || listedVoicesOf(manager)?.some(v => v.id === id && v.language !== locale)) {
+          choice.lang = locale;
         }
       }
-      const reader = readerForManager(manager);
       const key = deps.documentKey(reader);
       if (key) {
         documents.choose(key, choice);
