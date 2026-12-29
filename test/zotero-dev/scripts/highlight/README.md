@@ -1,5 +1,6 @@
 | Script in order | Check | Expected | Params |
 | --- | --- | --- | --- |
+| repeat.js | 3.5.4 after shared offline setup issue 575 | First node 1–5, real timing, two distinct placed lines | repeat, folder under tmpDir containing repeat.epub |
 | _shared/positions-gate.js | Active JAR, startup, PID, schema and isolation | Both candidate hashes match, all steps ok, v6, idle, off, muted | none |
 | hl-baseline.js | Empty disposable profile, named prefs, HTTP guard and debug store | Four empty tables, no readers or attachments, isolated | issue 493, 494 or 515 |
 | hl-stage.js | Intercept sandbox fetch, verify stub and stage one voice | Safe, zero rejects, 50% speed, sentence green `#00ff00` at 20%, word red `#ff0000` at 50% | stubPort, mode |
@@ -113,3 +114,7 @@ claimed here — see the case file's own history for when those last ran.
   `style` field and 5.5's Sentence-switch timing rule, both PASS. Full
   table on this run's reply (issue #114 verification); the script is
   `../highlight-levels/08-sentence-switch.js`.
+
+2026-12-29 beta4 on Zotero 10.0.11, #575 repeat.js PASS, no issue post. Build repeat.epub as in the case with 28 numbered paragraphs before and after. Wait for the second timestamp to compare both lines. Use shared stop and keyed cleanup.
+
+2026-12-29 beta5 Zotero 11.0, #575 repeat.js PASS. Real timestamps and first/second DBAs nodes at 1–5, placed lines at 1285.65 and 1313.68. No issue post.

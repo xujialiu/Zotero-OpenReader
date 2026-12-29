@@ -4,6 +4,8 @@
 
 | Script | Check | Required observation | Inputs |
 | --- | --- | --- | --- |
+| `takeover.js` | Item 7, issue 551 | A ready without starts, B clock advances after playback Retry | offline state |
+| `shared-choice.js` | Item 8, issue 561 | Two matching records, DOM cleared, no speech until Play | offline state |
 | `kokoro-stub.cjs` | Controlled Kokoro listing and local audio | Fresh loopback counts, held lists can succeed, fail, or return empty. Credential-like headers remain absent. | Port `8973` |
 | `catalog.js` | Run case items 1–6 through the plugin Player | `fullCatalogPass:true`, complete recovery, `headersRestored:true`, and stub stopped | `root`, `expectedVersion`, `stubBase`, fixture titles |
 | `baseline.js` | Capture the named baseline for `catalog.js` | Numeric Position count, private preference and user-value flags | Current profile |
@@ -80,3 +82,8 @@ recovery reports `reopened:true`, `tabIndexRestored:true`,
 2026-11-20, Zotero 10.0.9, `1.17.2-beta2`, code commit `794c6b5`.
 The full case passed with the retained probe bodies. The complete table
 is in [the issue closing comment](https://github.com/xujialiu/Zotero-OpenReader/issues/261#issuecomment-7037820749).
+
+2026-12-29 beta4, Zotero 10.0.11. Items 7 and 8 passed separately with the shared offline.js workflow. Use trusted start for 7. A toolbar-only start left the clock suspended. The three injected listing failures in 8 flag the audit. No issue post.
+
+2026-12-29 beta5 Zotero 11.0, #551 takeover.js PASS. Clock 0.053 to 1.280 seconds. Injected speech failure and no-audio entries expected. No issue post.
+2026-12-29 beta5 Zotero 11.0, #561 choice11.js PASS. After offline.js prepare s.A = await s.open(await s.importPDF("A",s.kok),s.kok) with s = state.positionsCase, then shared window11.js, choice11.js and shared close-window11.js before stop. Default openInWindow reused A. The close receipt was lost, disk result and independent check confirmed one remaining window. Three injected listing failures expected. No issue post.

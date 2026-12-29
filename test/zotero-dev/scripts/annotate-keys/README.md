@@ -4,6 +4,7 @@
 
 | Script | What it checks | What it expects | Params it reads |
 | --- | --- | --- | --- |
+| `annotate.js` | Item 7 after shared offline setup issue 620 | Gap highlight, end underline, both popup keys match | offline state, finish with shared stop and keyed cleanup |
 | `01-fixture-and-defaults.js` | Mutes; reads the raw `shortcuts.highlightSentence`/`underlineSentence` prefs; opens the settings pane's Keyboard shortcuts rows; imports+opens fixture A; polls `_internalReader`/`_readAloudManager` | Both prefs read `Shift+H`/`Shift+U`, no user value; pane rows "Highlight sentence"/"Underline sentence" show buttons `Shift+H`/`Shift+U`; reader ready, idle, 0 annotations | `fixturesDir`, `fixtureTitle` |
 | `02-shift-h-playing.js` | Restores/focuses the host, selects the fixture tab, starts playing, trusted Shift+H | `keydown()` 1; one new `highlight` annotation, text = `getSegmentToAnnotate()` captured just before the press; `annotationPopup` names it; still playing | state from 01 |
 | `03-shift-u-popup-open.js` | Trusted Shift+U while the same popup is open | `keydown()` 1; the SAME annotation retypes to `underline`; count unchanged | state from 02 |
@@ -29,3 +30,5 @@ Runs:
 | Date/build | Coverage and result | Run |
 | --- | --- | --- |
 | 2026-09-26 / 1.15.1-beta (sha1 `b70cadac48937ee801dda2b177e5ae53f8b01c21`) | Items 1-6 all PASS | `2026-09-26-1.15.1-beta-annotate-keys-r2` (first attempt `...-annotate-keys` failed at `01` on the `navigateToPane` race above, not kept) |
+| 2026-12-29 / 1.18.2-beta4, Zotero 10.0.11 | Item 7 PASS, annotate.js | No issue post |
+| 2026-12-29 / 1.18.2-beta5, Zotero 11.0 | Item 7 PASS, annotate.js, gap at index 4 and natural end replay at 4 | No issue post |

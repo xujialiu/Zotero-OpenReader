@@ -4,6 +4,9 @@
 
 | Script | What it checks | What it expects | Params it reads |
 |---|---|---|---|
+| `541-base.js` | Empty offline READY, snapshot and disable System before upgrade | Five zeros, explicit mute and folder off, HTTP and fetch guarded | issue 541 |
+| `541-refuse.js` | 5.3 after update-db on an isolated empty profile, before 541-close | Three fresh toasts and no POST, mapped B first word, restored URI and trusted start | role B, fixturesDir |
+| `541-close.js` | After lifecycle update-db.js and fixture work | Four empty tables, readers gone, minimized, Compatible off | finish true |
 | `00-baseline.js` | Startup, named pref/user-state snapshot, owner readers, position rows, mute/sync guard | beta30 startup has no failed steps; the baseline is retained; volume becomes 0 | none |
 | `01-fixtures.js` | Imports disposable PDF and EPUB and opens the PDF | both attachments import; PDF reader reaches `_internalReader` and manager; fixture ids are stored | `root`, `fixturesDir`, `runId` |
 | `02-entry-layouts.js` | Player nodes, icon open/close, real manager activation, layouts and geometry | one frame/style/icon; no prototype nodes; real state survives A/top/B switches and close | fixture ids in state |
@@ -44,6 +47,9 @@ Before you start:
   reinstall re-registers the resource 13 broke); 16 assumes 14 already ran.
 
 Limits:
+
+- For 5.3 use an externally isolated session. Run 541-base, install and verify, then plugin-lifecycle/update-db.js. Keep runner state through 541-close and plugin-lifecycle/update-audit.js. Check errors individually.
+- 2026-12-29 Zotero 10.0.11 beta3 to 1.18.2-beta4, #541. Both 541 scripts ran successfully. Toolbar and Space refused. From Here NOT TESTABLE because the segment list was null after SDT load. Recovery key untested. Audit flagged the injected frame error. A db.js permanent-close error appeared during upgrade. No issue post.
 
 - The former `05-following.js` used the retired global
   `readAloud.autoScrollEnabled` oracle and has been moved out. Issue #117
@@ -140,3 +146,5 @@ Runs:
 | 2026-09-16 / 1.12.11-beta33 | In-place install, no-playback fixture, awaited unique resource/CSS, B frame/root/footer bounds, null/dead/closed cleanup and post-close console scan | PASS; fixture 25455 erased; no new defaultView error |
 | 2026-09-16 / 1.12.11-beta33 lifecycle fix1 | Awaited resource metadata and repeat no-playback teardown | PASS; resource and stylesheet share `instance-241pd3l9`; fixture 25456 erased; no new lifecycle error |
 | 2026-09-24 / 1.14.4-beta6 (issue #134, section 5) | Items 1-8: no switch/no `enabled` key (1); all 4 entry points + PDF/EPUB × tab/window (2); resource taken away, failed:"frame", toast, popup never shown (3); reinstall mid-reading, popup never shown, adopted+resumed (4); disable/enable (5); backup restore (6); Shift+O fallthrough + Floating fold (7); en-US wording live, zh-CN from source (8) | PASS except item 6 NOT TESTABLE (native file picker); a self-inflicted dead `Zotero.Reader._readers` entry from a wrong reader-window close briefly failed 6 unrelated startup steps on one reinstall, root-caused and resolved (see Limits), not a #134 regression |
+| 2026-12-29 / 1.18.2-beta4 / Zotero 10.0.11 | #541 base, refuse, close | PASS on retry using PDF mapper. First POST preceded visible Player. Wait for open. No issue post. |
+| 2026-12-29 / 1.18.2-beta5 / Zotero 11.0 | #541 base, refuse, close | PASS. System true with user value restored. Frame timeout injected. No issue post. |
