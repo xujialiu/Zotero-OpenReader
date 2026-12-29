@@ -299,11 +299,10 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
     // audio, or the joined clip would cache an incomplete sentence (#605).
     const pieces = splitText(text, SPEECH_INPUT_MAX).filter(piece => isSpeakable(piece.text));
     const replies = await Promise.all(pieces.map((piece) => speak(piece.text, voice, signal)));
-    if (replies.some(reply => !reply.audio.size)) {
-      throw new SynthesisError('decode-failed', `${cfg.label}: a speech piece returned no audio`);
-    }
     const bytes = await Promise.all(replies.map(async (reply) => new Uint8Array(await reply.audio.arrayBuffer())));
-    return { audio: new Blob([joinMp3(bytes) as Uint8Array<ArrayBuffer>], { type: 'audio/mpeg' }), note: `${cfg.label} speech in ${pieces.length} pieces` };
+    const joined = joinMp3(bytes);
+    if (!joined) throw new SynthesisError('decode-failed', `${cfg.label}: a speech piece returned no audio`);
+    return { audio: new Blob([joined as Uint8Array<ArrayBuffer>], { type: 'audio/mpeg' }), note: `${cfg.label} speech in ${pieces.length} pieces` };
   }
 
   const provider: TTSProvider = {

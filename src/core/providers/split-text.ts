@@ -76,15 +76,20 @@ function vbrFrameLength(bytes: Uint8Array, at: number): number | null {
 /**
  * MP3 replies joined into one stream: each piece without its ID3 tag and
  * its VBR header frame, whose frame count would end the decoding at the
- * first piece. One piece is returned as it came.
+ * first piece. Return null if a requested piece contributes no audio,
+ * even when filtering separators left just one piece (#645).
  */
-export function joinMp3(pieces: readonly Uint8Array[]): Uint8Array {
-  if (pieces.length === 1) return pieces[0];
+export function joinMp3(pieces: readonly Uint8Array[]): Uint8Array | null {
   const audio = pieces.map((bytes) => {
     let at = id3Length(bytes);
     at += vbrFrameLength(bytes, at) ?? 0;
     return bytes.subarray(at);
   });
+  // An ID3v1 footer is 128 bytes starting with "TAG". An encoder may
+  // write it even when no samples follow the leading headers.
+  if (audio.some(part => !part.length ||
+    (part.length === 128 && part[0] === 0x54 && part[1] === 0x41 && part[2] === 0x47))) return null;
+  if (pieces.length === 1) return pieces[0];
   const out = new Uint8Array(audio.reduce((n, a) => n + a.length, 0));
   let at = 0;
   for (const a of audio) {

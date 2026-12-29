@@ -143,3 +143,40 @@ describe('a Segment over 4,096 characters (#201)', () => {
     await expect(provider(fetchImpl).synthesize(long, opts)).rejects.toMatchObject({ kind: 'unknown' });
   });
 });
+
+describe('MP3 payloads in split Compatible speech (#645)', () => {
+  const first = 'x'.repeat(4096);
+  const footer = new Uint8Array(128);
+  footer.set([0x54, 0x41, 0x47]); // ID3v1 TAG
+
+  it.each([
+    ['ID3v2', id3(257)],
+    ['Xing', frame(0, 'Xing')],
+    ['ID3v2 and Info', join(id3(16), frame(0, 'Info'))],
+    ['ID3v2, Info and ID3v1', join(id3(16), frame(0, 'Info'), footer)],
+  ] as const)('rejects a middle piece containing only %s', async (_, metadata) => {
+    const fetch = vi.fn(async () => new Response(frame(1)))
+      .mockResolvedValueOnce(new Response(frame(1)))
+      .mockResolvedValueOnce(new Response(metadata));
+    await expect(provider(fetch).synthesize(first.repeat(2) + 'End.', opts)).rejects.toMatchObject({ kind: 'decode-failed' });
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('checks the only spoken piece after dropping a separator and keeps a complete file intact', async () => {
+    const headers = join(id3(20), frame(0, 'Info'));
+    const valid = join(headers, frame(1));
+    const fetch = vi.fn(async () => new Response(valid)).mockResolvedValueOnce(new Response(headers));
+    const p = provider(fetch);
+    await expect(p.synthesize(first + '----', opts)).rejects.toMatchObject({ kind: 'decode-failed' });
+    const result = await p.synthesize(first + '----', opts);
+    expect(new Uint8Array(await result.audio.arrayBuffer())).toEqual(valid);
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('still allows silence for a split with no spoken pieces', async () => {
+    const fetch = vi.fn();
+    const result = await provider(fetch).synthesize('-'.repeat(4100), opts);
+    expect(result.audio.size).toBe(0);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});

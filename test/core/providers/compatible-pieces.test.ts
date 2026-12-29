@@ -52,3 +52,19 @@ it('sends a digit-only piece and requires audio from the first piece too (#605)'
   expect((await read(source + '7')).audio).toBeNull();
   expect(posts).toEqual([spoken, '7']);
 });
+
+it.each(['first', 'last'])('never caches partial speech after a metadata-only %s reply (#645)', async missing => {
+  let recovered = false;
+  const { posts, read } = fixture(piece => {
+    const part = piece === spoken ? 'first' : 'last';
+    if (recovered || part !== missing) return speech(part);
+    const tag = new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]);
+    return new Response(tag, { headers: { 'Content-Type': 'audio/mpeg' } });
+  });
+  const sentence = source + 'Yes!';
+  expect(await read(sentence)).toMatchObject({ audio: null, error: 'unknown' });
+  recovered = true;
+  expect(await (await read(sentence)).audio?.text()).toBe('firstlast');
+  expect(await (await read(sentence)).audio?.text()).toBe('firstlast');
+  expect(posts).toEqual([spoken, 'Yes!', spoken, 'Yes!']);
+});
