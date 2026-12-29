@@ -206,6 +206,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   // RemoteReadAloudController (reader.js 40146-40154)
   currentIndex: number | null = null;
+  private lastFinishedSegment: EngineSegment | null = null;
   private resumePoint: ResumePoint | null = null;
   private readonly failed = new Set<number>();
 
@@ -458,6 +459,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.playbackRate = 1;
     this.timings = null;
     this.currentIndex = null;
+    this.lastFinishedSegment = null;
     this.resumePoint = null;
     this.failed.clear();
     this.carriedOn = false;
@@ -552,7 +554,10 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     }
     if (!paused) {
       this.draftPending = false;
-      if (this.completed) this.resetRemainingTime();
+      if (this.completed) {
+        this.resetRemainingTime();
+        this.lastFinishedSegment = null;
+      }
       this.completed = false;
       this.halted = false;
       if (this.advancing) { this.waitForAudio(); return; }
@@ -722,6 +727,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   /** The segment an annotation made now belongs to: the previous one while under half and under 3 s into this one (reader.js 39386-39395). */
   getSegmentToAnnotate(): EngineSegment | null {
     if (!this.segments) return null;
+    // During a gap or after completion the cursor already points to the
+    // next start. The listener can still mark the sentence just heard.
+    if (this.inGap || this.completionPending || this.completed) return this.lastFinishedSegment;
     const seconds = this.currentPlaybackTime();
     const fraction = this.clip ? seconds / this.clip.duration : 0;
     if (fraction < 0.5 && seconds < 3) {
@@ -1180,6 +1188,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   /** `_handleSegmentEnd` (reader.js 39484-39511). */
   private segmentEnd(segment: EngineSegment, index: number): void {
     if (this.paused || !this.segments) return;
+    this.lastFinishedSegment = segment;
     this.retireEditedClip();
     this.lastSkipGranularity = null;
     this.afterTail(() => {
@@ -1254,6 +1263,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   /** `_skipTo` (reader.js 39460-39469). */
   private skipTo(position: number, playNow = false): void {
     this.generation++;
+    this.lastFinishedSegment = null;
     this.retireEditedClip();
     this.resetRemainingTime();
     this.clearGap();

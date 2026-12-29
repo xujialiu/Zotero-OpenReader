@@ -1518,3 +1518,29 @@ it.each([false, true])('deducts only a resumable offset after Skip away and back
   expect(t.audio.current?.offset).toBe(pausedFirst ? 15 : 0);
   expect(t.session.remainingTime(section)).toMatchObject(expected);
 });
+
+it.each(['speed', 'resume', 'ordinary'])('annotates the finished sentence during a paragraph pause after %s (#620)', async action => {
+  const t = setup({ texts: ['First.', '¶Next.'], settings: pauses(0, 700) });
+  t.fetch.answer = segment => ({ audio: { name: segment.text, duration: 5 } });
+  t.open();
+  await t.clock.advance(4000);
+  if (action === 'speed') t.session.setSpeed(2);
+  if (action === 'resume') {
+    t.session.setPaused(true);
+    await t.clock.advance(100);
+    t.session.setPaused(false);
+  }
+  await t.clock.advance(action === 'speed' ? 570 : 1070);
+  expect(t.session.inGap).toBe(true);
+  expect(t.session.getSegmentToAnnotate()).toBe(t.list[0]);
+});
+
+it.each([null, 3])('annotates the last sentence read after completion from sentence three (stop %s, #620)', async end => {
+  const t = setup({ texts: ['One.', 'Two.', 'Three.', 'Four.'] });
+  t.session.bind({ voice: t.v, segments: t.list, backwardStopIndex: 2, forwardStopIndex: end });
+  t.session.setPaused(false);
+  await t.clock.advance(2000);
+  expect(t.session.completed).toBe(true);
+  expect(t.session.position).toBe(end ?? 2);
+  expect(t.session.getSegmentToAnnotate()).toBe(t.list[(end ?? 4) - 1]);
+});
