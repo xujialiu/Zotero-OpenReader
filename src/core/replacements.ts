@@ -89,9 +89,10 @@ function source(row: Replacement, edges = true): string {
   return (isWordChar(first) ? LEFT_EDGE : '') + body + (isWordChar(last) && !NO_SPACE_END.test(row.text) ? RIGHT_EDGE : '');
 }
 
-function compile(row: Replacement, global = true): RegExp | null {
+function compile(row: Replacement, range?: ReplacementRange): RegExp | null {
   try {
-    return new RegExp(source(row), flags(row, global));
+    const indices = range && row.mode === 'regex' ? 'd' : '';
+    return new RegExp(source(row), flags(row, true) + indices);
   } catch {
     return null;
   }
@@ -182,7 +183,14 @@ export function serializeDocumentReplacements(record: DocumentReplacements): str
 }
 
 /** `$1`, `$<name>`, `$&`, `` $` ``, `$'` and `$$` in a regular expression's Read as (String.prototype.replace's rules). */
-function expandRegex(readAs: string, match: RegExpExecArray, text: string): string {
+function expandRegex(readAs: string, match: RegExpExecArray, text: string, range?: ReplacementRange): string {
+  // A lookaround can capture outside the match. Restrict only copied source
+  // text, even when the literal Read as happens to name the same Figure.
+  const capture = (group: number | string): string => {
+    if (!range) return (typeof group === 'number' ? match[group] : match.groups?.[group]) ?? '';
+    const span = typeof group === 'number' ? match.indices?.[group] : match.indices?.groups?.[group];
+    return span ? text.slice(Math.max(span[0], range.from), Math.min(span[1], range.to)) : '';
+  };
   let out = '';
   for (let i = 0; i < readAs.length; i++) {
     const char = readAs[i];
@@ -193,12 +201,12 @@ function expandRegex(readAs: string, match: RegExpExecArray, text: string): stri
     const next = readAs[i + 1];
     if (next === '$') { out += '$'; i++; continue; }
     if (next === '&') { out += match[0]; i++; continue; }
-    if (next === '`') { out += text.slice(0, match.index); i++; continue; }
-    if (next === "'") { out += text.slice(match.index + match[0].length); i++; continue; }
+    if (next === '`') { out += text.slice(range?.from ?? 0, match.index); i++; continue; }
+    if (next === "'") { out += text.slice(match.index + match[0].length, range?.to); i++; continue; }
     if (next === '<' && match.groups) {
       const close = readAs.indexOf('>', i + 2);
       if (close > 0) {
-        out += match.groups[readAs.slice(i + 2, close)] ?? '';
+        out += capture(readAs.slice(i + 2, close));
         i = close;
         continue;
       }
@@ -207,12 +215,12 @@ function expandRegex(readAs: string, match: RegExpExecArray, text: string): stri
       const groups = match.length - 1;
       const two = readAs.slice(i + 1, i + 3);
       if (/^[0-9]{2}$/.test(two) && Number(two) >= 1 && Number(two) <= groups) {
-        out += match[Number(two)] ?? '';
+        out += capture(Number(two));
         i += 2;
         continue;
       }
       if (Number(next) >= 1 && Number(next) <= groups) {
-        out += match[Number(next)] ?? '';
+        out += capture(Number(next));
         i++;
         continue;
       }
@@ -258,7 +266,7 @@ export function findReplacements(
       // Compiling Unicode word boundaries for hundreds of absent terms is costly.
       if (row.matchCase && !text.includes(row.text)) continue;
     }
-    const pattern = compile(row);
+    const pattern = compile(row, options.range);
     // A restored list can bypass the dialog. Check it under the same worker deadline.
     if (!pattern || (row.mode === 'regex' && pattern.test(''))) continue;
     // Keep anchors and lookarounds relative to the original sentence. A
@@ -272,7 +280,7 @@ export function findReplacements(
         pattern.lastIndex = stepFrom(text, from);
         continue;
       }
-      const readAs = row.mode === 'regex' ? expandRegex(row.readAs, match, text) : row.readAs;
+      const readAs = row.mode === 'regex' ? expandRegex(row.readAs, match, text, options.range) : row.readAs;
       spans.push({ from, to, text: readAs, row: k });
       pattern.lastIndex = to;
     }

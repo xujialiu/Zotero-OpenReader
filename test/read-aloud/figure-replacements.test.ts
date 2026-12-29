@@ -72,3 +72,31 @@ it('keeps original anchors and finds a contained alternative in the same row aft
   await remote.getAudio(after, voice);
   expect(calls).toEqual(['Before', 'end.']);
 });
+
+it.each([
+  [before, 'Before', "Start$'", 'Start'],
+  [after, 'after', '$`end', 'end.'],
+  [before, 'Before(?= (Panel X))', 'Start$1', 'Start'],
+  [after, '(?<=(?<figure>Panel X) )after', '$<figure>end', 'end.'],
+  [before, 'Be(?=(fore Panel X))', 'word-$1-', 'word-fore-fore'],
+  [after, '(?<=(?<left>Panel X af))ter', '-$<left>-', 'af-af-.'],
+  [before, 'Be', "[$&][$']", '[Be][fore]fore'],
+  [after, 'ter', '[$`][$&]', 'af[af][ter].'],
+  [before, '(?<word>Before)(?= (Panel X))', "Panel X $<word> $1 $$' $2!", "Panel X Before Before $' !"],
+] as const)('limits copied text in %s with %s → %s to the retained passage', async (segment, pattern, readAs, expected) => {
+  const { remote, calls } = recording([regex(pattern, readAs)]);
+  for (const selected of [voice, { id: 'premium-fixture' }]) await remote.getAudio(segment, selected);
+  expect(calls).toEqual([expected, expected]);
+});
+
+it('preserves matching literal text and unrestricted captures when the Figure stays in the sentence', async () => {
+  const { remote, calls } = recording([regex('Before(?= (Panel X))', "Panel X $1 $'")]);
+  await remote.getAudio({ text: original }, voice);
+  expect(calls).toEqual(['Panel X Panel X  Panel X after. Panel X after.']);
+});
+
+it('keeps Exact Read as literal even when it spells the omitted label and expansion syntax', async () => {
+  const { remote, calls } = recording([exact('Before', "Panel X $1 $'")]);
+  await remote.getAudio(before, voice);
+  expect(calls).toEqual(["Panel X $1 $'"]);
+});
