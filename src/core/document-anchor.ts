@@ -175,7 +175,7 @@ export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | nul
   let agreement: AnchorAgreement = 'exact';
   const characters = characterSpans(text, anchor.exact);
   // A substring inside another word/number is not an exact quotation (#282).
-  let spans = characters.filter((span) => quotationEdgesAgree(anchor, text, span));
+  let spans = characters.filter(span => quotationEdgesAgree(anchor, text, span) && tokenEdgesAgree(anchor, text, tokens, span));
 
   if (!spans.length) {
     agreement = 'aligned';
@@ -300,6 +300,26 @@ function quotationEdgesAgree(anchor: TextAnchor, text: string, span: Span): bool
   if (WORD_END.test(text.slice(Math.max(0, span.end - 2), span.end)) && WORD_START.test(after)) {
     const next = Array.from(after)[0] ?? '';
     if (!anchor.suffix.startsWith(next)) return false;
+  }
+  return true;
+}
+
+/** Character hits can split a token at punctuation (#566). A separator
+ * alone is weak evidence: the period in "1. Next" cannot attest "1.1".
+ * Check through the next character in the token, in either direction. */
+function tokenEdgesAgree(anchor: TextAnchor, text: string, tokens: readonly Token[], span: Span): boolean {
+  const first = tokens[tokenBoundary(tokens, token => token.end > span.start)];
+  if (first && first.start < span.start) {
+    const before = Array.from(text.slice(Math.max(first.start, span.start - 4), span.start));
+    const previous = before[before.length - 1];
+    const edge = WORD_END.test(previous) ? previous : before.slice(-2).join('');
+    if (!anchor.prefix.endsWith(edge)) return false;
+  }
+  const last = tokens[tokenBoundary(tokens, token => token.end > span.end)];
+  if (last && last.start < span.end) {
+    const after = Array.from(text.slice(span.end, Math.min(last.end, span.end + 4)));
+    const edge = WORD_START.test(after[0]) ? after[0] : after.slice(0, 2).join('');
+    if (!anchor.suffix.startsWith(edge)) return false;
   }
   return true;
 }

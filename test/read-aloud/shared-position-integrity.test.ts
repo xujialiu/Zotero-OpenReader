@@ -36,6 +36,40 @@ describe('shared short-heading recovery (#234)', () => {
   });
 });
 
+describe('punctuation inside a token at a quotation edge (#566)', () => {
+  it.each([
+    ['Chapter 1', 'Chapter 1.1'],
+    ['Item 2', 'Item 2,000'],
+    ['1', '3.1'],
+    ['000', '2,000'],
+    ['Don', "Don't"],
+    ['Don', 'Don’t'],
+    ['re', 'we’re'],
+    ['Chapter 1.', 'Chapter 1.1'],
+  ])('recovers %j instead of accepting a fragment of %j', (heading, wrong) => {
+    const blocks = blocksOf(wrong, heading);
+    const where = locator(paths[0]);
+    expect(resolveSharedItem(quotation(heading), where, blocks)).toMatchObject({
+      outcome: 'resolved', block: blocks[1], start: 0, end: heading.length, moved: 'text-disagreed',
+    });
+    expect(resolveSharedItem(quotation(heading), where, [blocks[0]])).toMatchObject({
+      outcome: 'unresolved', search: 'not-found',
+    });
+  });
+
+  it('distinguishes a sentence stop from an attested decimal separator', () => {
+    const blocks = blocksOf('Chapter 1.1', 'Chapter 1. Next');
+    const where = locator(paths[0]);
+    const heading = quotation('Chapter 1');
+    expect(resolveSharedItem({ ...heading, suffix: '. Next' }, where, blocks)).toMatchObject({
+      outcome: 'resolved', block: blocks[1], moved: 'text-disagreed',
+    });
+    expect(resolveSharedItem({ ...heading, suffix: '.1' }, where, blocks)).toMatchObject({
+      outcome: 'resolved', block: blocks[0], moved: null,
+    });
+  });
+});
+
 describe('within-block ambiguity reaches the shared-position caller (#234)', () => {
   it.each([locator(paths[0]), missingLocator])('refuses identical uncontextualized copies with locator %s', (where) => {
     expect(resolveSharedItem(quotation('Yes.'), where, blocksOf('Yes. Yes.'))).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });
