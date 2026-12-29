@@ -1,0 +1,89 @@
+import { expect, it } from 'vitest';
+import { createProvider } from '../../../src/core/providers/factory';
+import { DEFAULTS } from '../../../src/core/settings';
+import { collectCatalog } from '../../../src/read-aloud/catalog';
+import { createRemoteInterface } from '../../../src/read-aloud/remote-interface';
+import type { VoiceCatalogSnapshot } from '../../../src/read-aloud/voice-catalog';
+
+const ref = 'a'.repeat(32), other = 'b'.repeat(32), model = 'fish-audio/s3-pro';
+const manual = { includeOfficial: false, includeOwn: false, includeManual: true, voices: ref };
+const metadata = (id: string, title = 'Recovered') => Response.json({ _id: id, title, languages: ['en'] });
+const routes = () => Response.json({ data: [{ id: model, output_modalities: [{
+  type: 'speech', supported_parameters: { response_format: { values: ['mp3'] } },
+}] }] });
+
+function providers(fetch: typeof globalThis.fetch) {
+  const deps = { fetch, newRequestId: () => '', getWebSocket: () => WebSocket };
+  const settings = { ...DEFAULTS,
+    fish: { ...DEFAULTS.fish, ...manual, apiKey: 'fixture' },
+    openrouter: { ...DEFAULTS.openrouter, ...manual, apiKey: 'router', model },
+  };
+  return {
+    fish: (changes = {}) => createProvider('fish', { ...settings, fish: { ...settings.fish, ...changes } }, deps),
+    router: (changes = {}) => createProvider('openrouter', { ...settings, openrouter: { ...settings.openrouter, ...changes } }, deps),
+  };
+}
+
+it('keeps Only favorites strict when another Player reuses a failed manual refresh (#563)', async () => {
+  let lookups = 0;
+  const { fish } = providers(async url => {
+    if (String(url).includes('self=true')) return Response.json({ items: [] });
+    if (++lookups <= 2) return new Response(null, { status: lookups === 1 ? 404 : 503 });
+    return metadata(ref);
+  });
+  const discover = async () => {
+    let result!: VoiceCatalogSnapshot;
+    const player = createRemoteInterface({
+      cacheVersion: () => 'v', getProvider: () => fish(), catalogProviders: () => ['fish', 'system'],
+      getFavoriteVoices: () => ['fish::en/' + ref],
+      listCatalog: async () => [...await collectCatalog(['fish'], () => fish()),
+        { provider: 'system', voices: [{ id: 'Ava', label: 'Ava', locale: 'en-US' }] }],
+    });
+    await player.discoverVoices(snapshot => { result = snapshot; });
+    return result;
+  };
+  expect((await fish().listVoices())[0].label).toContain('not found');
+  await fish().checkConnection!();
+  for (let i = 0; i < 2; i++) {
+    expect(await discover()).toMatchObject({ sources: { fish: 'failed' }, offered: [] });
+    expect(lookups).toBe(2);
+  }
+  await fish().checkConnection!();
+  expect(await discover()).toMatchObject({ sources: { fish: 'ready' }, offered: [{ id: 'fish::en/' + ref }] });
+  expect(lookups).toBe(3);
+});
+
+it.each(['fish', 'router'] as const)('retains %s stale metadata only for the failed account and reference (#563)', async source => {
+  let lookups = 0;
+  const p = providers(async url => {
+    if (String(url).endsWith('/models')) return routes();
+    if (String(url).endsWith(other)) return metadata(other);
+    if (++lookups === 2) return new Response(null, { status: 503 });
+    return metadata(ref, lookups === 1 ? 'Saved' : 'Recovered');
+  });
+  const make = p[source];
+  const initial = await make().listVoices();
+  expect(await make().listVoices({ refresh: true })).toEqual(initial);
+  const next = make();
+  expect(await next.listVoices()).toEqual(initial);
+  expect(next.voiceListNotices!()).toMatchObject([{ kind: 'stale' }]);
+  expect(lookups).toBe(2);
+  for (const isolated of [make({ voices: other }), make({ includeManual: false }), p.fish({ apiKey: 'different' })]) {
+    await isolated.listVoices();
+    expect(isolated.voiceListNotices!()).toEqual([]);
+  }
+  await make().listVoices({ refresh: true });
+  const recovered = make();
+  expect((await recovered.listVoices())[0].label).toBe('Recovered');
+  expect(recovered.voiceListNotices!()).toEqual([]);
+});
+
+it('keeps an authentication failure visible on later manual cache hits (#563)', async () => {
+  let lookups = 0;
+  const { fish } = providers(async () => ++lookups === 2 ? new Response(null, { status: 401 }) : metadata(ref));
+  await fish().listVoices();
+  await expect(fish().listVoices({ refresh: true })).rejects.toMatchObject({ kind: 'auth' });
+  await expect(fish().listVoices()).rejects.toMatchObject({ kind: 'auth' });
+  expect(lookups).toBe(2);
+  expect(await fish().listVoices({ refresh: true })).toMatchObject([{ label: 'Recovered' }]);
+});

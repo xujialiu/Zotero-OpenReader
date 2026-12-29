@@ -83,6 +83,7 @@ const str = (value: unknown): string => (typeof value === 'string' ? value.trim(
 const MODEL_ID = /[0-9a-f]{32}/gi;
 const ONE_MODEL_ID = /^[0-9a-f]{32}$/i;
 
+type ManualSnapshot = { voice: VoiceInfo; lastError?: unknown };
 type FishListSnapshot = { voices: VoiceInfo[]; limited: boolean };
 type CacheSlot<T> = {
   value?: T;
@@ -112,7 +113,7 @@ export class FishVoiceCache {
   /** IDs still due for refresh after the shared official and personal lists settle. */
   readonly manualRefresh = new Map<string, Set<string>>();
   readonly own = new Map<string, CacheSlot<FishListSnapshot>>();
-  readonly pasted = new Map<string, Map<string, VoiceInfo>>();
+  readonly pasted = new Map<string, Map<string, ManualSnapshot>>();
   readonly pastedInFlight = new Map<string, Map<string, Promise<VoiceInfo>>>();
   private readonly accounts = new Set<string>();
   private _cacheHits = 0;
@@ -852,7 +853,7 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
     cache.touchAccount(account);
     let values = cache.pasted.get(account);
     if (!values) {
-      values = new Map<string, VoiceInfo>();
+      values = new Map<string, ManualSnapshot>();
       cache.pasted.set(account, values);
     }
     const existing = values.get(id);
@@ -865,7 +866,10 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
     }
     if (existing && (!refresh || deadline <= Date.now())) {
       cache.hit();
-      return existing;
+      // Reusing a voice says nothing about whether its refresh recovered.
+      // Let attemptShared retain the same fallback and warning (or auth error).
+      if (existing.lastError !== undefined) throw existing.lastError;
+      return existing.voice;
     }
     // The deadline bounds network work, not already-resolved metadata.
     // A slow official refresh must not remove a saved manual voice.
@@ -885,11 +889,12 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       () => controller?.abort(),
     ).then(
       (voice) => {
-        values!.set(id, voice);
+        values!.set(id, { voice });
         pending!.delete(id);
         return voice;
       },
       (error) => {
+        if (existing) existing.lastError = error;
         pending!.delete(id);
         throw error;
       },
@@ -970,7 +975,7 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       const pasted = manual.filter((id) => !known.has(id));
       const pastedResults = await Promise.all(
         pasted.map(async (id): Promise<Attempt<VoiceInfo>> => {
-          return attemptShared(sharedPastedRequest(id, undefined, deadline), cache.pasted.get(account)?.get(id), signal, `Fish Audio voice ${id}`);
+          return attemptShared(sharedPastedRequest(id, undefined, deadline), cache.pasted.get(account)?.get(id)?.voice, signal, `Fish Audio voice ${id}`);
         }),
       );
       const pastedVoices: VoiceInfo[] = [];
