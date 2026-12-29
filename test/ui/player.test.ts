@@ -219,6 +219,45 @@ describe('the Player, the only player (#134)', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
 
+  it('stops speech from the toolbar even when the next snapshot throws (#655)', async () => {
+    const f = await retainedPlayer();
+    try {
+      f.player.attach(f.reader);
+      await vi.advanceTimersByTimeAsync(100);
+      toggleOf(f.doc).click();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(f.engine.session(f.reader)?.isPlaying).toBe(true);
+      expect(f.getAudio).toHaveBeenCalledOnce();
+      f.labels.mockImplementationOnce(() => { throw new Error('snapshot failed'); });
+      toggleOf(f.doc).click();
+      await vi.advanceTimersByTimeAsync(500);
+      expect(frameOf(f.doc).hidden).toBe(true);
+      expect(f.close).toHaveBeenCalledExactlyOnceWith(false);
+      expect(f.manager.active).toBe(false);
+      expect(f.engine.bound(f.reader)).toBe(false);
+      expect(f.getAudio).toHaveBeenCalledOnce();
+      expect(f.notice).not.toHaveBeenCalled();
+    } finally { f.dispose(); }
+  });
+
+  it.each(['initial snapshot', 'frame export', 'first update'])(
+    'closes a retained session despite persistent snapshot failure after %s (#655)', async failure => {
+      const f = await retainedPlayer();
+      try {
+        if (failure === 'frame export') f.exportCommand.mockImplementation(() => { throw new Error('export failed'); });
+        if (failure !== 'initial snapshot') f.player.attach(f.reader);
+        f.labels.mockImplementation(() => { throw new Error('snapshot failed'); });
+        if (failure === 'initial snapshot') f.player.attach(f.reader);
+        await vi.advanceTimersByTimeAsync(800);
+        expect(styles(f.head)[0].textContent).toContain(HIDING_RULE);
+        expect(f.close).toHaveBeenCalledExactlyOnceWith(false);
+        expect(f.manager.active).toBe(false);
+        expect(f.engine.bound(f.reader)).toBe(false);
+        expect(f.notice).toHaveBeenCalledExactlyOnceWith(f.reader, t('ztts-player-failed'));
+        expect(f.getAudio).not.toHaveBeenCalled();
+      } finally { f.dispose(); }
+    });
+
   it.each(['update', 'snapshot'])('recovers from a single %s exception after connecting the frame (#651)', async failure => {
     const f = await retainedPlayer();
     try {
@@ -412,6 +451,7 @@ describe('the Player, the only player (#134)', () => {
   it('closes a reading started in a reader whose attach failed, and says the player could not load', async () => {
     const { deps, state } = setup();
     const { reader, win } = fakeReader();
+    Object.assign(reader, { _internalReader: { _readAloudManager: { get active() { return state.opened; } } } });
     win.ResizeObserver = class { constructor() { throw new Error('no ResizeObserver here'); } };
     const player = createPluginPlayer(deps);
     player.attach(reader);
@@ -576,6 +616,7 @@ describe('the Player, the only player (#134)', () => {
   it('closes a reading opened by any other way into a reader whose frame never loaded, once', async () => {
     const { deps, state } = setup();
     const { reader, doc } = fakeReader({ frameLoads: false });
+    Object.assign(reader, { _internalReader: { _readAloudManager: { get active() { return state.opened; } } } });
     const player = createPluginPlayer(deps);
     player.attach(reader);
     await vi.advanceTimersByTimeAsync(100 * 50 + 100);

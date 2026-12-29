@@ -371,7 +371,7 @@ export function createPluginPlayer(deps: {
     if (action === 'options') { if (layout === 'B') { entry.expanded = !entry.expanded; publish(doc); } return; }
     try { await deps.command(entry.reader, action, value); }
     catch (error) { if (!live(doc)) return; entry.actionError = error instanceof Error ? error.message : String(error); deps.notice(entry.reader, entry.actionError); deps.error(error); }
-    if (live(doc)) publish(doc);
+    try { if (live(doc)) publish(doc); } catch (error) { deps.error(error); }
   }
   function offerSettings(reader: any): boolean {
     if (!deps.offerSettings) return false;
@@ -385,9 +385,10 @@ export function createPluginPlayer(deps: {
   function publish(doc: Document): void {
     const entry = entries.get(doc);
     if (!entry || !live(doc)) return;
+    // The very snapshot needed for rendering may be what failed (#655).
+    if (entry.failed && entry.failed !== 'update') { refuse(entry, isPlayerOpen(entry.reader)); return; }
     const state = deps.snapshot(entry.reader);
     entry.remaining = !!state.remaining?.length;
-    if (entry.failed && entry.failed !== 'update') { refuse(entry, state.opened); return; }
     if (!state.opened) entry.refused = false;
     if (state.opened && !state.active && !state.providers.length && !state.chooseVoice) {
       if (entry.refused) return;

@@ -210,6 +210,8 @@ export function createPlayerController(deps: PlayerControllerDeps) {
   async function command(reader: any, action: string, value?: unknown): Promise<void> {
     const m = managerOf(reader);
     if (!m) throw new Error(deps.message('ztts-player-unavailable'));
+    // Closing must still stop speech when preparing the Player snapshot fails (#655).
+    if (action === 'close') { deps.close(reader); return; }
     const state = snapshot(reader);
     const requireChoice = (options: PlayerOption[]): string => {
       if (typeof value !== 'string' || !options.some(v => v.value === value)) throw new Error(deps.message('ztts-player-unavailable-choice'));
@@ -229,7 +231,6 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         if (deps.needsVoice?.(reader)) return;
         if (m.active) deps.togglePaused(reader); else deps.start(reader);
         return;
-      case 'close': deps.close(reader); return;
       case 'model-price': {
         const choice = state.voices.find(v => v.value === value);
         if (!choice?.model) throw new Error(deps.message('ztts-player-unavailable-choice'));
