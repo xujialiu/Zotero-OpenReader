@@ -4,7 +4,9 @@ import { DEFAULTS } from '../../src/core/settings';
 import { createReadAloudShortcuts } from '../../src/ui/read-aloud-shortcuts';
 import { createReadingStart } from '../../src/read-aloud/reading-start';
 import { createPlayerStop } from '../../src/read-aloud/player-stop';
-import { loadZoteroReadAloud } from '../read-aloud/engine/zotero';
+import { createEngine } from '../../src/read-aloud/engine';
+import { VirtualClock } from '../core/engine/harness';
+import { fakeAudio, loadZoteroReadAloud, readerWindow, voicesResponse } from '../read-aloud/engine/zotero';
 import { createPlayerController, type PlayerSnapshot } from '../../src/read-aloud/player-controller';
 import { t } from '../../src/core/l10n';
 
@@ -160,9 +162,101 @@ const styles = (head: any) => head.children.filter((el: any) => el.id === 'ztts-
 const toggleOf = (doc: any) => doc.getElementById('ztts-player-toggle');
 const frameOf = (doc: any) => doc.getElementById('ztts-player-frame');
 
+/** A real paused Engine controller retained by the manager when the Player attaches. */
+async function retainedPlayer() {
+  const { reader, doc, head } = fakeReader();
+  const { deps } = setup();
+  const clock = new VirtualClock();
+  Object.assign(reader._iframeWindow, readerWindow(clock));
+  const { ReadAloudManager } = loadZoteroReadAloud();
+  const manager = new ReadAloudManager({
+    remoteInterface: { getVoices: async () => ({ voices: voicesResponse(['system::sam']) }) },
+    onRequestSegments() {}, onStateChange() {}, onSetVoice() {},
+  });
+  const close = vi.fn((open: boolean) => { if (!open) manager.deactivate(); });
+  const internal = {
+    _readAloudManager: manager, toggleReadAloudPopup: close,
+    toggleReadAloudPaused: () => manager.togglePaused(), startReadAloudAtPosition: () => manager.play(),
+  };
+  Object.assign(reader, { _internalReader: internal });
+  const getAudio = vi.fn(async () => ({ audio: fakeAudio(10) }));
+  const engine = createEngine({
+    clock, error: deps.error, exportFunction: fn => fn, waiveXrays: v => v, isDead: () => false,
+    cloneInto: v => v, toLocal: v => new Float32Array(v), audioSource: () => ({ getAudio }),
+    isPluginVoice: () => true, volume: () => 0, notice() {},
+    pauses: () => ({ sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } }),
+  });
+  engine.attach(reader);
+  await manager.loadVoices(true);
+  manager.setLanguage('en');
+  manager.activate();
+  manager.pause();
+  manager.setSegments([{ text: 'A sentence.' }], 0, null);
+  expect(engine.bound(reader)).toBe(true);
+  const labels = vi.fn(() => ({}));
+  const controller = createPlayerController({
+    prefs: deps.prefs, labels, clone: (_, value) => value, message: key => key,
+    start: () => internal.startReadAloudAtPosition(), close: () => internal.toggleReadAloudPopup(false),
+    togglePaused: () => internal.toggleReadAloudPaused(), rememberSpeed() {}, follow() {}, navigate() {},
+    followMode: () => 'A', manual() {}, anyReading: () => manager.active,
+  });
+  const update = vi.fn(() => true);
+  const exportCommand = vi.fn();
+  const player = createPluginPlayer({ ...deps, ...controller, update, exportCommand });
+  const start = createReadingStart({
+    readers: () => [reader], ownsCatalog: () => true, choice: () => ({ id: 'system::sam', lang: 'en-US' }),
+    catalog: () => null, report() {}, error: deps.error, refuseFailedStart: player.refuseFailedStart,
+  });
+  start.attach(reader);
+  return {
+    reader, doc, head, manager, engine, player, labels, getAudio, close, update, exportCommand,
+    error: deps.error, notice: deps.notice,
+    dispose() { player.dispose(); start.dispose(); manager.deactivate(); engine.dispose(); },
+  };
+}
+
 describe('the Player, the only player (#134)', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
+
+  it.each(['update', 'snapshot'])('recovers from a single %s exception after connecting the frame (#651)', async failure => {
+    const f = await retainedPlayer();
+    try {
+      f.player.attach(f.reader);
+      const fail = () => { throw new Error('temporary publication failure'); };
+      if (failure === 'update') f.update.mockImplementationOnce(fail);
+      else f.labels.mockImplementationOnce(fail);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(f.exportCommand).toHaveBeenCalledOnce();
+      expect(f.error).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(900);
+      expect(f.update).toHaveBeenCalledTimes(failure === 'update' ? 2 : 1);
+      expect(f.exportCommand).toHaveBeenCalledOnce();
+      expect(f.close).not.toHaveBeenCalled();
+      expect(f.notice).not.toHaveBeenCalled();
+      expect(f.manager.paused).toBe(true);
+      expect(f.getAudio).not.toHaveBeenCalled();
+      toggleOf(f.doc).click();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(frameOf(f.doc).hidden).toBe(false);
+      expect(f.engine.session(f.reader)?.isPlaying).toBe(true);
+      expect(f.getAudio).toHaveBeenCalledOnce();
+    } finally { f.dispose(); }
+  });
+
+  it.each(['before refresh', 'after refresh'])('refuses a start %s while the first update still fails (#651)', async when => {
+    const f = await retainedPlayer();
+    try {
+      f.update.mockImplementation(() => { throw new Error('update unavailable'); });
+      f.player.attach(f.reader);
+      await vi.advanceTimersByTimeAsync(when === 'before refresh' ? 100 : 550);
+      if (when === 'before refresh') f.manager.play();
+      expect(f.close).toHaveBeenCalledExactlyOnceWith(false);
+      expect(f.notice).toHaveBeenCalledExactlyOnceWith(f.reader, t('ztts-player-failed'));
+      expect(f.manager.active).toBe(false);
+      expect(f.getAudio).not.toHaveBeenCalled();
+    } finally { f.dispose(); }
+  });
 
   it("hides Zotero's own player and headphone button in every reader, whatever the retired switch holds", () => {
     const { deps } = setup({ prefs: { 'extensions.zotero.zotero-tts.readAloud.usePluginPlayer': false } });

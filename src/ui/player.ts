@@ -76,8 +76,8 @@ export function createPluginPlayer(deps: {
   // the initial snapshot exist. Keep it reachable for refusal and Disable (#619).
   const unfinished = new Map<Document, { reader: any; style: HTMLStyleElement; refused: boolean }>();
   const entries = new Map<Document, { frame: HTMLIFrameElement; style: HTMLStyleElement; button: HTMLButtonElement; open: boolean; reader: any; nativeOpened: boolean; playback: ReturnType<typeof playbackState>;
-    /** Why this reader's Player cannot appear, if it cannot: its attach threw, or its frame never finished loading (ADR 0007). */
-    failed: 'attach' | 'frame' | null;
+    /** Only an update failure can recover by publishing to the current frame (#651). */
+    failed: 'attach' | 'frame' | 'update' | null;
     /** The reading this Player refused is already closed and said so. */
     refused: boolean; lastSnapshot: string; actionError: string | null; openedAt: number; moved: boolean; expanded: boolean; remaining: boolean; menuInset: number; listener: (event: MessageEvent) => void; resize: () => void; connect: () => void; cleanup: () => void }>();
   function syncAppearance(doc: Document): void {
@@ -209,7 +209,7 @@ export function createPluginPlayer(deps: {
     frame.setAttribute('title', 'OpenReader');
     const connectionFailed = (error: unknown) => {
       const entry = entries.get(doc);
-      if (entry?.frame === frame && !entry.failed) entry.failed = 'frame';
+      if (entry?.frame === frame && entry.failed !== 'attach') entry.failed = 'frame';
       deps.error(error);
     };
     const listener = (event: MessageEvent) => {
@@ -292,7 +292,13 @@ export function createPluginPlayer(deps: {
         // A frame that loaded late recovers the Player; an attach that threw does not
         if (entry.failed === 'frame') { entry.failed = null; entry.refused = false; }
         entry.lastSnapshot = '';
-        publish(doc);
+        // All commands are connected. Block starts until the first update
+        // succeeds, but let the next refresh retry it without reattaching.
+        try { publish(doc); }
+        catch (error) {
+          if (!entry.failed) entry.failed = 'update';
+          deps.error(error);
+        }
       }
       resize();
     };
@@ -381,7 +387,7 @@ export function createPluginPlayer(deps: {
     if (!entry || !live(doc)) return;
     const state = deps.snapshot(entry.reader);
     entry.remaining = !!state.remaining?.length;
-    if (entry.failed) { refuse(entry, state.opened); return; }
+    if (entry.failed && entry.failed !== 'update') { refuse(entry, state.opened); return; }
     if (!state.opened) entry.refused = false;
     if (state.opened && !state.active && !state.providers.length && !state.chooseVoice) {
       if (entry.refused) return;
@@ -409,7 +415,10 @@ export function createPluginPlayer(deps: {
       retry: !state.error && entry.actionError ? null : state.retry,
       loading: entry.open && !state.voices.length && (state.catalogLoading ?? Date.now() - entry.openedAt < 15000),
       strings: deps.strings() });
-    if (json !== entry.lastSnapshot && entry.frame.contentWindow && deps.update(entry.frame.contentWindow, json)) entry.lastSnapshot = json;
+    if (json !== entry.lastSnapshot && entry.frame.contentWindow && deps.update(entry.frame.contentWindow, json)) {
+      entry.lastSnapshot = json;
+      if (entry.failed === 'update') { entry.failed = null; entry.refused = false; }
+    }
   }
   // Waiting for the next publish can already cost a speech request (#541).
   function refuseFailedStart(reader: any): boolean {
@@ -440,6 +449,9 @@ export function createPluginPlayer(deps: {
     for (const [doc, entry] of entries) {
       if (!live(doc)) { detach(doc); continue; }
       try { publish(doc); } catch (error) { deps.error(error); }
+      if (entry.failed === 'update') {
+        try { refuse(entry, isPlayerOpen(entry.reader)); } catch (error) { deps.error(error); }
+      }
     }
     timer = setTimeout(tick, 250);
   }
