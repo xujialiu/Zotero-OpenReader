@@ -45,7 +45,10 @@ its author reads —
 
 1. Download the `.xpi` file from the [latest release](https://github.com/xujialiu/Zotero-OpenReader/releases/latest) — in Firefox, right-click → *Save Link As…*
 2. **Tools → Plugins → ⚙ → Install Plugin From File…**, then restart Zotero. Inside Zotero the plugin is named **OpenReader**.
-3. Enable a provider in **Edit → Settings → OpenReader** — **Fish Audio** first, if you are not sure ([why](#providers)) — then pick it in the player's first dropdown and one of its voices.
+3. In **Edit → Settings → OpenReader**, enable a provider. We recommend
+   starting with **Fish Audio** and its **s2.1-pro-free** model
+   ([why](#providers)). In the player, select the provider in the first
+   dropdown, then choose a voice.
 
 > **Update reminder:** The plugin may not work correctly after an update.
 > We recommend restarting Zotero after every plugin update.
@@ -68,11 +71,11 @@ its author reads —
 
 ## Providers
 
-**Start with Fish Audio.** Of everything below, it is the one to try first:
+**Start with Fish Audio.** Set **Model** to **s2.1-pro-free**.
+The **s3-pro-free** model can take much longer to generate speech.
 
-- **Free.** Its free model reads as much as you like, with nothing to pay
-  and no balance to keep on the account, for as long as Fish Audio keeps
-  it free: announced through November 30, 2026.
+- **Free.** While the offer lasts, you can read as much as you like
+  without keeping a balance on your account.
 - **A key without a credit card.** Sign up at
   [fish.audio](https://fish.audio), create the key, paste it in — no card,
   no billing details.

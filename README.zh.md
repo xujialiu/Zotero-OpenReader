@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:33a9e0252b1e -->
+<!-- translated-from: README.md sha256:45c5b53259bc -->
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader 图标"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
@@ -42,7 +42,7 @@ Zotero-OpenReader 为 Zotero 10 和 11 增加了语音和播放器。第一个�
 
 1. 到[最新发行版](https://github.com/xujialiu/Zotero-OpenReader/releases/latest)下载 `.xpi` 文件——Firefox 里右键 → *链接另存为…*
 2. **工具 → 插件 → ⚙ → Install Plugin From File…**（插件窗口没有中文），然后重启 Zotero。插件在 Zotero 里显示为 **OpenReader**。
-3. 到**编辑 → 设置 → OpenReader** 里启用一个服务商——拿不准就先启用 **Fish Audio**（[为什么](#服务商)）——再在播放器第一个下拉框里选它和它的一个语音。
+3. 在**编辑 → 设置 → OpenReader** 里启用一个服务商。初次使用，建议先试试 **Fish Audio** 的 **s2.1-pro-free** 模型（[为什么](#服务商)）。然后在播放器的第一个下拉框里选中该服务商，再选一个语音。
 
 > **更新提醒：**插件更新后可能出现运行异常，建议更新后重启 Zotero。
 
@@ -56,9 +56,9 @@ Zotero-OpenReader 为 Zotero 10 和 11 增加了语音和播放器。第一个�
 
 ## 服务商
 
-**先从 Fish Audio 开始。**下面这些里，它是最值得先试的一个：
+初次使用 **Fish Audio** 时，建议把**模型**设为 **s2.1-pro-free**。相比之下，**s3-pro-free** 生成语音的速度可能慢得多。
 
-- **免费。**它的免费模型想读多少读多少，不花钱，账户上也不用留余额，只要 Fish Audio 还让它免费：已公布免费到 2026 年 11 月 30 日。
+- **免费期间**，想读多少就读多少，账户里也不用留余额。
 - **拿密钥不用信用卡。**到 [fish.audio](https://fish.audio) 注册、创建密钥、粘贴进来就行——不用信用卡，也不用填账单信息。
 - **83 种语言**，而且是逐词高亮。
 - **语音是这里面最好听的**——Fish Audio 官方的、它的用户发布的，还有你自己用录音克隆的。
