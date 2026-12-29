@@ -385,11 +385,12 @@ export function initProviderRows(
    * worked here — a local address from another machine, a key rotated since,
    * an expired gateway token. Every provider the restored prefs say is on is
    * checked as Enable would have checked it, and one that fails goes back
-   * off with its message where Enable would have put it.
+   * off unless a Reading session started using it during verification.
+   * Both kinds of failure appear in the restore report (#599).
    *
    * All at once rather than one after another: each check is bounded by its
    * own timeout, and four in a row would be a minute of a pane that looks
-   * frozen. Returns one sentence for the restore's message line.
+   * frozen. Returns the summary for the restore's message line.
    */
   async function verifyEnabled(): Promise<string> {
     if (disposed) return '';
@@ -399,6 +400,7 @@ export function initProviderRows(
     const wanted = SWITCH_IDS.filter((id) => enabled(id) && !inUse(id));
     if (!wanted.length) return '';
     const turnedOff: SwitchId[] = [];
+    const keptOn: SwitchId[] = [];
     let stale = false;
     await Promise.all(
       wanted.map(async (id) => {
@@ -406,10 +408,13 @@ export function initProviderRows(
         const outcome = completed();
         if (!outcome) { stale = true; return; }
         stale ||= !!outcome.stale;
-        if (!outcome.ok && !outcome.stale && !inUse(id)) {
-          setEnabled(id, false);
-          if (!disposed) deps.onSwitched?.(id, false);
-          turnedOff.push(id);
+        if (!outcome.ok && !outcome.stale) {
+          if (inUse(id)) keptOn.push(id);
+          else {
+            setEnabled(id, false);
+            if (!disposed) deps.onSwitched?.(id, false);
+            turnedOff.push(id);
+          }
         }
         if (disposed) return;
         say(id, outcome.message);
@@ -418,13 +423,16 @@ export function initProviderRows(
     );
     if (disposed) return '';
     const changed = stale ? t('ztts-provider-settings-changed') : '';
-    if (!turnedOff.length) return changed || t('ztts-providers-checked', { count: wanted.length });
-    // The switches moved, so the voice browser lists again — once, after all of them
-    deps.onVoicesChanged();
+    if (!turnedOff.length && !keptOn.length) return changed || t('ztts-providers-checked', { count: wanted.length });
+    if (turnedOff.length) deps.onVoicesChanged();
     // As the Player names them (issue #193): the ids are shown nowhere else
     const naming = providerNaming(loadSettings(deps.prefs));
-    const named = SWITCH_IDS.filter((id) => turnedOff.includes(id)).map((id) => switchLabel(id, naming)).join(', ');
-    return sentences(t('ztts-providers-turned-off', { named, count: turnedOff.length }), changed);
+    const names = (ids: SwitchId[]) => SWITCH_IDS.filter(id => ids.includes(id)).map(id => switchLabel(id, naming)).join(', ');
+    return sentences(
+      turnedOff.length ? t('ztts-providers-turned-off', { named: names(turnedOff), count: turnedOff.length }) : '',
+      keptOn.length ? t('ztts-providers-kept-on', { named: names(keptOn) }) : '',
+      changed,
+    );
   }
 
   function dispose(): void {

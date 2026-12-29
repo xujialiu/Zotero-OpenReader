@@ -200,7 +200,12 @@ describe('initProviderRows', () => {
     const job = t.rows.verifyEnabled();
     expect(t.check).not.toHaveBeenCalledWith('azure');
     options.protectedProvider = 'local';
-    pending.resolve(REFUSED); await job;
+    pending.resolve(REFUSED);
+    const report = await job;
+    expect(report).not.toContain('all working');
+    expect(report).toContain('left Kokoro enabled after a failed check');
+    expect(t.of('local').result()).toBe(REFUSED.message);
+    expect(t.onVoicesChanged).not.toHaveBeenCalled();
     expect(t.of('local').enabled()).toBe(true);
     expect(t.of('azure').enabled()).toBe(true);
   });
@@ -862,4 +867,23 @@ describe('completed checks follow their inputs (#593)', () => {
     t.prefs.set(PREF_PREFIX + id + '.model', 'changed');
     expect(t.of(id).result()).toBe(CONNECTED.message);
   });
+});
+
+it('distinguishes protected and disabled Providers in a failed restore (#599)', async () => {
+  const gate = deferred<CheckOutcome>();
+  const options = {
+    protectedProvider: 'fish',
+    prefs: { [enabledPref('compatible')]: true, [enabledPref('azure')]: true },
+    check: () => gate.promise,
+  };
+  const t = setup(options);
+  const pending = t.rows.verifyEnabled();
+  options.protectedProvider = 'compatible';
+  gate.resolve(REFUSED);
+  const report = await pending;
+  expect(report).toContain('Turned off Azure');
+  expect(report).toContain('left OpenAI Compatible enabled after a failed check');
+  expect(t.of('compatible').enabled()).toBe(true);
+  expect(t.of('azure').enabled()).toBe(false);
+  expect(t.onVoicesChanged).toHaveBeenCalledOnce();
 });

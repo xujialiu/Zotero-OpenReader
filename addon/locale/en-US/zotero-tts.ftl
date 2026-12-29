@@ -453,6 +453,7 @@ ztts-providers-checked =
         [one] { $count } provider
        *[other] { $count } providers
     }: all working.
+ztts-providers-kept-on = To avoid interrupting reading, OpenReader left { $named } enabled after a failed check.
 ztts-providers-turned-off =
     Turned off { $named }: the restored settings do not work here — see the message beside { $count ->
         [one] it

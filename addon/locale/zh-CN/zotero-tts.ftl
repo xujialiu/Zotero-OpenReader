@@ -413,6 +413,7 @@ ztts-key-rejected = 服务器拒绝了 API 密钥。({ $detail })
 ztts-cannot-connect = 无法连接：{ $detail }
 ztts-connection-failed = 连接失败：{ $detail }
 ztts-providers-checked = 已检查 { $count } 个服务商：全部正常。
+ztts-providers-kept-on = { $named } 检查未通过。为避免打断朗读，仍保持启用。
 ztts-providers-turned-off = 已停用 { $named }（共 { $count } 个）：恢复的设置在这台电脑上不可用，见各自旁边的提示。
 ztts-system-unsupported = 系统语音只在 Windows 和 macOS 上可用；此构建没有 Linux 的语音助手程序。
 
