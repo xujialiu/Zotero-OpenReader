@@ -2473,7 +2473,8 @@ function startSettingsSync(): void {
     readingTabs: () => playerStop.open().map((reader: any) => String(safe(() => reader?.itemID) ?? 'reader')),
     affectedTabs: readingImpact.affectedTabs,
     // The check Enable and a restore run, headless (ui/prefs-pane.ts, issue #21)
-    checkProvider: (id) => runConnectionCheck(prefs, id, providerDeps()),
+    newAbortController: newChromeAbortController,
+    checkProvider: (id, check) => runConnectionCheck(prefs, id, providerDeps(), check),
     onSynced: (report) => {
       for (const listener of settingsSyncListeners) {
         try {

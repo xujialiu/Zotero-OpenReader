@@ -928,6 +928,34 @@ describe('the WebDAV folder switch at startup', () => {
     expect(prefs.get(prefix + 'webdav.enabled')).toBe(false);
   });
 
+  it('retires a pending Cloudflare listing on shutdown before a speech probe (#597)', async () => {
+    vi.useFakeTimers();
+    const prefix = 'extensions.zotero.zotero-tts.';
+    const shared = { format: 'zotero-tts-shared-settings', version: 1, items: [
+      { key: 'cloudflare.enabled', value: true, ts: 300, by: 'other' },
+      { key: 'cloudflare.apiToken', value: 'fixture', ts: 300, by: 'other' },
+      { key: 'cloudflare.accountId', value: 'fixture', ts: 300, by: 'other' },
+    ] };
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const methods: string[] = [];
+    globalThis.fetch = async (target, init) => {
+      if (String(target).endsWith('shared-settings.json')) return Response.json(shared);
+      if (!String(target).includes('api.cloudflare.com')) return new Response(null, { status: 404 });
+      methods.push(init?.method ?? 'GET');
+      return init?.method === 'POST' ? Response.json({ result: { audio: 'AQ==' } }) : pending;
+    };
+    await start([], { prefs: { [prefix + 'webdav.url']: FOLDER, [prefix + 'webdav.syncSettings']: true },
+      zotero: { getMainWindow: () => stub({ AbortController }) } });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(methods).toEqual(['GET']);
+    const shutdown = running.shutdown(ADDON_UPGRADE);
+    finish(Response.json({ result: [{ name: '@cf/myshell-ai/melotts' }] }));
+    await shutdown;
+    running = null;
+    expect(methods).toEqual(['GET']);
+  });
+
   it('rechecks an adopted account after Disable and a fresh startup (#447)', async () => {
     vi.useFakeTimers();
     const prefix = 'extensions.zotero.zotero-tts.';

@@ -33,7 +33,7 @@ import { initAboutRows } from './about-rows';
 import { initWebDAVRows, retireWebDAVRows, type WebDAVRows } from './webdav-rows';
 import { initSyncStatusRows, type SyncOutcome } from './sync-status-rows';
 import { SYNC_SETTINGS_OBSERVER } from '../core/settings-sync';
-import type { SettingsSyncApplied, SettingsSyncStats } from '../core/settings-sync-transport';
+import type { SettingsSyncApplied, SettingsSyncStats, SyncProviderCheck } from '../core/settings-sync-transport';
 import { SYNC_POSITIONS_OBSERVER, type PositionTransportStats } from '../read-aloud/position-transport';
 import { initHighlightRows } from './highlight-rows';
 import { initPrefetchRows, PREFETCH_OBSERVERS } from './prefetch-rows';
@@ -79,7 +79,7 @@ export type ConnectionResult = {
  */
 export async function testConnection(
   provider: TTSProvider,
-  options: { keyOnly?: boolean; timeoutMs?: number; model?: string; synthesisVoice?: string; probeSynthesis?: boolean; newAbortController?: () => AbortController | null } = {},
+  options: { keyOnly?: boolean; timeoutMs?: number; model?: string; synthesisVoice?: string; probeSynthesis?: boolean; newAbortController?: () => AbortController | null; check?: SyncProviderCheck } = {},
 ): Promise<ConnectionResult> {
   const timeoutMs = options.timeoutMs ?? TEST_CONNECTION_TIMEOUT_MS;
   const timeout = () => new SynthesisError('network', t('ztts-no-reply', { seconds: Math.round(timeoutMs / 1000) }));
@@ -87,11 +87,17 @@ export async function testConnection(
   // can supply their own global constructor.
   const controller = options.newAbortController?.() ??
     (typeof globalThis.AbortController === 'function' ? new globalThis.AbortController() : null);
-  const signal = controller?.signal;
+  const check = options.check;
+  const signal = controller?.signal ?? check?.signal;
   const abort = () => controller?.abort();
+  const ensureCurrent = () => {
+    if (signal?.aborted === true || check?.signal?.aborted === true || check?.isCurrent() === false) throw timeout();
+  };
   let models: string[] | undefined;
   let modelOptions: ListedModel[] | undefined;
   try {
+    check?.signal?.addEventListener('abort', abort, { once: true });
+    ensureCurrent();
     const listed = await withTimeout(
       (async () => {
         if (provider.listModelOptions) {
@@ -99,7 +105,7 @@ export async function testConnection(
           models = modelOptions.map(model => model.id);
         } else if (provider.listModels) models = await provider.listModels(signal);
         else await provider.checkConnection?.(signal);
-        if (signal?.aborted) throw timeout();
+        ensureCurrent();
         if (options.keyOnly) return { voices: [] };
         return { voices: await provider.listVoices({ signal, ...(provider.id === 'fish' && { refresh: true }),
           ...(provider.id === 'compatible' && { modelOptions }) }) };
@@ -114,6 +120,7 @@ export async function testConnection(
     // voice library, and the listed voices are ground truth everywhere.
     const probeVoice = options.synthesisVoice ?? (options.probeSynthesis ? listed.voices[0]?.id : undefined);
     if (probeVoice && provider.checkSynthesis) {
+      ensureCurrent();
       try {
         await withTimeout(provider.checkSynthesis(probeVoice, signal), timeoutMs, timeout, abort);
         synthesisPart = t('ztts-synthesis-works');
@@ -130,6 +137,7 @@ export async function testConnection(
     let timestampsPart = '';
     const timestampsVoice = listed.voices[0]?.id;
     if (timestampsVoice && provider.checkWordTimestamps) {
+      ensureCurrent();
       try {
         const probed = await withTimeout(provider.checkWordTimestamps(timestampsVoice, signal), timeoutMs, timeout, abort);
         timestampsPart = probed.ok ? t('ztts-word-timestamps') : t('ztts-no-word-timestamps', { detail: probed.detail ?? t('ztts-no-word-timestamps-detail') });
@@ -169,6 +177,8 @@ export async function testConnection(
       return { ok: false, ...suggestions, message: t('ztts-cannot-connect', { detail }) };
     }
     return { ok: false, ...suggestions, message: t('ztts-connection-failed', { detail }) };
+  } finally {
+    check?.signal?.removeEventListener('abort', abort);
   }
 }
 
@@ -386,7 +396,7 @@ function confirmClose(win: any, message: string): boolean {
  * a provider's settings (core/settings-sync-transport.ts, issue #68) — the
  * same probes, bounded the same way, no document to write into.
  */
-export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps: ProviderDeps): Promise<ConnectionResult> {
+export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps: ProviderDeps, check?: SyncProviderCheck): Promise<ConnectionResult> {
   // One of Zotero's own tiers (issue #111): signed in, voices listed, credits — no provider to build
   if (isZoteroSwitch(id)) return checkZoteroTier(zoteroSwitchTier(id), { signedIn: () => !!Zotero.Sync?.Runner?.enabled, service: zoteroVoiceService() });
   const settings = loadSettings(prefs);
@@ -396,9 +406,17 @@ export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps
   // voice list and a spent start budget (#241); macOS clears its last error.
   if (id === 'system') deps.system?.backend?.reset();
   try {
-    const provider = createProvider(id, settings, deps);
+    // Without a chrome window there may be no controller for the adapter's
+    // own retries. Check permission at the fetch boundary too (#597).
+    const provider = createProvider(id, settings, check && !check.signal ? {
+      ...deps, fetch: (url, init) => {
+        if (!check.isCurrent()) throw new SynthesisError('network', 'Settings sync check canceled');
+        return deps.fetch(url, init);
+      },
+    } : deps);
     const specificCompatibleModel = id === 'compatible' && effectiveCompatibleModel(settings.compatible.model) !== ALL_MODELS;
     outcome = await testConnection(provider, {
+      check,
       newAbortController: deps.newAbortController,
       keyOnly: id === 'fish' || id === 'mimo' || id === 'openrouter',
       model: specificCompatibleModel ? settings.compatible.model : undefined,

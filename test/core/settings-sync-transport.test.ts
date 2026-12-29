@@ -815,6 +815,63 @@ describe('createSettingsSyncTransport', () => {
 });
 
 
+describe('retiring a background Provider check (#597)', () => {
+  const remote = file(item({ key: 'cloudflare.enabled', value: true }),
+    item({ key: 'cloudflare.apiToken', value: 'fixture' }), item({ key: 'cloudflare.accountId', value: 'fixture' }));
+  const models = () => Response.json({ result: [{ name: '@cf/myshell-ai/melotts' }] });
+  function setup(fetch: typeof globalThis.fetch, controller = true) {
+    const h = harness({ remote });
+    const prefs = { get: (name: string) => h.store[name.slice(PREF_PREFIX.length)], set: () => {} };
+    h.deps.newAbortController = () => controller ? new AbortController() : null;
+    h.deps.checkProvider = (id, check) => runConnectionCheck(prefs, id, {
+      fetch, getWebSocket: () => WebSocket, newRequestId: () => '',
+    }, check);
+    return h;
+  }
+
+  it.each(['provider', 'folder', 'stop', 'shutdown', 're-enable', 'current'])('checks before submitting speech after %s', async action => {
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>(resolve => { finish = resolve; });
+    const requests: string[] = [];
+    const h = setup(async (_, init) => {
+      requests.push(init?.method ?? 'GET');
+      return init?.method === 'POST' ? Response.json({ result: { audio: 'AQ==' } }) : pending;
+    }, action !== 're-enable');
+    const sync = h.transport.flush('startup');
+    await settle();
+    expect(requests).toEqual(['GET']);
+    let shutdown: Promise<void> | undefined;
+    if (action === 'provider' || action === 're-enable') h.userSets('cloudflare.enabled', false);
+    if (action === 're-enable') h.userSets('cloudflare.enabled', true);
+    if (action === 'folder') { h.setEnabled(false); h.transport.disabled(); }
+    if (action === 'stop') h.transport.stop();
+    if (action === 'shutdown') shutdown = h.transport.flush('shutdown', { pushOnly: true });
+    finish(models());
+    await sync;
+    await shutdown;
+    expect(requests).toEqual(action === 'current' ? ['GET', 'POST'] : ['GET']);
+    expect(h.transport.stats().held).toEqual({});
+  });
+
+  it.each([true, false])('cancels a refused probe before its retry, controller=%s', async controller => {
+    vi.useFakeTimers();
+    try {
+      const methods: string[] = [];
+      const h = setup(async (_, init) => {
+        methods.push(init?.method ?? 'GET');
+        return init?.method === 'POST' ? new Response(null, { status: 500 }) : models();
+      }, controller);
+      const sync = h.transport.flush('startup');
+      await vi.advanceTimersByTimeAsync(1);
+      expect(methods).toEqual(['GET', 'POST']);
+      h.userSets('cloudflare.enabled', false);
+      await vi.advanceTimersByTimeAsync(1000);
+      await sync;
+      expect(methods).toEqual(['GET', 'POST']);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe('a push-only shutdown overlapping Settings sync (#570)', () => {
   const enabled = 'cloudflare.enabled';
   const remote = file(item({ key: enabled, value: true }), item({ key: 'readAloud.volume', value: 77 }));

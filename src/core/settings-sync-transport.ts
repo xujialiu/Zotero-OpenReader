@@ -75,6 +75,11 @@ export interface SettingsSyncClient {
   upload(name: string, text: string): Promise<void>;
 }
 
+export interface SyncProviderCheck {
+  isCurrent(): boolean;
+  signal?: AbortSignal;
+}
+
 export interface SettingsSyncDeps {
   /** The webdav.syncSettings switch, read per sync so the checkbox applies at once. */
   enabled(): boolean;
@@ -94,7 +99,8 @@ export interface SettingsSyncDeps {
   readingTabs(): string[];
   affectedTabs?(changes: FlatSettings): string[];
   /** The connection check of one provider, or of one of Zotero's tier switches (issue #111), headless and bounded (ui/prefs-pane.ts); rejects are read as failures. */
-  checkProvider(id: SwitchId): Promise<{ ok: boolean; message: string }>;
+  checkProvider(id: SwitchId, check: SyncProviderCheck): Promise<{ ok: boolean; message: string }>;
+  newAbortController?(): AbortController | null;
   /** After every completed sync (skipped ones excepted): what changed on this machine, or null when nothing did — the pane's status line and redraw. */
   onSynced?(report: SettingsSyncApplied | null): void;
   /** The synced keys with their observer names (relative to `extensions.zotero.`). */
@@ -191,6 +197,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
   // A manual Disable and successful Enable can restore the exact same
   // settings while an earlier, failing background check is pending (#322).
   const edits = new Map<string, number>();
+  const checks = new Map<SwitchId, AbortController>();
   let pushOnly = false;
   let syncs = 0;
   let lastTrigger: string | null = null;
@@ -319,7 +326,10 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     const now = deps.now();
     const section = sectionOf(key);
     const superseded = isSwitchId(section, providerIds) && changesCheck(section, key);
-    if (superseded) edits.set(section, (edits.get(section) ?? 0) + 1);
+    if (superseded) {
+      edits.set(section, (edits.get(section) ?? 0) + 1);
+      checks.get(section)?.abort();
+    }
     try {
       updateState((state) => {
         if (superseded) clearPending(state, section);
@@ -372,11 +382,20 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     }
   }
 
-  async function safeCheck(id: SwitchId): Promise<{ ok: boolean; message: string }> {
+  function invalidateRun(): void {
+    generation++;
+    for (const check of checks.values()) check.abort();
+  }
+
+  async function safeCheck(id: SwitchId, isCurrent: () => boolean): Promise<{ ok: boolean; message: string }> {
     try {
-      return await deps.checkProvider(id);
+      const controller = deps.newAbortController?.();
+      if (controller) checks.set(id, controller);
+      return await deps.checkProvider(id, { isCurrent, signal: controller?.signal });
     } catch (e) {
       return { ok: false, message: e instanceof Error ? e.message : String(e) };
+    } finally {
+      checks.delete(id);
     }
   }
 
@@ -617,9 +636,11 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
           if (on) toCheck.push(section);
           else updateState(s => clearPending(s, section));
         }
-        const outcomes = await Promise.all(toCheck.map(async (id) => ({
-          id, revision: edits.get(id), outcome: await safeCheck(id),
-        })));
+        const outcomes = await Promise.all(toCheck.map(async (id) => {
+          const revision = edits.get(id);
+          const outcome = await safeCheck(id, () => current() && revision === edits.get(id));
+          return { id, revision, outcome };
+        }));
         if (expired()) return;
         for (const { id, revision, outcome } of outcomes) {
           if (revision !== edits.get(id)) continue;
@@ -720,18 +741,19 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         // The backup flush runs alongside us. Retire the earlier download
         // or check now and keep any trailing run push-only too (#570).
         pushOnly = true;
-        generation++;
+        invalidateRun();
       }
       return flight.flush(trigger);
     },
     disabled: () => {
-      generation++;
+      invalidateRun();
       disarm();
       pendingChange = false;
       lastFailureAt = Number.NEGATIVE_INFINITY;
     },
     stop: () => {
       stopped = true;
+      invalidateRun();
       disarm();
       pendingChange = false;
       for (const token of tokens) {
