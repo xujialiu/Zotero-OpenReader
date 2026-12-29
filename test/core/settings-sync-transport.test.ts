@@ -791,6 +791,22 @@ describe('createSettingsSyncTransport', () => {
     expect(String(newer.errors[0])).toContain('version 2');
   });
 
+  it.each([{}, undefined])('protects version 2 with items %j before checking the v1 layout (#607)', async items => {
+    const values = { 'readAloud.volume': 73 };
+    const remote = (version: number) => JSON.stringify({ format: SHARED_SETTINGS_FORMAT, version, items });
+    const h = harness({ values, remote: remote(2) });
+    await h.transport.flush('startup');
+    await h.transport.flush('shutdown', { pushOnly: true });
+    expect(h.uploads).toEqual([]);
+    expect(h.writes).toEqual([]);
+    expect(h.transport.stats()).toMatchObject({ lastOutcome: 'error', lastError: expect.stringContaining('version 2') });
+
+    const broken = harness({ values, remote: remote(1) });
+    await broken.transport.flush('startup');
+    expect(broken.uploads).toHaveLength(1);
+    expect(broken.remoteItems()).toContainEqual(expect.objectContaining({ key: 'readAloud.volume', value: 73 }));
+  });
+
   it('a push-only flush uploads this machine’s changes and applies nothing', async () => {
     const h = harness({ values: { 'readAloud.volume': 90 }, state: { stamps: { 'readAloud.volume': 800 }, held: {}, seeded: true }, remote: file(item({ key: 'azure.apiKey', value: 'az-key', ts: 700 })) });
     h.userSets('highlight.wordColor', '#00ff00');

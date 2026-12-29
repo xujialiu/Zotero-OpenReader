@@ -232,14 +232,15 @@ export function parseSharedSettings(text: string, early?: SharedItem[]): SharedI
   if (!parsed || typeof parsed !== 'object' || parsed.format !== SHARED_SETTINGS_FORMAT) {
     throw new SharedSettingsError('malformed', 'The file on the server is not an OpenReader shared settings file.');
   }
-  if (typeof parsed.version !== 'number' || !Array.isArray(parsed.items)) {
-    throw new SharedSettingsError('malformed', 'The shared settings file on the server has no readable items.');
-  }
-  if (parsed.version > SHARED_SETTINGS_VERSION) {
+  // A newer version need not have a v1 items array. Never try to repair it.
+  if (typeof parsed.version === 'number' && parsed.version > SHARED_SETTINGS_VERSION) {
     throw new SharedSettingsError(
       'newer',
       `The shared settings file on the server is version ${parsed.version}; this build reads up to ${SHARED_SETTINGS_VERSION}. Update OpenReader on this computer.`,
     );
+  }
+  if (typeof parsed.version !== 'number' || !Array.isArray(parsed.items)) {
+    throw new SharedSettingsError('malformed', 'The shared settings file on the server has no readable items.');
   }
   return convertFishFreeOnlyItems(parsed.items.map(raw => asItem(raw, early)).filter((item): item is SharedItem => item !== null));
 }
