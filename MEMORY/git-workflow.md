@@ -1,8 +1,8 @@
 # Git workflow — Zotero-OpenReader
 
 The main session owns Git housekeeping and releases. Read
-`MEMORY/MEMORY.md` for commit/push authorization, including the standing
-pre-tester commit exception. Work only within the user's authorized scope.
+`MEMORY/MEMORY.md` for local commits, the pre-tester commit requirement
+and push authorization. Work only within the user's authorized scope.
 
 ## Prepare a commit
 
@@ -46,8 +46,9 @@ or "finish worktree" and `main` moved on, bring the branch to current
 - After pushing a rebase, add new hashes in a one-line comment to closed
   issues whose closing comments named the replaced hashes.
 
-**"finish worktree"** authorizes **commit, merge and push** (commit added
-2026-10-24, issue #229; merge/push settled 2026-10-18). Complete it in order:
+**"finish worktree"** authorizes **merge and push** (2026-10-18).
+Include pending task work in a local commit (2026-10-24, issue #229).
+Complete the steps in order:
 
 1. Review the current task's diff, stage only its files/hunks and commit
    any uncommitted task work. Keep unrelated uncommitted changes intact,

@@ -62,12 +62,11 @@ Domain references have their own branches:
   the smallest compatible fix and ask for approval. Once approved, apply
   it in the same session, rerun the audit and project checks, and report
   any remaining alerts.
-- **Authorization.** Commit only when told; push only when told. The sole
-  standing commit exception is a finished branch going to `zotero-tester`:
-  tests, typecheck, build, docs and notes must be complete, then commit
-  before sending its verification brief. Fixes from that run get their
-  own commits; the push still waits (issue #113). Apply `MEMORY/git-workflow.md`
-  before any such operation.
+- **Git.** Make normal local commits within the task scope. Push only
+  when told. Before sending a verification brief to `zotero-tester`,
+  complete tests, typecheck, build, docs and notes, then commit the
+  finished branch. Give fixes from that run their own commits (issue #113).
+  Apply `MEMORY/git-workflow.md` before any such operation.
 - **Secrets.** Keep credentials out of conversation, files and tool
   results. Zotero's `prefs.js` contains plaintext keys: read only the
   exact pref needed, mask secret values before output, and never print

@@ -2,7 +2,7 @@
 
 Read when a skill asks for tracker operations. Issues and specs live on
 `xujialiu/Zotero-OpenReader`; use `gh`. Read `MEMORY/issues.md` in full
-before the operation: it owns permission, issue lifecycle, labels and
+before the operation. It owns the issue lifecycle, labels and
 body formatting. This adapter maps skill vocabulary and tracker features,
 not a second policy source.
 
@@ -10,7 +10,7 @@ not a second policy source.
 
 | Skill operation | GitHub operation |
 | --- | --- |
-| Publish to the issue tracker | Create an issue after policy approval: `gh issue create` |
+| Publish to the issue tracker | `gh issue create` |
 | Fetch the relevant ticket | `gh issue view <number> --comments` |
 | Read structured body, labels and comments | `gh issue view <number> --json number,title,body,labels,comments` |
 | List/filter | `gh issue list` with appropriate state/label and JSON fields |

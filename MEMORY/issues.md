@@ -17,11 +17,8 @@ operating on an issue. Use GitHub through the adapter in
   tweak needs none. A chore body is a couple of what/why lines, with no
   evidence section or NOTES entry.
 
-**Permission first:** propose a title and one-line reason, then wait for
-explicit approval before opening any bug, feature or chore (2026-09-08).
-The issue opened unasked that day was deleted. Open to clarify a current
-problem, not to defer it: an open issue is a promise to strangers, and
-stale enhancements make a public project look abandoned.
+Open issues to clarify current problems. An open issue is a promise to
+strangers, and stale enhancements make a public project look abandoned.
 
 ## Read the existing record first
 
@@ -33,17 +30,17 @@ before proceeding (2026-09-06). Closed issues may already settle the
 problem, evidence and plan.
 
 For a report or request filed by an outside contributor, open a separate
-project issue for the work and link the original in its body. This has
-standing approval (2026-12-02). On resumption, continue in the linked
-project issue. If the work has separate deliverables, each can have its
-own issue, as #267 and #268 did for #265. Put requirements, research evidence,
+project issue for the work and link the original in its body. On
+resumption, continue in the linked project issue. If the work has
+separate deliverables, each can have its own issue, as #267 and #268
+did for #265. Put requirements, research evidence,
 plans, progress, verification and the finishing commit on the project issue.
 The original thread is for communication with the reporter.
 
 Once taking an issue on, add `working` **before** investigating, discussing
 a plan, implementing or verifying (2026-10-18). Keep it while awaiting
-user decisions, results or commit permission. Remove it on closure or
-explicit pause/abandonment; restore it before resuming. Browsing or
+user decisions or results. Remove it on closure or explicit pause or
+abandonment, and restore it before resuming. Browsing or
 organizing the list is not active issue work. Change this label without
 altering the other labels; it is independent of triage state.
 
@@ -99,8 +96,7 @@ labels are `working`, the five roles in `docs/agents/triage-labels.md`, and
 1. Post a closing comment describing what was built, how verified and
    what remains open. It is about this change; keep durable Zotero
    knowledge in notes. Post it **before** the finishing commit.
-2. The authorized commit subject names the issue, for example
-   `fix: … (#5)`.
+2. Name the issue in the finishing commit subject, for example `fix: … (#5)`.
 3. Run `gh issue close 5` immediately after that commit, not after merge,
    push or release (2026-09-23, issue #133). A subject's number links a
    commit but does not close the issue. Remove `working` on closure.
