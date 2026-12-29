@@ -356,8 +356,16 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
         // need additional input that a document and a preset voice cannot supply.
         return compatibleModels(reply).filter(m => /^mimo-v[0-9]+(?:\.[0-9]+)*-tts$/.test(m.id));
       }
+      // A complete unsupported reply permits manual Model entry. A lost
+      // download must stop the check before the speech probe (#623).
+      let body: string;
       try {
-        return compatibleModels(await response.json());
+        body = await response.text();
+      } catch {
+        throw new SynthesisError('network', 'The Model list download failed');
+      }
+      try {
+        return compatibleModels(JSON.parse(body));
       } catch {
         return [];
       }
