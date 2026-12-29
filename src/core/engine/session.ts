@@ -1107,6 +1107,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
           this.setBuffering(false);
           return;
         }
+        // A page changed while held audio was pending, before waitAt
+        // could register this position for footnotesChanged (#588).
+        if (changed()) { this.speakInternal(); return; }
         if (this.handoff === handoff) {
           // It has none: the reading waits here for the new voice
           this.awaitingHandoff = index;

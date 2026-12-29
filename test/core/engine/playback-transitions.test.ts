@@ -3,9 +3,10 @@ import { EngineSession } from '../../../src/core/engine/session';
 import { FakeAudio, FakeFetch, VirtualClock, EventLog, segments, voice, type FakeClip } from './harness';
 
 const pauses = () => ({ sentence: { enabled: true, ms: 0 }, paragraph: { enabled: true, ms: 0 } });
-function fixture(texts: string[]) {
+function fixture(texts: string[], requests = 2) {
   const clock = new VirtualClock(), audio = new FakeAudio(clock), fetch = new FakeFetch(), events = new EventLog();
-  const s = new EngineSession<FakeClip>({ clock, audio, fetch: fetch.fetch, held: fetch.held, pauses, emit: events.emit });
+  const s = new EngineSession<FakeClip>({ clock, audio, fetch: fetch.fetch, held: fetch.held, pauses, emit: events.emit,
+    prefetch: () => ({ sentences: 3, requests }) });
   const omitted = new Set<number>();
   let resolve!: () => void;
   const hold = new Promise<void>(done => { resolve = done; });
@@ -280,4 +281,29 @@ it('keeps the waiting sentence while a decoded source is suspended (#408)', asyn
   f.audio.isRunning = true;
   f.s.outputChanged();
   expect(f.s.waitingSegment).toBeNull();
+});
+
+it.each([
+  { tail: false, fails: true }, { tail: false, fails: false }, { tail: true, fails: true },
+])('rechecks a PDF note after a held lookup settles (tail $tail, failure $fails, #588)', async ({ tail, fails }) => {
+  const f = fixture(tail ? ['First.', 'Note.'] : ['First.', 'Note.', 'Next.'], 3);
+  f.open();
+  f.fetch.hold = true;
+  await f.clock.advance(100);
+  if (!tail) f.fetch.respond('Next.');
+  f.pick();
+  await f.clock.advance(150);
+  f.fetch.respond('First.');
+  if (!tail) f.fetch.respond('Next.');
+  await f.clock.advance(80);
+  expect(f.s.position).toBe(1);
+  expect(f.s.buffering).toBe(true);
+  f.omit(1);
+  f.fetch.hold = false;
+  f.fetch.respond('Note.', fails ? { error: 'network' } : undefined);
+  f.fetch.respond('Note.');
+  await f.clock.advance(100);
+  if (tail) expect(f.s.completed).toBe(true);
+  else expect(f.audio.current?.clip.name).toBe('B:Next.');
+  expect(f.events.of('Error')).toEqual([]);
 });
