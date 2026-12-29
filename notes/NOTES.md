@@ -1072,3 +1072,12 @@ then) and is in the git history before that day.
 - Empty errors and metadata-only speech (issues #640, #645)
 - Which restore may enable a WebDAV folder (issues #634, #636)
 - When a Compatible account should stay untouched or off (issues #642, #643)
+- What an old MiMo speaker name proves (issue #649)
+- One Model pair can have two favorite IDs (issues #654, #656, #657)
+- Account changes while Settings work is pending (issues #648, #653)
+- A failed Player update and a failed Close (issues #651, #655)
+- The last word can outlive a Replacement edit (issue #652)
+- Closing an EPUB while a duplicate opens (issue #650)
+- A citation attached to an author name (issue #647)
+- An exit before the first site inventory (issue #646)
+- A database error during the beta upgrade

@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "OpenReader",
-  "version": "1.18.2-beta4",
+  "version": "1.18.2-beta5",
   "author": "Xujia Liu",
   "description": "Text-to-speech for Zotero 10 and 11 with more voices, custom word and sentence highlighting, keyboard shortcuts, settings backup and reading-position sync",
   "icons": {
