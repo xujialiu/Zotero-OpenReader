@@ -1193,3 +1193,25 @@ it('retires a successful Compatible check as soon as the address changes (#593)'
   expect(row.result.textContent).toBe('');
   expect(p.reached).toEqual(requests);
 });
+
+it.each(['off', 'signed in', 'standard', 'premium'])('lists only enabled Zotero Providers in the offline browser: %s (#618)', async state => {
+  const p = pane();
+  await settlePane();
+  const list = vi.fn(async () => ({ error: 'network' }));
+  const credits = vi.fn(async () => ({ standardCreditsRemaining: 10, premiumCreditsRemaining: 0 }));
+  Zotero.Sync.Data = { Local: { getAPIKey: async () => null } };
+  Zotero.Sync.Runner = {
+    enabled: state === 'signed in',
+    getAPIClient: () => ({ getReadAloudVoices: list, getReadAloudCreditsRemaining: credits }),
+  };
+  // One coalesced refresh for the final switch values, including the separate Credits rows.
+  p.prefs.set(PREF_PREFIX + 'zotero-standard.enabled', true);
+  if (state !== 'standard') p.prefs.set(PREF_PREFIX + 'zotero-standard.enabled', false);
+  if (state === 'premium') p.prefs.set(PREF_PREFIX + 'zotero-premium.enabled', true);
+  await settlePane();
+  const status = p.elements.get('ztts-voices-status')!.textContent;
+  expect(list).toHaveBeenCalledTimes(state === 'off' ? 0 : 1);
+  expect(credits).toHaveBeenCalledTimes(state === 'signed in' ? 1 : 0);
+  if (state === 'standard' || state === 'premium') expect(status).toContain("Zotero's own voices are unavailable");
+  else expect(status).toBe('No provider is on: enable one above.');
+});

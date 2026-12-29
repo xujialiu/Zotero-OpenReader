@@ -9,7 +9,7 @@ import type { ProviderId, TTSProvider } from '../core/providers/types';
 import { isOpenRouterFishModel, openRouterChoice, openRouterModels } from '../core/providers/openrouter';
 import { LOCAL_ENGINES } from '../core/providers/local/registry';
 import { createProvider, fishModelList, type ProviderDeps } from '../core/providers/factory';
-import { audioIdentity, createZoteroPrefs, DEFAULTS, PROVIDER_IDS, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
+import { audioIdentity, createZoteroPrefs, DEFAULTS, PROVIDER_IDS, ZOTERO_SWITCH_IDS, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
 import { machineId, renameMachineId } from '../core/machine-id';
 import { getChromeWebSocket, newRequestId } from '../core/providers/azure';
 import { SynthesisError } from '../core/providers/errors';
@@ -646,6 +646,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     // A tier switched off is not listed (issue #111)
     listZoteroVoices: async () => {
       const hidden: readonly string[] = hiddenZoteroTiers(loadSettings(prefs));
+      if (hidden.length === ZOTERO_SWITCH_IDS.length) return [];
       return (await zoteroVoiceService().listVoices()).filter((voice) => !hidden.includes(voice.tier));
     },
     sampleZoteroVoice: (voiceId) => zoteroVoiceService().sample(voiceId),
