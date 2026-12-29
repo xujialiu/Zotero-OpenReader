@@ -33,7 +33,9 @@ PDF and EPUB marks, Position, gap, pause, close, failure and split PASS. PDF use
 
 [Verification table for #408](https://github.com/xujialiu/Zotero-OpenReader/issues/408#issuecomment-8031230899)
 
-2026-12-29 beta4 Zotero 10.0.11, #604 item 3 NOT TESTABLE for physical placement. One target request each and pending cleared. Native smooth control stayed at 18 PDF and 29 EPUB. Instant control reached 4949 and 3658. Keep the incomplete probe in scratch. No issue post.
+2026-12-29 beta4 Zotero 10.0.11, #604 item 3 NOT TESTABLE for physical placement. One target request each and pending cleared. Native smooth control stayed at 18 PDF and 29 EPUB. Instant control reached 4949 and 3658. Keep the incomplete probe in scratch. Results in [#604](https://github.com/xujialiu/Zotero-OpenReader/issues/604#issuecomment-8174333337).
 
-2026-12-29 beta5 Zotero 11.0, #604 hidden.js PDF PASS. Restore the host and focus the nested view. At index 12, offset 18 to 4978.5. Smooth and instant controls both reached 4979. Use shared stop and keyed cleanup. No issue post.
+2026-12-29 beta5 Zotero 11.0, #604 hidden.js PDF PASS. Restore the host and focus the nested view. At index 12, offset 18 to 4978.5. Smooth and instant controls both reached 4979. Use shared stop and keyed cleanup. Results in [#604](https://github.com/xujialiu/Zotero-OpenReader/issues/604#issuecomment-8174333337).
 2026-12-29 beta5 Zotero 11.0, #604 hidden.js scrolled EPUB PASS. At index 117, offset 29.5 to 3688. Both native controls reached 3688. The selected view had focus on both formats.
+
+2026-12-29 beta6 Zotero 10.0.11, #604 hidden.js. Placement PASS on both visible, selected views (window state 3). PDF 18 to 4948, EPUB 29 to 3657, stable after focus requests. Native smooth and instant reached 4949 and 3658 respectively. Actual refocus NOT TESTABLE. Host and nested document hasFocus stayed false, including after a separate PDF activation attempt. Results in [#604](https://github.com/xujialiu/Zotero-OpenReader/issues/604#issuecomment-8174333337).

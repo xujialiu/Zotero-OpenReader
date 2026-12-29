@@ -30,5 +30,5 @@ Runs:
 | Date/build | Coverage and result | Run |
 | --- | --- | --- |
 | 2026-09-26 / 1.15.1-beta (sha1 `b70cadac48937ee801dda2b177e5ae53f8b01c21`) | Items 1-6 all PASS | `2026-09-26-1.15.1-beta-annotate-keys-r2` (first attempt `...-annotate-keys` failed at `01` on the `navigateToPane` race above, not kept) |
-| 2026-12-29 / 1.18.2-beta4, Zotero 10.0.11 | Item 7 PASS, annotate.js | No issue post |
-| 2026-12-29 / 1.18.2-beta5, Zotero 11.0 | Item 7 PASS, annotate.js, gap at index 4 and natural end replay at 4 | No issue post |
+| 2026-12-29 / 1.18.2-beta4, Zotero 10.0.11 | Item 7 PASS, annotate.js | Results in [#620](https://github.com/xujialiu/Zotero-OpenReader/issues/620#issuecomment-8174210497) |
+| 2026-12-29 / 1.18.2-beta5, Zotero 11.0 | Item 7 PASS, annotate.js, gap at index 4 and natural end replay at 4 | Results in [#620](https://github.com/xujialiu/Zotero-OpenReader/issues/620#issuecomment-8174210497) |

@@ -115,6 +115,6 @@ claimed here — see the case file's own history for when those last ran.
   table on this run's reply (issue #114 verification); the script is
   `../highlight-levels/08-sentence-switch.js`.
 
-2026-12-29 beta4 on Zotero 10.0.11, #575 repeat.js PASS, no issue post. Build repeat.epub as in the case with 28 numbered paragraphs before and after. Wait for the second timestamp to compare both lines. Use shared stop and keyed cleanup.
+2026-12-29 beta4 on Zotero 10.0.11, #575 repeat.js PASS, results in [#575](https://github.com/xujialiu/Zotero-OpenReader/issues/575#issuecomment-8174211888). Build repeat.epub as in the case with 28 numbered paragraphs before and after. Wait for the second timestamp to compare both lines. Use shared stop and keyed cleanup.
 
-2026-12-29 beta5 Zotero 11.0, #575 repeat.js PASS. Real timestamps and first/second DBAs nodes at 1–5, placed lines at 1285.65 and 1313.68. No issue post.
+2026-12-29 beta5 Zotero 11.0, #575 repeat.js PASS. Real timestamps and first/second DBAs nodes at 1–5, placed lines at 1285.65 and 1313.68. Results in [#575](https://github.com/xujialiu/Zotero-OpenReader/issues/575#issuecomment-8174211888).
