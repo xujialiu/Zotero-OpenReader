@@ -1358,3 +1358,57 @@ it.each([false, true])('distinguishes a withdrawn opening from a real failure wh
     expect(f.audio.current?.clip.name).toBe('B:Opening.');
   }
 });
+
+// At 2× the source ends at 400 ms. With 300 ms of output latency the
+// words are heard at 300 and 500 ms, even if the next source has started.
+function delayedReplacement(latency: number, next = false) {
+  const f = setup(next ? ['Three IL.', 'Next.'] : ['Three IL.']);
+  const decode = f.audio.decode;
+  f.audio.decode = async data => ({ ...await decode(data), duration: 0.8 });
+  f.audio.latencySeconds = latency;
+  f.s.setSpeed(2);
+  f.rule('IL', 'interleukin');
+  f.play();
+  return { ...f, first: f.s.segments![0] };
+}
+
+it.each([
+  { latency: 0, editAt: 150 },
+  { latency: 0.3, editAt: 350 },
+  { latency: 0.3, editAt: 425 },
+  { latency: 0.3, editAt: 525 },
+])('keeps the latest Replacement on the final word (latency $latency, edit at $editAt ms, #652)', async ({ latency, editAt }) => {
+  const f = delayedReplacement(latency);
+  const word = () => f.s.getTimestampsForSegment(f.first)?.[f.s.activeTimestampIndex!];
+  await f.clock.advance(editAt);
+  expect(word()?.charStart).toBe(editAt < 500 ? 0 : 6);
+  await f.edit('Three IL', 'Three interleukin');
+  expect(word()).toMatchObject({ charStart: 0, charEnd: 8 });
+  await f.clock.advance((latency ? 550 : 350) - editAt);
+  expect(word()).toMatchObject({ start: 0.4, charStart: 0, charEnd: 8 });
+  await f.edit('IL', 'interleukin');
+  expect(word()).toMatchObject({ start: 0.4, charStart: 6, charEnd: 8 });
+  expect(f.calls).toEqual(['A:Three interleukin.']);
+  expect(f.audio.started).toHaveLength(1);
+  await f.clock.advance(500);
+  expect(f.events.of('Complete')).toHaveLength(1);
+});
+
+it.each([false, true])('only remaps the clip still audible after the next source starts (Voice switch %s, #652)', async switchVoice => {
+  const f = delayedReplacement(0.3, true);
+  await f.clock.advance(150);
+  if (switchVoice) f.pick();
+  await f.clock.advance(275);
+  expect(f.audio.current?.clip.name).toBe(switchVoice ? 'B:Next.' : 'A:Next.');
+  expect(f.events.of('ActiveSegmentChange')).toEqual(['Three IL.']);
+  await f.edit('Three IL', 'Three interleukin');
+  await f.clock.advance(125);
+  expect(f.s.getTimestampsForSegment(f.first)?.[1]).toMatchObject({
+    start: 0.4, charStart: switchVoice ? 6 : 0, charEnd: 8,
+  });
+  expect(f.events.of('ActiveSegmentChange')).toEqual(['Three IL.']);
+  expect(f.audio.started.map(source => source.at)).toEqual([0, 0.4]);
+  expect(f.calls.filter(name => name === 'A:Three interleukin.')).toHaveLength(1);
+  await f.clock.advance(200);
+  expect(f.s.getTimestampsForSegment(f.first)?.[1]).toMatchObject({ charStart: 0, charEnd: 8 });
+});

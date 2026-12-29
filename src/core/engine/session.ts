@@ -741,12 +741,24 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     const index = this.indexOf(segment);
     if (index < 0 || !this.store) return null;
     if (this.currentIndex === index && this.isPlaying) return this.timings;
-    return this.tailTimings.get(index) ?? this.store.timings.get(index) ?? null;
+    return this.tailTimings.get(index)?.times ?? this.store.timings.get(index) ?? null;
   }
 
   /** Mapping edits reuse the playing source. The manager needs a new segment
    * event to clear the old word index before hearing the same index again. */
   refreshWordMapping(index: number): void {
+    const tail = this.tailTimings.get(index);
+    if (tail) {
+      // The next source can be playing already. Refresh the views without
+      // publishing another Position, and never use a different Voice's clip.
+      const clip = this.store?.cached(index);
+      const times = this.store?.timings.get(index);
+      if (clip && tail.source.has(clip) && times) {
+        tail.times = times;
+        this.deps.waitingChanged?.();
+      }
+      return;
+    }
     if (this.position !== index || this.currentIndex !== index || !this.isPlaying) return;
     if (!this.store || this.store.cached(index) !== this.clip) return;
     this.timings = this.store.timings.get(index) ?? null;
@@ -1431,7 +1443,8 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       if (this.source !== source) return;
       this.listened += this.sourceListening();
       this.isPlaying = false;
-      if (timings?.length && this.wordTimer !== null) this.scheduleTail(timings, clip.duration, offset, rate);
+      // A Replacement can remap the words without replacing this source.
+      if (this.timings?.length && this.wordTimer !== null) this.scheduleTail(this.timings, clip, offset, rate);
       this.clearWordClock();
       const segment = this.currentSegment;
       if (segment) this.segmentEnd(segment, this.position);
@@ -1498,7 +1511,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   private readonly tailTimers = new Set<unknown>();
   // A sentence Handoff can close the old store before its final word
   // reaches the manager. Several short clips can share the output delay.
-  private readonly tailTimings = new Map<number, ArrayLike<WordTiming>>();
+  private readonly tailTimings = new Map<number, { times: ArrayLike<WordTiming>; source: WeakSet<Clip> }>();
   private tailEnd = 0;
   private completionPending = false;
 
@@ -1525,26 +1538,29 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     else this.onOutputClock(this.tailEnd, fn);
   }
 
-  private scheduleTail(times: ArrayLike<WordTiming>, duration: number, offset: number, rate: number): void {
+  private scheduleTail(times: ArrayLike<WordTiming>, clip: Clip, offset: number, rate: number): void {
     const segment = this.currentSegment;
     const latency = this.deps.audio.latency();
     if (!segment || latency <= 0) return;
     const audibleStart = this.startedAt + latency;
+    const duration = clip.duration;
     const end = audibleStart + (duration - offset) / rate;
     const now = this.deps.audio.now();
     if (end <= now) return;
-    this.tailTimings.set(this.position, times);
+    // Keep the mapping editable through output latency without pinning audio.
+    const tail = { times, source: new WeakSet([clip]) };
+    this.tailTimings.set(this.position, tail);
     let previous = this.lastWord;
     const tick = () => {
       const elapsed = (this.deps.audio.now() - audibleStart) * rate;
       if (elapsed + offset >= duration) return;
-      const index = wordAt(times, offset, elapsed);
+      const index = wordAt(tail.times, offset, elapsed);
       if (index !== null && index !== previous) {
         this.tailEnd = Math.max(this.tailEnd, end);
         previous = this.activeTimestampIndex = index;
         this.deps.emit('ActiveWordChange', segment);
       }
-      const delay = untilNextWord(times, offset, elapsed);
+      const delay = untilNextWord(tail.times, offset, elapsed);
       if (delay !== null && elapsed + delay + offset < duration) {
         this.tailEnd = Math.max(this.tailEnd, end);
         this.onOutputClock(this.deps.audio.now() + Math.max(0.001, delay / rate), tick);
