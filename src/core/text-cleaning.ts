@@ -70,17 +70,20 @@ function chineseWhitespace(text: string): number[] {
   return removed;
 }
 
+const markerClosing: Record<string, string> = { '[': ']', '(': ')', '【': '】', '（': '）' };
+
 /** Drop the separator beside an omitted citation in [1, 2]. A surviving
  * number, a Replacement or a locator such as "Table 3" keeps its place. */
 function citationDeletions(text: string, offsets: number[], protectedAt: (at: number) => boolean): Set<number> {
   const gone = new Set(offsets.filter(at => !protectedAt(at)));
   if (!gone.size) return gone;
   const separator = (at: number) => /[,;，、–—-]/u.test(text[at]) && !protectedAt(at);
-  let bracket = false;
+  const pending: string[] = [];
   for (let i = 0; i < text.length;) {
     if (!gone.has(i)) {
-      if (text[i] === '[') bracket = true;
-      if (text[i] === ']') bracket = false;
+      const close = markerClosing[text[i]];
+      if (close) pending.push(close);
+      else if (text[i] === pending.at(-1)) pending.pop();
       i++;
       continue;
     }
@@ -94,10 +97,11 @@ function citationDeletions(text: string, offsets: number[], protectedAt: (at: nu
       multiple = true;
       while (i < next) gone.add(i++);
     }
+    const bracket = pending.at(-1);
     if (bracket && separator(i)) {
       gone.add(i);
       if (text[i + 1] === ' ' && !protectedAt(i + 1)) gone.add(i + 1);
-    } else if (bracket && text[i] === ']') {
+    } else if (bracket && text[i] === bracket) {
       const before = first - (text[first - 1] === ' ' ? 2 : 1);
       if (separator(before)) {
         for (let at = before; at < first; at++) if (!protectedAt(at)) gone.add(at);
@@ -118,14 +122,13 @@ function footnoteDeletions(text: string, spans: readonly ReplacedSpan[], footnot
   for (const at of citations) gone.add(at);
   // An EPUB can put the brackets around a linked digit outside the link.
   // Remove the pair only when its entire content is the omitted marker.
-  const closing: Record<string, string> = { '[': ']', '(': ')', '【': '】', '（': '）' };
   for (let i = 0; i < text.length;) {
     if (!gone.has(i)) { i++; continue; }
     let start = i;
     const citation = citations.has(start);
     i++;
     while (gone.has(i)) i++;
-    if (start > 0 && i < text.length && closing[text[start - 1]] === text[i]
+    if (start > 0 && i < text.length && markerClosing[text[start - 1]] === text[i]
       && !protectedAt(start - 1) && !protectedAt(i)) {
       start--;
       gone.add(start);

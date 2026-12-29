@@ -4,6 +4,33 @@ import { prepareDocumentSpeech, TEXT_CLEANING_RULES, type TextCleaningContext, t
 
 const prepare = (text: string) => prepareDocumentSpeech(text, [], { stripBrackets: false });
 
+describe('partial EPUB citation lists', () => {
+  it.each([
+    ['[24, 27]', '[27]', '[24]'],
+    ['(24, 27)', '(27)', '(24)'],
+    ['【24，27】', '【27】', '【24】'],
+    ['（24、27）', '（27）', '（24）'],
+  ])('cleans either end of %s while preserving the surviving number', (text, last, first) => {
+    for (const [omit, keep, expected] of [['24', '27', last], ['27', '24', first]]) {
+      const at = text.indexOf(omit);
+      const footnotes = { notes: [], markers: [], citations: [at, at + 1] };
+      const speech = prepareDocumentSpeech(text, [], { stripBrackets: false, footnotes });
+      expect(speech.text).toBe(expected);
+      expect(mapTimestampsToDocument([{ start: 0, end: 1, charStart: 1, charEnd: 3 }], speech.pieces)[0])
+        .toMatchObject({ charStart: text.indexOf(keep), charEnd: text.indexOf(keep) + 2 });
+    }
+  });
+
+  it('keeps a replaced citation, independent punctuation and nested delimiters', () => {
+    const text = '(see [1], (24, 27)), then 35, next.';
+    const at = text.indexOf('24'), end = text.indexOf('35');
+    const citations = [at, at + 1, at + 4, at + 5, end, end + 1];
+    const spans = [{ from: at + 4, to: at + 6, text: 'source', row: 0 }];
+    expect(prepareDocumentSpeech(text, spans, { stripBrackets: false, footnotes: { notes: [], markers: [], citations } }).text)
+      .toBe('(see [1], (source)), then, next.');
+  });
+});
+
 describe('Text cleaning speech preparation (issue #240)', () => {
   it('maintains only the Chinese-whitespace rule, explicitly applicable to every document and Provider', () => {
     expect(TEXT_CLEANING_RULES).toMatchObject([
