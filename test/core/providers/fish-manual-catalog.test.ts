@@ -150,3 +150,36 @@ it.each(['fish', 'router'] as const)('never grants %s a second speaker from a ma
   await speak(ref);
   expect(posts).toEqual([ref]);
 });
+
+it.each(['OpenRouter first', 'Fish Audio first', 'still available'])('rechecks a personal library used only by OpenRouter (%s, #631)', async order => {
+  let personal = 0;
+  const posts: string[] = [];
+  const p = providers(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith('/models')) return routes();
+    if (url.endsWith('self=true&page_size=1') || url.includes('author_id=')) return Response.json({ items: [] });
+    if (url.includes('self=true')) {
+      const present = ++personal === 1 || order === 'still available';
+      return Response.json({ items: present ? [{ _id: ref, title: 'Personal', languages: ['en'] }] : [] });
+    }
+    if (init?.method !== 'POST') throw Error('Unexpected request');
+    posts.push(JSON.parse(String(init.body)).voice);
+    return new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } });
+  });
+  const direct = () => p.fish({ includeOfficial: true, includeManual: false, includeOwn: false });
+  const router = () => p.router({ model: '', includeOwn: true, includeManual: false });
+  const voice = model + '#' + ref;
+  const listed = async () => (await router().listVoices()).some(v => v.id === voice);
+  expect(await listed()).toBe(true);
+  await direct().checkConnection!();
+  await p.router({ model: '', includeOwn: false, includeManual: false }).listVoices();
+  if (order === 'Fish Audio first') await direct().listVoices();
+  expect(personal).toBe(1);
+  const available = order === 'still available';
+  expect.soft(await listed()).toBe(available);
+  const reading = router().synthesize('Another sentence.', { voice, signal: new AbortController().signal });
+  if (available) await reading;
+  else await expect.soft(reading).rejects.toMatchObject({ kind: 'unavailable-choice' });
+  expect.soft(posts).toEqual(available ? [ref] : []);
+  expect(personal).toBe(2);
+});

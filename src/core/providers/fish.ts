@@ -1033,7 +1033,9 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
       if (!Array.isArray(reply?.items)) throw new SynthesisError('unknown', 'Fish Audio returned an invalid account reply');
       const sources = new Set<FishSource>();
       if (cfg.includeOfficial !== false) sources.add('official');
-      if (cfg.includeOwn !== false) sources.add('own');
+      // OpenRouter All models may be the only consumer of this account's
+      // personal list. Only an enabled consumer will start the refresh.
+      if (cfg.includeOwn !== false || cache.own.has(apiKey())) sources.add('own');
       if (cfg.includeManual !== false) sources.add('manual');
       cache.refreshOnNextList.set(apiKey(), sources);
     },
