@@ -62,8 +62,6 @@ export const MAX_STARTS = 3;
 export interface Daemon extends SpeechBackend {
   readonly platform: 'win';
   readonly wordTimestamps: true;
-  /** Sends one request, starting the helper if needed. Rejects with a SynthesisError. */
-  send(request: SystemRequestBody): Promise<SystemResponse>;
   /**
    * Kills the helper and empties the queue: every request sent before the
    * call rejects, and none of them starts a helper (issue #191). The next
@@ -163,9 +161,12 @@ export function createDaemon(deps: DaemonDeps): Daemon {
     return started;
   }
 
-  async function exchange(request: SystemRequestBody, mine: number): Promise<SystemResponse> {
+  async function exchange(request: SystemRequestBody, mine: number, checkDemand?: () => void): Promise<SystemResponse> {
+    checkDemand?.();
     const proc = await ensureProcess(mine);
     if (mine !== generation) throw stopped();
+    // Cancellation before a write leaves the helper in sync and reusable.
+    checkDemand?.();
     const id = nextId++;
     let response: SystemResponse;
     try {
@@ -201,15 +202,13 @@ export function createDaemon(deps: DaemonDeps): Daemon {
     return response;
   }
 
-  function send(request: SystemRequestBody): Promise<SystemResponse> {
+  function send(request: SystemRequestBody, checkDemand?: () => void): Promise<SystemResponse> {
     queued += 1;
     const mine = generation;
     // Chain onto the tail whether it settled or threw, so one failed request
     // never wedges the queue behind it
-    const result = queue.then(
-      () => exchange(request, mine),
-      () => exchange(request, mine),
-    );
+    const run = () => exchange(request, mine, checkDemand);
+    const result = queue.then(run, run);
     queue = result.then(
       () => undefined,
       () => undefined,

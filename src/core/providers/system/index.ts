@@ -38,11 +38,11 @@
  * consistency with the plugin's other voices is the trade that was made.
  */
 
-import { SynthesisError } from '../errors';
+import { SubmissionWithdrawn, SynthesisError } from '../errors';
 import type { SynthesisOptions, SynthesisResult, TTSProvider, VoiceInfo } from '../types';
 import { wavDataLength } from '../../wav';
 import type { SpeechBackend } from './backend';
-import { isSystemVoiceId, timestampsFromMarks, type SystemVoiceRecord, type WordMark } from './protocol';
+import { isSystemVoiceId, timestampsFromMarks, type SystemVoiceRecord } from './protocol';
 import { readVoiceRecords, toVoiceInfo } from './voices';
 
 export interface SystemProviderDeps {
@@ -109,14 +109,18 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
   const backend = (): SpeechBackend => backendOf(deps);
 
   /** The synthesis, without the timestamp arithmetic; the temp file is gone by the time it returns either way. */
-  async function speak(text: string, voice: string): Promise<{ audio: Blob; ms: number; words: WordMark[]; timingNote?: string }> {
+  async function speak(text: string, voice: string, signal?: AbortSignal, shouldSubmit?: () => boolean) {
     if (!isSystemVoiceId(voice)) throw new SynthesisError('unknown', `Not a system voice id: ${voice}`);
+    const checkDemand = () => {
+      if (signal?.aborted || shouldSubmit?.() === false) throw new SubmissionWithdrawn('System speech cancelled');
+    };
     const helper = backend();
     const generation = helper.generation;
     const file = await deps.tempFile();
     try {
       if (helper.generation !== generation) throw new SynthesisError('unknown', 'System speech stopped during file allocation');
-      const response = await helper.send({ op: 'speak', voice, text, file });
+      checkDemand();
+      const response = await helper.send({ op: 'speak', voice, text, file }, checkDemand);
       const bytes = await deps.readFile(file);
       if (!bytes.length) throw new SynthesisError('decode-failed', `The ${platformName(backend())} speech helper wrote an empty audio file`);
       const words = Array.isArray(response.words) ? response.words : [];
@@ -156,7 +160,7 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
     },
 
     async synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {
-      const { audio, ms, words, timingNote } = await speak(text, o.voice);
+      const { audio, ms, words, timingNote } = await speak(text, o.voice, o.signal, o.shouldSubmit);
       if (sentenceOnly()) return { audio, note: `${platformName(backend())} voices come without word timings` };
       const timestamps = timestampsFromMarks(words, ms, text);
       if (timestamps.length) return { audio, timestamps };
@@ -180,9 +184,9 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
      * voice whose timeline is not its audio's (daemon-script.win.ts). A
      * backend that has none says so without spending a synthesis.
      */
-    async checkWordTimestamps(voice: string): Promise<{ ok: boolean; detail?: string }> {
+    async checkWordTimestamps(voice: string, signal?: AbortSignal): Promise<{ ok: boolean; detail?: string }> {
       if (sentenceOnly()) return { ok: false, detail: `${platformName(backend())} voices have none, so the sentence is highlighted` };
-      const { ms, words, timingNote } = await speak(PROBE_TEXT, voice);
+      const { ms, words, timingNote } = await speak(PROBE_TEXT, voice, signal);
       if (!words.length) return { ok: false, detail: timingNote || 'the engine reported no word marks' };
       const timestamps = timestampsFromMarks(words, ms, PROBE_TEXT);
       return timestamps.length ? { ok: true } : { ok: false, detail: `the engine's ${words.length} word marks do not fit ${ms} ms of audio` };
@@ -193,8 +197,8 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
   // — a broken `say` is caught in the pane, not mid-sentence. On Windows the
   // marks probe above already is that synthesis, so there is no second one.
   if (deps.backend && !deps.backend.wordTimestamps) {
-    provider.checkSynthesis = async (voice: string): Promise<void> => {
-      await speak(PROBE_TEXT, voice);
+    provider.checkSynthesis = async (voice: string, signal?: AbortSignal): Promise<void> => {
+      await speak(PROBE_TEXT, voice, signal);
     };
   }
 

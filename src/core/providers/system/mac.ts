@@ -217,19 +217,20 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
     return known?.has(identifier) ?? false;
   }
 
-  async function speak(voice: string, text: string, file: string): Promise<void> {
+  async function speak(voice: string, text: string, file: string, checkDemand?: () => void): Promise<void> {
     const identifier = voice.startsWith(OSX_ID_PREFIX) ? voice.slice(OSX_ID_PREFIX.length) : '';
     if (!identifier) throw new SynthesisError('unknown', `Not a macOS voice id: ${voice}`);
     const started = generation;
     const installed = await isInstalled(identifier);
     ensureCurrent(started);
+    checkDemand?.();
     if (!installed) {
       throw new SynthesisError('unknown', `macOS has no voice "${identifier}"; say would have spoken in another voice instead`);
     }
     await runToEnd(MAC_SAY, macSayArguments(identifier, file, text), 'say');
   }
 
-  async function send(request: SystemRequestBody): Promise<SystemResponse> {
+  async function send(request: SystemRequestBody, checkDemand?: () => void): Promise<SystemResponse> {
     const id = nextId++;
     switch (request.op) {
       case 'ping':
@@ -237,7 +238,7 @@ export function createMacBackend(deps: MacBackendDeps): SpeechBackend {
       case 'voices':
         return { id, ok: true, voices: await listVoices() };
       case 'speak':
-        await speak(request.voice, request.text, request.file);
+        await speak(request.voice, request.text, request.file, checkDemand);
         // No `words` and no `ms`: nothing the provider could mistake for a timeline
         return { id, ok: true };
     }

@@ -28,8 +28,8 @@ export interface SpeechBackend {
    * and the settings pane says so instead of probing for marks.
    */
   readonly wordTimestamps: boolean;
-  /** Sends one request, starting whatever it needs. Rejects with a SynthesisError. */
-  send(request: SystemRequestBody): Promise<SystemResponse>;
+  /** Recheck demand after waiting to submit. The callback never enters the wire protocol. */
+  send(request: SystemRequestBody, checkDemand?: () => void): Promise<SystemResponse>;
   /** Kills whatever is running; the next `send` starts afresh. */
   stop(): void;
   /** Refreshes discovery and clears retry errors; Windows queues a fresh helper after existing work, macOS forgets its last error. */
