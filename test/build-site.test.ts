@@ -410,3 +410,20 @@ it.each(['assets%2Ficon.png', '%2e%2e/assets/icon.png'])('rejects encoded path s
     expect(result.stderr).toContain('Invalid local URL');
   });
 }, 30_000);
+
+it.each([
+  ['30%off.png', '30%off.png'],
+  ['30%off%20now.png', '30%off now.png'],
+  ["can't%20go.png", "can't go.png"],
+])('copies the local image %s after Pandoc rendering', (url, name) => {
+  withSiteFixture(dir => {
+    writeFileSync(join(dir, 'assets', name), 'image bytes');
+    writeFileSync(join(dir, 'README.md'), `![image](assets/${url}?v=1&size=2#view)\n`);
+    pinFixture(dir);
+    const result = runSite(dir);
+    expect(result.status, result.stderr).toBe(0);
+    const page = readFileSync(join(dir, 'site/index.html'), 'utf8');
+    expect(page).toContain(`src="assets/${encodeURIComponent(name)}?v=1&amp;size=2#view"`);
+    expect(readFileSync(join(dir, 'site/assets', name), 'utf8')).toBe('image bytes');
+  });
+}, 30_000);

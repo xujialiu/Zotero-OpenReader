@@ -123,12 +123,15 @@ function rewrite(body, src, outPath, all, images) {
   const outDir = posix.dirname(outPath);
   return body.replace(/\b(src|href)="([^"]+)"/g, (whole, attr, url) => {
     if (/^(?:[a-z][a-z0-9+.-]*:|[/?#])/i.test(url)) return whole;
-    const end = url.search(/[?#]/);
-    const target = end < 0 ? url : url.slice(0, end);
-    const suffix = url.slice(target.length);
+    // Pandoc writes apostrophes as &#39; inside attributes.
+    const decoded = decode(url);
+    const end = decoded.search(/[?#]/);
+    const target = end < 0 ? decoded : decoded.slice(0, end);
+    const suffix = escapeAttr(decoded.slice(target.length));
     // Only literal slashes and dot components can change the directory.
-    const path = decode(target).split('/').map(part => {
-      const name = decodeURIComponent(part);
+    const path = target.split('/').map(part => {
+      // Keep a literal percent alongside valid escapes such as %20.
+      const name = decodeURIComponent(part.replace(/%(?![0-9a-f]{2})/gi, '%25'));
       if (/[/\\\0]/.test(name) || (part !== name && (name === '.' || name === '..'))) {
         throw new Error(`Invalid local URL in ${src}: ${url}`);
       }
