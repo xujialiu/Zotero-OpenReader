@@ -21,12 +21,23 @@ const sessions = new WeakMap<typeof fetch, Map<ProviderId, Catalog>>();
 
 const VOICE_LIMIT = 2048;
 const MODEL_LIMIT = 2048;
+// A typed MiMo speaker cannot contain a comma (parseVoiceIds), and
+// generated pairs always have a nonempty encoded Model after @model/.
+const MIMO_LITERAL = '@model//v,';
+const MIMO_PAIR = '@model//p,';
+const mimoReserved = (name: string) => /^@model\/mimo-v[0-9]+(?:\.[0-9]+)*-tts\/[\s\S]+$/.test(name) ||
+  name.startsWith(MIMO_LITERAL) || name.startsWith(MIMO_PAIR);
 
 /** The server and Model qualifiers each have their own budget. A literal
  * speaker still has the original limit including the Provider prefix. */
 export function validVoiceId(id: string): boolean {
   const scope = scopedVoice.exec(id);
   let unscoped = id;
+  if (id.length > VOICE_LIMIT && id.startsWith('mimo::' + MIMO_LITERAL)) {
+    const name = id.slice('mimo::'.length + MIMO_LITERAL.length);
+    return mimoReserved(name) && 'mimo::'.length + name.length <= VOICE_LIMIT;
+  }
+  if (id.startsWith('mimo::' + MIMO_PAIR)) unscoped = 'mimo::' + id.slice('mimo::'.length + MIMO_PAIR.length);
   if (scope) {
     const name = id.slice(scope[0].length);
     unscoped = 'compatible::' + name;
@@ -99,7 +110,7 @@ export function withModelVoices(
 ): TTSProvider {
   const base = make(config.model);
   const serverPrefix = base.id === 'compatible' ? compatibleVoicePrefix(config.baseURL ?? '') : '';
-  const pairPrefix = serverPrefix ? distinctPairPrefix(serverPrefix) : '';
+  const pairPrefix = serverPrefix ? distinctPairPrefix(serverPrefix) : base.id === 'mimo' ? MIMO_PAIR : '';
   const speakerName = (speaker: VoiceInfo) => speaker.id.slice(serverPrefix.length);
   const fits = (speaker: VoiceInfo) => base.id.length + 2 + speakerName(speaker).length <= VOICE_LIMIT;
   const catalog = catalogFor(fetch, base.id, config);
@@ -122,25 +133,35 @@ export function withModelVoices(
   }
 
   if (config.model !== ALL_MODELS) {
+    const concreteId = (name: string) => base.id === 'mimo' && mimoReserved(name) ? MIMO_LITERAL + name : name;
+    async function resolveConcrete(id: string, signal?: AbortSignal): Promise<string> {
+      // A pending preview may still carry an All models ID after a filter change.
+      const raw = catalog.published
+        ? catalog.published.targets.get(id)?.voice
+        : (await base.listVoices({ signal })).find(v => fits(v) && concreteId(v.id) === id)?.id;
+      if (!raw) throw new SynthesisError('unavailable-choice', 'Choose a voice for the selected Model.');
+      return raw;
+    }
     return {
       ...base, voiceListNotices,
       async listVoices(options) {
         const revision = ++catalog.revision;
-        const voices = (await base.listVoices(options)).filter(fits);
-        const targets = new Map(voices.map(v => [v.id, { model: config.model, voice: v.id }]));
+        const targets = new Map<string, Target>();
+        const voices = (await base.listVoices(options)).filter(fits).map(v => {
+          const id = concreteId(v.id);
+          targets.set(id, { model: config.model, voice: v.id });
+          return id === v.id ? v : { ...v, id };
+        });
         return publish(revision, voices, targets, options).voices;
       },
+      checkSynthesis: base.id !== 'mimo' || !base.checkSynthesis ? base.checkSynthesis : async (id, signal) => {
+        const voice = modelQualified(id) ? await resolveConcrete(id, signal) : id;
+        return base.checkSynthesis!(voice, signal);
+      },
       async synthesize(text, options) {
-        // A pending preview may still carry an All models voice after a filter change.
-        if (modelQualified(options.voice)) {
-          // A compatible server can itself use arbitrary voice IDs, even one
-          // with a similar prefix. Only a genuinely published raw ID is valid.
-          const listed = catalog.published?.targets.has(options.voice)
-            ?? (await base.listVoices({ signal: options.signal })).some(v => v.id === options.voice);
-          if (!listed) throw new SynthesisError('unavailable-choice', 'Choose a voice for the selected Model.');
-        }
+        const voice = modelQualified(options.voice) ? await resolveConcrete(options.voice, options.signal) : options.voice;
         checkDemand(options);
-        return base.synthesize(text, options);
+        return base.synthesize(text, { ...options, voice });
       },
     };
   }
@@ -155,7 +176,7 @@ export function withModelVoices(
     if (!ids.length) throw new SynthesisError('unavailable-choice', 'No speech Models were listed. Choose a specific Model in Settings.');
     const voices: VoiceInfo[] = [];
     const targets = new Map<string, Target>();
-    const literals = serverPrefix ? new Set(speakers.map(speakerName)) : undefined;
+    const literals = pairPrefix ? new Set(speakers.map(speakerName)) : undefined;
     for (const model of ids) {
       if (!model || model === ALL_MODELS || model.length > MODEL_LIMIT) continue;
       let encoded: string;
