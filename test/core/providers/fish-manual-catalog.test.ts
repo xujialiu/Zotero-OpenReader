@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { createProvider } from '../../../src/core/providers/factory';
-import { DEFAULTS } from '../../../src/core/settings';
+import { audioIdentity, DEFAULTS } from '../../../src/core/settings';
 import { collectCatalog } from '../../../src/read-aloud/catalog';
 import { createRemoteInterface } from '../../../src/read-aloud/remote-interface';
 import type { VoiceCatalogSnapshot } from '../../../src/read-aloud/voice-catalog';
@@ -182,4 +182,94 @@ it.each(['OpenRouter first', 'Fish Audio first', 'still available'])('rechecks a
   else await expect.soft(reading).rejects.toMatchObject({ kind: 'unavailable-choice' });
   expect.soft(posts).toEqual(available ? [ref] : []);
   expect(personal).toBe(2);
+});
+
+it.each(['official', 'personal'] as const)('requires independent %s evidence for a different manual reply (#637)', async source => {
+  let manualGets = 0;
+  const posts: string[] = [];
+  const p = providers(async (input, init) => {
+    const url = String(input);
+    if (url.endsWith('/model/' + ref)) {
+      manualGets++;
+      return metadata(other, 'Wrong');
+    }
+    if (init?.method === 'POST') {
+      posts.push(JSON.parse(String(init.body)).reference_id);
+      return new Response('data: {"audio_base64":"YQ=="}\n\n');
+    }
+    const known = new Headers(init?.headers).get('Authorization') === 'Bearer current';
+    return Response.json({ items: known ? [{ _id: other, title: 'Known', languages: ['en'] }] : [] });
+  });
+  const make = (apiKey: string) => p.fish({ apiKey, includeOfficial: source === 'official', includeOwn: source === 'personal' });
+  const read = (key: string) => make(key).synthesize('Read.', { voice: 'en/' + other, signal: new AbortController().signal });
+  const known = make('current');
+  expect(await known.listVoices()).toContainEqual({ id: 'en/' + other, label: 'Known', locale: 'en' });
+  await read('current');
+  const unlisted = make('another');
+  expect((await unlisted.listVoices()).some(v => v.id.endsWith(other))).toBe(false);
+  expect(unlisted.voiceListNotices!()).toMatchObject([{ kind: 'stale' }]);
+  await expect.soft(read('another')).rejects.toMatchObject({ kind: 'unavailable-choice' });
+  expect(posts).toEqual([other]);
+  expect(manualGets).toBe(2);
+});
+
+it.each(['removed', 'official', 'stopped', 'manual'])('checks a retained Fish reference before fresh discovery finishes (%s, #637)', async mode => {
+  const settings = { ...DEFAULTS, fish: { ...DEFAULTS.fish, ...manual, apiKey: 'fixture', includeOfficial: true,
+    voices: mode === 'manual' ? ref + ',' + other : ref } };
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  const posts: string[] = [];
+  let lists = 0, wanted = true;
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = String(input);
+    if (url.includes('author_id=')) {
+      lists++;
+      await waiting;
+      const items = mode === 'official' || mode === 'stopped' ? [{ _id: other, title: 'Known', languages: ['en'] }] : [];
+      return Response.json({ items });
+    }
+    if (url.endsWith('/model/' + ref) || url.endsWith('/model/' + other)) return metadata(other);
+    if (init?.method !== 'POST') throw Error('Unexpected request');
+    posts.push(JSON.parse(String(init.body)).reference_id);
+    return new Response('data: {"audio_base64":"YQ=="}\n\n');
+  };
+  const make = () => createProvider('fish', settings, { fetch, newRequestId: () => '', getWebSocket: () => WebSocket });
+  const reader = createRemoteInterface({
+    getProvider: make, listCatalog: async () => [], cacheVersion: () => 'v',
+    audioIdentity: (id, voice) => audioIdentity(settings, id, voice, fetch),
+  });
+  const listing = make().listVoices();
+  const reading = reader.getAudio({ text: 'Resume before discovery finishes.' }, { id: 'fish::en/' + other },
+    { shouldSubmit: () => wanted });
+  await new Promise(resolve => setImmediate(resolve));
+  expect.soft(posts).toEqual(mode === 'manual' ? [other] : []);
+  if (mode === 'stopped') wanted = false;
+  release();
+  const [result] = await Promise.all([reading, listing]);
+  const allowed = mode === 'official' || mode === 'manual';
+  expect(!!result.audio).toBe(allowed);
+  expect(posts).toEqual(allowed ? [other] : []);
+  expect(lists).toBe(1);
+});
+
+it('keeps an independently known Fish speaker usable without retrying another failed source for every Segment (#637)', async () => {
+  let personal = 0;
+  const posts: string[] = [];
+  const p = providers(async (input, init) => {
+    if (String(input).includes('author_id=')) return Response.json({ items: [{ _id: other, languages: ['en'] }] });
+    if (String(input).includes('self=true')) {
+      personal++;
+      throw Error('offline');
+    }
+    if (String(input).endsWith('/model/' + ref)) return metadata(other);
+    posts.push(JSON.parse(String(init?.body)).reference_id);
+    return new Response('data: {"audio_base64":"YQ=="}\n\n');
+  });
+  const make = () => p.fish({ includeOfficial: true, includeOwn: true });
+  const [known] = await make().listVoices();
+  for (const text of ['Read this.', 'And this.']) await make().synthesize(text, {
+    voice: known.id, signal: new AbortController().signal,
+  });
+  expect(posts).toEqual([other, other]);
+  expect(personal).toBe(1);
 });

@@ -784,16 +784,37 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
     return voice;
   }
 
+  function knownReference(id: string): boolean {
+    const account = apiKey();
+    const listed = (source: 'official' | 'own') => {
+      const slot = cache[source].get(account);
+      return !slot?.inFlight && !cache.refreshOnNextList.get(account)?.has(source) &&
+        !authFailure(slot?.lastError) && slot?.value?.voices.some(v => modelId(v) === id);
+    };
+    return !!((cfg.includeOfficial !== false && listed('official')) || (cfg.includeOwn !== false && listed('own')));
+  }
+
   async function speak(text: string, voice: string, signal?: AbortSignal, languageHint = '', shouldSubmit?: () => boolean): Promise<SynthesisResult> {
     requireKey();
     const decoded = decodeFishVoice(voice);
     if (!decoded) throw new SynthesisError('unknown', `Unknown Fish Audio voice: ${voice}`);
-    if (decoded.id !== DEFAULT_VOICE && cfg.includeOfficial === false && cfg.includeOwn === false &&
-        cfg.includeManual !== false && !fishVoiceIds(cfg.voices).includes(decoded.id.toLowerCase())) {
-      throw new SynthesisError('unavailable-choice', 'Choose a configured Fish Audio voice.');
-    }
     // Nothing to say: no request, and the empty audio plays as a pause
     if (!isSpeakable(text)) return { audio: new Blob([], { type: 'audio/mpeg' }), note: 'no speakable text' };
+    if (decoded.id !== DEFAULT_VOICE && cfg.includeManual !== false) {
+      const id = decoded.id.toLowerCase();
+      const manual = fishVoiceIds(cfg.voices);
+      const automatic = cfg.includeOfficial !== false || cfg.includeOwn !== false;
+      if (!manual.includes(id) && (manual.length || !automatic) && !knownReference(id)) {
+        // A retained reader can resume before its first catalog (#527).
+        // Only the enabled account lists can establish a different ID.
+        // Share their bounded loads without retrying unrelated pasted IDs.
+        if (automatic) {
+          const library = buildFishProvider({ ...cfg, includeManual: false }, { ...deps, cache }, false);
+          await library.listVoices({ signal });
+        }
+        if (!knownReference(id)) throw new SynthesisError('unavailable-choice', 'Choose a configured Fish Audio voice.');
+      }
+    }
     const what = `Fish Audio ${model()}`;
     // Only the request carries the cue. Align the reply to the original text below.
     const body = { text: languageHint + text, format: 'mp3', mp3_bitrate: MP3_BITRATE, latency: 'normal', ...(decoded.id === DEFAULT_VOICE ? {} : { reference_id: decoded.id }) };
