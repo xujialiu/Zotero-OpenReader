@@ -108,3 +108,15 @@ describe('settings changes during reading', () => {
     expect(impact.affectedSessions({ 'fish.enabled': true })).toEqual([]);
   });
 });
+
+it('accepts a retired voice switch change but protects Global speed for a paused PDF (#606)', () => {
+  const reader = { _internalReader: { _type: 'pdf', _readAloudManager: {
+    active: true, paused: true, _voice: { id: 'azure::ava' },
+  } } };
+  const impact = createReadingImpact({
+    values: () => flattenSettings(DEFAULTS), readers: () => [reader], pending: () => [], title: () => 'Paper',
+  });
+  const restored = { ...flattenSettings(DEFAULTS), 'readAloud.sameForAllDocuments': false };
+  expect(impact.affectedTabs(restored)).toEqual([]);
+  expect(impact.affectedTabs({ ...restored, 'readAloud.globalSpeed': false })).toEqual(['Paper']);
+});

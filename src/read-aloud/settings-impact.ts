@@ -11,7 +11,7 @@ import { fishVoiceIds } from '../core/providers/fish';
 // restore or background sync would change playback as a side effect.
 const PLAYBACK_SETTINGS = new Set([
   'readAloud.prefetchCustom', 'readAloud.prefetchSentences', 'readAloud.prefetchRequests', 'cacheAudio', 'readAloud.volume',
-  'readAloud.sameForAllDocuments', 'readAloud.globalSpeed', 'readAloud.speedPercent',
+  'readAloud.globalSpeed', 'readAloud.speedPercent',
   'readAloud.sentenceDelayEnabled', 'readAloud.sentenceDelayMs',
   'readAloud.paragraphDelayEnabled', 'readAloud.paragraphDelayMs',
 ]);
