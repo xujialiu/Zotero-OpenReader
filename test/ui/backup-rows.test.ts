@@ -58,7 +58,7 @@ function setup(
     pluginVersion: '0.1.0',
     now: () => '2026-08-22T10:00:00.000Z',
     pickSavePath: vi.fn(async () => (options.savePath === undefined ? 'C:\\backups\\tts.json' : options.savePath)),
-    pickOpenPath: vi.fn(async () => (options.file === null ? null : 'C:\\backups\\tts.json')),
+    pickOpenPath: vi.fn(async (): Promise<string | null> => options.file === null ? null : 'C:\\backups\\tts.json'),
     writeFile: vi.fn(async (path: string, text: string) => {
       written.push({ path, text });
     }),
@@ -126,6 +126,44 @@ describe('Backup settings', () => {
 });
 
 describe('Restore settings', () => {
+  const volumeFile = (volume: number) => JSON.stringify({ format: BACKUP_FORMAT, settings: { 'readAloud.volume': volume } });
+
+  it.each(['second.json', null])('keeps a late verification from replacing a newer restore result (%s, #600)', async second => {
+    let finish!: (value: string) => void;
+    const pending = new Promise<string>(resolve => { finish = resolve; });
+    const verify = vi.fn(async (settings: FlatSettings) => settings['readAloud.volume'] === 65 ? pending : 'New verdict.');
+    const t = setup({ verify });
+    t.deps.pickOpenPath.mockResolvedValueOnce('first.json').mockResolvedValueOnce(second);
+    t.deps.readFile.mockResolvedValueOnce(volumeFile(65)).mockResolvedValueOnce(volumeFile(75));
+    const first = t.el('ztts-restore').fire('command');
+    await vi.waitFor(() => expect(verify).toHaveBeenCalledOnce());
+    await t.el('ztts-restore').fire('command');
+    const latest = second ? 'Restored 1 settings from second.json. New verdict.' : '';
+    expect(t.message()).toBe(latest);
+    finish('Old verdict.');
+    await first;
+    expect(t.message()).toBe(latest);
+    expect(t.prefs.get(PREF_PREFIX + 'readAloud.volume')).toBe(second ? 75 : 65);
+  });
+
+  it.each([true, false])('ignores an older file read after a newer restore, failed=%s (#600)', async failed => {
+    let finish!: () => void;
+    const pending = new Promise<string>((resolve, reject) => {
+      finish = () => failed ? reject(Error('Read failed')) : resolve(volumeFile(65));
+    });
+    const t = setup();
+    t.deps.pickOpenPath.mockResolvedValue('same.json');
+    t.deps.readFile.mockReturnValueOnce(pending).mockResolvedValueOnce(volumeFile(75));
+    const first = t.el('ztts-restore').fire('command');
+    await vi.waitFor(() => expect(t.deps.readFile).toHaveBeenCalledOnce());
+    await t.el('ztts-restore').fire('command');
+    finish();
+    await first;
+    expect(t.deps.confirm).toHaveBeenCalledOnce();
+    expect(t.prefs.get(PREF_PREFIX + 'readAloud.volume')).toBe(75);
+    expect(t.message()).toBe('Restored 1 settings from same.json.');
+  });
+
   it.each([false, true])('never checks a folder with a damaged switch, previously On=%s (#564)', async on => {
     const folder = PREF_PREFIX + 'webdav.enabled';
     const file = JSON.stringify({ format: BACKUP_FORMAT, settings: {

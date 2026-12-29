@@ -117,14 +117,20 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
     }
   });
 
+  let restoreRevision = 0;
   doc.getElementById('ztts-restore')?.addEventListener('command', async () => {
+    const revision = ++restoreRevision;
+    const current = () => revision === restoreRevision;
     try {
       const path = await deps.pickOpenPath();
+      if (!current()) return;
       if (!path) {
         message('');
         return;
       }
-      const parsed = parseBackup(await deps.readFile(path));
+      const text = await deps.readFile(path);
+      if (!current()) return;
+      const parsed = parseBackup(text);
       const count = Object.keys(parsed.settings).length;
       if (deps.confirm && !deps.confirm(t('ztts-restore-confirm', { count, path }))) {
         message('');
@@ -132,7 +138,9 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
       }
       // Asked here, not before the file dialog: it is the write that has
       // to be safe, and the dialog is the user's only feedback
-      if (await refuseWhileReading(deps, parsed.settings)) {
+      const refused = await refuseWhileReading(deps, parsed.settings);
+      if (!current()) return;
+      if (refused) {
         message('');
         return;
       }
@@ -145,10 +153,12 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
         return;
       }
       message(sentences(restored, checkingProviders()));
+      // Already applied settings still need their checks. A newer file
+      // restore owns the result line even if this verdict arrives last.
       const verdict = await verifyRestoredProviders(deps, parsed.settings);
-      message(sentences(restored, verdict));
+      if (current()) message(sentences(restored, verdict));
     } catch (e) {
-      message(t('ztts-restore-failed', { detail: describe(e) }));
+      if (current()) message(t('ztts-restore-failed', { detail: describe(e) }));
     }
   });
 
