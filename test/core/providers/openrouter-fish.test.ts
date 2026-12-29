@@ -151,3 +151,37 @@ it('refreshes only configured public manual metadata on a verified key (#463)', 
     }
   }
 });
+
+it.each(['removed', 'no Fish endpoint', 'WAV only'])('uses current routes after Fish metadata resolves (%s, #557)', async change => {
+  const f = fixture();
+  const make = () => f.provider(model, { includeOfficial: false, includeManual: true, voices: manualID });
+  f.fetch.mockResolvedValueOnce(Response.json({ data: [speech(model, [])] }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  const [row] = await make().listVoices();
+  let release!: (r: Response) => void;
+  const waiting = new Promise<Response>(resolve => { release = resolve; });
+  f.fetch.mockReturnValueOnce(waiting);
+  const reading = make().synthesize('Read.', { voice: row.id, signal });
+  await vi.waitFor(() => expect(f.fetch).toHaveBeenCalledTimes(3));
+  const listing = make().listVoices();
+  await new Promise(resolve => setImmediate(resolve));
+
+  const endpoints = [{ provider_slug: 'heygen', ...speech(model, [manualID]) }];
+  if (change === 'WAV only') {
+    const fish = speech(model, []);
+    fish.output_modalities[0].supported_parameters.response_format.values = ['wav'];
+    endpoints.push({ provider_slug: 'fish-audio/current', ...fish });
+  }
+  const updated = change === 'removed' ? [] : [{ id: model, endpoints }];
+  f.fetch.mockResolvedValueOnce(Response.json({ data: [speech(other, ['eve']), ...updated] }));
+  await f.provider(other).listVoices();
+  release(Response.json(fishVoice(manualID, 'Recovered')));
+
+  if (change === 'WAV only') await reading;
+  else await expect(reading).rejects.toMatchObject({ kind: 'unavailable-choice' });
+  const posts = f.fetch.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init?.body)));
+  expect(posts).toEqual(change === 'WAV only' ? [{
+    model, voice: manualID, input: 'Read.', response_format: 'wav', provider: { only: ['fish-audio/current'] },
+  }] : []);
+  expect((await listing).map(v => v.id)).toEqual(change === 'WAV only' ? [row.id] : []);
+});

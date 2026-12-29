@@ -227,11 +227,12 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
     async listVoices(options = {}) {
       key();
       notices = [];
-      const catalog = await loadCatalog(deps.fetch, options.signal);
-      const choices = Array.from(catalog.values()).filter(v => !config.model || v.model === config.model);
-      const speakers = choices.some(v => v.fishRoute) ? await fishSpeakers(options) : [];
+      await loadCatalog(deps.fetch, options.signal);
+      const choices = () => Array.from(catalogs.get(deps.fetch)!.routes.values())
+        .filter(v => !config.model || v.model === config.model);
+      const speakers = choices().some(v => v.fishRoute) ? await fishSpeakers(options) : [];
       const rows = new Map<string, VoiceInfo>();
-      for (const choice of choices) {
+      for (const choice of choices()) {
         const prefix = config.model ? '' : choice.modelName + ' · ';
         if (!fishSourcesOnly) rows.set(choice.info.id, { ...choice.info, label: prefix + choice.info.label });
         if (choice.fishRoute) for (const [speaker, info] of speakers) {
@@ -244,14 +245,20 @@ export function createOpenRouterProvider(config: { apiKey: string; model?: strin
     voiceListNotices: () => [...notices],
     async synthesize(text, { voice, signal, shouldSubmit }) {
       const headers = { Authorization: 'Bearer ' + key(), 'Content-Type': 'application/json' };
-      const catalog = catalogs.get(deps.fetch)?.routes ?? await loadCatalog(deps.fetch, signal);
+      if (!catalogs.has(deps.fetch)) await loadCatalog(deps.fetch, signal);
+      const catalog = catalogs.get(deps.fetch)!.routes;
       let selected = fishSourcesOnly ? undefined : catalog.get(voice);
       if (!selected) {
         const target = openRouterChoice(voice);
         const base = target && catalog.get(target.model + '#');
         if (target?.voice && base?.fishRoute && (!config.model || config.model === target.model) &&
             (await fishSpeakers({ signal })).has(target.voice)) {
-          selected = { ...base, ...base.fishRoute, only: base.fishRoute.only, voice: target.voice };
+          // A newer discovery may have retired the Model or changed which
+          // endpoints and formats accept Fish references during the lookup.
+          const current = catalogs.get(deps.fetch)!.routes.get(target.model + '#');
+          if (current?.fishRoute) {
+            selected = { ...current, ...current.fishRoute, only: current.fishRoute.only, voice: target.voice };
+          }
         }
       }
       if (!selected || (config.model && config.model !== selected.model)) throw new SynthesisError('unavailable-choice', 'OpenRouter no longer lists the selected voice');
