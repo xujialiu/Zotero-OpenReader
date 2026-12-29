@@ -14,6 +14,9 @@ import { documentTime, type DocumentTimeSource } from './settings-values';
 
 export type MatchMode = 'exact' | 'regex';
 
+/** The retained passage of a Segment interrupted by a Figure, in original UTF-16 units. */
+export interface ReplacementRange { from: number; to: number }
+
 export interface Replacement {
   text: string;
   readAs: string;
@@ -237,9 +240,10 @@ function stepFrom(text: string, index: number): number {
 export function findReplacements(
   text: string,
   rows: readonly Replacement[],
-  options: { skip?: ReadonlySet<number>; onRow?(row: number): void; onExact?(): void } = {},
+  options: { skip?: ReadonlySet<number>; range?: ReplacementRange; onRow?(row: number): void; onExact?(): void } = {},
 ): { spans: ReplacedSpan[] } {
   const spans: ReplacedSpan[] = [];
+  const start = options.range?.from ?? 0, end = options.range?.to ?? text.length;
   let inPattern = false;
   for (let k = 0; k < rows.length; k++) {
     if (options.skip?.has(k)) continue;
@@ -257,11 +261,14 @@ export function findReplacements(
     const pattern = compile(row);
     // A restored list can bypass the dialog. Check it under the same worker deadline.
     if (!pattern || (row.mode === 'regex' && pattern.test(''))) continue;
+    // Keep anchors and lookarounds relative to the original sentence. A
+    // match crossing the passage boundary cannot displace a later row.
+    pattern.lastIndex = start;
     let match: RegExpExecArray | null;
-    while (pattern.lastIndex <= text.length && (match = pattern.exec(text)) !== null) {
+    while (pattern.lastIndex < end && (match = pattern.exec(text)) !== null) {
       const from = match.index, to = from + match[0].length;
-      if (to === from || overlaps(spans, from, to)) {
-        if (from >= text.length) break;
+      if (from >= end) break;
+      if (to === from || from < start || to > end || overlaps(spans, from, to)) {
         pattern.lastIndex = stepFrom(text, from);
         continue;
       }

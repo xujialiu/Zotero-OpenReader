@@ -16,8 +16,8 @@ import {
   isDocumentReplacementsKey,
   readGlobalReplacements,
 } from './core/document-replacements';
-import { sameReplacement, type Replacement } from './core/replacements';
-import { prepareSegmentSpeech, snapshotSpeechSegment, type SpeechSegment, TEXT_CLEANING_RULES, type TextCleaningContext } from './core/text-cleaning';
+import { sameReplacement, type Replacement, type ReplacementRange } from './core/replacements';
+import { prepareSegmentSpeech, replacementRange, snapshotSpeechSegment, type SpeechSegment, TEXT_CLEANING_RULES, type TextCleaningContext } from './core/text-cleaning';
 import { createReplacementRunner, type ReplacementRunner, type RunResult, type WorkerLike } from './read-aloud/replacement-runner';
 import { createReplacementRefresh, type ReplacementRefresh } from './read-aloud/replacement-refresh';
 import { openReplacementsDialog } from './ui/replacements-dialog';
@@ -804,7 +804,7 @@ function buildReaderInterface(reader: any, targetWindow: any, native: () => unkn
     getBracketPairs: () => textSettings?.pairs(reader) ?? loadSettings(prefs).readAloud.bracketPairs,
     getStripAngleBrackets: () => textSettings?.enabled(reader) ?? loadSettings(prefs).readAloud.stripAngleBrackets,
     // The document's rows, then the global ones, at every request (issue #237)
-    replacements: (text) => replacementsFor(reader, text),
+    replacements: (text, range) => replacementsFor(reader, text, range),
     getTextCleaningContext: (voiceId) => readerCleaningContext(reader, voiceId),
     // Built from the voice id, not from the enabled flags: Zotero
     // remembers the last-selected voice, which may belong to a provider
@@ -3117,7 +3117,7 @@ function readerReplacements(reader: any): { rows: Replacement[]; documentCount: 
 }
 
 /** The replaced spans of a Segment's text for this reader; a row that ran out of time is remembered for the Player. */
-function replacementsFor(reader: any, text: string): RunResult | Promise<RunResult> {
+function replacementsFor(reader: any, text: string, range?: ReplacementRange): RunResult | Promise<RunResult> {
   const runner = replacementRunner;
   const { rows, documentCount } = readerReplacements(reader);
   if (!runner || !rows.length) return { spans: [], skipped: [] };
@@ -3133,7 +3133,7 @@ function replacementsFor(reader: any, text: string): RunResult | Promise<RunResu
     }
     return result;
   };
-  const result = runner.run(text, rows);
+  const result = runner.run(text, rows, range);
   return result instanceof Promise ? result.then(note) : note(result);
 }
 
@@ -3171,7 +3171,7 @@ async function preparedSpeechFor(reader: any, segment: string | SpeechSegment, v
   const strip = textSettings?.enabled(reader) ?? loadSettings(prefs).readAloud.stripAngleBrackets;
   const pairs = textSettings?.pairs(reader) ?? loadSettings(prefs).readAloud.bracketPairs;
   const context = readerCleaningContext(reader, voiceId);
-  const { spans } = await replacementsFor(reader, input.openReaderOriginal ?? input.text);
+  const { spans } = await replacementsFor(reader, input.openReaderOriginal ?? input.text, replacementRange(input));
   return { ...prepareSegmentSpeech(input, spans, { stripBrackets: strip, bracketPairs: pairs, context }), context };
 }
 

@@ -8,7 +8,7 @@ import { findReplacements } from '../core/replacements';
 declare const self: { postMessage(message: unknown): void; onmessage: ((event: { data: any }) => void) | null };
 
 self.onmessage = (event) => {
-  const { id, text, rows, skip } = event.data ?? {};
+  const { id, text, rows, skip, range } = event.data ?? {};
   try {
     if (event.data.type === 'validate') {
       const { row } = event.data;
@@ -17,6 +17,7 @@ self.onmessage = (event) => {
       return;
     }
     const { spans } = findReplacements(String(text), rows, {
+      range,
       skip: new Set<number>(skip),
       onRow: (row) => self.postMessage({ type: 'row', id, row }),
       onExact: () => self.postMessage({ type: 'exact', id }),

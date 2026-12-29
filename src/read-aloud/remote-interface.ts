@@ -1,7 +1,7 @@
 import type { SpeechRequest } from '../core/engine/types';
 import { LruMap } from '../core/engine/lru';
-import { composeSpeechText, mapTimestampsToDocument, type ReplacedSpan } from '../core/replacements';
-import { prepareSegmentSpeech, snapshotSpeechSegment, type SpeechSegment, type TextCleaningContext } from '../core/text-cleaning';
+import { composeSpeechText, mapTimestampsToDocument, type ReplacedSpan, type ReplacementRange } from '../core/replacements';
+import { prepareSegmentSpeech, replacementRange, snapshotSpeechSegment, type SpeechSegment, type TextCleaningContext } from '../core/text-cleaning';
 import { fishLanguageHint } from '../core/fish-language-hint';
 import { ModelCatalogRequired, type ModelCatalogScope } from '../core/providers/model-voices';
 import { ShortInputRefusal, SubmissionWithdrawn, SynthesisError, toZoteroError } from '../core/providers/errors';
@@ -145,7 +145,7 @@ export type RemoteInterfaceDeps = {
    * request, so an edit reaches the next sentence asked for.
    * Regular-expression rows run in a worker under a time limit (ADR 0024).
    */
-  replacements?(text: string): Promise<{ spans: ReplacedSpan[] }> | { spans: ReplacedSpan[] };
+  replacements?(text: string, range?: ReplacementRange): Promise<{ spans: ReplacedSpan[] }> | { spans: ReplacedSpan[] };
   /**
    * The audio cache, or undefined while caching is off — asked per call,
    * the way every other setting here is, so a change in the pane reaches a
@@ -804,7 +804,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       // rule above. The voice is the reader's own object, with getters a copy
       // would lose: it goes as it is, and a tab closed meanwhile fails the
       // request it no longer wants.
-      const found = segment !== 'sample' ? deps.replacements?.(input.openReaderOriginal ?? originalText) ?? null : null;
+      const found = segment !== 'sample' ? deps.replacements?.(input.openReaderOriginal ?? originalText, replacementRange(input)) ?? null : null;
       const waits = !!found && typeof (found as Promise<unknown>).then === 'function';
       if (waits) options?.onPreparingText?.();
       const nativeSegment = waits && !decoded && typeof segment === 'object' ? { ...segment } : segment;
@@ -967,7 +967,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       const locale = voice?.locale;
       const context = { ...deps.getTextCleaningContext?.(voice.id), provider: decoded.provider };
       // Capture all reader metadata before the worker can outlive its tab.
-      const spans = (await deps.replacements?.(input.openReaderOriginal ?? input.text))?.spans ?? [];
+      const spans = (await deps.replacements?.(input.openReaderOriginal ?? input.text, replacementRange(input)))?.spans ?? [];
       const prepared = prepareSegmentSpeech(input, spans, { stripBrackets: strip, bracketPairs: pairs, context });
       const key = cacheKeyFor(decoded.provider, decoded.voiceId, prepared.text, hintFor(decoded.provider, prepared.text, locale));
       for (const listing of listings) listing.submitted.delete(key);

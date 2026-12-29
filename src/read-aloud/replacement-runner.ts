@@ -1,4 +1,4 @@
-import { findReplacements, needsWorker, type ReplacedSpan, type Replacement, type ReplacementProblem } from '../core/replacements';
+import { findReplacements, needsWorker, type ReplacedSpan, type Replacement, type ReplacementProblem, type ReplacementRange } from '../core/replacements';
 
 /**
  * Runs a Segment's replacement rows (issue #237) where a pattern cannot
@@ -54,6 +54,7 @@ export interface RunnerReport {
 interface Job {
   id: number;
   text: string;
+  range?: ReplacementRange;
   rows: Replacement[];
   skip: Set<number>;
   resolve(result: RunResult): void;
@@ -80,9 +81,9 @@ export function createReplacementRunner(deps: ReplacementRunnerDeps) {
   const report: RunnerReport = { workers: 0, jobs: 0, timeouts: 0, failures: 0, lastMs: null, lastSkipped: [], queued: 0 };
 
   /** What can be done without a worker: the exact rows, every other row skipped. */
-  function exactOnly(job: Pick<Job, 'text' | 'rows' | 'skip'> & { timedOut?: number[] }): RunResult {
+  function exactOnly(job: Pick<Job, 'text' | 'rows' | 'skip' | 'range'> & { timedOut?: number[] }): RunResult {
     const skip = new Set([...job.skip, ...patternRows(job.rows)]);
-    const result: RunResult = { spans: findReplacements(job.text, job.rows, { skip }).spans, skipped: [...skip].sort((a, b) => a - b) };
+    const result: RunResult = { spans: findReplacements(job.text, job.rows, { skip, range: job.range }).spans, skipped: [...skip].sort((a, b) => a - b) };
     if (job.timedOut?.length) result.timedOut = [...job.timedOut];
     return result;
   }
@@ -185,7 +186,7 @@ export function createReplacementRunner(deps: ReplacementRunnerDeps) {
     job.row = null;
     job.remaining = limit;
     report.jobs++;
-    worker!.postMessage({ id: job.id, text: job.text, rows: job.rows, skip: [...job.skip] });
+    worker!.postMessage({ id: job.id, text: job.text, rows: job.rows, skip: [...job.skip], range: job.range });
   }
 
   /** The worker is stuck in a row: a new worker runs the Segment again without it. */
@@ -257,15 +258,15 @@ export function createReplacementRunner(deps: ReplacementRunnerDeps) {
   return {
     validate,
     /** The spans of `text` under `rows`: at once for exact rows, else the worker's answer. */
-    run(text: string, rows: readonly Replacement[]): RunResult | Promise<RunResult> {
+    run(text: string, rows: readonly Replacement[], range?: ReplacementRange): RunResult | Promise<RunResult> {
       const list = [...rows];
       if (!needsWorker(list)) {
-        const spans = findReplacements(text, list).spans;
+        const spans = findReplacements(text, list, { range }).spans;
         return { spans, skipped: [] };
       }
-      if (disposed || broken) return exactOnly({ text, rows: list, skip: new Set() });
+      if (disposed || broken) return exactOnly({ text, rows: list, range, skip: new Set() });
       return new Promise<RunResult>((resolve) => {
-        queue.push({ id: nextId++, text, rows: list, skip: new Set(), resolve, row: null,
+        queue.push({ id: nextId++, text, rows: list, range, skip: new Set(), resolve, row: null,
           patternStart: 0, remaining: limit, started: Date.now(), timedOut: [] });
         pump();
       });

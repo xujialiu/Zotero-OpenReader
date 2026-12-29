@@ -1,4 +1,4 @@
-import { composeSpeechText, type ReplacedSpan, type SpeechText } from './replacements';
+import { composeSpeechText, type ReplacedSpan, type ReplacementRange, type SpeechText } from './replacements';
 import { prepareSpeechText } from './speech-text';
 import type { ProviderId } from './providers/types';
 
@@ -209,6 +209,12 @@ export interface SpeechSegment {
   /** Offset within the retained passage, or within the whole Segment. */
   openReaderOffset?: number;
   openReaderFootnotes?: FootnoteOmissions;
+}
+
+/** Long subdivisions of a passage share the same eligible Replacement matches. */
+export function replacementRange(segment: SpeechSegment): ReplacementRange | undefined {
+  const { openReaderProseStart: from, openReaderProseEnd: to } = segment;
+  return from !== undefined && to !== undefined ? { from, to } : undefined;
 }
 
 /** Capture primitives before a worker or provider await can outlive the reader realm. */
