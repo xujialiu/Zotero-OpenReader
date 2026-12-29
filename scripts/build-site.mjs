@@ -221,21 +221,41 @@ function fingerprint(file) {
   return [stat.dev, stat.ino, stat.birthtimeMs, digest(readFileSync(file))].join(':');
 }
 
-function finishBuild(root, current, stateDir) {
+function saveInventory(record, inventory) {
+  const next = record + '.' + randomUUID();
+  try {
+    writeFileSync(next, JSON.stringify(inventory), { flag: 'wx' });
+    renameSync(next, record);
+  } finally {
+    rmSync(next, { force: true });
+  }
+}
+
+function finishBuild(root, staged, stateDir) {
+  mkdirSync(stateDir, { recursive: true });
   const record = join(stateDir, digest(root) + '.json');
   const previous = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : {};
-  // Stage the new inventory outside the site. Until cleanup succeeds the
-  // previous record is still available to a retry.
-  mkdirSync(stateDir, { recursive: true });
-  const next = record + '.' + randomUUID();
-  writeFileSync(next, JSON.stringify(Object.fromEntries(current)), { flag: 'wx' });
-  const retained = new Set(current.values());
-  for (const [rel, id] of Object.entries(previous)) {
-    if (current.has(rel) || typeof id !== 'string' || retained.has(id)) continue;
-    const file = outputFile(root, rel);
-    if (file && fingerprint(file) === id) unlinkSync(file);
+  const current = new Map();
+  // A rename preserves the staged file's identity. Record both possible
+  // identities before publishing so a retry can recognize either version.
+  const pending = { ...previous };
+  for (const [rel, { next, file }] of staged) {
+    const id = fingerprint(next);
+    if (!id) throw new Error('Missing or linked output: ' + rel);
+    current.set(rel, id);
+    const old = fingerprint(file);
+    pending[rel] = old && [previous[rel]].flat().includes(old) ? [old, id] : id;
   }
-  renameSync(next, record);
+  saveInventory(record, pending);
+  for (const { next, file } of staged.values()) renameSync(next, file);
+  const retained = new Set(current.values());
+  for (const [rel, ids] of Object.entries(previous)) {
+    if (current.has(rel)) continue;
+    const file = outputFile(root, rel);
+    const id = file && fingerprint(file);
+    if (id && !retained.has(id) && [ids].flat().includes(id)) unlinkSync(file);
+  }
+  saveInventory(record, Object.fromEntries(current));
 }
 
 /** Build the site into `outDir`; returns the files written, site-relative. */
@@ -256,34 +276,31 @@ export function buildSite({
   if (lstatSync(output, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Refusing linked output directory');
   mkdirSync(output, { recursive: true });
   const root = realpathSync(output);
-  const written = new Map();
+  const staged = new Map();
   const emit = (rel, save) => {
     const file = outputFile(root, rel);
     if (!file) throw new Error('Invalid or linked output: ' + rel);
     mkdirSync(dirname(file), { recursive: true });
     // Replace the directory entry without changing a hard-linked snapshot.
     const next = join(dirname(file), '.' + randomUUID());
-    try {
-      save(next);
-      renameSync(next, file);
-    } finally {
-      rmSync(next, { force: true });
-    }
-    const id = fingerprint(file);
-    if (!id) throw new Error('Missing or linked output: ' + rel);
-    written.set(rel, id);
+    staged.set(rel, { next, file });
+    save(next);
   };
   const write = (rel, content) => emit(rel, file => writeFileSync(file, content, 'utf8'));
-  for (const [src, outPath] of all) write(outPath, page(src, outPath, all, images, verification));
-  for (const [rel, src] of images) {
-    const from = join(ROOT, rel);
-    if (!existsSync(from)) throw new Error(`${src} shows ${rel}, which does not exist`);
-    emit(rel, file => copyFileSync(from, file));
+  try {
+    for (const [src, outPath] of all) write(outPath, page(src, outPath, all, images, verification));
+    for (const [rel, src] of images) {
+      const from = join(ROOT, rel);
+      if (!existsSync(from)) throw new Error(`${src} shows ${rel}, which does not exist`);
+      emit(rel, file => copyFileSync(from, file));
+    }
+    write('sitemap.xml', sitemap(all, modifiedAt));
+    write('robots.txt', robots());
+    finishBuild(root, staged, stateDir);
+    return [...staged.keys()];
+  } finally {
+    for (const { next } of staged.values()) rmSync(next, { force: true });
   }
-  write('sitemap.xml', sitemap(all, modifiedAt));
-  write('robots.txt', robots());
-  finishBuild(root, written, stateDir);
-  return [...written.keys()];
 }
 
 if (isMain(import.meta.url)) {

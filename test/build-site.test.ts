@@ -317,3 +317,51 @@ it('preserves hard-linked backups of pages and images during a rebuild', () => {
     }
   });
 }, 30_000);
+
+it('leaves no withdrawn pages after a failed build and a successful retry', () => {
+  withSiteFixture(dir => {
+    expect(runSite(dir).status).toBe(0);
+    const dest = join(dir, 'site');
+    writeFileSync(join(dest, 'manual.txt'), 'keep');
+    writeFileSync(join(dir, 'tutorials/setup.md'), 'Updated\n');
+    writeFileSync(join(dir, 'tutorials/new.md'), '![Missing](../assets/missing.png)\n');
+    writeFileSync(join(dir, 'tutorials/new.zh.md'), 'New translation\n');
+    pinFixture(dir);
+    const failed = runSite(dir);
+    expect(failed.status).toBe(1);
+    expect(failed.stderr).toContain('missing.png');
+    removeTutorial(dir);
+    for (const name of ['new.md', 'new.zh.md']) rmSync(join(dir, 'tutorials', name));
+    expect(runSite(dir).status).toBe(0);
+    expect(runSite(dir, 'fresh').status).toBe(0);
+    expect(walk(dest).sort()).toEqual([...walk(join(dir, 'fresh')), 'manual.txt'].sort());
+    expect(readFileSync(join(dest, 'manual.txt'), 'utf8')).toBe('keep');
+  });
+}, 30_000);
+
+it('recovers both replaced and untouched files after a publication error', () => {
+  withSiteFixture(dir => {
+    expect(runSite(dir).status).toBe(0);
+    writeFileSync(join(dir, 'tutorials/setup.md'), 'Updated\n');
+    pinFixture(dir);
+    writeFileSync(join(dir, 'interrupt.mjs'), `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const rename = fs.renameSync;
+      fs.renameSync = (from, to) => {
+        if (to.endsWith('setup.zh.html')) throw Error('Interrupted publication');
+        rename(from, to);
+      };
+      syncBuiltinESMExports();
+    `);
+    const result = spawnSync(process.execPath, ['--import', './interrupt.mjs', 'scripts/build-site.mjs'], {
+      cwd: dir, encoding: 'utf8',
+    });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Interrupted publication');
+    expect(readFileSync(join(dir, 'site/tutorials/setup.html'), 'utf8')).toContain('Updated');
+    removeTutorial(dir);
+    expect(runSite(dir).status).toBe(0);
+    expect(walk(join(dir, 'site/tutorials'))).toEqual([]);
+  });
+}, 30_000);
