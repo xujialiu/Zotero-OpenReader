@@ -65,3 +65,38 @@ it('does not confuse a reported Compatible outage with an unexplained Chatterbox
   const remote = createRemoteInterface({ getProvider: () => provider, cacheVersion: () => '', listCatalog: async () => [] });
   expect((await remote.getAudio({ text: 'Hello!' }, { id: 'compatible::eve' })).audio).toBeNull();
 });
+
+it.each([
+  ['plain text', () => new Response('Upstream unavailable', { status: 500 })],
+  ['HTML', () => new Response('<html>Gateway error</html>', { status: 500, headers: { 'Content-Type': 'text/html' } })],
+  ['detail', () => Response.json({ detail: 'Upstream unavailable' }, { status: 500 })],
+  ['another error format', () => Response.json({ failure: 'Service offline' }, { status: 500 })],
+  ['interrupted download', () => new Response(new ReadableStream({ start(c) { c.error(new TypeError('lost')); } }), { status: 500 })],
+] as const)('reports a Compatible 500 with %s and can retry the same sentence (#640)', async (format, refusal) => {
+  let offline = true;
+  const provider = providers(async () => offline ? refusal() : new Response(new Blob(['spoken']))).compatible;
+  const cache = createMemoryCache({ maxBytes: 8192 });
+  const remote = createRemoteInterface({ getProvider: () => provider, cacheVersion: () => '', cache: () => cache, listCatalog: async () => [] });
+  const onSilence = vi.fn();
+  const read = (text: string) => remote.getAudio({ text }, { id: 'compatible::eve' }, { onSilence });
+  for (const text of ['Hello!', 'Longer sentence.']) {
+    expect(await read(text)).toMatchObject({ audio: null, error: format === 'interrupted download' ? 'network' : 'unknown' });
+  }
+  expect(onSilence).not.toHaveBeenCalled();
+  offline = false;
+  expect(await (await read('Hello!')).audio?.text()).toBe('spoken');
+});
+
+it.each([
+  () => new Response(null, { status: 500 }),
+  () => new Response('Input too short', { status: 500 }),
+  () => Response.json({ detail: 'Input is too short.' }, { status: 500 }),
+  () => Response.json({ detail: 'IndexError: Expected reduction dim 1 to have non-zero size' }, { status: 500 }),
+  () => Response.json({ error: { message: 'Failure in alignment_stream_analyzer.py' } }, { status: 500 }),
+])('keeps the Compatible tiny-input pause for a bare or recognized 500 (%#, #640)', async refusal => {
+  const provider = providers(async () => refusal()).compatible;
+  const remote = createRemoteInterface({ getProvider: () => provider, cacheVersion: () => '', listCatalog: async () => [] });
+  const read = (text: string) => remote.getAudio({ text }, { id: 'compatible::eve' });
+  expect((await read('1.')).audio?.type).toBe('audio/wav');
+  expect((await read('Longer sentence.')).audio).toBeNull();
+});

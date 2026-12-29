@@ -160,15 +160,17 @@ export function serverReason(body: string): string {
   return refusalDetail(body).reason;
 }
 
-function refusalDetail(body: string): { reason: string; param?: string } {
+function refusalDetail(body: string): { reason: string; param?: string; detail?: string } {
   try {
-    const error = (JSON.parse(body) as { error?: unknown } | null)?.error;
+    const reply = JSON.parse(body) as { error?: unknown; detail?: unknown } | null;
+    const error = reply?.error;
     if (typeof error === 'string') return { reason: error.trim().slice(0, 300) };
     const fields = error as { message?: unknown; param?: unknown } | null;
     const texts = [fields?.message, fields?.param].filter((v): v is string => typeof v === 'string' && v.trim() !== '');
     return {
       reason: texts.sort((a, b) => b.length - a.length)[0]?.trim().slice(0, 300) ?? '',
       param: typeof fields?.param === 'string' ? fields.param.trim().slice(0, 300) : undefined,
+      detail: typeof reply?.detail === 'string' ? reply.detail : undefined,
     };
   } catch {
     return { reason: '' };
@@ -183,22 +185,25 @@ function refusalDetail(body: string): { reason: string; param?: string } {
  * id is the common case, and the server names the right ones.
  */
 async function refusal(response: Response, what: string, id: ProviderId): Promise<SynthesisError> {
-  const body = await response.text().catch(() => '');
+  const body = await response.text().catch(() => null);
   if (response.status === 402) return new SynthesisError('quota', `${what}: payment required (402)`);
-  if (response.status === 429 && /insufficient_quota|exceeded your current quota/i.test(body)) {
+  if (response.status === 429 && body && /insufficient_quota|exceeded your current quota/i.test(body)) {
     return new SynthesisError('quota', 'The server refused to synthesize: quota exceeded (insufficient_quota)');
   }
   const error = statusError(response.status, what);
   if (error.kind !== 'unknown') return error;
-  const { reason, param } = refusalDetail(body);
+  if (body === null) return new SynthesisError('network', `${what}: reply download failed`);
+  const { reason, param, detail } = refusalDetail(body);
   if (id === 'mimo' && response.status === 400 && param && /^Unknown voice:/i.test(param)) {
     return new SynthesisError('unavailable-choice', `${error.message} — ${param}`);
   }
   const message = reason ? `${error.message} — ${reason}` : error.message;
-  // Chatterbox can report just HTTP 500 for a one-token input (#591).
+  // Only a completed empty body is a bare Chatterbox 500. A gateway can
+  // explain a failure outside the OpenAI envelope (#640).
+  const inputReason = reason || detail || body;
   const chatterbox = id === 'compatible' && response.status === 500 &&
-    (!reason || /alignment_stream_analyzer|Expected reduction dim 1 to have non-zero size/i.test(reason));
-  if (chatterbox || ShortInputRefusal.matches(response.status, reason || body)) {
+    (!body.trim() || /alignment_stream_analyzer|Expected reduction dim 1 to have non-zero size/i.test(inputReason));
+  if (chatterbox || ShortInputRefusal.matches(response.status, inputReason)) {
     return new ShortInputRefusal(message);
   }
   return reason ? new SynthesisError('unknown', message) : error;
