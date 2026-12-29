@@ -214,8 +214,9 @@ describe('Skip EPUB citation markers (#536)', () => {
   // The document worker can merge inline links and prose into one text node.
   function grouped(middle: string, end: string, second = true, before = 'Keep 24 [') {
     const text = before + '24' + middle + '27' + end;
-    const b = book('<p>' + before + link + middle + '<a href="#ref"' +
-      (second ? ' data-type="noteref"' : '') + '>27</a>' + end + '</p>' + references);
+    const b = book('<p>' + before + link + middle + '<a href="#other"' +
+      (second ? ' data-type="noteref"' : '') + '>27</a>' + end + '</p>' +
+      references.replace('</div>', '<p data-type="footnote" id="other">[27] Other.</p></div>'));
     const node = { text, anchor: { selectorMap: [
       before.length + ' /1', '2 /2/1', middle.length + ' /3', '2 /4/1', end.length + ' /5',
     ].join('\n') } };
@@ -227,6 +228,29 @@ describe('Skip EPUB citation markers (#536)', () => {
       { markers: true, notes: true, citations: true }, x => structuredClone(x));
     return snapshotSpeechSegment(segment);
   }
+
+  it.each([false, true])('keeps the comma between authors and the second name’s offsets with stripBrackets=%s (#647)', stripBrackets => {
+    const segment = grouped(', Jones', ') reported this.', true, 'Two groups (Smith');
+    const speech = prepareSegmentSpeech(segment, [], { stripBrackets });
+    expect(speech.text).toBe('Two groups (Smith, Jones) reported this.');
+    expect(mapTimestampsToDocument([{ start: 1, end: 2, charStart: 19, charEnd: 24 }], speech.pieces))
+      .toEqual([{ start: 1, end: 2, charStart: 21, charEnd: 26 }]);
+    const spans = [{ from: 26, to: 28, text: ' [source]', row: 0 }];
+    expect(prepareSegmentSpeech(segment, spans, { stripBrackets }).text).toBe('Two groups (Smith, Jones [source]) reported this.');
+  });
+
+  it.each([
+    ['(Smith', '; Jones', ')', '(Smith; Jones)'],
+    ['例（甲', '，乙', '）。', '例（甲，乙）。'],
+    ['【甲', '、乙', '】', '【甲、乙】'],
+    ['[Smith', ', Jones', ']', '[Smith, Jones]'],
+    ['(Smith', ', ', 'Jones)', '(Smith, Jones)'],
+    ['(Smith', ', ', ', Jones)', '(Smith, Jones)'],
+    ['(Smith', ', ', ')', '(Smith)'],
+    ['(', ', ', ', Jones)', '(Jones)'],
+  ])('distinguishes author punctuation from a numeric list in %s24%s27%s', (before, middle, end, expected) => {
+    expect(prepareSegmentSpeech(grouped(middle, end, true, before), [], { stripBrackets: false }).text).toBe(expected);
+  });
 
   it.each([true, false])('removes only linked numbers with bracket removal %s and keeps word offsets', stripBrackets => {
     const segment = grouped(', ', '] here [24].');

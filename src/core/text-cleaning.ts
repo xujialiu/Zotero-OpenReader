@@ -88,6 +88,14 @@ function citationDeletions(text: string, offsets: number[], protectedAt: (at: nu
       continue;
     }
     const first = i;
+    const bracket = pending.at(-1);
+    const before = first - (text[first - 1] === ' ' ? 2 : 1);
+    // In (Smith24, Jones27) the comma separates names. Only an item
+    // beginning at a delimiter can take a list separator with it.
+    if (bracket && markerClosing[text[before]] !== bracket && !separator(before)) {
+      while (gone.has(i)) i++;
+      continue;
+    }
     let multiple = false;
     for (;;) {
       while (gone.has(i)) i++;
@@ -97,12 +105,10 @@ function citationDeletions(text: string, offsets: number[], protectedAt: (at: nu
       multiple = true;
       while (i < next) gone.add(i++);
     }
-    const bracket = pending.at(-1);
     if (bracket && separator(i)) {
       gone.add(i);
       if (text[i + 1] === ' ' && !protectedAt(i + 1)) gone.add(i + 1);
     } else if (bracket && text[i] === bracket) {
-      const before = first - (text[first - 1] === ' ' ? 2 : 1);
       if (separator(before)) {
         for (let at = before; at < first; at++) if (!protectedAt(at)) gone.add(at);
       }
