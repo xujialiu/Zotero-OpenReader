@@ -99,6 +99,10 @@ export type PluginCatalog = CatalogEntry[];
 
 export type PendingNativeAudio = Map<string, ReturnType<NativeRemoteInterface['getAudio']>>;
 
+// The pending map rotates on account changes and outlives individual
+// readers. Share only the last 64 repaired keys, never completed audio (#556).
+const nativeRetryVersions = new WeakMap<PendingNativeAudio, LruMap<string, number>>();
+
 export type RemoteInterfaceDeps = {
   listCatalog(onListed?: (entry: CatalogEntry) => void): Promise<PluginCatalog>;
   catalogProviders?(): readonly ProviderId[];
@@ -440,7 +444,6 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
   // Zotero keys its own cache by voice, prepared text and cacheVersion.
   // After a decode failure, reuse a separate version only for that sentence.
   // Never touch the Cache API from the sandbox or issue a request on discard.
-  const retryVersions = new LruMap<string, number>(64);
   // Without a stable target, only this reader can reuse a pending native reply.
   const localNativePending: PendingNativeAudio = new Map();
   const nativeAttempts = new WeakMap<object, Map<string, () => void>>();
@@ -836,9 +839,11 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
           const iface = shared?.remote ?? native();
           if (!iface) return { audio: null, error: 'unknown' };
           const nativePending = shared?.pending ?? localNativePending;
-          const key = JSON.stringify([voiceId, cacheVersion, prepared.text]);
+          const retryVersions = nativeRetryVersions.get(nativePending) ?? new LruMap<string, number>(64);
+          if (!nativeRetryVersions.has(nativePending)) nativeRetryVersions.set(nativePending, retryVersions);
+          const key = JSON.stringify([voiceId, cacheVersion, prepared.text, account]);
           const version = segment === 'sample' ? 0 : retryVersions.get(key) ?? 0;
-          const requestKey = segment === 'sample' ? null : JSON.stringify([key, version, locale, account]);
+          const requestKey = segment === 'sample' ? null : JSON.stringify([key, version, locale]);
           let request = requestKey === null ? undefined : nativePending.get(requestKey);
           if (!request) {
             // A shared call must be able to read both inputs after the

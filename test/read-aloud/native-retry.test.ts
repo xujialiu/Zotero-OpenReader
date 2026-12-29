@@ -21,13 +21,13 @@ function fixture() {
     }
     return { audio: cache.get(key) };
   };
-  const pending = new Map();
+  let pending = new Map();
   const reader = () => createRemoteInterface({
     cacheVersion: () => '', listCatalog: async () => [], getProvider: () => { throw Error('unexpected Provider'); },
     sharedNativeAudio: () => ({ pending, remote: { getAudio } }),
     replacements: text => findReplacements(text, edited ? [{ text: 'IL', readAs: 'NEW', matchCase: true, mode: 'exact' }] : []),
   });
-  return { reader, misses, edit(value: boolean) { edited = value; }, privateReply() { noStore = true; } };
+  return { reader, misses, changeAccount() { pending = new Map(); }, edit(value: boolean) { edited = value; }, privateReply() { noStore = true; } };
 }
 
 it.each([false, true])('discards only the failed Zotero reply after a Replacement edit (noStore %s, #550)', async noStore => {
@@ -53,4 +53,25 @@ it.each([false, true])('discards only the failed Zotero reply after a Replacemen
     expect(f.misses).toEqual(['One IL here. 7', 'One NEW here. 7', 'One IL here. 7-retry-1']);
   }
   expect((await remote.getAudio(segment, voice)).discard).toBeUndefined();
+});
+
+it('keeps repaired speech across readers for the same account only (#556)', async () => {
+  const f = fixture(), first = f.reader();
+  const read = async (remote = f.reader()) => (await remote.getAudio({ ...segment }, voice)).audio?.text();
+  expect(await (await first.getAudio(segment, voice)).audio?.text()).toBe('corrupt');
+  await first.forget(segment, voice);
+  expect(await read(first)).toBe('One IL here.');
+  expect(await read()).toBe('One IL here.');
+  expect(f.misses).toEqual(['One IL here. 7', 'One IL here. 7-retry-1']);
+  f.changeAccount();
+  expect(await read(first)).toBe('corrupt');
+});
+
+it('does not share a no-store discard with a reopened reader (#556)', async () => {
+  const f = fixture();
+  f.privateReply();
+  const result = await f.reader().getAudio(segment, voice, { withDiscard: true });
+  result.discard!();
+  await f.reader().getAudio(segment, voice);
+  expect(f.misses).toEqual(['One IL here. 7', 'One IL here. 7']);
 });
