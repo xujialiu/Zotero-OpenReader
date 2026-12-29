@@ -1511,6 +1511,68 @@ describe('Compatible accounts across upgrades (#306)', () => {
     expect(a.store['compatible.enabled']).toBe(false);
   });
 
+  it.each(['old PUT', 'missing file and lost reply'])('keeps the Disable published with a newer Model across repair after %s (#643)', async copy => {
+    const enabled = 'compatible.enabled';
+    const model = 'compatible.model';
+    const h = harness({ remote, over: { now: () => 3_000_000 } });
+    h.checkOutcomes.compatible = { ok: false, message: 'offline' };
+    await h.transport.flush('startup');
+    expect(h.transport.stats().held.compatible).toBe('offline');
+
+    // The peer's Disable wins the switch while the local edit wins the account.
+    const disabled = item({ key: COMPATIBLE_ACCOUNT, ts: 2_000_100, value: JSON.stringify({ ...setup, [enabled]: false }) });
+    h.setRemote(file(disabled));
+    h.userSets(model, 'tts-1');
+    if (copy === 'missing file and lost reply') {
+      const client = h.deps.client(() => true);
+      h.deps.client = () => ({ ...client, upload: async (name, text) => {
+        await client.upload(name, text);
+        throw new WebDAVError('network', 'lost reply');
+      } });
+    }
+    await h.transport.flush('edit');
+    const published = h.remoteItems()[0];
+    expect(published.ts).toBe(3_000_000);
+    expect(JSON.parse(String(published.value))).toEqual({ ...setup, [enabled]: false, [model]: 'tts-1' });
+    h.transport.stop();
+
+    const stale = copy === 'old PUT' ? file({ ...disabled, ts: 1_000_000 }) : null;
+    const restarted = harness({ state: h.state(), values: h.store, remote: stale });
+    await restarted.transport.flush('repair');
+    const joiner = harness({ remote: file(...restarted.remoteItems()) });
+    const requests: string[] = [];
+    joiner.deps.checkProvider = (id, check) => runConnectionCheck({
+      get: key => joiner.store[key.slice(PREF_PREFIX.length)], set: () => {},
+    }, id, {
+      getWebSocket: () => WebSocket, newRequestId: () => '',
+      fetch: async (_, init) => {
+        requests.push(init?.method ?? 'GET');
+        return init?.method === 'POST' ? new Response('audio') : Response.json({ data: [{ id: 'tts-1' }] });
+      },
+    }, check);
+    await joiner.transport.flush('join');
+    expect(requests).toEqual([]);
+    expect(joiner.store).toMatchObject({ [enabled]: false, [model]: 'tts-1' });
+    expect(restarted.remoteItems()).toEqual([published]);
+    expect(restarted.transport.stats().held).toEqual({});
+  });
+
+  it('retires a stale hold when reading back a matching Disable published by an earlier build (#643)', async () => {
+    const enabled = 'compatible.enabled';
+    const model = 'compatible.model';
+    const values = { ...setup, [enabled]: false, [model]: 'tts-1' };
+    const h = harness({ values, remote: file(item({ key: COMPATIBLE_ACCOUNT, ts: 300, value: JSON.stringify(values) })),
+      state: { seeded: true, stamps: { [enabled]: 100, [model]: 300 }, observed: { [model]: { ts: 300, shared: true } },
+        held: { compatible: { ts: 150, enabledAt: 100, reason: 'offline' } } } });
+    await h.transport.flush('startup');
+    expect(h.uploads).toHaveLength(0);
+    expect(h.transport.stats().held).toEqual({});
+    h.setRemote(null);
+    await h.transport.flush('repair');
+    expect(JSON.parse(String(h.remoteItems()[0].value))).toEqual(values);
+    expect(h.checks).toEqual([]);
+  });
+
   it('repairs a stale Compatible account without publishing the failed check (#579)', async () => {
     const h = harness({ remote });
     h.checkOutcomes.compatible = { ok: false, message: 'offline' };

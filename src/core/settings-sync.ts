@@ -613,6 +613,16 @@ function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Pi
     }
     return;
   }
+  const switchTime = local.stamps['compatible.enabled'] ?? 0;
+  const peerSwitch = theirs && incoming && switchTime <= theirs.ts ? incoming['compatible.enabled'] : undefined;
+  const matches = theirs && incoming && theirs.ts === ts && compatibleKeys.every(key => incoming[key] === local.values[key]);
+  // A later Model edit can win the account while the peer's Disable wins
+  // the switch. Retire the hold before PUT, or on a matching read-back
+  // from an older build, so a later repair cannot revive the Enable (#643).
+  if (local.held?.compatible && !mine.enabled && theirs && peerSwitch === false
+    && (theirs.ts < ts || (matches && switchTime < ts))) {
+    plan.restamp['compatible.enabled'] = theirs.ts;
+  }
   if (theirs && incoming && theirs.ts > ts) {
     // Deliver the entire group to the guarded writer, even unchanged fields.
     if (compatibleKeys.some(key => incoming[key] !== local.values[key])) {
@@ -620,16 +630,14 @@ function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Pi
     } else {
       for (const key of compatibleKeys) plan.restamp[key] = theirs.ts;
     }
-  } else if (theirs && incoming && theirs.ts === ts && !sharedCopy(local, COMPATIBLE_ACCOUNT, ts)
-    && compatibleKeys.every(key => incoming[key] === local.values[key])) {
+  } else if (matches && !sharedCopy(local, COMPATIBLE_ACCOUNT, ts)) {
     for (const key of compatibleKeys) if (local.stamps[key] === ts) plan.restamp[key] = ts;
   } else if (ts && (!theirs || ts > theirs.ts)) {
     const fields = Object.fromEntries(compatibleKeys.map(key => [key, local.values[key]]));
     // A Model or key edit publishes the entire account, including its switch.
     // A local hold is not a request to disable the other computers (#445).
     if (local.held?.compatible) {
-      const choice = theirs && incoming && (local.stamps['compatible.enabled'] ?? 0) <= theirs.ts
-        ? incoming['compatible.enabled'] : switchForUpload(local, 'compatible');
+      const choice = peerSwitch ?? switchForUpload(local, 'compatible');
       if (choice === undefined) {
         plan.skipped.push(COMPATIBLE_ACCOUNT);
         return;
