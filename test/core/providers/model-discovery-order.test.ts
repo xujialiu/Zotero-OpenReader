@@ -36,7 +36,10 @@ it.each(['failure', 'abort', 'success', 'other server'])('shares the latest succ
   const read = (voice: string) => current().synthesize('Read this.', { voice, signal: new AbortController().signal });
   await read(laterWins ? newer[0].id : fresh.id);
   await expect(read(old.id)).rejects.toThrow();
-  if (laterWins) await expect(read(fresh.id)).rejects.toThrow();
+  if (action === 'success') {
+    expect(fresh).toEqual(newer[0]);
+    await expect(read(fresh.id.replace('latest-tts', 'new-tts'))).rejects.toThrow();
+  } else if (action === 'other server') await expect(read(fresh.id)).rejects.toThrow();
   expect(posts).toEqual([laterWins ? 'latest-tts' : 'new-tts']);
 });
 
@@ -55,4 +58,22 @@ it.each(['fish', 'mimo'] as const)('a failed %s listing cannot suppress a concur
   early.release(['new']);
   await make().synthesize('Read this.', { voice: (await active)[0].id, signal: new AbortController().signal });
   expect(posts).toEqual(['new']);
+});
+
+it.each(['fish', 'mimo'] as const)('returns only the current %s rows and notices after an older success (#546)', async id => {
+  const early = gate<string[]>(), fetch = vi.fn(), posts: string[] = [];
+  const make = (older = false) => withModelVoices({ model: ALL_MODELS }, model => ({
+    id, capabilities: { wordTimestamps: false },
+    listVoices: async () => [{ id: 'eve', label: 'Eve', locale: 'mul' }],
+    voiceListNotices: () => older ? [] : [{ kind: 'stale' }],
+    synthesize: async () => { posts.push(model); return { audio: new Blob(['clip']) }; },
+  }), fetch, async () => older ? early.wait : ['current']);
+  const first = make(true), pending = first.listVoices();
+  const current = await make().listVoices();
+  early.release(['retired']);
+  const rows = await pending;
+  expect(rows).toEqual(current);
+  expect(first.voiceListNotices!()).toEqual([{ kind: 'stale' }]);
+  await make().synthesize('Read this.', { voice: rows[0].id, signal: new AbortController().signal });
+  expect(posts).toEqual(['current']);
 });
