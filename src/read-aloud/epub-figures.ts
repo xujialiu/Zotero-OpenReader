@@ -120,6 +120,7 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
     if (path) result.add(path);
   }
   if (!complete) return result;
+  const referenced = (el: Element) => references.has(el) || unresolved.has(el.getAttribute('id') ?? '');
   for (const owner of owners) {
     if (!result.has(pathOf(owner) ?? '')) continue;
     for (const attr of ['aria-describedby', 'aria-labelledby', 'longdesc']) {
@@ -134,9 +135,11 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
         const descendants = target.getElementsByTagName('*');
         let safe = true;
         for (let i = 0; i < descendants.length; i++) {
-          if (references.has(descendants[i]) || unresolved.has(descendants[i].getAttribute('id') ?? '')) safe = false;
+          if (referenced(descendants[i])) safe = false;
         }
         for (let p: Element | null = target; p; p = p.parentElement) {
+          // A link to the enclosing passage also uses the description inside it.
+          if (p !== target && referenced(p)) safe = false;
           if (protectedContent(p) || (isGroup(p) && !owners.has(p))) safe = false;
         }
         const path = pathOf(target);

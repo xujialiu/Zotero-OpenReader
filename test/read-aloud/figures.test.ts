@@ -138,6 +138,19 @@ it('preserves shared descriptions reached through an encoded fragment and an unr
   expect([...pdfFigureBlocks(content, [{ viewRect: [0, 0, 612, 792] }])]).toEqual([content[0]]);
 });
 
+it.each([
+  ['<p aria-describedby="shared">Main text.</p>', true],
+  ['<p><a href="chapter.xhtml#%73hared">Main text.</a></p>', true],
+  ['<p><a href="missing.xhtml#shared">Main text.</a></p>', true],
+  ['<p aria-describedby="other">Main text.</p>', false],
+] as const)('checks ancestors of a Figure description for references from %s', (extra, shared) => {
+  const document = new DOMParser().parseFromString('<html><head/><body><img aria-describedby="detail"/>' +
+    '<p id="shared"><span id="detail">Shared explanation.</span></p>' + extra + '</body></html>', 'application/xhtml+xml');
+  const paths = epubFigurePaths({ spine: { spineItems: [{ document, cfiBase: '/6/2', canonical: '/chapter.xhtml' }] } });
+  expect(paths).toContain('/6/2!/4/2');
+  expect(figureTextRanges(paths, '/6/2!/4/4', '/2/1', 'Shared explanation.')).toEqual(shared ? [] : [[0, 19]]);
+});
+
 it('preserves a description with a second public target inside it', () => {
   const doc = new DOMParser().parseFromString('<html><body><img aria-describedby="desc"/>' +
     '<aside id="desc"><p id="sentence">Also read this.</p></aside>' +
