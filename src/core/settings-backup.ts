@@ -1,12 +1,12 @@
 import { writeDocumentPreference } from './document-preference';
 import { convertCompatibleBackup, type MigrationReport } from './compatible-migration';
 import { compatibleKeys, compatibleSetup, validSetup, writeCompatible } from './compatible-settings';
-import { readSyncState, stampEdit, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
+import { importedSetting, readSyncState, stampEdit, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
 import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, localDocumentValue, documentEditTime, type FlatSettings } from './settings-values';
-import { documentReplacementSettings, GLOBAL_REPLACEMENTS_KEY, isDocumentReplacementsKey } from './document-replacements';
+import { documentReplacementSettings, isDocumentReplacementsKey } from './document-replacements';
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
-import { isSerializedReplacements, parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
-import { DEFAULTS, fishModelOfFreeOnly, loadSettings, PREF_PREFIX, settleShortcutConflicts, WEBDAV_ENABLED_PREF, type PrefsBackend } from './settings';
+import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
+import { fishModelOfFreeOnly, loadSettings, PREF_PREFIX, settleShortcutConflicts, WEBDAV_ENABLED_PREF, type PrefsBackend } from './settings';
 import { WEBDAV_MAX_REPLY_BYTES } from './webdav';
 
 export { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings, type SettingValue } from './settings-values';
@@ -48,9 +48,6 @@ export interface SettingsBackup {
   machine?: string;
   settings: FlatSettings;
 }
-
-/** Every setting this version knows, with the kind of value each holds. */
-const KNOWN = flattenSettings(DEFAULTS);
 
 export function createBackup(prefs: PrefsBackend, meta: { pluginVersion?: string; exportedAt?: string; machine?: string } = {}): SettingsBackup {
   return { format: BACKUP_FORMAT, version: BACKUP_VERSION, ...meta, settings: { ...flattenSettings(loadSettings(prefs)), ...documentVoiceSettings(prefs, 'backup'), ...documentReplacementSettings(prefs, 'backup') } };
@@ -106,12 +103,7 @@ export function parseBackup(text: string): ParsedBackup {
       else ignored.push(key);
       continue;
     }
-    if (key === GLOBAL_REPLACEMENTS_KEY && !isSerializedReplacements(raw)) {
-      ignored.push(key);
-      continue;
-    }
-    const like = KNOWN[key];
-    const value = like === undefined ? undefined : coerceSetting(raw, like);
+    const value = importedSetting(key, raw);
     if (value === undefined) ignored.push(key);
     else settings[key] = value;
   }

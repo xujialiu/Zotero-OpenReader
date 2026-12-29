@@ -233,6 +233,28 @@ describe('seedStamps', () => {
 describe('mergeSharedSettings', () => {
   const machine = 'desktop';
 
+  it.each(['', 'scopedVoices.'])('skips damaged voice records independently under "%s" (#613)', prefix => {
+    const voice = 'readAloud.defaultVoice', favorites = 'readAloud.favoriteVoices';
+    const local = { machine, values: values({ [voice]: '{"id":"system::A","lang":"en"}', [favorites]: '["system::A"]' }),
+      stamps: { [voice]: 50, [favorites]: 50 } };
+    const volume = item({ key: 'readAloud.volume', value: 75 });
+    for (const [key, bad, other, good] of [
+      [voice, '{', favorites, '[]'], [voice, '{"id":"missing language"}', favorites, ''],
+      [favorites, '[', voice, ''], [favorites, '["A",false]', voice, '{"id":"B","lang":"mul"}'],
+      [voice, false, favorites, '["B"]'], [favorites, 42, voice, ''],
+    ] as const) {
+      const broken = item({ key: prefix + key, value: bad });
+      const neighbor = item({ key: prefix + other, value: good });
+      const plan = mergeSharedSettings(local, [broken, neighbor, volume]);
+      expect(plan.skipped).toEqual([key]);
+      expect(plan.adopt).toHaveLength(2);
+      expect(plan.adopt).toContainEqual({ ...neighbor, key: other });
+      expect(plan.adopt).toContainEqual(volume);
+      expect(plan.restamp[key]).toBeUndefined();
+      expect(plan.items).toContainEqual(broken);
+    }
+  });
+
   it('has nothing to say with no stamps and no file', () => {
     const plan = mergeSharedSettings({ values: values({ 'azure.apiKey': 'k' }), stamps: {}, machine }, []);
     expect(plan).toMatchObject({ adopt: [], restamp: {}, items: [], changed: false, pushed: [], skipped: [] });

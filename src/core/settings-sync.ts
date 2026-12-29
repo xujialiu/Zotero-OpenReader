@@ -3,7 +3,7 @@ import { sha256Hex } from './document-id/sha256';
 import { webDAVResourceURL } from './webdav';
 import { compatibleKeys, compatibleSetup, validSetup } from './compatible-settings';
 import { compareDocumentReplacements, GLOBAL_REPLACEMENTS_KEY, isDocumentReplacementsKey } from './document-replacements';
-import { compareDocumentVoices, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
+import { compareDocumentVoices, DEFAULT_VOICE_KEY, isDocumentVoiceKey, parseDocumentVoice, parseVoice } from './document-voices';
 import { isSerializedReplacements, parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
 import { COMPATIBLE_MIGRATION, DEFAULTS, fishModelOfFreeOnly, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from './settings';
 import { coerceSetting, editTime, documentEvidence, localDocumentValue, FISH_FREE_ONLY_KEY, flattenSettings, nextSettingTime, orderedTime, validAttempt, validSettingTime, type FlatSettings, type SettingValue } from './settings-values';
@@ -73,6 +73,20 @@ export class SharedSettingsError extends Error {
 
 /** Every setting this version knows, with its default — the kind of value each holds. */
 export const KNOWN_DEFAULTS: FlatSettings = flattenSettings(DEFAULTS);
+
+/** Validate embedded records before backup or sync can mistake damage for a clear (#492, #613). */
+export function importedSetting(key: string, raw: unknown): SettingValue | undefined {
+  if (key === GLOBAL_REPLACEMENTS_KEY) return isSerializedReplacements(raw) ? raw : undefined;
+  if (key === DEFAULT_VOICE_KEY || key === 'readAloud.favoriteVoices') {
+    if (typeof raw !== 'string') return undefined;
+    if (raw === '') return raw; // Both preferences default to the empty string.
+    let value: unknown;
+    try { value = JSON.parse(raw); } catch { return undefined; }
+    if (key === DEFAULT_VOICE_KEY) return parseVoice(value) ? raw : undefined;
+    return Array.isArray(value) && value.every(id => typeof id === 'string' && id !== '') ? raw : undefined;
+  }
+  return Object.hasOwn(KNOWN_DEFAULTS, key) ? coerceSetting(raw, KNOWN_DEFAULTS[key]) : undefined;
+}
 
 /** The connection the sync rides on, its switches, and the one switch that is a platform's. */
 export function neverSynced(key: string): boolean {
@@ -816,8 +830,7 @@ export function mergeSharedSettings(input: MergeInput, remote: readonly SharedIt
       continue;
     }
     if (theirs) {
-      const value = key === GLOBAL_REPLACEMENTS_KEY && !isSerializedReplacements(theirs.value)
-        ? undefined : coerceSetting(theirs.value, KNOWN_DEFAULTS[key]);
+      const value = importedSetting(key, theirs.value);
       if (value === undefined) {
         skipped.push(key);
       } else if (theirs.ts === myTs && theirs.value === mine && myTs > 0 && !sharedCopy(local, key, myTs)) {

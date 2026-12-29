@@ -20,6 +20,42 @@ function fakePrefs(initial: Record<string, unknown> = {}): PrefsBackend & { stor
 
 const everyKey = Object.keys(flattenSettings(DEFAULTS)).sort();
 
+describe('Global default voice and favorites in a backup (#613)', () => {
+  const voice = 'readAloud.defaultVoice', favorites = 'readAloud.favoriteVoices';
+  const saved = { [voice]: '{"id":"system::A","lang":"en"}', [favorites]: '["system::A"]' };
+  const target = () => fakePrefs({ [PREF_PREFIX + voice]: saved[voice], [PREF_PREFIX + favorites]: saved[favorites] });
+
+  it.each([
+    ['{', '['],
+    ['null', '{}'],
+    ['{"id":"A"}', '["system::B",null]'],
+    ['{"id":"","lang":"en"}', '[""]'],
+    ['{"id":"A","lang":"!"}', '[42]'],
+    [0, false],
+  ])('keeps both choices when the records are damaged, case %#', (choice, marks) => {
+    const prefs = target();
+    const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings: {
+      [voice]: choice, [favorites]: marks, 'readAloud.volume': 75,
+    } }));
+    expect(parsed.ignored).toEqual([voice, favorites]);
+    expect(applyBackup(prefs, parsed, 200)).toBe(1);
+    expect(createBackup(prefs).settings).toMatchObject({ ...saved, 'readAloud.volume': 75 });
+    expect(readSyncState(prefs).stamps).toEqual({ 'readAloud.volume': 200 });
+  });
+
+  it.each([
+    ['', '[]'], ['', ''],
+    ['{"id":"unavailable","lang":"en-US"}', '[ "unavailable", "system::B" ]'],
+  ])('preserves valid choices and intentional clears, case %#', (choice, marks) => {
+    const prefs = target();
+    const settings = { [voice]: choice, [favorites]: marks };
+    const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings }));
+    expect(parsed.ignored).toEqual([]);
+    expect(applyBackup(prefs, parsed)).toBe(2);
+    expect(createBackup(prefs).settings).toMatchObject(settings);
+  });
+});
+
 describe('createBackup', () => {
   it.each([
     8_640_000_000_000_000, 8_639_999_999_999_999, Number.MAX_SAFE_INTEGER, 2 ** 53, Date.UTC(10000, 0, 1) - 1,
