@@ -1,7 +1,7 @@
 import type { ListedModel } from '../core/providers/model-list';
 import { sentences, t } from '../core/l10n';
 import type { FishModelList } from '../core/providers/fish';
-import { DEFAULTS, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from '../core/settings';
+import { DEFAULTS, isZoteroSwitch, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from '../core/settings';
 import { providerNaming } from '../read-aloud/catalog';
 import { switchLabel } from '../read-aloud/voice-catalog';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
@@ -66,6 +66,8 @@ export interface ProviderRowsDeps extends ReadingGuardDeps {
   loadModels(id: 'mimo' | 'openrouter'): Promise<ModelOption[]>;
   /** Pref names are relative to extensions.zotero, as in Zotero.Prefs.registerObserver. */
   watch?(name: string, changed: () => void): () => void;
+  /** A tier check belongs to one Zotero account, even across a quick sign-out and sign-in. */
+  watchAccount?(changed: () => void): () => void;
   /** A switch changed outside these rows: refresh the pane's catalog and account information. */
   onExternalSwitch?(id: SwitchId): void;
   /** Why the switch cannot go on right now, or null when it can. Absent, every switch can. */
@@ -196,6 +198,9 @@ export function initProviderRows(
     const observers = restoring && watch
       ? Object.keys(DEFAULTS[id]).map(field => watch(`zotero-tts.${id}.${field}`, () => { edited = true; }))
       : [];
+    if (isZoteroSwitch(id) && deps.watchAccount) {
+      observers.push(deps.watchAccount(() => { edited = true; }));
+    }
     const current = () => !edited && snapshot() === checked && blocked(id) === reason;
     const job = { current, result: previous?.current() ? previous.result : probe(id) };
     busy.set(id, job);

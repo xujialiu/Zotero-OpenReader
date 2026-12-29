@@ -767,6 +767,11 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       const token = Zotero.Prefs.registerObserver(name, changed);
       return () => Zotero.Prefs.unregisterObserver(token);
     },
+    watchAccount: notify => {
+      // Restore verification can still commit after the pane observer leaves (#558).
+      const token = Zotero.Notifier.registerObserver({ notify }, ['api-key'], 'zotero-tts-tier-check');
+      return () => Zotero.Notifier.unregisterObserver(token);
+    },
     onExternalSwitch: refreshExternalSwitch,
     check: checkProvider,
     loadFishModels: force => fishModelList(providerDeps().fetch, force),

@@ -155,6 +155,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
     prefs, store, observers, errors, win, row, baseURL, elements, reached, played,
     voices: () => elements.get('ztts-voices-list')!.children,
     hold: () => { holdSynthesis = true; }, started: started.promise, finish: finish.resolve,
+    accountObservers,
     accountChanged: () => { for (const observer of accountObservers.values()) observer.notify(); },
     typeURL: (value: string) => { if (!baseURL.disabled) prefs.set(PREF_PREFIX + 'compatible.baseURL', value); },
   };
@@ -1138,4 +1139,46 @@ it.each([true, false])('checks a connecting preview during another listing when 
   listing.resolve();
   expect(wire.ssml).toHaveLength(keep ? 1 : 0);
   expect(p.played).toEqual(keep ? ['a'] : []);
+});
+
+it.each([true, false])('checks Premium against the same account when credentials change = %s (#558)', async changed => {
+  const p = pane();
+  const credits = deferred();
+  let account = 'first';
+  let hold = false;
+  Zotero.Sync.Data = { Local: { getAPIKey: async () => account } };
+  const runner = Zotero.Sync.Runner;
+  runner.enabled = true;
+  runner.getAPIClient = ({ apiKey }: { apiKey: string }) => ({
+    getReadAloudVoices: async () => ({
+      voices: { premium: [{ creditsPerMinute: 10, voices: { p: { label: 'P' } }, locales: { en: ['p'] } }] },
+    }),
+    getReadAloudCreditsRemaining: async () => {
+      if (hold && apiKey === 'first') await credits.promise;
+      return { premiumCreditsRemaining: apiKey === 'first' ? 100 : 0 };
+    },
+  });
+  p.accountChanged();
+  await settlePane();
+  const initialObservers = p.accountObservers.size;
+  hold = true;
+  const row = p.row('zotero-premium');
+  const pending = row.toggle.fire();
+  await settlePane();
+  if (changed) {
+    runner.enabled = false;
+    p.accountChanged();
+    account = 'second';
+    runner.enabled = true;
+    p.accountChanged();
+  }
+  credits.resolve();
+  await pending;
+  expect(p.prefs.get(PREF_PREFIX + 'zotero-premium.enabled')).toBe(!changed);
+  expect(p.accountObservers.size).toBe(initialObservers);
+  if (changed) {
+    await row.toggle.fire();
+    expect(row.result.textContent).toMatch(/No remaining time/);
+    expect(p.prefs.get(PREF_PREFIX + 'zotero-premium.enabled')).toBe(false);
+  }
 });
