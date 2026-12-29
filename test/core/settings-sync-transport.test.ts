@@ -815,6 +815,47 @@ describe('createSettingsSyncTransport', () => {
 });
 
 
+describe('a push-only shutdown overlapping Settings sync (#570)', () => {
+  const enabled = 'cloudflare.enabled';
+  const remote = file(item({ key: enabled, value: true }), item({ key: 'readAloud.volume', value: 77 }));
+
+  it.each(['startup', 'shutdown'])('defers the %s download and late triggers until restart', async trigger => {
+    const h = harness({ remote });
+    h.userSets('readAloud.speedPercent', 125);
+    if (trigger === 'startup') h.transport.poke('startup');
+    const shutdown = h.transport.flush('shutdown', { pushOnly: true });
+    // The download has started but hasn't resumed from its await yet.
+    h.transport.poke('reader-close');
+    await shutdown;
+    await settle();
+    h.transport.stop();
+    expect(h.writes).toEqual([]);
+    expect(h.checks).toEqual([]);
+    expect(h.remoteItems().find(i => i.key === 'readAloud.speedPercent')?.value).toBe(125);
+
+    const next = harness({ values: h.store, state: h.state(), remote: file(...h.remoteItems()) });
+    await next.transport.flush('startup');
+    expect(next.checks).toEqual(['cloudflare']);
+    expect(next.store).toMatchObject({ [enabled]: true, 'readAloud.volume': 77, 'readAloud.speedPercent': 125 });
+  });
+
+  it('leaves an unfinished verification for the next start', async () => {
+    let finish!: (result: { ok: boolean; message: string }) => void;
+    const h = harness({ remote, over: { checkProvider: () => new Promise(resolve => { finish = resolve; }) } });
+    h.transport.poke('startup');
+    await settle();
+    const shutdown = h.transport.flush('shutdown', { pushOnly: true });
+    finish({ ok: false, message: 'retired' });
+    await shutdown;
+    h.transport.stop();
+    expect(h.store[enabled]).toBe(true);
+    expect(h.transport.stats().held).toEqual({});
+    const next = harness({ values: h.store, state: h.state(), remote });
+    await next.transport.flush('startup');
+    expect(next.checks).toEqual(['cloudflare']);
+  });
+});
+
 // Issue #220: the shutdown's flush gives up at its bound and stop() follows,
 // while the request to a hanging server is still in flight
 describe('a settings sync stopped with a run in flight', () => {

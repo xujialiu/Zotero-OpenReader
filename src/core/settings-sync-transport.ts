@@ -150,7 +150,7 @@ export interface SettingsSyncTransport {
   start(): void;
   /** Schedule a sync; never blocks, a burst coalesces into one trailing run. */
   poke(trigger: string): void;
-  /** One awaited, forced sync; `pushOnly` — the shutdown's — adopts nothing and checks nothing. The caller bounds the wait. */
+  /** One awaited, forced sync. Shutdown's `pushOnly` ends adoption and checks for this instance. The caller bounds the wait. */
   flush(trigger: string, options?: { pushOnly?: boolean }): Promise<void>;
   /**
    * Unregister and cancel; whatever is pending is dropped — flush first at
@@ -192,7 +192,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
   // A manual Disable and successful Enable can restore the exact same
   // settings while an earlier, failing background check is pending (#322).
   const edits = new Map<string, number>();
-  let pushOnlyRequested = false;
+  let pushOnly = false;
   let syncs = 0;
   let lastTrigger: string | null = null;
   let lastOutcome: SettingsSyncStats['lastOutcome'] = null;
@@ -383,8 +383,6 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
 
   /** Never throws: outcome and error land in the stats and the gated report. */
   async function sync(trigger: string, force: boolean): Promise<void> {
-    const pushOnly = pushOnlyRequested;
-    pushOnlyRequested = false;
     // The trailing run the single-flight queued behind the shutdown's push
     if (stopped) return;
     syncs++;
@@ -722,7 +720,12 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
     flush: (trigger, options) => {
       disarm();
       pendingChange = false;
-      if (options?.pushOnly) pushOnlyRequested = true;
+      if (options?.pushOnly) {
+        // The backup flush runs alongside us. Retire the earlier download
+        // or check now and keep any trailing run push-only too (#570).
+        pushOnly = true;
+        generation++;
+      }
       return flight.flush(trigger);
     },
     disabled: () => {
