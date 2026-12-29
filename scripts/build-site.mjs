@@ -15,10 +15,10 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
+  copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
   realpathSync, renameSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, posix, resolve } from 'node:path';
+import { dirname, join, posix, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkTranslations } from './check-translations.mjs';
 import { STYLE, isMain, pandocHtml } from './render-md.mjs';
@@ -248,7 +248,6 @@ function saveInventory(record, inventory) {
 }
 
 function finishBuild(root, staged, stateDir) {
-  mkdirSync(stateDir, { recursive: true });
   const record = join(stateDir, digest(root) + '.json');
   const previous = existsSync(record) ? JSON.parse(readFileSync(record, 'utf8')) : {};
   const current = new Map();
@@ -259,8 +258,6 @@ function finishBuild(root, staged, stateDir) {
     const id = fingerprint(next);
     if (!id) throw new Error('Missing or linked output: ' + rel);
     current.set(rel, id);
-    // An abrupt exit skips finally. Only reclaim an unchanged staged file.
-    pending[posix.join(posix.dirname(rel), basename(next))] = id;
     const old = fingerprint(file);
     pending[rel] = old && [previous[rel]].flat().includes(old) ? [old, id] : id;
   }
@@ -294,13 +291,24 @@ export function buildSite({
   if (lstatSync(output, { throwIfNoEntry: false })?.isSymbolicLink()) throw new Error('Refusing linked output directory');
   mkdirSync(output, { recursive: true });
   const root = realpathSync(output);
+  // Until the first inventory rename, a retry cannot identify staged files.
+  // Keep them outside the site, on the same volume for atomic replacement.
+  mkdirSync(stateDir, { recursive: true });
+  const state = realpathSync(stateDir);
+  const volume = lstatSync(root).dev;
+  const scratch = state === root || state.startsWith(root + sep) || lstatSync(state).dev !== volume
+    ? dirname(root) : state;
+  if (scratch === root || lstatSync(scratch).dev !== volume) {
+    throw new Error('Site output needs an external staging directory on the same volume');
+  }
+  const staging = mkdtempSync(join(scratch, '.site-stage-'));
   const staged = new Map();
   const emit = (rel, save) => {
     const file = outputFile(root, rel);
     if (!file) throw new Error('Invalid or linked output: ' + rel);
     mkdirSync(dirname(file), { recursive: true });
     // Replace the directory entry without changing a hard-linked snapshot.
-    const next = join(dirname(file), '.' + randomUUID());
+    const next = join(staging, randomUUID());
     staged.set(rel, { next, file });
     save(next);
   };
@@ -317,7 +325,7 @@ export function buildSite({
     finishBuild(root, staged, stateDir);
     return [...staged.keys()];
   } finally {
-    for (const { next } of staged.values()) rmSync(next, { force: true });
+    rmSync(staging, { recursive: true, force: true });
   }
 }
 

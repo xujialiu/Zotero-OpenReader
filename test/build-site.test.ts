@@ -427,3 +427,36 @@ it.each([
     expect(readFileSync(join(dir, 'site/assets', name), 'utf8')).toBe('image bytes');
   });
 }, 30_000);
+
+it('keeps withdrawn content outside custom output before the first inventory rename', () => {
+  withSiteFixture(dir => {
+    const dest = join(dir, 'custom');
+    mkdirSync(dest);
+    const manual = '.12345678-1234-1234-1234-123456789abc';
+    writeFileSync(join(dest, manual), 'manual');
+    writeFileSync(join(dir, 'snapshot'), 'saved');
+    linkSync(join(dir, 'snapshot'), join(dest, 'index.html'));
+    writeFileSync(join(dir, 'interrupt.mjs'), `
+      import fs from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const rename = fs.renameSync;
+      fs.renameSync = (from, to) => {
+        if (to.endsWith('.json')) process.exit(41);
+        rename(from, to);
+      };
+      syncBuiltinESMExports();
+    `);
+    const result = spawnSync(process.execPath, ['--import', './interrupt.mjs', 'scripts/build-site.mjs', 'custom'], {
+      cwd: dir, encoding: 'utf8',
+    });
+    expect(result.status, result.stderr).toBe(41);
+    expect.soft(walk(dest).sort()).toEqual([manual, 'index.html']);
+    expect(readFileSync(join(dest, 'index.html'), 'utf8')).toBe('saved');
+    removeTutorial(dir);
+    expect(runSite(dir, 'custom').status).toBe(0);
+    expect(runSite(dir, 'fresh').status).toBe(0);
+    expect(walk(dest).sort()).toEqual([...walk(join(dir, 'fresh')), manual].sort());
+    expect(readFileSync(join(dest, manual), 'utf8')).toBe('manual');
+    expect(readFileSync(join(dir, 'snapshot'), 'utf8')).toBe('saved');
+  });
+}, 30_000);
