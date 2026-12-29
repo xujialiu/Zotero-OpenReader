@@ -1309,3 +1309,21 @@ it.each([false, true])('rechecks a pending Handoff against late PDF evidence (wh
   expect(f.calls.filter(name => name === expected)).toHaveLength(1);
   expect(f.audio.current?.clip.name).toBe(whole ? 'B:Next.' : expected);
 });
+
+it.each([false, true])('keeps a ready Handoff across a late failure only when Skip leaves the failed sentence (return %s, #583)', async back => {
+  const f = setup(['First.', 'Second.'], false, {}, false), sent = gate();
+  f.delays.set('B:First.', sent.wait.then(() => { throw new Error('offline'); }));
+  f.play();
+  await f.clock.advance(100);
+  f.pick();
+  await f.clock.advance(150);
+  expect(f.calls).toContain('B:First.');
+  expect(f.calls).toContain('B:Second.');
+  f.s.skipAhead('sentence');
+  if (back) f.s.skipBack('sentence');
+  await f.clock.advance(20);
+  sent.release();
+  await f.clock.advance(600);
+  expect(f.audio.current?.clip.name).toBe(back ? 'A:First.' : 'B:Second.');
+  expect(f.calls.filter(name => name === 'B:Second.')).toHaveLength(1);
+});

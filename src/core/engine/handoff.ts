@@ -341,9 +341,9 @@ export class Handoff<Clip extends EngineClip> {
     const asked = this.deps.clock.now();
     let speechRevision: number | undefined;
     const ahead = this.textEdit && index !== this.session.position;
+    const landing = this.landingRevision;
     try {
       const pages = this.session.notePages;
-      const landing = this.landingRevision;
       const checking = pages?.prepare(index, false);
       if (checking) await checking;
       if (!this.valid() || landing !== this.landingRevision || pages?.omitted(index)) return;
@@ -388,6 +388,9 @@ export class Handoff<Clip extends EngineClip> {
         if (index === this.session.position) this.loadedFirst = false;
         return;
       }
+      // A reply for the previous destination cannot fail the new one.
+      // The request and output deadlines still bound a stalled switch.
+      if (e instanceof ClipError && landing !== this.landingRevision && index !== this.session.position) return;
       if (beside || ahead) this.deps.debug?.(`voice audio not prepared: segment ${index}: ${String(e)}`);
       else this.fail(e);
     } finally {
