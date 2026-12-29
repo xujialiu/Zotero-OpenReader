@@ -155,6 +155,12 @@ const MIN_MATCHED = 0.7;
  */
 const MIN_DENSITY = 0.5;
 
+// Token boundaries are chosen before the tokenizer folds each key. Fold
+// only these one-unit separators first, keeping all source offsets (#635).
+function foldTokenPunctuation(text: string): string {
+  return text.replace(/[．，＇]/gu, ch => ch.normalize('NFKC'));
+}
+
 /**
  * Where `anchor` sits in `text`, or null when it is not there.
  *
@@ -170,7 +176,8 @@ const MIN_DENSITY = 0.5;
  */
 export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | null {
   if (!anchor.exact || !text) return null;
-  const tokens = tokenize(text);
+  const tokenText = foldTokenPunctuation(text);
+  const tokens = tokenize(tokenText);
 
   let agreement: AnchorAgreement = 'exact';
   const characters = characterSpans(text, anchor.exact);
@@ -179,7 +186,8 @@ export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | nul
 
   if (!spans.length) {
     agreement = 'aligned';
-    const keys = tokenize(anchor.exact).map((token) => token.key);
+    const quote = foldTokenPunctuation(anchor.exact);
+    const keys = tokenize(quote).map((token) => token.key);
     if (!keys.length) return null;
     spans = runSpans(tokens, keys).filter((span) => quotationEdgesAgree(anchor, text, span));
     if (!spans.length) {
@@ -189,7 +197,7 @@ export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | nul
       // A bare, whole-Block heading needs all its words: dropping its number
       // would turn "Volume One Chapter 1" into "Volume One Chapter 10".
       if (!anchor.prefix && !anchor.suffix && WORD_END.test(anchor.exact)) return null;
-      spans = alignedSpans(anchor.exact, text, tokens, keys);
+      spans = alignedSpans(quote, tokenText, tokens, keys);
     }
     spans = spans.filter((span) => quotationEdgesAgree(anchor, text, span));
   }
@@ -218,7 +226,7 @@ export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | nul
  * reports the difference rather than calling both "not found".
  */
 export function anchorHasWords(anchor: TextAnchor): boolean {
-  return tokenize(anchor.exact).length > 0;
+  return tokenize(foldTokenPunctuation(anchor.exact)).length > 0;
 }
 
 /**
@@ -410,7 +418,7 @@ interface ContextWords {
 }
 
 function contextWords(text: string, side: 'prefix' | 'suffix'): ContextWords {
-  const words = tokenize(text);
+  const words = tokenize(foldTokenPunctuation(text));
   // Only the far edge can be a fragment, e.g. "he" cut from "she".
   // Capture slices before NFC, so even a shorter string may fill the window.
   const touchesEdge = side === 'prefix' ? words[0]?.start === 0 : words.at(-1)?.end === text.length;

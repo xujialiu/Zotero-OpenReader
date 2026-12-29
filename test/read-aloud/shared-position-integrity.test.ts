@@ -70,6 +70,58 @@ describe('punctuation inside a token at a quotation edge (#566)', () => {
   });
 });
 
+describe('fullwidth punctuation at a shared quotation edge (#635)', () => {
+  it.each([
+    ['Chapter 1', 'Chapter 1．1'],
+    ['Chapter 1', 'CHAPTER １．１'],
+    ['1', '3．1'],
+    ['Item 2', 'Item 2，000'],
+    ['000', '２，000'],
+    ['Don', 'Don＇t'],
+    ['章１', '章１．２'],
+  ])('recovers the complete %j past %j and refuses its absence', (heading, wrong) => {
+    const blocks = blocksOf(wrong, heading);
+    const where = locator(paths[0]);
+    expect(resolveSharedItem(quotation(heading), where, blocks)).toMatchObject({
+      outcome: 'resolved', block: blocks[1], start: 0, end: heading.length, agreement: 'exact', moved: 'text-disagreed',
+    });
+    expect(resolveSharedItem(quotation(heading), where, [blocks[0]])).toMatchObject({
+      outcome: 'unresolved', search: 'not-found',
+    });
+  });
+
+  it.each([
+    ['1.2', '１．２'],
+    ['１．２', '1.2'],
+    ['2,000', '２，０００'],
+    ["Don't", 'Don＇t'],
+  ])('matches the entire %j against %j at the original offset', (exact, text) => {
+    const lead = '前言。oﬃce🙂 ';
+    const blocks = blocksOf(lead + text + '。');
+    expect(resolveSharedItem(quotation(exact), locator(paths[0]), blocks)).toMatchObject({
+      outcome: 'resolved', start: lead.length, end: lead.length + text.length, agreement: 'aligned',
+    });
+  });
+
+  it.each([
+    ['章１', '章１。２章'],
+    ['章１', '章１，下一节'],
+    ['章１', '章１． ２章'],
+  ])('retains an exact %j before ordinary punctuation in %j', (heading, paragraph) => {
+    expect(resolveSharedItem(quotation(heading), locator(paths[0]), blocksOf(paragraph))).toMatchObject({
+      outcome: 'resolved', agreement: 'exact', start: 0, end: heading.length,
+    });
+  });
+
+  it('keeps a context-attested cut next to Han text at its original position', () => {
+    const text = '前１．２后。 １。';
+    const anchor = createTextAnchor(text, 1, 2);
+    expect(resolveSharedItem(anchor, locator(paths[0]), blocksOf(text))).toMatchObject({
+      outcome: 'resolved', start: 1, end: 2, agreement: 'exact',
+    });
+  });
+});
+
 describe('within-block ambiguity reaches the shared-position caller (#234)', () => {
   it.each([locator(paths[0]), missingLocator])('refuses identical uncontextualized copies with locator %s', (where) => {
     expect(resolveSharedItem(quotation('Yes.'), where, blocksOf('Yes. Yes.'))).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });
