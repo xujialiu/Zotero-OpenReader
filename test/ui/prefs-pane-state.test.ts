@@ -1267,3 +1267,19 @@ it.each(['clear', 'replace', 'switch off', 'published', 'official', 'manual', 'u
     expect(posts).toBe(1);
   },
 );
+
+it('keeps the sample slider independent of the Global default voice in Settings (#627)', async () => {
+  const p = pane({ ...compatible, 'compatible.enabled': true, 'readAloud.globalSpeed': false });
+  await settlePane();
+  const slider = p.elements.get('ztts-voices-speed')!;
+  slider.value = '2.5';
+  await slider.fire('change');
+  for (const selected of [true, false]) {
+    await p.voices()[0].children[2].fire('click');
+    expect(!!p.prefs.get(PREF_PREFIX + 'readAloud.defaultVoice')).toBe(selected);
+    expect(slider.value).toBe('2.5');
+    expect(p.prefs.get(PREF_PREFIX + 'readAloud.speedPercent')).toBe(100);
+  }
+  p.prefs.set(PREF_PREFIX + 'readAloud.globalSpeed', true);
+  expect(slider.value).toBe('1');
+});

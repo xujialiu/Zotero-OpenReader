@@ -683,8 +683,12 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     // the settings sync and a restore the global speed (issue #82); the
     // pane's slider follows while it is open. Observers fire
     // synchronously inside Zotero.Prefs.set; names are relative to extensions.zotero.
-    watchMemory: (onChange) => {
-      const tokens = [READ_ALOUD_MEMORY_OBSERVER, SPEED_PERCENT_OBSERVER, 'zotero-tts.' + DEFAULT_VOICE_KEY].map(name => Zotero.Prefs.registerObserver(name, onChange));
+    watchMemory: (onSpeed, onVoice) => {
+      const tokens = [
+        Zotero.Prefs.registerObserver(SPEED_PERCENT_OBSERVER, onSpeed),
+        Zotero.Prefs.registerObserver(READ_ALOUD_MEMORY_OBSERVER, onVoice),
+        Zotero.Prefs.registerObserver('zotero-tts.' + DEFAULT_VOICE_KEY, onVoice),
+      ];
       return () => tokens.forEach(token => Zotero.Prefs.unregisterObserver(token));
     },
     // Only a favorite can be the default while the popup offers only favorites

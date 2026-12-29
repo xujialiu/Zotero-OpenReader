@@ -173,14 +173,15 @@ function setup(
     ...options.prefs,
   });
   // Zotero.Prefs in miniature: an observer of a pref fires synchronously inside set()
-  const watchers: Array<() => void> = [];
+  const watchers: Array<{ onSpeed(): void; onVoice(): void }> = [];
   const favoritesOnlyWatchers: Array<() => void> = [];
   const favoriteWatchers: Array<() => void> = [];
   const switchWatchers: Array<() => void> = [];
   const rawSet = prefs.set;
   prefs.set = (k, v) => {
     rawSet(k, v);
-    if (k === READ_ALOUD_MEMORY_PREF || k === SPEED_PERCENT_PREF || k === PREF_PREFIX + 'readAloud.defaultVoice') for (const fn of [...watchers]) fn();
+    if (k === SPEED_PERCENT_PREF) for (const watch of [...watchers]) watch.onSpeed();
+    if (k === READ_ALOUD_MEMORY_PREF || k === PREF_PREFIX + 'readAloud.defaultVoice') for (const watch of [...watchers]) watch.onVoice();
     if (k === FAVORITES_PREF) for (const fn of [...favoriteWatchers]) fn();
     if (k === FAVORITES_ONLY_PREF) for (const fn of [...favoritesOnlyWatchers]) fn();
     if (k === SAME_VOICE_PREF || k === GLOBAL_SPEED_PREF) for (const fn of [...switchWatchers]) fn();
@@ -208,9 +209,10 @@ function setup(
       return () => void switchWatchers.splice(switchWatchers.indexOf(onChange), 1);
     }),
     log: vi.fn(),
-    watchMemory: vi.fn((onChange: () => void) => {
-      watchers.push(onChange);
-      return () => void watchers.splice(watchers.indexOf(onChange), 1);
+    watchMemory: vi.fn((onSpeed: () => void, onVoice: () => void) => {
+      const watch = { onSpeed, onVoice };
+      watchers.push(watch);
+      return () => void watchers.splice(watchers.indexOf(watch), 1);
     }),
     favoritesOnly: vi.fn(() => prefs.store[FAVORITES_ONLY_PREF] === true),
     watchFavoritesOnly: vi.fn((onChange: () => void) => {
@@ -2495,4 +2497,23 @@ describe('a preview across a Model edit (#461)', () => {
     expect(t.player.stop).toHaveBeenCalledTimes(stops + 1);
     expect(t.play(0).textContent).toBe(GLYPHS.play);
   });
+});
+
+it('keeps a playing sample at its chosen speed on local and external default picks (#627)', async () => {
+  const t = setup({ globalSpeed: false, prefs: { [SPEED_PERCENT_PREF]: 125 } });
+  await t.rows.load();
+  await t.play(0).fire('click');
+  await t.releaseSpeed('2.5');
+  t.player.setRate.mockClear();
+  await t.label(0).fire('click');
+  expect(t.highlighted()).toEqual([t.labels()[0]]);
+  expect(t.speedLabel()).toBe('2.5×');
+  writeDefaultVoice(t.prefs, { id: 'compatible::alloy', lang: 'mul' });
+  expect(t.highlighted()).toEqual(['alloy']);
+  expect(t.speedSlider()).toBe('2.5');
+  expect(t.player.setRate).not.toHaveBeenCalled();
+  expect(t.memory().speed).toBe(1.25);
+  t.prefs.set(GLOBAL_SPEED_PREF, true);
+  expect(t.player.setRate).toHaveBeenCalledExactlyOnceWith(1.25);
+  expect(t.speedLabel()).toBe('1.25×');
 });

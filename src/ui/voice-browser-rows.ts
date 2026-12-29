@@ -172,13 +172,8 @@ export interface VoiceBrowserDeps {
   watchSwitches?(onChange: () => void): () => void;
   /** A reader that misbehaved while the speed was applied; the speed is stored regardless. */
   log?(e: unknown): void;
-  /**
-   * Calls back whenever the memory pref changes — the popup's slider and
-   * the shortcuts move it through memory-sync — and returns the way to stop.
-   * The pane's own writes come back through it too; the slider is already
-   * there then.
-   */
-  watchMemory?(onChange: () => void): () => void;
+  /** Observe speed and voice separately so a default pick leaves a sample's rate alone (#627). */
+  watchMemory?(onSpeed: () => void, onVoice: () => void): () => void;
   /**
    * The "offer only favorite voices" switch (`readAloud.favoritesOnly`),
    * read on every render: while it is on, only a favorite can be the
@@ -879,21 +874,14 @@ export function initVoiceBrowserRows(
     if (deps.globalSpeed?.() ?? true) setDefaultSpeed(deps.prefs, speed, deps.readAloudManagers?.() ?? [], deps.log);
   }
 
-  /**
-   * The memory moved elsewhere — the popup's slider or a shortcut for the
-   * speed, a voice picked in some tab's popup (memory-sync learns it) for
-   * the voice: the slider, the highlighted row and the status line follow,
-   * and so does a sample that is playing. The pane's own writes come back
-   * through here and find everything there already.
-   */
-  function onMemoryChange(): void {
+  /** Follow a stored speed change or a return to Global speed (#365). */
+  function onStoredSpeedChange(): void {
     const nextSpeed = startingSpeed(deps.prefs);
     if (nextSpeed !== speed) {
       speed = nextSpeed;
       paintSpeed();
       deps.player.setRate(speed);
     }
-    followChoice();
     paintStatus();
   }
 
@@ -1051,7 +1039,10 @@ export function initVoiceBrowserRows(
   doc.getElementById(VOICE_BROWSER_IDS.speed)?.addEventListener('input', onSpeedInput);
   doc.getElementById(VOICE_BROWSER_IDS.speed)?.addEventListener('change', onSpeedChange);
   paintSpeed();
-  const unwatch = deps.watchMemory?.(onMemoryChange) ?? null;
+  const unwatch = deps.watchMemory?.(onStoredSpeedChange, () => {
+    followChoice();
+    paintStatus();
+  }) ?? null;
   const unwatchFavoritesOnly = deps.watchFavoritesOnly?.(onFavoritesOnlyChange) ?? null;
   const unwatchFavorites = deps.watchFavorites?.(onFavoritesOnlyChange) ?? null;
   // An "everywhere" switch flipped: the line names the voice, the speed, both or neither
@@ -1059,7 +1050,7 @@ export function initVoiceBrowserRows(
   const unwatchSwitches = deps.watchSwitches?.(() => {
     const wasGlobal = global;
     global = deps.globalSpeed?.() ?? true;
-    if (global && !wasGlobal) onMemoryChange();
+    if (global && !wasGlobal) onStoredSpeedChange();
     else paintStatus();
   }) ?? null;
 
