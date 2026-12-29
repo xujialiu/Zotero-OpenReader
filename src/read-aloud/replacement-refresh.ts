@@ -57,18 +57,31 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
       for (const index of clips.editedIndices()) indices.add(index);
     }
     const prepared = new Map<number, string | EditedSpeech>();
+    const pages = session.notePages;
+    const revisions = new Map<number, number>();
     try {
       for (const index of [...indices].sort((a, b) => a - b)) {
         if (pending.get(session) !== token || session.ended) return 'none';
-        if (segments[index]) prepared.set(index, await deps.speechText(reader, segments[index]));
+        if (!segments[index]) continue;
+        if (pages) revisions.set(index, pages.revision(index));
+        prepared.set(index, await deps.speechText(reader, segments[index]));
+      }
+      if (pending.get(session) !== token || deps.session(reader) !== session || session.ended) return 'none';
+      // A takeover during a worker pass can make the prepared store the live one.
+      if (session.store !== store || session.handoff?.store !== target || session.notePages !== pages) return refresh(reader);
+      // A link can arrive while this Segment or a later one is in the worker.
+      // Keep the matches and apply the current omissions before comparing either store.
+      for (const [index, revision] of revisions) {
+        if (pages?.revision(index) === revision) continue;
+        const value = prepared.get(index);
+        if (value && typeof value !== 'string' && value.recheck) {
+          prepared.set(index, { ...value.recheck(segments[index]), recheck: value.recheck });
+        }
       }
     } catch (e) {
       deps.log?.(e);
       return 'none';
     }
-    if (pending.get(session) !== token || deps.session(reader) !== session || session.ended) return 'none';
-    // A takeover during a worker pass can make the prepared store the live one.
-    if (session.store !== store || session.handoff?.store !== target) return refresh(reader);
     const changed = new Set<number>(), changedTarget = new Set<number>();
     const source = session.currentSource;
     for (const [index, value] of prepared) {

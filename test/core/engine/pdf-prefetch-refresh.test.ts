@@ -11,13 +11,16 @@ import { FakeAudio, VirtualClock, voice } from './harness';
 const opening = 'alpha '.repeat(40).trim();
 const middle = 'beta '.repeat(48).trim();
 const last = 'claim 1 done.';
+const following = 'Next.';
 const exact = (text: string, readAs: string): Replacement => ({ mode: 'exact', text, readAs, matchCase: true });
+const unrelated: Replacement = { text: 'unrelated', readAs: 'absent', matchCase: true, mode: 'regex' };
 
 // All three pieces are on page one. Page two identifies the destination
 // of a generic link as a Note after the initial Prefetch.
-async function reading(id: string, initial: Replacement[] = [], { pending, failure }: {
+async function reading(id: string, initial: Replacement[] = [], { pending, failure, waitAt }: {
   pending?: boolean;
   failure?: 'network' | 'decode';
+  waitAt?: string;
 } = {}) {
   const clock = new VirtualClock(), audio = new FakeAudio(clock);
   const original = [opening, middle, last].join(' ');
@@ -26,6 +29,8 @@ async function reading(id: string, initial: Replacement[] = [], { pending, failu
     return { text, openReaderOriginal: original, openReaderOffset: offset,
       sourcePosition: { pageIndex: 0, rects: [[offset, 0, offset + text.length, 2]] } };
   });
+  if (waitAt === following) segments.push({ text: following, openReaderOriginal: following, openReaderOffset: 0,
+    sourcePosition: { pageIndex: 0, rects: [[0, 5, 10, 7]] } });
   const rect = (at: number) => [at, 0, at + 1, 2];
   const marker = rect(original.indexOf('1'));
   const pdf = {
@@ -76,17 +81,22 @@ async function reading(id: string, initial: Replacement[] = [], { pending, failu
     mapper: { textNodeSpansToSourcePosition: spans => spans }, clone: v => v, waive: v => v, alive: () => true,
     schedule: fn => clock.setTimeout(fn, 0), changed: indices => session.footnotesChanged(indices), error: e => { throw e; },
   });
+  const checks: string[] = [];
   const refresh = createReplacementRefresh({
     session: () => session,
-    speechText: (_, segment) => {
-      const { spans } = findReplacements(segment.openReaderOriginal ?? segment.text, rows);
-      return prepareEditedSpeech(snapshotSpeechSegment(segment), spans, {});
+    speechText: async (_, segment) => {
+      const input = snapshotSpeechSegment(segment);
+      checks.push(input.text);
+      const { spans } = findReplacements(input.openReaderOriginal ?? input.text, rows);
+      // The worker has its input but has yet to return the matches.
+      if (input.text === waitAt) await new Promise<void>(resolve => clock.setTimeout(resolve, 10));
+      return prepareEditedSpeech(input, spans, {});
     },
   });
   session.bind({ voice: voice(id), segments, backwardStopIndex: 0, forwardStopIndex: null });
   session.setPaused(false);
   await clock.advance(100);
-  expect(calls.map(c => c.text)).toEqual([opening, middle, last]);
+  expect(calls.map(c => c.text)).toEqual(segments.map(s => s.text));
   const edit = async (updated: Replacement[]) => {
     rows = updated;
     return refresh.refresh({});
@@ -96,7 +106,7 @@ async function reading(id: string, initial: Replacement[] = [], { pending, failu
     expect(session.notePages?.revision(1)).toBe(1);
     return audio.started.map(source => source.clip.name);
   };
-  return { calls, edit, finish, session, audio, clock, recover: () => { failure = undefined; } };
+  return { calls, checks, edit, finish, session, audio, clock, recover: () => { failure = undefined; } };
 }
 
 it.each([
@@ -157,4 +167,21 @@ it('carries failed Prefetch through a text Handoff before a PDF link arrives (#6
   f.recover();
   expect(await f.finish()).toEqual([opening, middle, last]);
   expect(f.calls.filter(c => c.text === last).map(c => c.at)).toEqual([0, 8000]);
+});
+
+it.each(['premium', 'compatible::A'])('uses the latest PDF evidence when removing marker protection on %s (#658)', async id => {
+  for (const timing of ['before', 'during', 'later', 'after']) {
+    const waitAt = timing === 'during' ? last : timing === 'later' ? following : undefined;
+    const f = await reading(id, [exact('1', '1')], { waitAt });
+    // At 250 ms the link confirms the marker. The edit starts at 245 or 255 ms.
+    await f.clock.advance(timing === 'before' ? 155 : 145);
+    const edited = f.edit([unrelated]);
+    await f.clock.advance(10);
+    await edited;
+    expect.soft((await f.finish())[2], timing).toBe('claim done.');
+    expect.soft(f.calls.filter(c => c.text.startsWith('claim')), timing).toEqual([
+      { text: last, at: 0 }, { text: 'claim done.', at: timing === 'after' ? 4000 : 255 },
+    ]);
+    expect(f.checks.filter(text => text === last)).toHaveLength(1);
+  }
 });
