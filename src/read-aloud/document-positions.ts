@@ -72,7 +72,10 @@ export interface DocumentPositions {
   name(lib: number, key: string, recheck?: boolean, reader?: object): Promise<string | null>;
   /** A previous reader may still be open on a different edition of this attachment. */
   isCurrentReader(reader: unknown, lib: number, key: string): boolean;
-  checking(lib: number, key: string): boolean;
+  /** A window still reading while a duplicate opens. Save only if both identify the same book. */
+  deferCapture(reader: object, entry: PositionEntry, capture: SharedCapture | null, confirm: (stamp: number) => boolean): void;
+  /** Sampling can also be waiting for an earlier reader's own file read. */
+  checking(lib: number, key: string, reader?: unknown): boolean;
   retiredThrough(lib: number, key: string): number | undefined;
   incomingEdition(entry: PositionEntry): 'current' | 'retired' | 'unknown';
   /** The sampler recorded a new sentence: the shared half, stamped and written, once the attachment's id is known. */
@@ -115,7 +118,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
   // readings when observed, independently of file I/O and peer clocks.
   interface Reading {
     order: number;
-    capture: SharedCapture;
+    capture: SharedCapture | null;
     at: number;
     check?: Check;
     confirm?: (stamp: number) => boolean;
@@ -123,6 +126,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
   let order = 0;
   const lastReading = new Map<string, number>(); // by Document Id
   const waiting = new Map<string, Reading>(); // by attachment
+  const continuing = new Map<string, Reading & { check: Check }>();
   let adopted = 0;
   let lastError: string | null = null;
 
@@ -159,6 +163,17 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     }
   }
 
+  // The earlier window can close before either file read finishes. Commit
+  // its copied sentence only once both checks identify the same book (#650).
+  function confirmContinuation(k: string): void {
+    const pending = continuing.get(k);
+    if (!pending) return;
+    const id = checks.get(k)?.id;
+    if (id === undefined || (id && pending.check.id === undefined)) return;
+    continuing.delete(k);
+    if (id && pending.check.id === id) publish(id, pending);
+  }
+
   /** Reuse only an identity checked in this session. A reader open requests a fresh check. */
   function ensureId(lib: number, key: string, recheck = false, reader?: object): Promise<string | null> {
     const k = keyOf(lib, key);
@@ -192,6 +207,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       }
       check.id = id;
       if (checks.get(k) !== check) {
+        confirmContinuation(k);
         check.resolved?.(id);
         delete check.resolved;
         return null;
@@ -228,6 +244,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       } else {
         unnamed.add(k);
       }
+      confirmContinuation(k);
       if (id && latest && !unverified) publish(id, latest);
       return id;
     })().finally(() => {
@@ -242,7 +259,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     if (write(id, reading.capture, reading.at, reading.confirm)) lastReading.set(id, reading.order);
   }
 
-  function write(id: string, capture: SharedCapture, at: number, confirm?: (stamp: number) => boolean): boolean {
+  function write(id: string, capture: SharedCapture | null, at: number, confirm?: (stamp: number) => boolean): boolean {
     const held = byId.get(id);
     const stamp = nextPositionTime(at, held?.stamp.at);
     if (stamp === null) {
@@ -252,6 +269,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     // Only now do we know which edition's clock the waiting capture must
     // outrank. Check the exact native row before publishing either change.
     if (confirm && !confirm(stamp)) return false;
+    if (!capture) return true; // The reader supplied only a desktop selector.
     const item: SharedItem = {
       id,
       format: 'epub',
@@ -285,7 +303,17 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       const current = checks.get(keyOf(lib, key));
       return current === opened || (!!opened.id && opened.id === current?.id);
     },
-    checking: (lib, key) => identifying.has(keyOf(lib, key)),
+    deferCapture: (reader, entry, capture, confirm) => {
+      const k = keyOf(entry.lib, entry.key);
+      const source = readers.get(reader);
+      if (source?.key !== k || (source.id !== undefined && !identifying.has(k))) return;
+      continuing.set(k, { check: source, order: ++order, capture, at: entry.ts, confirm });
+    },
+    checking: (lib, key, reader) => {
+      const k = keyOf(lib, key);
+      const source = reader && typeof reader === 'object' ? readers.get(reader) : undefined;
+      return identifying.has(k) || (source?.key === k && source.id === undefined);
+    },
     retiredThrough: (lib, key) => {
       const k = keyOf(lib, key);
       return (byAttachment.get(k) ?? priorBindings.get(k))?.retiredThrough;
@@ -312,6 +340,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     },
     recorded: (lib, key, capture, at, confirm) => {
       const k = keyOf(lib, key);
+      continuing.delete(k); // A newer reading in the current window wins.
       const known = byAttachment.get(k);
       if (known && checks.get(k)?.id === known.documentId) {
         publish(known.documentId, { order: ++order, capture, at });

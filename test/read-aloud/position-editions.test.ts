@@ -22,6 +22,7 @@ function fixture() {
   const b = { text: 'Second.', path: '/6/2!/4/4', active: false };
   const bindings: DocumentRow[] = [];
   const saved: SharedItem[] = [];
+  const native: { pos: unknown; ts: number }[] = [];
   let sync: PositionSync;
   const documents = createDocumentPositions({
     identify: () => checks.shift()!.result,
@@ -36,13 +37,15 @@ function fixture() {
     savedPositionOf: r => ({ value: 'epubcfi(' + (r === a ? a : b).path + '/1,:0,:4)' }),
     sharedCaptureOf: r => {
       const { text, path } = r === a ? a : b;
+      if (!text) return null;
       return { locator: 'epubcfi(' + path + ')', anchor: { exact: text, prefix: '', suffix: '' } };
     },
     sharedItemOf: () => documents.itemFor(1, key),
     checking: documents.checking, retiredThrough: documents.retiredThrough,
     isCurrentReader: documents.isCurrentReader,
+    deferCapture: documents.deferCapture,
     recordedShared: (_, value, ts, confirm) => documents.recorded(1, key, value, ts, confirm),
-    now: () => 100, save() {}, retryWrites() {}, setTimeout() {}, clearTimeout() {}, error: e => { throw e; },
+    now: () => 100, save: entry => native.push(entry), retryWrites() {}, setTimeout() {}, clearTimeout() {}, error: e => { throw e; },
   });
   function read(reader: typeof a) {
     a.active = reader === a;
@@ -50,8 +53,160 @@ function fixture() {
     sync.sample();
   }
   const open = (reader: typeof a) => documents.name(1, key, true, reader);
-  return { a, b, first, second, bindings, saved, documents, sync, read, open };
+  return { a, b, first, second, bindings, saved, native, documents, sync, read, open };
 }
+
+describe('the first reader continues during a duplicate EPUB open (#650)', () => {
+  const last = { value: 'epubcfi(/6/2!/4/8/1,:0,:4)' };
+
+  async function duringOpen(prior: boolean, tick: boolean) {
+    const h = fixture();
+    h.first.finish(editionA);
+    await h.open(h.a);
+    if (prior) h.read(h.a);
+    const opening = h.open(h.b);
+    Object.assign(h.a, { active: true, path: '/6/2!/4/8', text: 'Last sentence heard.' });
+    if (tick) h.sync.sample();
+    h.sync.captureClose(h.a);
+    // A closed window's reader state no longer describes the last sentence.
+    Object.assign(h.a, { path: '/6/2!/4/10', text: 'Teardown.' });
+    return { ...h, opening };
+  }
+
+  it.each([true, false])('recovers the final sentence with prior Position %s', async prior => {
+    for (const tick of [false, true]) {
+      const h = await duringOpen(prior, tick);
+      expect(h.sync.lookup(h.b)).toBeNull();
+      expect(h.native).toHaveLength(prior ? 1 : 0);
+      h.second.finish(editionA);
+      await h.opening;
+      expect(h.sync.lookup(h.b)).toEqual(last);
+      expect(h.native.at(-1)).toMatchObject({ pos: last, ts: prior ? 101 : 100 });
+      expect(h.documents.itemFor(1, key)).toMatchObject({
+        anchor: { exact: 'Last sentence heard.' }, stamp: { at: prior ? 101 : 100 },
+      });
+      expect(h.saved).toHaveLength(prior ? 2 : 1);
+    }
+  });
+
+  it.each([editionB, null])('never publishes an earlier capture on a different or failed check: %s', async id => {
+    const h = await duringOpen(true, true);
+    h.second.finish(id);
+    await h.opening;
+    expect(h.saved.map(item => item.anchor.exact)).toEqual(['First.']);
+    expect(h.native).toHaveLength(1);
+    expect(h.documents.itemFor(1, key)).toBeNull();
+  });
+
+  it('preserves a later reading in the new window', async () => {
+    const h = await duringOpen(true, true);
+    h.read(h.b);
+    h.second.finish(editionA);
+    await h.opening;
+    expect(h.sync.lookup(h.b)).toEqual({ value: 'epubcfi(/6/2!/4/4/1,:0,:4)' });
+    expect(h.saved.map(item => item.anchor.exact)).toEqual(['First.', 'Second.']);
+  });
+
+  it('does not overwrite a later adoption while the duplicate is being identified', async () => {
+    const h = await duringOpen(true, false);
+    const incoming = { lib: 1, key, pos: { value: 'epubcfi(/6/2!/4/10/1,:0,:4)' }, ts: 500 };
+    expect(h.sync.adopt(incoming)).toBe(true);
+    h.second.finish(editionA);
+    await h.opening;
+    expect(h.sync.lookup(h.b)).toEqual(incoming.pos);
+    expect(h.saved.map(item => item.anchor.exact)).toEqual(['First.']);
+  });
+
+  it('retains a desktop selector even when the final Segment has no shared quotation', async () => {
+    const h = fixture();
+    h.first.finish(editionA);
+    await h.open(h.a);
+    const second = h.open(h.b);
+    Object.assign(h.a, { active: true, path: '/6/2!/4/8', text: '' });
+    h.sync.captureClose(h.a);
+    h.second.finish(editionA);
+    await second;
+    expect(h.sync.lookup(h.b)).toEqual(last);
+    expect(h.saved).toHaveLength(0);
+  });
+
+  it.each(['delete', 'stop'])('does not publish a delayed sentence after %s', async action => {
+    const h = fixture();
+    h.sync.start();
+    h.first.finish(editionA);
+    await h.open(h.a);
+    const second = h.open(h.b);
+    h.read(h.a);
+    h.sync.captureClose(h.a);
+    if (action === 'delete') h.sync.remove(1, key);
+    else h.sync.stop();
+    h.second.finish(editionA);
+    await second;
+    expect(h.native).toHaveLength(0);
+    expect(h.saved).toHaveLength(0);
+  });
+
+  it.each([true, false])('keeps the final sentence even when both checks are pending, first completes first: %s', async firstDone => {
+    const h = fixture();
+    const first = h.open(h.a);
+    const second = h.open(h.b);
+    h.read(h.a);
+    h.sync.captureClose(h.a);
+    if (firstDone) {
+      h.first.finish(editionA);
+      await first;
+    }
+    h.second.finish(editionA);
+    await second;
+    if (!firstDone) {
+      expect(h.native).toHaveLength(0);
+      h.first.finish(editionA);
+      await first;
+    }
+    expect(h.sync.lookup(h.b)).toEqual({ value: 'epubcfi(/6/2!/4/2/1,:0,:4)' });
+    expect(h.saved.map(item => item.anchor.exact)).toEqual(['First.']);
+  });
+
+  it.each([editionA, editionB])('checks a final sentence after the second window already identified %s', async id => {
+    const h = fixture();
+    const first = h.open(h.a);
+    h.read(h.a);
+    h.second.finish(id);
+    await h.open(h.b);
+    Object.assign(h.a, { path: '/6/2!/4/8', text: 'Last.' });
+    h.sync.sample();
+    h.sync.captureClose(h.a);
+    expect(h.sync.lookup(h.b)).toBeNull();
+    h.first.finish(editionA);
+    await first;
+    if (id === editionA) {
+      expect(h.sync.lookup(h.b)).toEqual(last);
+      expect(h.native.at(-1)?.pos).toEqual(last);
+      expect(h.saved.map(item => item.anchor.exact)).toEqual(['Last.']);
+    } else {
+      expect(h.sync.lookup(h.b)).toBeNull();
+      expect(h.saved).toHaveLength(0);
+    }
+  });
+
+  it('retains only the last sentence and advances both stamps above a faster peer', async () => {
+    const h = fixture();
+    h.first.finish(editionA);
+    await h.open(h.a);
+    h.read(h.a);
+    h.documents.adopt({ ...h.saved[0], stamp: { at: 9000, device: 'phone' } });
+    const second = h.open(h.b);
+    Object.assign(h.a, { path: '/6/2!/4/6', text: 'Middle.' });
+    h.sync.sample();
+    Object.assign(h.a, { path: '/6/2!/4/8', text: 'Last.' });
+    h.sync.captureClose(h.a);
+    h.second.finish(editionA);
+    await second;
+    expect(h.sync.entryOf(1, key)).toMatchObject({ pos: last, ts: 9001 });
+    expect(h.documents.itemFor(1, key)).toMatchObject({ anchor: { exact: 'Last.' }, stamp: { at: 9001 } });
+    expect(h.saved.map(item => item.anchor.exact)).not.toContain('Middle.');
+  });
+});
 
 describe('overlapping EPUB readers of one attachment (#598)', () => {
   it.each([true, false])('associates the new capture with its own file read, old check finishes first: %s', async oldFirst => {

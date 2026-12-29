@@ -2178,6 +2178,7 @@ async function startPositionTracking(): Promise<void> {
     retiredThrough: positions.retiredThrough,
     incomingEdition: positions.incomingEdition,
     isCurrentReader: positions.isCurrentReader,
+    deferCapture: positions.deferCapture,
     checking: positions.checking,
     recordedShared: (attachment, capture, ts, confirm) => positions.recorded(attachment.lib, attachment.key, capture, ts, confirm),
     onPauseOrStop: syncAfterPause,

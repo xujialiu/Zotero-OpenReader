@@ -3,6 +3,7 @@ import type { ProtoPatchDeps } from './proto-patches';
 import type { StoredPosition } from './position-store';
 import type { SharedItem } from './xujialiu-positions-file';
 import type { SharedCapture } from './sdt-anchor';
+import type { DocumentPositions } from './document-positions';
 
 /**
  * Fills the reading-position store in from the open readers.
@@ -75,6 +76,7 @@ export interface PositionSyncDeps {
   attachmentOf(reader: unknown): Attachment | null;
   /** An old window can keep reading an EPUB after its file was replaced. */
   isCurrentReader?(reader: unknown, lib: number, key: string): boolean;
+  deferCapture?: DocumentPositions['deferCapture'];
   /** `reader._internalReader._readAloudManager`. `active` means the session is open; paused leaves it true. */
   managerOf(reader: unknown): { active?: boolean; paused?: boolean; activeSegment?: unknown } | null;
   /** `reader._internalReader._state.readAloudState.savedPosition`. */
@@ -95,7 +97,7 @@ export interface PositionSyncDeps {
   sharedItemOf?(attachment: Attachment): SharedItem | null;
   /** The capture above, for the attachment, at the entry's `ts`; document-positions.ts names the document and writes it. */
   recordedShared?(attachment: Attachment, capture: SharedCapture, ts: number, confirm: (stamp: number) => boolean): void;
-  checking?(lib: number, key: string): boolean;
+  checking?: DocumentPositions['checking'];
   /**
    * A Read Aloud session on some reader went from speaking to paused, or
    * from open to closed (spec 6.8: the desktop syncs at once on a pause,
@@ -236,14 +238,17 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   /** Set by observation or disappearance; sample() announces it once. */
   let stopped = false;
 
-  function currentAttachment(reader: unknown): Attachment | null {
+  function currentAttachment(reader: unknown, sampling = false): Attachment | null {
     const a = deps.attachmentOf(reader);
+    // Continue observing a duplicate that could be the same edition. Only
+    // recording may defer a decision. An unverified reader cannot resume.
+    if (sampling && a && deps.deferCapture && deps.checking?.(a.lib, a.key, reader)) return a;
     return a && deps.isCurrentReader?.(reader, a.lib, a.key) === false ? null : a;
   }
 
   function observe(reader: unknown, force = false): Seen | null {
     if (!reader || typeof reader !== 'object' || closed.has(reader)) return null;
-    const attachment = guard(() => currentAttachment(reader), null);
+    const attachment = guard(() => currentAttachment(reader, true), null);
     if (!attachment) return null;
     const id = attachment.lib + '/' + attachment.key;
     const previous = readers.get(reader);
@@ -301,6 +306,24 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     return guard(() => normalizePosition(pos, deps.pdfCaptureOf?.(reader)), null) ?? normalizePosition(pos);
   }
 
+  // Retain only copied data through identification. The current reader
+  // saves its native row immediately. A duplicate must wait for a match
+  // and can replace only the row it observed, including an empty slot.
+  function confirmation(id: string, entry: PositionEntry, current: boolean) {
+    const expected = current ? entry : entries.get(id);
+    const started = running;
+    return (stamp: number): boolean => {
+      if (!current && ((started && !running) || erased.has(id))) return false;
+      if (entries.get(id) !== expected || stamp <= cutoff(entry.lib, entry.key)) return false;
+      if (!current || stamp !== entry.ts) {
+        const confirmed = { ...entry, ts: stamp };
+        entries.set(id, confirmed);
+        guard(() => deps.save(confirmed), undefined);
+      }
+      return true;
+    };
+  }
+
   function record(seen: Seen): void {
     const { attachment, id, text } = seen;
     if (text === null) return;
@@ -313,15 +336,16 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     const previous = heldEntry(attachment.lib, attachment.key);
     const shared = guard(() => deps.sharedItemOf?.(attachment), null);
     const same = samePosition(previous?.pos, norm);
+    const current = deps.isCurrentReader?.(seen.reader, attachment.lib, attachment.key) !== false;
     // During reidentification the shared item is hidden. A real return to
     // the same native sentence still has to compete with that item (#488).
-    const checking = seen.speaking && deps.checking?.(attachment.lib, attachment.key);
+    const checking = seen.speaking && deps.checking?.(attachment.lib, attachment.key, seen.reader);
     if (same && !checking && (!shared || shared.stamp.at <= (previous?.ts ?? -Infinity))) {
       // Arrival consumes the pending Jump without changing the synced time.
-      if (previous && seen.active && incoming.delete(previous)) guard(() => deps.save(previous), undefined);
+      if (current && previous && seen.active && incoming.delete(previous)) guard(() => deps.save(previous), undefined);
       return;
     }
-    const capture = guard(() => deps.sharedCaptureOf?.(seen.reader), null);
+    const capture = guard(() => deps.sharedCaptureOf?.(seen.reader) ?? null, null);
     if (same && (!capture || !seen.speaking)) return;
     // Both copies must advance together, even after adopting a faster clock (#350).
     const last = Math.max(entries.get(id)?.ts ?? -Infinity, shared?.stamp.at ?? -Infinity, cutoff(attachment.lib, attachment.key));
@@ -332,17 +356,13 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     }
     const entry: PositionEntry = { lib: attachment.lib, key: attachment.key, pos: norm, ts };
     if (!isPositionEntry(entry)) return;
+    if (!current) {
+      guard(() => deps.deferCapture?.(seen.reader, entry, capture, confirmation(id, entry, current)), undefined);
+      return;
+    }
     entries.set(id, entry);
     guard(() => deps.save(entry), undefined);
-    if (capture) guard(() => deps.recordedShared?.(attachment, capture, entry.ts, stamp => {
-      if (entries.get(id) !== entry || stamp <= cutoff(entry.lib, entry.key)) return false;
-      if (stamp !== entry.ts) {
-        const confirmed = { ...entry, ts: stamp };
-        entries.set(id, confirmed);
-        guard(() => deps.save(confirmed), undefined);
-      }
-      return true;
-    }), undefined);
+    if (capture) guard(() => deps.recordedShared?.(attachment, capture, entry.ts, confirmation(id, entry, current)), undefined);
   }
 
   /** Observe all readers before recording once per attachment, at most. */
@@ -386,7 +406,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
         for (const other of deps.readers()) {
           if (other === reader || !other || typeof other !== 'object' || closed.has(other)) continue;
           if (guard(() => {
-            const attachment = currentAttachment(other);
+            const attachment = currentAttachment(other, true);
             if (attachment?.lib !== seen.attachment.lib || attachment?.key !== seen.attachment.key) return false;
             const manager = deps.managerOf(other);
             return !!manager?.active && !manager.paused;
