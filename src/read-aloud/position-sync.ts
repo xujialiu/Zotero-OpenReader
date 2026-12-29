@@ -335,14 +335,16 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     const norm = capturedPosition(seen.reader, pos);
     const previous = heldEntry(attachment.lib, attachment.key);
     const shared = guard(() => deps.sharedItemOf?.(attachment), null);
-    const same = samePosition(previous?.pos, norm);
     const current = deps.isCurrentReader?.(seen.reader, attachment.lib, attachment.key) !== false;
+    // The stored row predates a duplicate's pending capture. A paused Skip
+    // back to that row must still replace the pending sentence (#659).
+    const same = current && samePosition(previous?.pos, norm);
     // During reidentification the shared item is hidden. A real return to
     // the same native sentence still has to compete with that item (#488).
     const checking = seen.speaking && deps.checking?.(attachment.lib, attachment.key, seen.reader);
     if (same && !checking && (!shared || shared.stamp.at <= (previous?.ts ?? -Infinity))) {
       // Arrival consumes the pending Jump without changing the synced time.
-      if (current && previous && seen.active && incoming.delete(previous)) guard(() => deps.save(previous), undefined);
+      if (previous && seen.active && incoming.delete(previous)) guard(() => deps.save(previous), undefined);
       return;
     }
     const capture = guard(() => deps.sharedCaptureOf?.(seen.reader) ?? null, null);

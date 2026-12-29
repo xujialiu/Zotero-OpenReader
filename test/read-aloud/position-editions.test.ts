@@ -18,8 +18,8 @@ function fixture() {
   const first = pendingId();
   const second = pendingId();
   const checks = [first, second];
-  const a = { text: 'First.', path: '/6/2!/4/2', active: false };
-  const b = { text: 'Second.', path: '/6/2!/4/4', active: false };
+  const a = { text: 'First.', path: '/6/2!/4/2', active: false, paused: false, activeSegment: {} };
+  const b = { text: 'Second.', path: '/6/2!/4/4', active: false, paused: false, activeSegment: {} };
   const bindings: DocumentRow[] = [];
   const saved: SharedItem[] = [];
   const native: { pos: unknown; ts: number }[] = [];
@@ -33,7 +33,7 @@ function fixture() {
   });
   sync = createPositionSync({
     initial: [], readers: () => [a, b], attachmentOf: () => ({ lib: 1, key }),
-    managerOf: r => ({ active: r === a ? a.active : b.active, paused: false, activeSegment: {} }),
+    managerOf: r => r === a ? a : b,
     savedPositionOf: r => ({ value: 'epubcfi(' + (r === a ? a : b).path + '/1,:0,:4)' }),
     sharedCaptureOf: r => {
       const { text, path } = r === a ? a : b;
@@ -55,6 +55,66 @@ function fixture() {
   const open = (reader: typeof a) => documents.name(1, key, true, reader);
   return { a, b, first, second, bindings, saved, native, documents, sync, read, open };
 }
+
+describe('paused Skip while a duplicate EPUB opens (#659)', () => {
+  async function pauseOnSecond(positions: SharedItem[] = []) {
+    const h = fixture();
+    h.documents.load({ documents: [], positions });
+    h.first.finish(editionA);
+    await h.open(h.a);
+    h.read(h.a);
+    const opening = h.open(h.b);
+    Object.assign(h.a, { text: 'Second.', path: '/6/2!/4/4' });
+    h.sync.sample();
+    h.a.paused = true;
+    h.sync.sample();
+    return { ...h, opening };
+  }
+
+  it.each(['before', 'after'])('keeps the backward Skip when closing %s identification', async close => {
+    const h = await pauseOnSecond();
+    Object.assign(h.a, { text: 'First.', path: '/6/2!/4/2' });
+    h.sync.sample();
+    if (close === 'before') h.sync.captureClose(h.a);
+    expect(h.native).toHaveLength(1);
+    h.second.finish(editionA);
+    await h.opening;
+    h.sync.sample();
+    if (close === 'after') h.sync.captureClose(h.a);
+    const first = { value: 'epubcfi(/6/2!/4/2/1,:0,:4)' };
+    expect(h.sync.lookup(h.b)).toEqual(first);
+    expect(h.native.at(-1)).toMatchObject({ pos: first, ts: 101 });
+    expect(h.documents.itemFor(1, key)).toMatchObject({ anchor: { exact: 'First.' }, stamp: { at: 101 } });
+    expect(h.saved.map(item => item.anchor.exact)).toEqual(['First.', 'First.']);
+  });
+
+  it('keeps the second sentence when the paused reader does not move', async () => {
+    const h = await pauseOnSecond();
+    h.sync.sample();
+    h.sync.captureClose(h.a);
+    h.second.finish(editionA);
+    await h.opening;
+    expect(h.sync.lookup(h.b)).toEqual({ value: 'epubcfi(/6/2!/4/4/1,:0,:4)' });
+    expect(h.documents.itemFor(1, key)?.anchor.exact).toBe('Second.');
+  });
+
+  it('keeps a replacement edition’s own Position after the earlier reader skips back', async () => {
+    const replacement: SharedItem = {
+      id: editionB, format: 'epub', publicationId: null, locator: 'epubcfi(/6/2!/4/6)',
+      anchor: { exact: 'Other third.', prefix: '', suffix: '' }, stamp: { at: 80, device: 'peer' },
+    };
+    const h = await pauseOnSecond([replacement]);
+    Object.assign(h.a, { text: 'First.', path: '/6/2!/4/2' });
+    h.sync.sample();
+    h.sync.captureClose(h.a);
+    h.second.finish(editionB);
+    await h.opening;
+    expect(h.sync.lookup(h.b)).toBeNull();
+    expect(h.documents.itemFor(1, key)).toEqual(replacement);
+    expect(h.documents.list()).toEqual([replacement, h.saved[0]]);
+    expect(h.native).toHaveLength(1);
+  });
+});
 
 describe('the first reader continues during a duplicate EPUB open (#650)', () => {
   const last = { value: 'epubcfi(/6/2!/4/8/1,:0,:4)' };
