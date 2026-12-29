@@ -141,7 +141,7 @@ describe('build-site', () => {
     for (const page of walk(out).filter((file) => file.endsWith('.html'))) {
       for (const [, url] of read(page).matchAll(/\b(?:src|href)="([^"]+)"/g)) {
         if (/^(?:[a-z][a-z0-9+.-]*:|#)/i.test(url)) continue;
-        const target = posix.join(posix.dirname(page), url.split('#')[0]);
+        const target = posix.join(posix.dirname(page), decodeURIComponent(url.split(/[?#]/)[0]));
         const file = join(out, target);
         const ok = existsSync(file) && (!statSync(file).isDirectory() || existsSync(join(file, 'index.html')));
         expect(ok, `${page} → ${url}`).toBe(true);
@@ -363,5 +363,43 @@ it('recovers both replaced and untouched files after a publication error', () =>
     removeTutorial(dir);
     expect(runSite(dir).status).toBe(0);
     expect(walk(join(dir, 'site/tutorials'))).toEqual([]);
+  });
+}, 30_000);
+
+it('resolves encoded local URLs and preserves query strings and fragments', () => {
+  withSiteFixture(dir => {
+    writeFileSync(join(dir, 'assets/icon x.png'), 'copied');
+    writeFileSync(join(dir, 'tutorials/my guide.md'), '# My guide\n');
+    writeFileSync(join(dir, 'tutorials/my guide.zh.md'), '# Translation\n');
+    writeFileSync(join(dir, 'README.md'), [
+      '![image](assets/icon%20x.png)',
+      '![version](assets/icon.png?v=1)',
+      '[go](docs/PHILOSOPHY.md?lang=en&v=2#home)',
+      '[guide](tutorials/my%20guide.md#my-guide)',
+      '[remote](https://example.org/a%20b?q=1#top)',
+    ].join('\n\n'));
+    pinFixture(dir);
+    const result = runSite(dir);
+    expect(result.status, result.stderr).toBe(0);
+    const page = readFileSync(join(dir, 'site/index.html'), 'utf8');
+    expect(page).toContain('src="assets/icon%20x.png"');
+    expect(page).toContain('src="assets/icon.png?v=1"');
+    expect(page).toContain('href="PHILOSOPHY.html?lang=en&amp;v=2#home"');
+    expect(page).toContain('href="tutorials/my%20guide.html#my-guide"');
+    expect(page).toContain('href="https://example.org/a%20b?q=1#top"');
+    expect(readFileSync(join(dir, 'site/assets/icon x.png'), 'utf8')).toBe('copied');
+    const url = SITE.base + 'tutorials/my%20guide.html';
+    expect(readFileSync(join(dir, 'site/tutorials/my guide.html'), 'utf8')).toContain(`rel="canonical" href="${url}"`);
+    expect(readFileSync(join(dir, 'site/sitemap.xml'), 'utf8')).toContain(`<loc>${url}</loc>`);
+  });
+}, 30_000);
+
+it.each(['assets%2Ficon.png', '%2e%2e/assets/icon.png'])('rejects encoded path syntax in %s', target => {
+  withSiteFixture(dir => {
+    writeFileSync(join(dir, 'README.md'), `![image](${target})\n`);
+    pinFixture(dir);
+    const result = runSite(dir);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Invalid local URL');
   });
 }, 30_000);

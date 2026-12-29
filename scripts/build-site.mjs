@@ -66,11 +66,13 @@ function pages() {
   return map;
 }
 
+const encodePath = path => path.split('/').map(encodeURIComponent).join('/');
+
 /** The URL of a page on the site; an index is its directory. */
 function urlOf(outPath) {
-  if (posix.basename(outPath) !== 'index.html') return SITE.base + outPath;
+  if (posix.basename(outPath) !== 'index.html') return SITE.base + encodePath(outPath);
   const dir = posix.dirname(outPath);
-  return dir === '.' ? SITE.base : `${SITE.base}${dir}/`;
+  return dir === '.' ? SITE.base : `${SITE.base}${encodePath(dir)}/`;
 }
 
 /** A relative link from one page to another; an index is linked as its directory. */
@@ -120,15 +122,26 @@ function rewrite(body, src, outPath, all, images) {
   const srcDir = posix.dirname(src);
   const outDir = posix.dirname(outPath);
   return body.replace(/\b(src|href)="([^"]+)"/g, (whole, attr, url) => {
-    if (/^(?:[a-z][a-z0-9+.-]*:|\/|#)/i.test(url)) return whole;
-    const [target, hash = ''] = url.split(/(?=#)/);
-    const rel = posix.normalize(posix.join(srcDir, target));
-    if (all.has(rel)) return `${attr}="${linkTo(outPath, all.get(rel))}${hash}"`;
+    if (/^(?:[a-z][a-z0-9+.-]*:|[/?#])/i.test(url)) return whole;
+    const end = url.search(/[?#]/);
+    const target = end < 0 ? url : url.slice(0, end);
+    const suffix = url.slice(target.length);
+    // Only literal slashes and dot components can change the directory.
+    const path = decode(target).split('/').map(part => {
+      const name = decodeURIComponent(part);
+      if (/[/\\\0]/.test(name) || (part !== name && (name === '.' || name === '..'))) {
+        throw new Error(`Invalid local URL in ${src}: ${url}`);
+      }
+      return name;
+    }).join('/');
+    const rel = posix.normalize(posix.join(srcDir, path));
+    const local = dest => `${attr}="${encodePath(dest)}${suffix}"`;
+    if (all.has(rel)) return local(linkTo(outPath, all.get(rel)));
     if (IMAGE.test(rel)) {
       images.set(rel, src);
-      return `${attr}="${posix.relative(outDir, rel)}${hash}"`;
+      return local(posix.relative(outDir, rel));
     }
-    return `${attr}="${SITE.repo}/blob/${SITE.branch}/${rel}${hash}"`;
+    return `${attr}="${SITE.repo}/blob/${SITE.branch}/${encodePath(rel)}${suffix}"`;
   });
 }
 
