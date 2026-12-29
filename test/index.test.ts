@@ -136,7 +136,7 @@ const ADDON_UPGRADE = 7;
 let running: any = null;
 
 /** A fresh bundle, started as Zotero starts it, with `readers` open; `setup` adds prefs and Zotero members. */
-async function start(readers: unknown[], setup: { prefs?: Record<string, unknown> | Map<string, unknown>; zotero?: Record<string, unknown>; read?: () => Promise<Uint8Array>; registry?: object } = {}) {
+async function start(readers: unknown[], setup: { prefs?: Record<string, unknown> | Map<string, unknown>; zotero?: Record<string, unknown>; read?: () => Promise<Uint8Array>; registry?: object; windowWatcher?: object } = {}) {
   vi.resetModules();
   const prefs = setup.prefs instanceof Map ? setup.prefs : new Map<string, unknown>(Object.entries(setup.prefs ?? {}));
   const listeners: string[] = [];
@@ -174,6 +174,7 @@ async function start(readers: unknown[], setup: { prefs?: Record<string, unknown
       }),
     }),
     Services: stub({
+      ww: setup.windowWatcher ?? anything(),
       wm: stub({ getEnumerator: () => ({ hasMoreElements: () => false }), getMostRecentWindow: () => null }),
       prefs: stub({ getChildList: (prefix: string) => [...prefs.keys()].filter(key => key.startsWith(prefix)) }),
     }),
@@ -195,6 +196,36 @@ async function start(readers: unknown[], setup: { prefs?: Record<string, unknown
 afterEach(async () => {
   await running?.shutdown(ADDON_UPGRADE);
   running = null;
+});
+
+it.each(['before', 'after'])('returns Highlight current to Zotero when Settings loads %s Disable (#580)', async order => {
+  const registerNotification = vi.fn(), unregisterNotification = vi.fn();
+  await start([], { windowWatcher: { registerNotification, unregisterNotification } });
+  const [observer] = registerNotification.mock.calls[0];
+  const attrs = new Map([['tooltiptext', 'Zotero hint']]);
+  const menu = {
+    getAttribute: (key: string) => attrs.get(key) ?? null,
+    setAttribute: (key: string, value: string) => attrs.set(key, value),
+    removeAttribute: (key: string) => attrs.delete(key),
+  };
+  const win = Object.assign(new EventTarget(), { document: {
+    readyState: 'loading', documentElement: { getAttribute: () => 'zotero:pref' },
+    getElementById: (id: string) => id === 'read-aloud-highlight-granularity-menulist' ? menu : null,
+  } });
+  observer.observe(win, 'domwindowopened');
+  const load = () => {
+    win.document.readyState = 'complete';
+    win.dispatchEvent(new Event('load'));
+  };
+  if (order === 'before') {
+    load();
+    expect(attrs.get('disabled')).toBe('true');
+  }
+  await running.shutdown(4);
+  running = null;
+  expect(unregisterNotification).toHaveBeenCalledWith(observer);
+  if (order === 'after') load();
+  expect(attrs).toEqual(new Map([['tooltiptext', 'Zotero hint']]));
 });
 
 it('applies only enabled Replacements and restores document priority when both are on (#309)', async () => {

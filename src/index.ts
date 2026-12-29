@@ -2584,9 +2584,10 @@ const SETTINGS_WINDOW_TYPE = 'zotero:pref';
  */
 function watchSettingsWindows(onDocument: (doc: any, onUnload: (fn: () => void) => void) => void): () => void {
   const seen = new WeakSet<object>();
+  let active = true;
   const offer = (win: any): void => {
     try {
-      if (!win || win.closed || seen.has(win)) return;
+      if (!active || !win || win.closed || seen.has(win)) return;
       if (win.document?.documentElement?.getAttribute('windowtype') !== SETTINGS_WINDOW_TYPE) return;
       seen.add(win);
       onDocument(win.document, (fn) => win.addEventListener('unload', fn, { once: true }));
@@ -2598,7 +2599,7 @@ function watchSettingsWindows(onDocument: (doc: any, onUnload: (fn: () => void) 
   while (open.hasMoreElements()) offer(open.getNext());
   const observer = {
     observe: (subject: any, topic: string) => {
-      if (topic !== 'domwindowopened') return;
+      if (!active || topic !== 'domwindowopened') return;
       try {
         if (subject?.document?.readyState === 'complete') offer(subject);
         else subject.addEventListener('load', () => offer(subject), { once: true });
@@ -2608,7 +2609,11 @@ function watchSettingsWindows(onDocument: (doc: any, onUnload: (fn: () => void) 
     },
   };
   Services.ww.registerNotification(observer);
-  return () => Services.ww.unregisterNotification(observer);
+  return () => {
+    // A window already announced may still be waiting for its load event.
+    active = false;
+    Services.ww.unregisterNotification(observer);
+  };
 }
 
 function startHighlightLevels(): void {
