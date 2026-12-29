@@ -1,4 +1,5 @@
 import { readDocumentPreference, writeDocumentPreference } from './document-preference';
+import { miMoChoiceGuard } from './mimo-migration';
 import { sha256Hex } from './document-id/sha256';
 import { webDAVResourceURL } from './webdav';
 import { compatibleKeys, compatibleSetup, validSetup } from './compatible-settings';
@@ -778,6 +779,15 @@ export function mergeSharedSettings(input: MergeInput, remote: readonly SharedIt
     }
     remoteByKey.set(item.key, item);
     remoteValues[item.key] = item.value;
+  }
+  // A later edit of the shared Voices field must not revive an ambiguous
+  // speaker. Preserve the original choice's time, machine and wire key.
+  const guard = miMoChoiceGuard(remoteValues['mimo.voices']);
+  if (guard) for (const [wire, item] of remoteByKey) {
+    const key = wire.startsWith(scoped) ? wire.slice(scoped.length) : wire;
+    if (!voiceSetting(key)) continue;
+    const value = guard(key, item.value);
+    if (value !== undefined) remoteByKey.set(wire, { ...item, value });
   }
   const heldHere = heldSections(local.values);
   const heldThere = heldSections(remoteValues);

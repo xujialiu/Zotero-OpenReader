@@ -35,6 +35,7 @@ import { installOwnSource, OWN_SOURCE_NAME, unregisterOwnSource } from './core/l
 import { createMemoryCache } from './core/memory-cache';
 import type { ProviderId } from './core/providers/types';
 import { migrateCompatible, type MigrationReport } from './core/compatible-migration';
+import { migrateMiMoChoices } from './core/mimo-migration';
 import { COMPATIBLE_MIGRATION, audioIdentity, audioSetup, autoScrollMode, readingLine, createZoteroPrefs, DEFAULTS, enabledProviders, hiddenZoteroTiers, loadSettings, migrateFishFreeOnly, migrateLegacyProviderPref, migrateSyncPositionsDefault, migrateWebDAVFolderSwitch, PREF_PREFIX, prefetchOf, replacementSwitches, settleShortcutConflicts, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, ZOTERO_SWITCH_IDS } from './core/settings';
 import { createBackup, flattenSettings, machineSettingsFilename, serializeBackup, SETTINGS_FILE_PATTERN } from './core/settings-backup';
 import { createSettingsAutoUpload, createSettingsUploadQueue, type SettingsAutoUpload } from './core/settings-autoupload';
@@ -3377,6 +3378,7 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
       // After a failed write leave the source intact for the next startup.
       ['Compatible account', () => {
         compatibleMigration = migrateCompatible(storedPrefs);
+        migrateMiMoChoices(storedPrefs);
         settingsReady = true;
       }],
       ['shortcut conflicts', () => { settleShortcutConflicts(prefs); }],

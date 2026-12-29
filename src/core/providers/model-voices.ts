@@ -26,7 +26,18 @@ const MODEL_LIMIT = 2048;
 const MIMO_LITERAL = '@model//v,';
 const MIMO_PAIR = '@model//p,';
 const mimoPair = /^@model\/mimo-v[0-9]+(?:\.[0-9]+)*-tts\/[\s\S]+$/;
-const mimoReserved = (name: string) => mimoPair.test(name) || name.startsWith(MIMO_LITERAL) || name.startsWith(MIMO_PAIR);
+const MIMO_UNAVAILABLE = '@model/mimo;';
+const mimoReserved = (name: string) => mimoPair.test(name) || name.startsWith(MIMO_LITERAL) ||
+  name.startsWith(MIMO_PAIR) || name.startsWith(MIMO_UNAVAILABLE);
+
+/** A legacy literal and a pair can have identical bytes. Keep an ambiguous
+ * selection without activating either speaker. The separator cannot be
+ * typed in a speaker, keeps the full length budget, and sorts after '-'
+ * so the old spelling cannot win an equal-time Document voice tie. */
+export function unavailableMiMoLiteral(id: string): string {
+  if (!id.startsWith('mimo::') || id.length > VOICE_LIMIT || !mimoPair.test(id.slice('mimo::'.length))) return id;
+  return id.replace('mimo::@model/mimo-', 'mimo::' + MIMO_UNAVAILABLE);
+}
 
 /** A tagged choice proves it was a pair. It can match a current ordinary
  * pair on that same server when the colliding literal has gone (#602).

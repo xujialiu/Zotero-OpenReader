@@ -1,4 +1,5 @@
 import { writeDocumentPreference } from './document-preference';
+import { miMoChoiceGuard } from './mimo-migration';
 import { convertCompatibleBackup, type MigrationReport } from './compatible-migration';
 import { compatibleKeys, compatibleSetup, validSetup, writeCompatible } from './compatible-settings';
 import { importedSetting, readSyncState, stampEdit, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
@@ -92,7 +93,9 @@ export function parseBackup(text: string): ParsedBackup {
   const converted = convertCompatibleBackup(backup.settings);
   const ignored = [...converted.ignored];
   if (!validSetup(compatibleSetup(converted.settings))) throw new BackupError('The OpenAI key requires the official address.');
-  for (const [key, raw] of Object.entries(converted.settings)) {
+  const guard = miMoChoiceGuard(converted.settings['mimo.voices'], backup.pluginVersion);
+  for (const [key, original] of Object.entries(converted.settings)) {
+    const raw = guard?.(key, original) ?? original;
     if (isDocumentVoiceKey(key)) {
       const record = parseDocumentVoice(raw, 'backup');
       if (record) settings[key] = JSON.stringify(record);
