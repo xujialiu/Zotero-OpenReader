@@ -20,22 +20,30 @@ const original = 'A:Three interleukin.';
 const exact = (text: string, readAs: string): Replacement => ({ mode: 'exact', matchCase: true, text, readAs });
 
 /** A previously synthesized sentence lies just beyond the current Prefetch window. */
-async function skipToHeld(stage: 'lookup' | 'decode' = 'decode') {
+async function skipToHeld({ stage = 'decode', timed = false, initial = exact('IL', 'interleukin') }: {
+  stage?: 'lookup' | 'decode';
+  timed?: boolean;
+  initial?: Replacement;
+} = {}) {
   const clock = new VirtualClock(), decode = gate(), nextVoice = gate();
   const cache = createMemoryCache({ maxBytes: 1024 });
   const list = segments('Opening.', 'Second.', 'Third.', 'Fourth.', 'Three IL.', 'Done.');
   const calls: string[] = [];
-  let rule = exact('IL', 'interleukin');
+  let rule = initial;
   const replacements = (text: string) => findReplacements(text, [rule]);
   const remote = createRemoteInterface({
     replacements, cache: () => cache, cacheVersion: () => '', listCatalog: async () => [],
     getProvider: () => ({
-      id: 'azure', capabilities: { wordTimestamps: true }, listVoices: async () => [],
+      id: 'azure', capabilities: { wordTimestamps: timed }, listVoices: async () => [],
       async synthesize(text, { voice }) {
         // The fake decoder reads one number. Give every submission a unique duration.
         const duration = 4 + calls.push(voice + ':' + text);
         if (voice === 'B') await nextVoice.wait;
-        return { audio: new Blob([new Float64Array([duration])]) };
+        const timestamps = timed && text === 'Three interleukin.' ? [
+          { start: 0, end: 0.35, charStart: 0, charEnd: 5 },
+          { start: 0.4, end: 0.75, charStart: 6, charEnd: 17 },
+        ] : undefined;
+        return { audio: new Blob([new Float64Array([duration])]), timestamps };
       },
     }),
   });
@@ -112,7 +120,7 @@ async function skipToHeld(stage: 'lookup' | 'decode' = 'decode') {
 }
 
 it.each(['lookup', 'decode'] as const)('waits for corrected speech after editing a held cache hit during %s (#594)', async stage => {
-  const f = await skipToHeld(stage);
+  const f = await skipToHeld({ stage });
   await f.edit('Three IL', 'UPDATED');
   f.decode.release();
   await f.clock.advance(100);
@@ -147,4 +155,48 @@ it('cannot reuse an obsolete held result after skipping away during decode (#594
   await f.clock.advance(500);
   expect(f.played()).toEqual(['A:Opening.', 'A:Fourth.', 'B:UPDATED.']);
   expect(f.errors).toEqual([]);
+});
+
+it.each(['playing', 'decoding'])('remaps held word timings while %s without repeating speech (#617)', async phase => {
+  const f = await skipToHeld({ timed: true });
+  if (phase === 'playing') {
+    f.decode.release();
+    await f.clock.advance(100);
+    expect(f.manager.activeTimestamp).toMatchObject({ charStart: 0, charEnd: 5 });
+  }
+  await f.edit('Three IL', 'Three interleukin');
+  f.decode.release();
+  await f.clock.advance(100);
+  expect(f.session.timings).toEqual([
+    { start: 0, end: 0.35, charStart: 0, charEnd: 8 },
+    { start: 0.4, end: 0.75, charStart: 0, charEnd: 8 },
+  ]);
+  expect(f.manager.activeTimestamp).toMatchObject({ charStart: 0, charEnd: 8 });
+  await f.clock.advance(350);
+  expect(f.manager.activeTimestamp).toMatchObject({ start: 0.4, charStart: 0, charEnd: 8 });
+  await f.edit('IL', 'interleukin');
+  expect(f.manager.activeTimestamp).toMatchObject({ start: 0.4, charStart: 6, charEnd: 8 });
+  expect(f.played()).toEqual(['A:Opening.', original]);
+  expect(f.calls.filter(call => call === original)).toHaveLength(1);
+  expect(f.decodes()).toBe(1);
+});
+
+it('recovers distinct words when the original held Highlight covered the entire phrase (#617)', async () => {
+  const f = await skipToHeld({ timed: true, initial: exact('Three IL', 'Three interleukin') });
+  f.decode.release();
+  await f.clock.advance(100);
+  expect(f.manager.activeTimestamp).toMatchObject({ charStart: 0, charEnd: 8 });
+  await f.edit('IL', 'interleukin');
+  expect(f.session.timings).toMatchObject([{ charStart: 0, charEnd: 5 }, { charStart: 6, charEnd: 8 }]);
+  expect(f.manager.activeTimestamp).toMatchObject({ charStart: 0, charEnd: 5 });
+  expect(f.played()).toEqual(['A:Opening.', original]);
+});
+
+it('keeps the sentence Highlight when held speech has no word timings (#617)', async () => {
+  const f = await skipToHeld();
+  f.decode.release();
+  await f.clock.advance(100);
+  await f.edit('Three IL', 'Three interleukin');
+  expect(f.session.timings).toMatchObject([{ charStart: 0, charEnd: 9 }]);
+  expect(f.played()).toEqual(['A:Opening.', original]);
 });

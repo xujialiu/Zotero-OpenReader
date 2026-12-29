@@ -47,7 +47,7 @@ import type { RemainingSnapshot } from '../../core/engine/session';
 import type { PauseSettings } from '../../core/engine/gap';
 import type { PrefetchSettings } from '../../core/engine/prefetch';
 import { EngineSession, type PlaybackNotice } from '../../core/engine/session';
-import type { EngineClock, EngineSegment, EngineVoice, FetchResult } from '../../core/engine/types';
+import type { EngineClock, EngineSegment, EngineVoice, FetchResult, WordTiming } from '../../core/engine/types';
 import { createProtoPatches } from '../proto-patches';
 import { ownerOf } from '../system-voices';
 import type { CatalogVoice, VoiceCatalogSnapshot } from '../voice-catalog';
@@ -293,7 +293,15 @@ export function createEngine(deps: EngineDeps): Engine {
         const options = { signal: signal as AbortSignal | undefined, onRequest, ...hooks };
         return fetchFor(tab, segment, voice as TabVoice, options);
       },
-      held: (segment, voice) => fetchFor(tab, segment, voice as TabVoice, { held: true }),
+      held: async (segment, voice) => {
+        // A cache hit bypasses the ordinary fetch hooks. Keep the Provider's
+        // original offsets for later Replacement edits (#617).
+        let rawTimings: ArrayLike<WordTiming> | undefined;
+        const result = await fetchFor(tab, segment, voice as TabVoice, {
+          held: true, onTimings: times => { rawTimings = times; },
+        });
+        return result.audio && rawTimings ? { ...result, rawTimings } : result;
+      },
       discard: (segment, voice) => {
         const source = deps.audioSource(tab.reader);
         if (source?.forget) void source.forget(segment, (voice as TabVoice).reader.impl).catch(deps.error);

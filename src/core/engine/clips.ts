@@ -286,7 +286,9 @@ export class ClipStore<Clip extends EngineClip> {
     const segment = this.deps.segments[index];
     const request = new ClipRequest<Clip>(job => this.decodeReply(segment, () => lookup(segment, this.deps.voice), job));
     const result = this.acceptDecode(index, this.revision(index), request).catch(() => null).finally(() => {
-      if (this.heldLookups.get(index)?.request === request) this.heldLookups.delete(index);
+      if (this.heldLookups.get(index)?.request !== request) return;
+      this.heldLookups.delete(index);
+      if (!this.inflight.has(index)) this.remapping.delete(index);
     });
     this.heldLookups.set(index, { request, result });
     return result;
@@ -356,7 +358,7 @@ export class ClipStore<Clip extends EngineClip> {
   }
 
   private applyMapping(index: number, pieces: readonly SpeechPiece[]): boolean {
-    if (this.inflight.has(index)) this.remapping.set(index, pieces);
+    if (this.inflight.has(index) || this.heldLookups.has(index)) this.remapping.set(index, pieces);
     const raw = this.rawTimings.get(index);
     if (!raw) return false;
     const times = mapTimestampsToDocument(raw, pieces);
@@ -605,6 +607,7 @@ export class ClipStore<Clip extends EngineClip> {
     for (const store of request.stores) store.timer.record(segment, this.deps.clock.now() - started);
     request.stage = 'decoding';
     request.timings = result.timestamps;
+    if ('rawTimings' in result) request.rawTimings = result.rawTimings;
     if ('speechText' in result) request.speechText = result.speechText;
     try {
       return await this.deps.decode(result.audio);

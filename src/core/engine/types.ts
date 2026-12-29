@@ -53,7 +53,15 @@ export interface SpeechRequest {
 /** What a fetch answers: audio with its word timings, or one of Zotero's three error words (or a Zotero voice's own, passed through). */
 export type FetchResult<Audio = unknown> =
   /** `speechText`: the text the voice was given, replacements applied (issue #237); what an edit is compared with. */
-  | { audio: Audio; timestamps?: ArrayLike<WordTiming> | null; error?: undefined; speechText?: string | null; discard?: () => void }
+  | {
+      audio: Audio;
+      timestamps?: ArrayLike<WordTiming> | null;
+      /** Held lookups return the Provider's speech offsets alongside the mapped timestamps. */
+      rawTimings?: ArrayLike<WordTiming>;
+      error?: undefined;
+      speechText?: string | null;
+      discard?: () => void;
+    }
   | { audio?: null; timestamps?: undefined; error?: string | null; discard?: undefined };
 
 /** The events Read Aloud's manager listens for on its controller (reader.js 82675-82711). */
