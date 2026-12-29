@@ -1,6 +1,7 @@
 import { freePricing, type ListedModel } from './model-list';
 import { normalizeBaseURL } from './base-url';
 import { ShortInputRefusal, SynthesisError } from './errors';
+import { isSpeakable } from './speechify';
 import { joinMp3, splitText } from './split-text';
 import { MULTILINGUAL, type ListVoicesOptions, type ProviderId, type SynthesisOptions, type SynthesisResult, type TTSProvider, type VoiceInfo } from './types';
 
@@ -289,8 +290,13 @@ export function createOpenAICompatibleProvider(cfg: OpenAICompatibleConfig, deps
    */
   async function speakInPieces(text: string, voice: string, signal?: AbortSignal): Promise<{ audio: Blob; note?: string }> {
     if (cfg.route === 'chat' || text.length <= SPEECH_INPUT_MAX) return speak(text, voice, signal);
-    const pieces = splitText(text, SPEECH_INPUT_MAX);
+    // A split can isolate a separator. Every piece with words must supply
+    // audio, or the joined clip would cache an incomplete sentence (#605).
+    const pieces = splitText(text, SPEECH_INPUT_MAX).filter(piece => isSpeakable(piece.text));
     const replies = await Promise.all(pieces.map((piece) => speak(piece.text, voice, signal)));
+    if (replies.some(reply => !reply.audio.size)) {
+      throw new SynthesisError('decode-failed', `${cfg.label}: a speech piece returned no audio`);
+    }
     const bytes = await Promise.all(replies.map(async (reply) => new Uint8Array(await reply.audio.arrayBuffer())));
     return { audio: new Blob([joinMp3(bytes) as Uint8Array<ArrayBuffer>], { type: 'audio/mpeg' }), note: `${cfg.label} speech in ${pieces.length} pieces` };
   }
