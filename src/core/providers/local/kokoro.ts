@@ -104,14 +104,16 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
       }
       // Older servers list plain ids; current Kokoro-FastAPI lists
       // `{ id, name }` objects. Accept both, or the list comes back empty.
-      const entries = Array.isArray(body.voices) ? body.voices : [];
+      const entries = body?.voices;
+      if (!Array.isArray(entries)) throw new SynthesisError('decode-failed', 'Kokoro returned no voices array');
       const voices: VoiceInfo[] = [];
       for (const entry of entries) {
         const id = typeof entry === 'string' ? entry : (entry as { id?: unknown })?.id;
-        if (typeof id !== 'string' || !id) continue;
+        if (typeof id !== 'string' || !id.trim()) continue;
         const name = (entry as { name?: unknown })?.name;
         voices.push({ id, label: typeof name === 'string' && name ? name : id, locale: localeForKokoroVoice(id) });
       }
+      if (entries.length && !voices.length) throw new SynthesisError('decode-failed', 'Kokoro returned no usable voice IDs');
       return voices;
     },
 
