@@ -310,11 +310,6 @@ export function initProviderRows(
     watch: deps.watch,
   }, 'openrouter');
   function setupMenu(id: ModelSection) {
-    // Key-only results describe the credential that was checked (#464).
-    const stop = deps.watch?.(`zotero-tts.${id}.apiKey`, () => {
-      if (!disposed && !busy.has(id)) say(id, blocked(id) ?? '');
-    });
-    if (stop) stops.push(stop);
     return initModelMenu(doc, id, {
       prefs: deps.prefs,
       initial: id === 'fish' ? fishModelOptions('', null) : [],
@@ -353,6 +348,19 @@ export function initProviderRows(
       toggle?.removeEventListener?.('command', toggleCommand);
       test?.removeEventListener?.('command', testCommand);
     });
+    // The automatic Model menus verify only the key (#464). Other checks
+    // also depend on the server and probe settings, excluding the unused local voice.
+    const inputs = id === 'fish' || id === 'mimo' || id === 'openrouter'
+      ? ['apiKey']
+      : Object.keys(DEFAULTS[id]).filter(field => field !== 'enabled' && !(id === 'local' && field === 'voice'));
+    for (const field of inputs) {
+      const unwatch = deps.watch?.(`zotero-tts.${id}.${field}`, () => {
+        if (disposed || busy.has(id)) return;
+        say(id, blocked(id) ?? '');
+        if (id === 'compatible') paint(id);
+      });
+      if (unwatch) stops.push(unwatch);
+    }
     const stop = deps.watch?.(`zotero-tts.${id}.enabled`, () => {
       if (disposed || writing.has(id)) return;
       if (!busy.has(id)) say(id, '');

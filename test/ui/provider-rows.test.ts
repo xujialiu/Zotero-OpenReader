@@ -836,3 +836,30 @@ it.each(['restore', 'test', 'failed test', 'other Provider'])('settles an unchan
   second.rows.dispose();
   expect(sharedPrefs.observers.size).toBe(0);
 });
+
+describe('completed checks follow their inputs (#593)', () => {
+  it.each([
+    ['compatible', 'apiKey'], ['compatible', 'model'], ['compatible', 'voices'], ['compatible', 'headers'],
+    ['local', 'baseURL'], ['local', 'headers'], ['fishspeech', 'baseURL'], ['fishspeech', 'headers'],
+    ['azure', 'region'], ['azure', 'voice'], ['azure', 'apiKey'], ['cloudflare', 'accountId'],
+    ['cloudflare', 'apiToken'], ['speechify', 'apiKey'],
+  ] as const)('clears the previous outcome when %s.%s changes', async (id, field) => {
+    const t = setup({ observe: true });
+    const row = t.of(id);
+    await row.test.fire('command');
+    t.prefs.set(PREF_PREFIX + 'readAloud.volume', 80);
+    expect(row.result()).toBe(CONNECTED.message);
+    t.prefs.set(PREF_PREFIX + id + '.' + field, 'changed');
+    expect(row.result()).toBe('');
+    expect(t.check).toHaveBeenCalledOnce();
+    t.rows.dispose();
+    expect(t.prefs.observers.size).toBe(0);
+  });
+
+  it.each(['fish', 'openrouter', 'mimo'] as const)('keeps %s key feedback across a Model change', async id => {
+    const t = setup({ observe: true });
+    await t.of(id).test.fire('command');
+    t.prefs.set(PREF_PREFIX + id + '.model', 'changed');
+    expect(t.of(id).result()).toBe(CONNECTED.message);
+  });
+});

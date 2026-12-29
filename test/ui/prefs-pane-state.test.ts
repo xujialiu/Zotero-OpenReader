@@ -1182,3 +1182,14 @@ it.each([true, false])('checks Premium against the same account when credentials
     expect(p.prefs.get(PREF_PREFIX + 'zotero-premium.enabled')).toBe(false);
   }
 });
+
+it('retires a successful Compatible check as soon as the address changes (#593)', async () => {
+  const p = pane(compatible);
+  const row = p.row('compatible');
+  await row.test.fire();
+  expect(row.result.textContent).toContain('Synthesis works.');
+  const requests = p.reached.slice();
+  p.typeURL('https://different.example');
+  expect(row.result.textContent).toBe('');
+  expect(p.reached).toEqual(requests);
+});
