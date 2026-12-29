@@ -55,7 +55,7 @@ function pane() {
     return Response.json({ data: [{ id: host === 'a.invalid' ? 'a-tts' : 'my-narrator' }] });
   });
   onPaneLoad(doc as unknown as Document, { providerDeps: () => ({ fetch, newRequestId: () => '', getWebSocket: () => WebSocket }) });
-  return { field, fetch, list, values, test: () => elements.get(row.test)!.fire(), enable: () => elements.get(row.toggle)!.fire(),
+  return { field, fetch, list, values, prefs, test: () => elements.get(row.test)!.fire(), enable: () => elements.get(row.toggle)!.fire(),
     change: (host: string) => prefs.set(address, 'https://' + host + '.invalid'), close: () => win.fire('unload'),
     choices: () => list.children.map(o => o.value) };
 }
@@ -99,4 +99,37 @@ it.each(['unload', 'return to address'])('discards stale Model results after %s 
   await check;
   expect(p.choices()).toEqual(before);
   if (action !== 'unload') p.close();
+});
+
+it.each(['apiKey', 'headers'])('retires discovered Models after a same-address %s change (#612)', async field => {
+  const p = pane();
+  const key = PREF_PREFIX + 'compatible.' + field;
+  await p.test();
+  expect(p.choices()).toEqual(['All models', 'a-tts']);
+  p.field.value = 'typed-model';
+  await p.field.fire('input');
+  expect(p.choices()).toContain('a-tts');
+  const before = p.fetch.mock.calls.length;
+  p.prefs.set(key, field === 'apiKey' ? 'fixture' : 'X-Account: second');
+  expect(p.choices()).toEqual(['All models']);
+  expect(p.field.value).toBe('typed-model');
+  expect(p.fetch.mock.calls).toHaveLength(before);
+  await p.close();
+});
+
+it.each(['apiKey', 'headers'])('rejects a late discovery after changing %s and back (#612)', async field => {
+  const p = pane();
+  const key = PREF_PREFIX + 'compatible.' + field;
+  p.prefs.set(key, '');
+  let release!: (response: Response) => void;
+  p.fetch.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+  const pending = p.test();
+  p.prefs.set(key, field === 'apiKey' ? 'fixture' : 'X-Account: second');
+  p.prefs.set(key, '');
+  release(Response.json({ data: [{ id: 'stale-tts' }] }));
+  await pending;
+  expect(p.choices()).toEqual(['All models']);
+  await p.test();
+  expect(p.choices()).toEqual(['All models', 'a-tts']);
+  await p.close();
 });

@@ -520,10 +520,11 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   compatibleModel?.addEventListener('input', saveCompatibleModel);
   const modelObserver = compatibleModel && Zotero.Prefs.registerObserver('zotero-tts.compatible.model', showCompatibleModel);
   let suggestionsRevision = 0;
-  const addressObserver = compatibleModel && Zotero.Prefs.registerObserver('zotero-tts.compatible.baseURL', () => {
-    ++suggestionsRevision;
-    showCompatibleSuggestions(doc, []);
-  });
+  const suggestionObservers = compatibleModel ? ['baseURL', 'apiKey', 'headers'].map(field =>
+    Zotero.Prefs.registerObserver('zotero-tts.compatible.' + field, () => {
+      ++suggestionsRevision;
+      showCompatibleSuggestions(doc, []);
+    })) : [];
   const followChoice = initFollowChoice(doc as unknown as Parameters<typeof initFollowChoice>[0], prefs, (name, changed) => {
     const token = Zotero.Prefs.registerObserver(name, changed);
     return () => Zotero.Prefs.unregisterObserver(token);
@@ -704,7 +705,7 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
       paneClosed = true;
       compatibleModel?.removeEventListener('input', saveCompatibleModel);
       if (modelObserver != null) Zotero.Prefs.unregisterObserver(modelObserver);
-      if (addressObserver != null) Zotero.Prefs.unregisterObserver(addressObserver);
+      for (const token of suggestionObservers) Zotero.Prefs.unregisterObserver(token);
       providerRows?.dispose();
       followChoice.dispose();
       shortcutRows.dispose();
@@ -767,8 +768,8 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     for (const token of catalogObservers) Zotero.Prefs.unregisterObserver(token);
   }, { once: true });
 
-  // Restore checks can outlive this pane. An address change invalidates
-  // the suggestions even if the reader returns to the same address.
+  // Restore checks can outlive this pane. A change of server or account
+  // invalidates suggestions even if the original values return (#612).
   const checkProvider = async (id: SwitchId) => {
     const revision = id === 'compatible' ? ++suggestionsRevision : null;
     const outcome = await runConnectionCheck(prefs, id, providerDeps());
