@@ -264,6 +264,8 @@ export function convertFishFreeOnlyItems(items: readonly SharedItem[]): SharedIt
 export interface HeldProvider {
   /** When the check failed here. */
   ts: number;
+  /** The Enable this local failure masks. Absent on older builds or without a switch stamp. */
+  enabledAt?: number;
   /** The check's message, for the pane's status line. */
   reason: string;
 }
@@ -403,8 +405,11 @@ export function readSyncState(prefs: PrefsBackend): SyncState {
   if (held && typeof held === 'object') {
     for (const [id, entry] of Object.entries(held as Record<string, unknown>)) {
       if (!isSwitchId(id) || !entry || typeof entry !== 'object') continue;
-      const { ts, reason } = entry as Record<string, unknown>;
-      if (validSettingTime(ts) && typeof reason === 'string') state.held[id] = { ts, reason };
+      const { ts, reason, enabledAt } = entry as Record<string, unknown>;
+      if (validSettingTime(ts) && typeof reason === 'string') {
+        state.held[id] = { ts, reason };
+        if (enabledAt && enabledAt === state.stamps[id + '.enabled']) state.held[id].enabledAt = enabledAt;
+      }
     }
   }
   // Retire rejected stamps even on an unchanged file. Otherwise waiting
@@ -465,8 +470,8 @@ export function seedStamps(values: FlatSettings, stamps: Record<string, number>,
 // ---- The merge --------------------------------------------------------------
 
 export interface MergeInput extends Pick<SyncState, 'undatedDisables' | 'observed'> {
-  /** A failed check left the local switch off without changing the shared choice. */
-  compatibleHeld?: boolean;
+  /** Failed checks leave the local switches off without changing the shared choices. */
+  held?: SyncState['held'];
   /** This machine's settings, every key (flattenSettings(loadSettings(prefs))). */
   values: FlatSettings;
   /** When this machine last changed each; absent is never. */
@@ -560,6 +565,17 @@ export function accountValues(item: SharedItem): FlatSettings | null {
   return validSetup(compatibleSetup(values)) ? values : null;
 }
 
+// A failed check cannot contribute a Disable when repairing an older or
+// missing file (#579). Older builds could retain a hold even after adopting
+// a Disable. A receipt without the choice cannot settle that ambiguity.
+function switchForUpload(local: MergeInput, id: SwitchId): SettingValue | undefined {
+  const key = id + '.enabled';
+  const hold = local.held?.[id];
+  if (hold?.enabledAt && hold.enabledAt === local.stamps[key]) return true;
+  if (hold && local.observed?.[key]?.shared) return undefined;
+  return local.values[key];
+}
+
 function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Pick<MergePlan, 'adopt' | 'restamp' | 'pushed' | 'skipped'>): void {
   const theirs = next.get(COMPATIBLE_ACCOUNT);
   const incoming = theirs && accountValues(theirs);
@@ -596,8 +612,14 @@ function mergeAccount(local: MergeInput, next: Map<string, SharedItem>, plan: Pi
     const fields = Object.fromEntries(compatibleKeys.map(key => [key, local.values[key]]));
     // A Model or key edit publishes the entire account, including its switch.
     // A local hold is not a request to disable the other computers (#445).
-    if (local.compatibleHeld && (!theirs || (local.stamps['compatible.enabled'] ?? 0) <= theirs.ts)) {
-      fields['compatible.enabled'] = incoming?.['compatible.enabled'] ?? true;
+    if (local.held?.compatible) {
+      const choice = theirs && incoming && (local.stamps['compatible.enabled'] ?? 0) <= theirs.ts
+        ? incoming['compatible.enabled'] : switchForUpload(local, 'compatible');
+      if (choice === undefined) {
+        plan.skipped.push(COMPATIBLE_ACCOUNT);
+        return;
+      }
+      fields['compatible.enabled'] = choice;
     }
     const value = JSON.stringify(fields);
     next.set(COMPATIBLE_ACCOUNT, { key: COMPATIBLE_ACCOUNT, value, ts, by: local.machine });
@@ -809,7 +831,12 @@ export function mergeSharedSettings(input: MergeInput, remote: readonly SharedIt
     // different time. A new local edit will assign its own timestamp.
     if (myTs !== savedTs) continue;
     if (myTs > 0 && (!theirs || myTs > theirs.ts)) {
-      next.set(wire, { key: wire, value: mine, ts: myTs, by: local.machine });
+      const value = key === section + '.enabled' && isSwitchId(section) ? switchForUpload(local, section) : mine;
+      if (value === undefined) {
+        skipped.push(key);
+        continue;
+      }
+      next.set(wire, { key: wire, value, ts: myTs, by: local.machine });
       pushed.push(key);
     }
   }

@@ -700,7 +700,7 @@ describe('createSettingsSyncTransport', () => {
     expect(h.store['azure.enabled']).toBe(false);
     // The flip sits at the file's stamp: never pushed, never re-applied
     expect(h.state().stamps).toEqual({ 'azure.enabled': 300, 'azure.apiKey': 700 });
-    expect(h.state().held.azure).toEqual({ ts: h.now(), reason: 'Connection failed: 401' });
+    expect(h.state().held.azure).toEqual({ ts: h.now(), reason: 'Connection failed: 401', enabledAt: 300 });
     expect(h.uploads).toEqual([]);
     expect(h.applied[0]).toMatchObject({ applied: ['azure.apiKey', 'azure.enabled'], held: { azure: 'Connection failed: 401' } });
     expect(h.transport.stats().held).toEqual({ azure: 'Connection failed: 401' });
@@ -1084,6 +1084,76 @@ describe.each(['local', 'fishspeech'] as const)('%s server changes (#430)', sect
   });
 });
 
+describe('a failed local check after a concurrent settings upload (#579)', () => {
+  const key = 'azure.enabled';
+  const on = item({ key, value: true, ts: 100 });
+  const credential = item({ key: 'azure.apiKey', value: 'fixture', ts: 100 });
+
+  it.each(['older', 'missing'])('repairs the %s switch after restart without changing the local hold', async copy => {
+    const a = harness({ values: { [key]: true, [credential.key]: credential.value }, over: { now: () => 100 } });
+    await a.transport.flush('enable');
+    const b = harness({ remote: file(...a.remoteItems()) });
+    b.checkOutcomes.azure = { ok: false, message: 'offline' };
+    await b.transport.flush('startup');
+    expect(b.store[key]).toBe(false);
+    expect(b.remoteItems().find(i => i.key === key)?.value).toBe(true);
+    b.transport.stop();
+
+    // A late PUT replaces the shared file with the copy from before A's edit.
+    const data = new Map<string, unknown>();
+    const prefs = { get: (name: string) => data.get(name), set: (name: string, value: unknown) => { data.set(name, value); } };
+    writeSyncState(prefs, b.state());
+    const restarted = harness({ values: b.store, state: readSyncState(prefs),
+      remote: copy === 'older' ? file(item({ key, value: false, ts: 50 })) : file() });
+    await restarted.transport.flush('startup');
+    await restarted.transport.flush('repeat');
+    expect(restarted.remoteItems().find(i => i.key === key)).toMatchObject({ value: true, ts: 100 });
+    expect(restarted.store[key]).toBe(false);
+    expect(restarted.transport.stats().held).toEqual({ azure: 'offline' });
+    expect(restarted.checks).toEqual([]);
+    const next = harness({ remote: file(...restarted.remoteItems()) });
+    await next.transport.flush('join');
+    expect(next.store[key]).toBe(true);
+    expect(next.checks).toEqual(['azure']);
+  });
+
+  it.each(['azure', 'openrouter'] as const)('clears the %s failure on a newer shared Disable', async id => {
+    const key = id + '.enabled';
+    const h = harness({ remote: file({ ...on, key }) });
+    h.checkOutcomes[id] = { ok: false, message: 'offline' };
+    await h.transport.flush('startup');
+    expect(h.transport.stats().held[id]).toBe('offline');
+    h.setRemote(file(item({ key, value: false, ts: 200 })));
+    await h.transport.flush('disable');
+    expect(h.transport.stats().held).toEqual({});
+    h.setRemote(file());
+    await h.transport.flush('repair');
+    expect(h.remoteItems().find(i => i.key === key)).toMatchObject({ value: false, ts: 200 });
+    expect(h.checks).toEqual([id]);
+  });
+
+  it('preserves a newer local Enable when verification of an incoming key fails', async () => {
+    const h = harness({ values: { [key]: true }, state: { stamps: { [key]: 300 }, held: {}, seeded: true },
+      remote: file({ ...on, value: false }, credential) });
+    h.checkOutcomes.azure = { ok: false, message: 'offline' };
+    await h.transport.flush('startup');
+    await h.transport.flush('repeat');
+    expect(h.checks).toEqual(['azure']);
+    expect(h.store[key]).toBe(false);
+    expect(h.remoteItems().find(i => i.key === key)).toMatchObject({ value: true, ts: 300 });
+  });
+
+  it('does not guess which switch an older build had confirmed before losing the file', async () => {
+    const h = harness({ values: { [key]: false }, remote: file(), state: {
+      stamps: { [key]: 100 }, observed: { [key]: { ts: 100, shared: true } },
+      held: { azure: { ts: 200, reason: 'offline' } }, seeded: true,
+    } });
+    await h.transport.flush('startup');
+    expect(h.remoteItems()).toEqual([]);
+    expect(h.checks).toEqual([]);
+  });
+});
+
 describe('restoring a Provider held off on this computer (#559)', () => {
   const enabled = item({ key: 'cloudflare.enabled', value: true });
   const account = item({ key: 'cloudflare.accountId', value: 'fixture' });
@@ -1345,6 +1415,17 @@ describe('Compatible accounts across upgrades (#306)', () => {
     a.setRemote(file(...b.remoteItems()));
     await a.transport.flush('receive');
     expect(a.store['compatible.enabled']).toBe(false);
+  });
+
+  it('repairs a stale Compatible account without publishing the failed check (#579)', async () => {
+    const h = harness({ remote });
+    h.checkOutcomes.compatible = { ok: false, message: 'offline' };
+    await h.transport.flush('startup');
+    h.setRemote(file(item({ key: COMPATIBLE_ACCOUNT, ts: 100, value: JSON.stringify({ ...setup, 'compatible.enabled': false }) })));
+    await h.transport.flush('repair');
+    expect(JSON.parse(String(h.remoteItems().find(i => i.key === COMPATIBLE_ACCOUNT)?.value))).toEqual(setup);
+    expect(h.store['compatible.enabled']).toBe(false);
+    expect(h.checks).toEqual(['compatible']);
   });
 
   it('ends a Compatible hold on a later shared Disable even when already off here (#445)', async () => {

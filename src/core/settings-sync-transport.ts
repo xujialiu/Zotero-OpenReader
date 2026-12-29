@@ -48,9 +48,8 @@ import { WebDAVError } from './webdav';
  * changes apply at once. Provider sections and the favorites pair are
  * evaluated together to avoid applying only half of a related change. A provider section with an adopted setting is
  * checked afterwards, as Enable and a restore check it (#21): one that
- * fails is switched off **on this machine only** — its switch's stamp set to
- * the file's, or dropped when the file has none, so the flip is never
- * pushed and never switches the working copy off elsewhere — and remembered
+ * fails is switched off **on this machine only** — the winning Enable
+ * keeps its stamp for recovery after a concurrent upload — and remembered
  * as held with its reason; the next adoption in that section turns it on
  * and checks again, and the user's own Enable ends the hold (#192).
  *
@@ -456,7 +455,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       }
 
       const plan = mergeSharedSettings({
-        values, stamps: state.stamps, machine: deps.machine(), compatibleHeld: !!state.held.compatible,
+        values, stamps: state.stamps, machine: deps.machine(), held: state.held,
         undatedDisables: state.undatedDisables, observed: state.observed,
       }, remote, early);
 
@@ -557,12 +556,12 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
             for (const [key, ts] of Object.entries(stamps)) {
               stampSetting(s, key, ts, true);
               const section = sectionOf(key);
-              if (isSwitchId(section, providerIds) && key === section + '.enabled'
-                && (readValue(key) === true || applied.includes(key))) resolveSwitchTime(s, section);
-            }
-            // An explicit shared Disable can match the local hold without a pref write.
-            if (stamps['compatible.enabled'] !== undefined && incoming?.['compatible.enabled'] === false) {
-              delete s.held.compatible;
+              if (isSwitchId(section, providerIds) && key === section + '.enabled') {
+                if (readValue(key) === true || applied.includes(key)) resolveSwitchTime(s, section);
+                // A shared Disable can match a local hold without a pref write.
+                const choice = remoteByKey.get(key)?.value;
+                if (choice === false || choice === 'false') delete s.held[section];
+              }
             }
             // Persist the obligation before awaiting a check. Disable, a restart
             // or an active reading may postpone it past this transport's lifetime.
@@ -642,15 +641,12 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
             reportGated(e);
             continue;
           }
-          const fileTs = remoteByKey.get(enabledKey)?.ts;
           const now = deps.now();
           state = updateState((s) => {
             clearPending(s, id);
-            // The flip is this machine's alone: at the file's stamp it is
-            // never pushed; with no item in the file it has no opinion at all
-            if (fileTs !== undefined) stampSetting(s, enabledKey, fileTs, true);
-            else delete s.stamps[enabledKey];
-            s.held[id] = { ts: now, reason: outcome.message };
+            // The downloaded switch may be older than the Enable that won.
+            // Retain its actual time, including no time for an unstamped switch.
+            s.held[id] = { ts: now, reason: outcome.message, enabledAt: s.stamps[enabledKey] };
           });
           held[id] = outcome.message;
         }
