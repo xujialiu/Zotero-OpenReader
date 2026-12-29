@@ -48,7 +48,7 @@
 
 import type { SpeechText } from '../replacements';
 import { ClipError, ClipStore, type Decoding } from './clips';
-import { gapBefore, type PauseSettings } from './gap';
+import { gapBefore, retainedSegment, type PauseSettings } from './gap';
 import { Handoff, type HandoffOptions, type HandoffReport } from './handoff';
 import { prefetchOrder, PrefetchRunner, READ_ALOUD_PREFETCH, type PrefetchSettings } from './prefetch';
 import { RemainingTimeDisplay } from './remaining-time';
@@ -655,10 +655,44 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     found: (index: number) => void,
   ): void {
     const target = direction < 0 ? skipBackTarget : skipAheadTarget;
-    const step = (from: number, remaining: number): void => {
+    const beginsParagraph = (i: number) => retainedSegment(segments, i, this.notePages?.omitted).anchor === 'paragraphStart';
+    const backParagraph = direction < 0 && granularity === 'paragraph';
+    // For Previous paragraph the first boundary belongs to the current one.
+    let remaining = (accelerate ? 5 : 1) + (backParagraph ? 1 : 0);
+    let cursor: number | null = null;
+    let scanning = false;
+    // A page check may answer immediately. Consume those answers in a loop
+    // even across thousands of omitted anchors. A delayed answer resumes it.
+    const advance = (index: number): void => {
+      cursor = index;
+      if (scanning) return;
+      scanning = true;
+      while (cursor !== null) {
+        const from: number = cursor;
+        cursor = null;
+        step(from);
+      }
+      scanning = false;
+    };
+    const step = (from: number): void => {
+      if (backParagraph) {
+        // Inspect each paragraph from its end, then check its opening in
+        // reading order for text that inherits the skipped anchor.
+        this.readableAt(from, -1, (last, lower) => {
+          let first = last ?? lower;
+          while (first > lower && segments[first].anchor !== 'paragraphStart') first--;
+          this.readableAt(first, 1, index => {
+            if (index === null || first === lower) { found(index ?? start); return; }
+            if (beginsParagraph(index)) remaining--;
+            if (remaining === 0) found(index);
+            else advance(first - 1);
+          });
+        });
+        return;
+      }
       const next = target(segments, from, granularity);
       if (next === from) { found(from); return; }
-      this.readableAt(next, direction, (index, lower) => {
+      this.readableAt(next, direction, index => {
         if (index === null) {
           // The target paragraph and everything after it may be omitted. Clamp
           // to the last readable sentence between here and that target.
@@ -667,14 +701,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
           } else found(from);
           return;
         }
-        if (direction < 0 && granularity === 'paragraph' && index < next) {
-          while (index > lower && segments[index].anchor !== 'paragraphStart' && !this.notePages?.omitted(index - 1)) index--;
-        }
-        if (remaining > 1) step(index, remaining - 1);
-        else found(index);
+        if (granularity !== 'paragraph' || index === next || beginsParagraph(index)) remaining--;
+        if (remaining === 0) found(index);
+        else advance(index);
       });
     };
-    step(start, accelerate ? 5 : 1);
+    advance(start);
   }
 
   /** `retry()` (reader.js 40247-40257): only a segment that failed is asked for again. */
@@ -1211,15 +1243,17 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
         this.showWaiting(target);
         return;
       }
+      const upcoming = retainedSegment(this.segments!, target, this.notePages?.omitted);
+      const paragraph = upcoming.anchor === 'paragraphStart';
       let gap: number;
       try {
-        gap = gapBefore(this.currentSegment, this.speed, this.deps.pauses());
+        gap = gapBefore(upcoming, this.speed, this.deps.pauses());
       } catch (e) {
         // A broken setting must not stall the reading: the voice's own delay, as Read Aloud waits
         this.deps.log?.(e);
-        gap = Math.max(0, this.voice?.sentenceDelay ?? 0) + (this.currentSegment?.anchor === 'paragraphStart' ? 200 : 0);
+        gap = Math.max(0, this.voice?.sentenceDelay ?? 0) + (paragraph ? 200 : 0);
       }
-      this.lastGap = { ms: gap, paragraph: this.currentSegment?.anchor === 'paragraphStart', speed: this.speed, at: this.deps.clock.now() };
+      this.lastGap = { ms: gap, paragraph, speed: this.speed, at: this.deps.clock.now() };
       this.gaps++;
       this.scheduleSpeak(gap);
     });

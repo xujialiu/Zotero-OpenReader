@@ -58,6 +58,35 @@ export function continuesSentence(segment: Pick<EngineSegment, 'openReaderOffset
   return !!(segment.openReaderOffset || segment.openReaderContinuesSentence);
 }
 
+interface LocatedSegment extends EngineSegment {
+  readonly position?: { start?: ArrayLike<number>; end?: ArrayLike<number> };
+}
+
+/** The last two SDT coordinates are the text node and offset. A separate
+ * note loses its own pause even when body text follows it immediately. */
+function sameBlock(opening: LocatedSegment, next: LocatedSegment): boolean {
+  const start = opening.position?.start, end = opening.position?.end, body = next.position?.start;
+  if (!start || start.length < 3 || end?.length !== start.length || body?.length !== start.length) return false;
+  for (let i = 0; i < start.length - 2; i++) {
+    if (!Number.isInteger(start[i]) || start[i] !== end[i] || start[i] !== body[i]) return false;
+  }
+  return true;
+}
+
+/** A skipped PDF opening can own the paragraph anchor of the first
+ * surviving text. Leave the reader's Segment and index intact. */
+export function retainedSegment(segments: ArrayLike<EngineSegment>, index: number, omitted?: (i: number) => boolean): EngineSegment {
+  const segment = segments[index];
+  if (omitted && segment.anchor !== 'paragraphStart') {
+    for (let i = index - 1; i >= 0 && omitted(i); i--) {
+      if (segments[i].anchor !== 'paragraphStart') continue;
+      if (sameBlock(segments[i], segment)) return { text: segment.text, anchor: 'paragraphStart' };
+      break;
+    }
+  }
+  return segment;
+}
+
 /** The gap before `next`, by whether it begins a paragraph. */
 export function gapBefore(next: Pick<EngineSegment, 'anchor' | 'openReaderOffset' | 'openReaderContinuesSentence'> | null | undefined, speed: number, settings: PauseSettings): number {
   if (next && continuesSentence(next)) return 0;

@@ -1544,3 +1544,79 @@ it.each([null, 3])('annotates the last sentence read after completion from sente
   expect(t.session.position).toBe(end ?? 2);
   expect(t.session.getSegmentToAnnotate()).toBe(t.list[(end ?? 4) - 1]);
 });
+
+function setPdfBlocks(list: EngineSegment[], blocks: number[]): void {
+  blocks.forEach((block, i) => Object.assign(list[i], {
+    position: { start: [0, block, 0, i * 10], end: [0, block, 0, i * 10 + 5] },
+  }));
+}
+
+it.each(['same', 'separate', 'unknown'])('uses PDF paragraph evidence for gaps, estimates and Skip (block %s, #625)', async block => {
+  const t = setup({ texts: ['¶Opening.', '¶Note.', 'Body.', '¶Final.'], settings: pauses(100, 700) });
+  if (block !== 'unknown') setPdfBlocks(t.list, [0, 1, block === 'same' ? 1 : 2, 3]);
+  t.fetch.answer = segment => ({ audio: { name: segment.text, duration: 1 } });
+  t.session.notePages = { prepare: () => undefined, omitted: i => i === 1, revision: () => 0 };
+  t.open();
+  await t.clock.advance(0);
+  const estimate = t.session.remainingTime().seconds;
+  await t.clock.advance(1800);
+  expect(t.audio.started.map(source => source.at)).toEqual([0, block === 'same' ? 1.7 : 1.1]);
+  expect(estimate).toBeCloseTo(block === 'same' ? 4.4 : 3.8);
+  expect(t.session.currentSegment).toBe(t.list[2]);
+  expect(t.list[2].anchor).toBeNull();
+  expect(t.fetch.texts()).not.toContain('Note.');
+  t.session.setPaused(true);
+  t.session.skipAhead('paragraph');
+  expect(t.session.position).toBe(3);
+  t.session.skipBack('paragraph');
+  expect(t.session.position).toBe(block === 'same' ? 2 : 0);
+  t.session.skipBack('paragraph');
+  expect(t.session.position).toBe(0);
+  t.session.skipAhead('paragraph');
+  expect(t.session.position).toBe(block === 'same' ? 2 : 3);
+});
+
+it.each([false, true])('finds retained PDF paragraph text after an omitted start (delayed %s, #625)', async delayed => {
+  const t = setup({ texts: ['¶Opening.', '¶Note.', 'Body.', 'More.', '¶Final.'] });
+  setPdfBlocks(t.list, [0, 1, 1, 1, 2]);
+  const release = deferPage(t.session, 1, [1]);
+  if (!delayed) release();
+  t.open(4, true);
+  t.session.skipBack('paragraph');
+  if (delayed) release();
+  await t.clock.advance(1);
+  expect(t.session.currentSegment).toBe(t.list[2]);
+  t.session.skipBack('paragraph');
+  expect(t.session.currentSegment).toBe(t.list[0]);
+  t.session.skipAhead('paragraph');
+  expect(t.session.currentSegment).toBe(t.list[2]);
+  t.session.skipAhead('paragraph');
+  expect(t.session.currentSegment).toBe(t.list[4]);
+  expect(t.fetch.requests).toEqual([]);
+});
+
+it('looks past a fully omitted paragraph to the first retained sentence of the preceding one (#625)', async () => {
+  const t = setup({ texts: ['¶Opening.', '¶Note.', 'Body.', 'More.', '¶Whole note.', '¶Final.'] });
+  setPdfBlocks(t.list, [0, 1, 1, 1, 2, 3]);
+  const release = deferPage(t.session, 4, [1, 4]);
+  t.open(5, true);
+  t.session.skipBack('paragraph');
+  release();
+  await t.clock.advance(1);
+  expect(t.session.currentSegment).toBe(t.list[2]);
+});
+
+it.each(['back', 'ahead'])('iterates over long runs of standalone PDF notes on Skip %s (#625)', direction => {
+  const t = setup({ texts: [
+    '¶Opening.', ...Array.from({ length: 1600 }, () => ['¶Standalone note.', 'More body.']).flat(), '¶Final.',
+  ] });
+  const final = t.list.length - 1;
+  // All the notes are already known. A synchronous page lookup must not
+  // add a stack frame for every discarded paragraph anchor.
+  t.session.notePages = { prepare() {}, omitted: i => i < final && i % 2 === 1, revision: () => 0 };
+  t.open(direction === 'back' ? final : 0, true);
+  if (direction === 'back') t.session.skipBack('paragraph');
+  else t.session.skipAhead('paragraph');
+  expect(t.session.position).toBe(direction === 'back' ? 0 : final);
+  expect(t.fetch.requests).toEqual([]);
+});

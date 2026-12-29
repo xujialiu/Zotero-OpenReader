@@ -1,4 +1,4 @@
-import { computeGap, continuesSentence, type PauseSettings } from './gap';
+import { computeGap, continuesSentence, retainedSegment, type PauseSettings } from './gap';
 import type { EngineSegment } from './types';
 
 /** Text weight for audio calibration, never a standalone duration or word timing. */
@@ -50,7 +50,7 @@ export class RemainingTime {
       const retained: EngineSegment[] = [];
       this.retainedBefore = new Uint32Array(segments.length + 1);
       for (let i = 0; i < segments.length; i++) {
-        if (!omitted(i)) retained.push(segments[i]);
+        if (!omitted(i)) retained.push(retainedSegment(segments, i, omitted));
         this.retainedBefore[i + 1] = retained.length;
       }
       segments = retained;
