@@ -1,7 +1,10 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
 import { createDocumentVoices } from '../../src/core/document-voices';
+import { DEFAULTS } from '../../src/core/settings';
 import { createPlayerController } from '../../src/read-aloud/player-controller';
 import { catalogStatus, createReadingStart } from '../../src/read-aloud/reading-start';
+import { createResumeGuard } from '../../src/read-aloud/resume-guard';
+import { createReadAloudShortcuts } from '../../src/ui/read-aloud-shortcuts';
 import { VirtualClock } from '../core/engine/harness';
 import { loadZoteroReadAloud } from './engine/zotero';
 
@@ -11,8 +14,68 @@ const choice = { id: azure.id, lang: azure.language };
 function reader() {
   const { ReadAloudManager } = loadZoteroReadAloud();
   const manager = new ReadAloudManager({ onStateChange() {} });
-  return { _internalReader: { _readAloudManager: manager, startReadAloudAtPosition() {} } };
+  return { _internalReader: {
+    _readAloudManager: manager,
+    toggleReadAloudPaused: () => manager.togglePaused(),
+    startReadAloudAtPosition() { if (manager.active) manager.play(); },
+  } };
 }
+
+it.each(['Retry', 'Play', 'listing', 'resume lookup', 'sole reader', 'both paused', 'Player', 'shortcut', 'document'])(
+  'guards a direct media Play without blocking explicit takeover — %s (#626)', async mode => {
+    const a = reader(), b = reader();
+    const old = a._internalReader._readAloudManager;
+    const current = b._internalReader._readAloudManager;
+    const resumes = vi.fn();
+    old._active = true;
+    old._paused = false;
+    old._controller = { clearFailures() {}, set paused(value: boolean) { if (!value) resumes(); } };
+    current._active = mode !== 'listing';
+    current._paused = true;
+    current._error = mode === 'Retry' ? 'network' : null;
+    current._controller = { retry() {}, clearFailures() {} };
+    const readers = () => mode === 'sole reader' ? [a] : [a, b];
+    const guard = createResumeGuard({ beforeResume: r => r === b && mode === 'resume lookup', error(e) { throw e; } });
+    const start = createReadingStart({
+      clock: new VirtualClock(), readers, ownsCatalog: () => true, choice: () => choice,
+      resuming: guard.pending, cancelResume: guard.cancel, catalog: () => null,
+      error(e) { throw e; }, report() {},
+    });
+    onTestFinished(() => { start.dispose(); guard.dispose(); });
+    for (const tab of readers()) {
+      guard.attach(tab);
+      start.attach(tab);
+    }
+    const prefs = { get() {}, set() {} };
+    const player = createPlayerController({
+      prefs, labels: () => ({}), clone: (_, value) => value, message: key => key,
+      start: r => r._internalReader.startReadAloudAtPosition(), close() {},
+      togglePaused: r => r._internalReader.toggleReadAloudPaused(),
+      rememberSpeed() {}, follow() {}, navigate() {}, followMode: () => 'A', manual() {}, anyReading: () => true,
+      beforePlaybackRetry: start.takeOver,
+    });
+    if (mode === 'sole reader') old.pause();
+    else if (mode === 'Retry') await player.command(b, 'retry', 'playback');
+    else await player.command(b, 'play');
+    if (mode === 'both paused') current.pause();
+    expect(old.paused).toBe(true);
+    if (mode === 'Player') await player.command(a, 'play');
+    else if (mode === 'document') a._internalReader.startReadAloudAtPosition();
+    else if (mode === 'shortcut') {
+      const keys = createReadAloudShortcuts({
+        prefs, getBindings: () => DEFAULTS.shortcuts, getManager: () => old, canReadAloud: () => true,
+        startReadAloud: () => a._internalReader.startReadAloudAtPosition(),
+        togglePaused: () => a._internalReader.toggleReadAloudPaused(),
+      });
+      try { expect(keys.smartPlay(a)).toBe(true); } finally { keys.dispose(); }
+    } else old.play();
+    const blocked = ['Retry', 'Play', 'listing', 'resume lookup'].includes(mode);
+    expect(resumes).toHaveBeenCalledTimes(blocked ? 0 : 1);
+    expect(old.paused).toBe(blocked);
+    expect(current.paused).toBe(!['Retry', 'Play'].includes(mode));
+    expect(start.waiting(b)).toBe(mode === 'listing' ? 'azure' : null);
+    expect(guard.pending(b)).toBe(mode === 'resume lookup');
+  });
 
 it.each(['listing', 'Position', 'playing', 'catalog Retry', 'stale click', 'draft'])(
   'only playback Retry supersedes the other tab — %s (#551)', async mode => {

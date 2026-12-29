@@ -119,6 +119,18 @@ export function createReadingStart(deps: ReadingStartDeps) {
     return token;
   }
 
+  function otherReaderBusy(reader: unknown): boolean {
+    if (pending && pending.reader !== reader) return true;
+    for (const other of deps.readers()) if (other !== reader) {
+      try {
+        if (deps.resuming?.(other)) return true;
+        const manager = (other as any)?._internalReader?._readAloudManager;
+        if (manager?.active && !manager.paused) return true;
+      } catch (error) { deps.error(error); }
+    }
+    return false;
+  }
+
   function reserve(reader: unknown): number {
     const token = takeOver(reader);
     const choice = deps.choice(reader);
@@ -263,9 +275,10 @@ export function createReadingStart(deps: ReadingStartDeps) {
       return Reflect.apply(original, self, args);
     });
     shadow(waive(internal._readAloudManager), 'play', (original, self, args) => {
-      // The hidden native media element can report a late 'playing' after we
-      // have paused this reader. An explicit Player command takes over above.
-      if (pending && pending.reader !== reader && internal._readAloudManager.paused) return;
+      // A system Play and the hidden audio element's late 'playing' event
+      // share this callback. Only explicit commands can displace a different
+      // reader that is playing or waiting to start (#261, #626).
+      if (internal._readAloudManager.paused && otherReaderBusy(reader)) return;
       if (playerFailed(reader)) return;
       return Reflect.apply(original, self, args);
     });
