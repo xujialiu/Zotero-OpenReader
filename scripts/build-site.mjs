@@ -18,7 +18,7 @@ import {
   copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
   realpathSync, renameSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { dirname, join, posix, resolve } from 'node:path';
+import { basename, dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkTranslations } from './check-translations.mjs';
 import { STYLE, isMain, pandocHtml } from './render-md.mjs';
@@ -256,6 +256,8 @@ function finishBuild(root, staged, stateDir) {
     const id = fingerprint(next);
     if (!id) throw new Error('Missing or linked output: ' + rel);
     current.set(rel, id);
+    // An abrupt exit skips finally. Only reclaim an unchanged staged file.
+    pending[posix.join(posix.dirname(rel), basename(next))] = id;
     const old = fingerprint(file);
     pending[rel] = old && [previous[rel]].flat().includes(old) ? [old, id] : id;
   }

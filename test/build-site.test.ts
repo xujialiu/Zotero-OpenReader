@@ -339,7 +339,7 @@ it('leaves no withdrawn pages after a failed build and a successful retry', () =
   });
 }, 30_000);
 
-it('recovers both replaced and untouched files after a publication error', () => {
+it.each(['throw', 'exit'])('recovers publication after %s during a rename', mode => {
   withSiteFixture(dir => {
     expect(runSite(dir).status).toBe(0);
     writeFileSync(join(dir, 'tutorials/setup.md'), 'Updated\n');
@@ -349,20 +349,27 @@ it('recovers both replaced and untouched files after a publication error', () =>
       import { syncBuiltinESMExports } from 'node:module';
       const rename = fs.renameSync;
       fs.renameSync = (from, to) => {
-        if (to.endsWith('setup.zh.html')) throw Error('Interrupted publication');
+        if (to.endsWith('setup.zh.html')) {
+          if ('${mode}' === 'exit') process.exit(41);
+          throw Error('Interrupted publication');
+        }
         rename(from, to);
       };
       syncBuiltinESMExports();
     `);
+    const manual = '.12345678-1234-1234-1234-123456789abc';
+    writeFileSync(join(dir, 'site', manual), 'manual');
     const result = spawnSync(process.execPath, ['--import', './interrupt.mjs', 'scripts/build-site.mjs'], {
       cwd: dir, encoding: 'utf8',
     });
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('Interrupted publication');
+    expect(result.status).toBe(mode === 'exit' ? 41 : 1);
+    if (mode === 'throw') expect(result.stderr).toContain('Interrupted publication');
     expect(readFileSync(join(dir, 'site/tutorials/setup.html'), 'utf8')).toContain('Updated');
     removeTutorial(dir);
     expect(runSite(dir).status).toBe(0);
-    expect(walk(join(dir, 'site/tutorials'))).toEqual([]);
+    expect(runSite(dir, 'fresh').status).toBe(0);
+    expect(walk(join(dir, 'site')).sort()).toEqual([...walk(join(dir, 'fresh')), manual].sort());
+    expect(readFileSync(join(dir, 'site', manual), 'utf8')).toBe('manual');
   });
 }, 30_000);
 
