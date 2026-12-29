@@ -47,6 +47,7 @@ interface ReadingStartDeps extends ProtoPatchDeps {
   waiveXrays?<T>(value: T): T;
   cloneForReader?(reader: unknown, value: object): unknown;
   needsVoice?(reader: unknown): boolean;
+  refuseFailedStart?(reader: unknown): boolean;
   ownsCatalog(reader: unknown): boolean;
   choice(reader: unknown): VoiceChoice | null;
   catalog(reader: unknown): VoiceCatalogSnapshot | null;
@@ -84,6 +85,12 @@ export function createReadingStart(deps: ReadingStartDeps) {
     if (pending?.reader === reader) retire();
     if (latest?.reader === reader) latest = null;
     deps.cancelResume?.(reader);
+  }
+
+  function playerFailed(reader: unknown): boolean {
+    if (!deps.refuseFailedStart?.(reader)) return false;
+    cancel(reader);
+    return true;
   }
 
   function fail(reader: unknown, problem: StartProblem): void {
@@ -164,7 +171,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
     const attempt = pending;
     const entry = entries.get(reader);
     if (!entry || !attempt?.armed || attempt.reader !== reader || !sameVoice(attempt, choice)
-      || readiness(attempt) !== 'ready') return false;
+      || readiness(attempt) !== 'ready' || playerFailed(reader)) return false;
     const manager = entry.internal._readAloudManager;
     if (!manager._voice || !matchesVoiceChoice(attempt.choice, manager.selectedVoiceID, manager._voice.language)) return false;
     if (attempt.delayed) {
@@ -202,7 +209,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
     shadow(internal, 'startReadAloudAtPosition', (original, self, args) => {
       const manager = internal._readAloudManager;
       if (internal._enableReadAloud === false) return Reflect.apply(original, self, args);
-      if (deps.needsVoice?.(reader)) return;
+      if (playerFailed(reader) || deps.needsVoice?.(reader)) return;
       if (manager?.active) {
         if (continuing !== reader) takeOver(reader);
         return Reflect.apply(original, self, args);
@@ -236,13 +243,17 @@ export function createReadingStart(deps: ReadingStartDeps) {
     });
     shadow(internal, 'toggleReadAloudPaused', (original, self, args) => {
       const manager = internal._readAloudManager;
-      if (manager?.active && manager.paused && args[0] !== true && !deps.resuming?.(reader)) takeOver(reader);
+      if (manager?.active && manager.paused && args[0] !== true) {
+        if (playerFailed(reader)) return;
+        if (!deps.resuming?.(reader)) takeOver(reader);
+      }
       return Reflect.apply(original, self, args);
     });
     shadow(waive(internal._readAloudManager), 'play', (original, self, args) => {
       // The hidden native media element can report a late 'playing' after we
       // have paused this reader. An explicit Player command takes over above.
       if (pending && pending.reader !== reader && internal._readAloudManager.paused) return;
+      if (playerFailed(reader)) return;
       return Reflect.apply(original, self, args);
     });
     shadow(internal, '_captureReadAloudStart', (original, self, args) => {

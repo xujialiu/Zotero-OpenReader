@@ -1533,8 +1533,8 @@ function startReadAloudShortcuts(pluginID: string): void {
     startReadAloud: reader => deliverReadingStart(reader),
     // Native resume handles primary selections. The secondary pane needs an explicit Jump.
     togglePaused: togglePlayerPaused,
-    // No voice chosen in the Player after an entry or language pick (issue #224)
-    needsVoice: (reader: any) => voicePick?.needsVoice(reader) ?? false,
+    // Consume the key before reserving a Play or pulling a Position (#224, #541).
+    needsVoice: reader => pluginPlayer?.refuseFailedStart(reader) || !!voicePick?.needsVoice(reader),
     hasVoiceDraft: reader => !!voicePick?.draft(reader),
     prepareStart: reader => readingStart?.prepare(reader),
     // Zotero's EPUB, snapshot and Reading Mode views act on the push below
@@ -2965,6 +2965,7 @@ function startLiveVoiceList(): void {
   stopLiveVoiceList();
   readingStart = createReadingStart({
     ownsCatalog,
+    refuseFailedStart: reader => pluginPlayer?.refuseFailedStart(reader) ?? false,
     needsVoice: reader => voicePick?.needsVoice(reader) ?? false,
     choice: reader => readAloudMemory?.choice(reader) ?? null,
     catalog: reader => liveVoiceList?.catalog(reader) ?? null,

@@ -305,7 +305,7 @@ export function createPluginPlayer(deps: {
     const toggle = (event: Event) => {
       event.stopPropagation();
       const entry = entries.get(doc)!;
-      if (entry.failed) { deps.notice(reader, t('ztts-player-failed')); return; }
+      if (refuseFailedStart(reader)) return;
       if (!entry.open) {
         const state = deps.snapshot(reader);
         if (!state.active && offerSettings(reader)) return;
@@ -351,6 +351,7 @@ export function createPluginPlayer(deps: {
   async function act(doc: Document, action: string, value?: unknown): Promise<void> {
     const entry = entries.get(doc);
     if (!entry || !live(doc)) return;
+    if ((action === 'play' || action === 'retry') && refuseFailedStart(entry.reader)) return;
     entry.actionError = null;
     if (action === 'options') { if (layout === 'B') { entry.expanded = !entry.expanded; publish(doc); } return; }
     try { await deps.command(entry.reader, action, value); }
@@ -399,11 +400,15 @@ export function createPluginPlayer(deps: {
       strings: deps.strings() });
     if (json !== entry.lastSnapshot && entry.frame.contentWindow && deps.update(entry.frame.contentWindow, json)) entry.lastSnapshot = json;
   }
-  /**
-   * A reading opened where the Player cannot appear — by Zotero's shortcut,
-   * Shift+Space or Read Aloud from Here — is closed at once and the reason
-   * shown, once per opening: Zotero's own player never stands in (ADR 0007).
-   */
+  // Waiting for the next publish can already cost a speech request (#541).
+  function refuseFailedStart(reader: any): boolean {
+    const entry = entries.get(reader?._iframeWindow?.document);
+    if (!entry?.failed) return false;
+    if (isPlayerOpen(reader)) refuse(entry, true);
+    else deps.notice(reader, t('ztts-player-failed'));
+    return true;
+  }
+  /** Close a session already open when its Player failed (ADR 0007). */
   function refuse(entry: { reader: any; refused: boolean }, opened: boolean): void {
     if (!opened) { entry.refused = false; return; }
     if (entry.refused) return;
@@ -445,7 +450,7 @@ export function createPluginPlayer(deps: {
     }
   }
   return {
-    attach,
+    attach, refuseFailedStart,
     inspect() {
       return { layout, resource: deps.uri, readers: [...entries].filter(([doc]) => live(doc)).map(([doc, entry]) => ({
         open: entry.open, failed: entry.failed, expanded: entry.expanded, menuInset: entry.menuInset, ready: !!entry.frame.contentDocument?.querySelector('.player'),

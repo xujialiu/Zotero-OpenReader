@@ -290,6 +290,80 @@ describe('the Player, the only player (#134)', () => {
     player.dispose({ handBack: true });
   });
 
+  it.each(['shortcut', 'native', 'resume', 'media', 'attach'])(
+    'refuses %s before a failed Player can request speech (#541)', async path => {
+      const { deps } = setup();
+      const { reader, doc, win } = fakeReader({ frameLoads: false });
+      if (path === 'attach') win.ResizeObserver = class { constructor() { throw new Error('attach'); } };
+      const getAudio = vi.fn();
+      const manager = { active: path === 'resume' || path === 'media', paused: true, play: getAudio, setSpeed() {} };
+      const internal = {
+        _readAloudManager: manager,
+        startReadAloudAtPosition: getAudio,
+        toggleReadAloudPaused: () => manager.play(),
+      };
+      Object.assign(reader, { _internalReader: internal });
+      const player = createPluginPlayer(deps);
+      const start = createReadingStart({
+        readers: () => [reader], ownsCatalog: () => true, choice: () => ({ id: 'premium', lang: 'en' }),
+        catalog: () => null, report() {}, error: deps.error, refuseFailedStart: player.refuseFailedStart,
+      });
+      const keys = createReadAloudShortcuts({
+        prefs: deps.prefs, getBindings: () => DEFAULTS.shortcuts, getManager: () => manager,
+        canReadAloud: () => true, needsVoice: player.refuseFailedStart, prepareStart: start.prepare,
+        startReadAloud: () => internal.startReadAloudAtPosition(), togglePaused: () => internal.toggleReadAloudPaused(),
+      });
+      try {
+        player.attach(reader);
+        start.attach(reader);
+        await vi.advanceTimersByTimeAsync(5100);
+        if (path === 'native' || path === 'attach') internal.startReadAloudAtPosition();
+        else if (path === 'resume') internal.toggleReadAloudPaused();
+        else if (path === 'media') manager.play();
+        else expect(keys.smartPlay(reader)).toBe(true);
+        expect(getAudio).not.toHaveBeenCalled();
+        expect(start.hasPending()).toBe(false);
+        expect(deps.notice).toHaveBeenCalledWith(reader, t('ztts-player-failed'));
+        if (path === 'shortcut') {
+          frameOf(doc).contentDocument.querySelector = () => ({});
+          player.attach(reader);
+          await vi.advanceTimersByTimeAsync(60);
+          expect(getAudio).not.toHaveBeenCalled();
+          keys.smartPlay(reader);
+          expect(getAudio).toHaveBeenCalledTimes(1);
+        }
+      } finally { keys.dispose(); start.dispose(); player.dispose(); }
+    });
+
+  it('retires a Play whose Voice becomes available after frame failure (#541)', async () => {
+    const { deps } = setup();
+    const { reader } = fakeReader({ frameLoads: false });
+    const choice = { id: 'test', lang: 'en' };
+    const voice = { id: 'test', language: 'en', label: 'Test', tier: 'premium', sentenceDelay: 0, segmentGranularity: 'sentence' };
+    const internal = {
+      _readAloudManager: { selectedVoiceID: voice.id, _voice: voice },
+      startReadAloudAtPosition() {},
+    };
+    Object.assign(reader, { _internalReader: internal });
+    const player = createPluginPlayer(deps);
+    let ready = false;
+    const start = createReadingStart({
+      readers: () => [reader], ownsCatalog: () => true, choice: () => choice,
+      catalog: () => ready ? { offered: [voice], published: [voice], sources: {}, rejectedKeys: [], zotero: null } : null,
+      report() {}, error: deps.error, refuseFailedStart: player.refuseFailedStart,
+    });
+    try {
+      player.attach(reader);
+      start.attach(reader);
+      internal.startReadAloudAtPosition();
+      expect(start.hasPending()).toBe(true);
+      await vi.advanceTimersByTimeAsync(5100);
+      ready = true;
+      expect(start.mayActivate(reader, choice)).toBe(false);
+      expect(start.hasPending()).toBe(false);
+    } finally { start.dispose(); player.dispose(); }
+  });
+
   it('closes a reading opened by any other way into a reader whose frame never loaded, once', async () => {
     const { deps, state } = setup();
     const { reader, doc } = fakeReader({ frameLoads: false });
