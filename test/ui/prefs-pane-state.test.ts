@@ -1347,3 +1347,48 @@ it.each(['damaged', 'server', 'retired', 'valid', 'omitted', 'unknown field'])(
     }
   },
 );
+
+it.each([
+  { closed: false, previous: 0, current: 0 }, { closed: true, previous: 100, current: 0 },
+  { closed: false, previous: 0, current: 100 }, { closed: true, previous: 0, current: 100 },
+])('verifies a restored Premium switch on the replacement account: %j (#648)', async ({ closed, previous, current }) => {
+  const p = pane();
+  const key = PREF_PREFIX + 'zotero-premium.enabled';
+  const hold = deferred();
+  let account = 'first';
+  const currentCheck = vi.fn(async () => ({ premiumCreditsRemaining: current }));
+  Zotero.Sync.Data = { Local: { getAPIKey: async () => account } };
+  const runner = Zotero.Sync.Runner;
+  runner.enabled = true;
+  runner.getAPIClient = ({ apiKey }: { apiKey: string }) => ({
+    getReadAloudVoices: async () => ({
+      voices: { premium: [{ creditsPerMinute: 10, voices: { p: { label: 'P' } }, locales: { en: ['p'] } }] },
+    }),
+    getReadAloudCreditsRemaining: apiKey === 'first' ? async () => {
+      await hold.promise;
+      return { premiumCreditsRemaining: previous };
+    } : currentCheck,
+  });
+  restoreFile({ 'zotero-premium.enabled': true });
+  const restore = p.elements.get('ztts-restore')!.fire();
+  await settlePane();
+  expect(p.prefs.get(key)).toBe(true);
+  if (closed) await p.win.fire('unload');
+  runner.enabled = false;
+  p.accountChanged();
+  account = 'second';
+  runner.enabled = true;
+  p.accountChanged();
+  await settlePane();
+  // The separate Credits display refresh has already completed.
+  currentCheck.mockClear();
+  hold.resolve();
+  await restore;
+  expect(p.prefs.get(key)).toBe(current > 0);
+  expect(currentCheck).toHaveBeenCalledOnce();
+  expect(p.accountObservers.size).toBe(closed ? 0 : 1);
+  if (!closed) {
+    expect(p.row('zotero-premium').result.textContent).toMatch(current ? /Signed in/ : /No remaining time/);
+    expect(p.elements.get('ztts-backup-message')!.textContent).toContain(current ? 'all working' : 'Turned off Zotero Premium');
+  }
+});

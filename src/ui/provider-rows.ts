@@ -82,7 +82,7 @@ export interface ProviderRows {
   dispose(): void;
 }
 
-type CheckedOutcome = CheckOutcome & { stale?: boolean };
+type CheckedOutcome = CheckOutcome & { stale?: boolean; recheckAccount?: boolean };
 
 /** The section's elements: the groupbox holding the fields, the switch, Test connection, and the line both write to. */
 export function providerRowIds(id: SwitchId): { section: string; toggle: string; test: string; result: string } {
@@ -203,18 +203,19 @@ export function initProviderRows(
     const observers = restoring && watch
       ? Object.keys(DEFAULTS[id]).map(field => watch(`zotero-tts.${id}.${field}`, () => { edited = true; }))
       : [];
+    let accountChanged = false;
     if (isZoteroSwitch(id) && deps.watchAccount) {
-      observers.push(deps.watchAccount(() => { edited = true; }));
+      observers.push(deps.watchAccount(() => { accountChanged = true; }));
     }
     const sequence = ++checkSequence;
-    const current = () => (latestVerification.get(id) ?? 0) <= sequence &&
-      !edited && snapshot() === checked && blocked(id) === reason;
+    const settingsCurrent = () => (latestVerification.get(id) ?? 0) <= sequence && !edited && snapshot() === checked;
+    const current = () => settingsCurrent() && !accountChanged && blocked(id) === reason;
     const reuse = previous?.current() ? previous.result : null;
     if (restoring) latestVerification.set(id, sequence);
     const job = { current, result: reuse ?? probe(id) };
     busy.set(id, job);
     paint(id);
-    say(id, progress);
+    if (!disposed) say(id, progress);
     return job.result.then(outcome => (): CheckedOutcome | null => {
       for (const stop of observers) stop();
       if (busy.get(id) !== job) return null;
@@ -227,7 +228,8 @@ export function initProviderRows(
         }
         return outcome;
       }
-      return { ok: false, stale: true, message: t('ztts-provider-settings-changed') };
+      return { ok: false, stale: true, message: t('ztts-provider-settings-changed'),
+        recheckAccount: restoring && accountChanged && settingsCurrent() };
     });
   }
 
@@ -406,8 +408,13 @@ export function initProviderRows(
     let stale = false;
     await Promise.all(
       wanted.map(async (id) => {
-        const completed = await run(id, t('ztts-switch-checking'), true);
-        const outcome = completed();
+        // Restore already wrote On. A new account needs its own tier check
+        // unless a newer edit or verification took over the switch (#648).
+        let outcome: CheckedOutcome | null;
+        do {
+          const completed = await run(id, t('ztts-switch-checking'), true);
+          outcome = completed();
+        } while (outcome?.recheckAccount);
         if (!outcome) { stale = true; return; }
         stale ||= !!outcome.stale;
         if (!outcome.ok && !outcome.stale) {

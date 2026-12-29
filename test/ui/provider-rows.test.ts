@@ -87,6 +87,7 @@ function setup(
   options: {
     prefs?: Record<string, unknown>;
     observe?: boolean;
+    watchAccount?: (changed: () => void) => () => void;
     sharedPrefs?: ReturnType<typeof fakePrefs>;
     reading?: string[];
     protectedProvider?: string;
@@ -134,6 +135,7 @@ function setup(
     onChecked,
     onExternalSwitch,
     ...(options.observe ? { watch: prefs.watch } : {}),
+    watchAccount: options.watchAccount,
     readingTabs: () => reading,
     warn,
     ...(options.protectedProvider ? { affectedTabs: (changes: Record<string, string | number | boolean>) => affectedReading(flattenSettings(loadSettings(prefs)), changes,
@@ -886,4 +888,33 @@ it('distinguishes protected and disabled Providers in a failed restore (#599)', 
   expect(t.of('compatible').enabled()).toBe(true);
   expect(t.of('azure').enabled()).toBe(false);
   expect(t.onVoicesChanged).toHaveBeenCalledOnce();
+});
+
+it.each(['disable', 'replacement check', 'reading', 'unchanged'])('limits restore reverification to the affected account after %s (#648)', async action => {
+  const first = deferred<CheckOutcome>();
+  const sharedPrefs = fakePrefs({ [enabledPref('zotero-premium')]: true, [enabledPref('compatible')]: true });
+  const listeners = new Set<() => void>();
+  const options = {
+    sharedPrefs, observe: true, protectedProvider: 'azure',
+    watchAccount: (changed: () => void) => { listeners.add(changed); return () => listeners.delete(changed); },
+    check: async (id: SwitchId) => id === 'compatible' ? CONNECTED : first.promise,
+  };
+  const t = setup(options);
+  const restore = t.rows.verifyEnabled();
+  if (action !== 'unchanged') for (const changed of listeners) changed();
+  if (action === 'disable') sharedPrefs.set(enabledPref('zotero-premium'), false);
+  if (action === 'replacement check') {
+    t.rows.dispose();
+    const next = setup({ sharedPrefs, observe: true });
+    await next.of('zotero-premium').test.fire('command');
+    next.rows.dispose();
+  }
+  if (action === 'reading') options.protectedProvider = 'zotero-premium';
+  first.resolve(REFUSED);
+  const report = await restore;
+  expect(t.check.mock.calls.filter(([id]) => id === 'compatible')).toHaveLength(1);
+  expect(t.check.mock.calls.filter(([id]) => id === 'zotero-premium')).toHaveLength(action === 'reading' ? 2 : 1);
+  expect(t.of('zotero-premium').enabled()).toBe(action === 'reading' || action === 'replacement check');
+  if (action === 'reading') expect(report).toContain('left Zotero Premium enabled');
+  expect(listeners.size).toBe(0);
 });
