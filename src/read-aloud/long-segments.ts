@@ -64,7 +64,11 @@ function divide(collection: Collection, original: Segment, mapper: Mapper): Segm
       piece.paragraphSourcePosition = original.paragraphSourcePosition;
       piece.anchor = pieces.length ? null : original.anchor;
       if (!pieces.length && original.openReaderContinuesSentence) piece.openReaderContinuesSentence = true;
-      piece.openReaderOriginal = original.text;
+      piece.openReaderOriginal = original.openReaderOriginal ?? original.text;
+      if (original.openReaderProseStart !== undefined) {
+        piece.openReaderProseStart = original.openReaderProseStart;
+        piece.openReaderProseEnd = original.openReaderProseEnd;
+      }
       piece.openReaderOffset = offset;
       if (original.openReaderFootnotes) piece.openReaderFootnotes = original.openReaderFootnotes;
       pieces.push(piece);

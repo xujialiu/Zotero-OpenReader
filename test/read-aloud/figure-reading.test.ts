@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
+import { prepareSegmentSpeech, snapshotSpeechSegment } from '../../src/core/text-cleaning';
+import { findReplacements, mapTimestampsToDocument, type Replacement } from '../../src/core/replacements';
 import { EngineSession } from '../../src/core/engine/session';
 import { RemainingTime } from '../../src/core/engine/remaining-time';
 import { skipAheadTarget, skipBackTarget } from '../../src/core/engine/skip';
@@ -28,14 +30,15 @@ function chapters(...bodies: string[]) {
   return { spineItems, blocks };
 }
 
-function prepare(input: 'pdf' | 'epub' | ReturnType<typeof chapters>, enabled = true, badRange = false, crossPage = false) {
+function prepare(input: 'pdf' | 'epub' | ReturnType<typeof chapters> | { before: string; after: string }, enabled = true, badRange = false, crossPage = false) {
   const format = typeof input === 'string' ? input : 'epub';
-  const book = typeof input === 'object' ? input : null;
+  const book = typeof input === 'object' && 'blocks' in input ? input : null;
+  const { before, after } = typeof input === 'object' && 'before' in input ? input : { before: 'Before ', after: ' after.' };
   const epub = format === 'epub';
-  const labels = book?.blocks.map(b => b.text) ?? (epub ? ['As Figure 2A shows.', 'Photo.', 'Before Panel X after.', 'Final prose.', 'Last photo.']
+  const labels = book?.blocks.map(b => b.text) ?? (epub ? ['As Figure 2A shows.', 'Photo.', before + 'Panel X' + after, 'Final prose.', 'Last photo.']
     : ['As Figure 2A shows.', 'AB Time', '图 2. 治疗效果', '注：误差线表示标准误', 'Final prose.', 'Last photo.']);
   const markup = '<html><head/><body><p>As Figure 2A shows.</p><img alt="Photo."/>' +
-    '<p>Before <span role="figure"><svg><text>Panel X</text></svg></span> after.</p>' +
+    '<p>' + before + '<span role="figure"><svg><text>Panel X</text></svg></span>' + after + '</p>' +
     '<p>Final prose.</p><img alt="Last photo."/></body></html>';
   const document = new DOMParser().parseFromString(markup, 'application/xhtml+xml');
   const types = epub ? ['paragraph', 'image', 'paragraph', 'paragraph', 'image']
@@ -44,7 +47,7 @@ function prepare(input: 'pdf' | 'epub' | ReturnType<typeof chapters>, enabled = 
   const content = labels.map((text, i) => ({
     type: book?.blocks[i].type ?? types[i], flowClass: 'auxiliary',
     anchor: { selectorMap: book?.blocks[i].path ?? '/6/2!/4/' + (2 * (i + 1)), pageRects: [[0, 50, ys[i], 300, ys[i] + 10]] },
-    content: [{ text, anchor: { selectorMap: !book && epub && i === 2 ? '7 /1\n7 /2/2/2/1\n7 /3' : '/1' } }],
+    content: [{ text, anchor: { selectorMap: !book && epub && i === 2 ? before.length + ' /1\n7 /2/2/2/1\n' + after.length + ' /3' : '/1' } }],
   }));
   function chain(i: number) {
     const b = content[i], node = b.content[0], end = node.text.length;
@@ -58,7 +61,7 @@ function prepare(input: 'pdf' | 'epub' | ReturnType<typeof chapters>, enabled = 
     addSegment(c: Chain, rawStart: number, rawEnd: number, granularity: string) {
       const i = c.mappings[0].blockRef[0];
       const position = { start: [i, rawStart], end: [i, rawEnd] };
-      const segment: Segment = { text: c.text.slice(rawStart, rawEnd).trim(), position, granularity, anchor: null };
+      const segment: Segment = { text: c.text.slice(rawStart, rawEnd).trim().replace(/\s+/g, ' '), position, granularity, anchor: null };
       if (!segment.text) return false;
       sources.set(segment, { chain: c, rawStart, rawEnd });
       list.push(segment);
@@ -110,6 +113,41 @@ function prepare(input: 'pdf' | 'epub' | ReturnType<typeof chapters>, enabled = 
 }
 
 describe('figure boundaries at the reader and Engine entry points', () => {
+  function speech(s: Segment, rows: Replacement[] = [], stripBrackets = true) {
+    const input = snapshotSpeechSegment(s);
+    const { spans } = findReplacements(input.openReaderOriginal ?? input.text, rows);
+    return prepareSegmentSpeech(input, spans, { stripBrackets });
+  }
+
+  it('keeps original Replacement anchors and excludes matches crossing the omitted Figure', () => {
+    const f = prepare('epub');
+    f.publish(0);
+    const rules: Replacement[] = [{ text: '^after|Before$', readAs: 'incorrect', mode: 'regex', matchCase: true }];
+    expect(f.list.slice(1, 3).map(s => speech(s, rules).text)).toEqual(['Before', 'after.']);
+    rules[0] = { ...rules[0], text: 'Before Panel X after', readAs: '$&' };
+    expect(f.list.slice(1, 3).map(s => speech(s, rules).text)).toEqual(['Before', 'after.']);
+  });
+
+  it.each([1, 95])('pairs brackets and maps local speech across a Figure with %i trailing words', count => {
+    const f = prepare({ before: '[Before  ', after: '\n  ' + 'after '.repeat(count) + 'end].' });
+    f.publish(0);
+    const prose = f.list.slice(1, -1);
+    if (count > 1) expect(prose.length).toBeGreaterThan(3);
+    expect(prose.map(s => speech(s, [], false).text).join(' ')).toBe('[Before ' + 'after '.repeat(count) + 'end].');
+    const rules: Replacement[] = [
+      { text: '^after', readAs: 'wrong', mode: 'regex', matchCase: true },
+      { text: 'end', readAs: 'finish', mode: 'exact', matchCase: true },
+    ];
+    const prepared = prose.map(s => speech(s, rules));
+    expect(prepared.map(p => p.text).join(' ')).toBe('Before ' + 'after '.repeat(count) + 'finish.');
+    const last = prepared.at(-1)!;
+    const at = last.text.indexOf('finish');
+    const stamp = { start: 0, end: 1, charStart: at, charEnd: at + 6 };
+    const [mapped] = mapTimestampsToDocument([stamp], last.pieces);
+    expect(prose.at(-1)!.text.slice(mapped.charStart, mapped.charEnd)).toBe('end');
+    expect(prose.at(-1)!.sourcePosition).toEqual(prose.at(-1)!.position);
+  });
+
   it('starts after a standalone image beside an XHTML comment (#438)', () => {
     const book = chapters('<p>Before.</p><!-- cover --><img alt="Photograph."/><p>After.</p>');
     const f = prepare(book);

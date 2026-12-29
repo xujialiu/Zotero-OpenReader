@@ -148,8 +148,13 @@ export function prepareDocumentSpeech(
   spans: readonly ReplacedSpan[],
   options: SpeechPreparationOptions = {},
 ): PreparedDocumentSpeech {
-  const brackets = prepareSpeechText(text, options.stripBrackets ?? true, options.bracketPairs);
-  const removed = [...brackets.removed];
+  const { removed } = prepareSpeechText(text, options.stripBrackets ?? true, options.bracketPairs);
+  return prepareProse(text, spans, options, removed);
+}
+
+function prepareProse(text: string, spans: readonly ReplacedSpan[], options: SpeechPreparationOptions,
+  removed: number[]): PreparedDocumentSpeech {
+  const bracketsRemoved = removed.length;
   const footnotes = options.footnotes;
   if (footnotes) {
     const body = new Set(footnotes.notes);
@@ -188,13 +193,17 @@ export function prepareDocumentSpeech(
       speech = composeSpeechText(text, spans, removed);
     }
   }
-  return { ...speech, bracketsRemoved: brackets.removed.length, cleaning };
+  return { ...speech, bracketsRemoved, cleaning };
 }
 
 /** Normalized document text retained on a playable subdivision of a native Segment. */
 export interface SpeechSegment {
   text: string;
   openReaderOriginal?: string;
+  /** Retained passage in a Segment interrupted by an EPUB Figure. */
+  openReaderProseStart?: number;
+  openReaderProseEnd?: number;
+  /** Offset within the retained passage, or within the whole Segment. */
   openReaderOffset?: number;
   openReaderFootnotes?: FootnoteOmissions;
 }
@@ -204,6 +213,10 @@ export function snapshotSpeechSegment(segment: SpeechSegment | string): SpeechSe
   if (typeof segment === 'string') return { text: segment };
   const { text, openReaderOriginal, openReaderOffset } = segment;
   const input: SpeechSegment = { text, openReaderOriginal, openReaderOffset };
+  if (segment.openReaderProseStart !== undefined) {
+    input.openReaderProseStart = segment.openReaderProseStart;
+    input.openReaderProseEnd = segment.openReaderProseEnd;
+  }
   const notes = segment.openReaderFootnotes;
   if (notes) input.openReaderFootnotes = {
     markers: Array.from(notes.markers), notes: Array.from(notes.notes),
@@ -214,10 +227,23 @@ export function snapshotSpeechSegment(segment: SpeechSegment | string): SpeechSe
 
 /** Match rules on their original sentence, then express this piece's speech in its own coordinates. */
 export function prepareSegmentSpeech(segment: SpeechSegment, spans: readonly ReplacedSpan[], options: SpeechPreparationOptions): PreparedDocumentSpeech {
-  const { text, openReaderOriginal: original, openReaderOffset: start } = segment;
+  const { text, openReaderOffset: start, openReaderProseStart: a, openReaderProseEnd: b } = segment;
+  let original = segment.openReaderOriginal;
   if (segment.openReaderFootnotes) options = { ...options, footnotes: segment.openReaderFootnotes };
-  if (original === undefined || start === undefined) return prepareDocumentSpeech(text, spans, options);
-  const full = prepareDocumentSpeech(original, spans, options);
+  if (original === undefined) return prepareDocumentSpeech(text, spans, options);
+  let full: PreparedDocumentSpeech;
+  if (a !== undefined && b !== undefined) {
+    // Pair brackets before projecting to the passage. A Replacement
+    // crossing a Figure cannot safely contribute its Read as text.
+    const { removed } = prepareSpeechText(original, options.stripBrackets ?? true, options.bracketPairs);
+    original = original.slice(a, b);
+    const local = spans.filter(s => s.from >= a && s.to <= b)
+      .map(s => ({ ...s, from: s.from - a, to: s.to - a }));
+    full = prepareProse(original, local, options, removed.filter(i => i >= a && i < b).map(i => i - a));
+  } else {
+    full = prepareDocumentSpeech(original, spans, options);
+  }
+  if (start === undefined) return full;
   const end = start + text.length;
   // addSegment trims the separating space. A replacement starting on that space belongs here.
   const ownsFrom = start > 0 && original[start - 1] === ' ' ? start - 1 : start;

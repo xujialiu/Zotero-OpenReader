@@ -1,4 +1,6 @@
 import { createEpubSourcePaths } from './epub-source-paths';
+import { rawBoundaries } from './long-segments';
+import type { SpeechSegment } from '../core/text-cleaning';
 
 interface SourceBook { spine?: { spineItems?: ArrayLike<{ document?: Document; cfiBase?: string; canonical?: string }> } }
 
@@ -182,8 +184,8 @@ interface Mapping {
 }
 interface Chain { text: string; mappings: ArrayLike<Mapping> }
 interface Source { chain: Chain; rawStart: number; rawEnd: number }
-interface Segment {
-  text: string; anchor: string | null; granularity: string;
+interface Segment extends SpeechSegment {
+  anchor: string | null; granularity: string;
   position: Position; sourcePosition?: unknown; paragraphSourcePosition?: unknown;
   openReaderContinuesSentence?: boolean;
 }
@@ -242,6 +244,8 @@ function splitMixed(collection: Collection, segment: Segment, source: Source, ra
   if (!mapper?.sourceToSDTPosition || typeof collection.addSegment !== 'function') return;
   const pieces: Array<{ segment: Segment; skip: boolean }> = [];
   const length = collection.segments.length;
+  const raw = rawBoundaries(source);
+  let offset = 0;
   let hasProse = false;
   function add(start: number, end: number, skip: boolean) {
     while (start < end && /\s/u.test(source.chain.text[start])) start++;
@@ -259,6 +263,13 @@ function splitMixed(collection: Collection, segment: Segment, source: Source, ra
     if (!mapped || !samePoint(mapped.start, piece.position.start) || !samePoint(mapped.end, piece.position.end)) return false;
     piece.paragraphSourcePosition = piece.sourcePosition;
     if (!skip) {
+      // Match on the original Segment, even if this passage is later
+      // subdivided. Keep navigation and note positions passage-local.
+      while (raw[offset] < start) offset++;
+      if (raw[offset] !== start || segment.text.slice(offset, offset + text.length) !== text) return false;
+      piece.openReaderOriginal = segment.text;
+      piece.openReaderProseStart = offset;
+      piece.openReaderProseEnd = offset + text.length;
       if (hasProse) piece.openReaderContinuesSentence = true;
       hasProse = true;
     }
