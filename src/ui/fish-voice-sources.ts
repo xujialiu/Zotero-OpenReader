@@ -103,7 +103,6 @@ export function initFishVoiceSources(
     });
     watch(setting('voices'), () => { reloadInput(); deps.changed?.(); });
     watch(setting('model'), paint);
-    watch('fish.apiKey', () => { if (!selectedModel() && on('own')) deps.changed?.(); });
   }
   paint();
   return { refresh: paint, dispose() { disposed = true; for (const stop of stops.splice(0)) stop(); } };

@@ -6,7 +6,8 @@ import { readDefaultVoice, DEFAULT_VOICE_KEY } from '../core/document-voices';
 import type { FlatSettings } from '../core/settings-backup';
 import { initBracketRows } from './bracket-rows';
 import type { ProviderId, TTSProvider } from '../core/providers/types';
-import { isOpenRouterFishModel, openRouterChoice, openRouterModels } from '../core/providers/openrouter';
+import { needsPersonalFishKey } from '../read-aloud/settings-impact';
+import { isOpenRouterFishModel, openRouterChoice, openRouterModels, openRouterPublicReference } from '../core/providers/openrouter';
 import { LOCAL_ENGINES } from '../core/providers/local/registry';
 import { createProvider, fishModelList, type ProviderDeps } from '../core/providers/factory';
 import { audioIdentity, createZoteroPrefs, DEFAULTS, PROVIDER_IDS, ZOTERO_SWITCH_IDS, hiddenZoteroTiers, isZoteroSwitch, loadSettings, PREF_PREFIX, type PrefsBackend, type SwitchId, WEBDAV_FOLDER_OBSERVER, webdavSwitchOn, zoteroSwitchTier } from '../core/settings';
@@ -741,11 +742,18 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   // Repaint buttons at once, but list only the completed settings, once.
   let externalRefreshPending = false;
   let externalCreditsChanged = false;
-  const refreshExternalSwitch = (id: SwitchId) => {
+  const refreshExternalSwitch = (id: SwitchId, personalSourceChanged = false) => {
     // A change of Fish sources can retire a preview even if the Model ID
     // still matches. Stop it before the replacement listing arrives (#532).
     const fishSources = id === 'openrouter' && isOpenRouterFishModel(prefs.get(PREF_PREFIX + 'openrouter.model'));
-    voiceBrowserRows.invalidate(fishSources ? 'openrouter' : undefined);
+    voiceBrowserRows.invalidate(voice => {
+      if (voice.provider !== 'openrouter') return false;
+      if (fishSources) return true;
+      if (!personalSourceChanged) return false;
+      const { openrouter } = loadSettings(prefs);
+      return needsPersonalFishKey(voice.id, openrouter.includeManual ? openrouter.voices : '',
+        ref => openRouterPublicReference(providerDeps().fetch, ref));
+    });
     externalCreditsChanged ||= isZoteroSwitch(id);
     if (externalRefreshPending) return;
     externalRefreshPending = true;
@@ -762,8 +770,13 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
   const catalogObservers = PROVIDER_IDS.flatMap(id =>
     Object.keys(DEFAULTS[id]).filter(field => field !== 'enabled').map(field =>
       Zotero.Prefs.registerObserver(`zotero-tts.${id}.${field}`, () => {
-        if (id === 'openrouter' && field === 'includeOwn' && prefs.get(PREF_PREFIX + 'openrouter.model')) return;
-        if (prefs.get(PREF_PREFIX + id + '.enabled') === true) refreshExternalSwitch(id);
+        // A saved All models personal source can use the Fish key even with Fish Audio off (#622).
+        const personalSwitch = id === 'openrouter' && field === 'includeOwn';
+        const fishKey = id === 'fish' && field === 'apiKey' && prefs.get(PREF_PREFIX + 'openrouter.includeOwn') === true;
+        if ((personalSwitch || fishKey) && !prefs.get(PREF_PREFIX + 'openrouter.model') &&
+            prefs.get(PREF_PREFIX + 'openrouter.enabled') === true) {
+          refreshExternalSwitch('openrouter', true);
+        } else if (!personalSwitch && prefs.get(PREF_PREFIX + id + '.enabled') === true) refreshExternalSwitch(id);
       })));
   win?.addEventListener('unload', () => {
     for (const token of catalogObservers) Zotero.Prefs.unregisterObserver(token);

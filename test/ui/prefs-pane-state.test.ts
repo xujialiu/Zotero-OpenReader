@@ -114,6 +114,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
     for (const key of Object.values(providerRowIds(id))) elements.set(key, new Element());
   }
   elements.set('ztts-compatible-model', new Element());
+  elements.set('ztts-fish-api-key', new Element());
   const baseURL = new Element();
   elements.get(providerRowIds('compatible').section)!.fields = [baseURL];
   for (const id of [...Object.values(FISH_SOURCE_IDS), FISH_MODEL_MENU_ID]) elements.set(id, new Element());
@@ -1215,3 +1216,54 @@ it.each(['off', 'signed in', 'standard', 'premium'])('lists only enabled Zotero 
   if (state === 'standard' || state === 'premium') expect(status).toContain("Zotero's own voices are unavailable");
   else expect(status).toBe('No provider is on: enable one above.');
 });
+
+it.each(['clear', 'replace', 'switch off', 'published', 'official', 'manual', 'unchanged'])(
+  'checks an All models personal Fish preview before the new listing arrives: %s (#622)', async action => {
+    const model = 'fish-audio/s3-pro', id = 'b'.repeat(32);
+    const audio = deferred(), listing = deferred();
+    let refreshing = false, posts = 0, reloads = 0;
+    const p = pane({
+      'openrouter.enabled': true, 'openrouter.apiKey': 'fixture', 'openrouter.includeOwn': true,
+      'openrouter.includeOfficial': action === 'official', 'openrouter.includeManual': action === 'manual',
+      'openrouter.voices': id, 'fish.apiKey': 'fixture',
+    }, providerHooks(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith('/audio/speech/models')) {
+        if (refreshing) { reloads++; await listing.promise; }
+        return Response.json({ data: [speechModel(model, action === 'published' ? [id] : [])] });
+      }
+      if (url.includes('self=true')) {
+        return Response.json({ items: refreshing ? [] : [{ _id: id, title: 'Personal', languages: [] }] });
+      }
+      if (url.includes('author_id=')) return Response.json({ items: [{ _id: id, type: 'tts', state: 'trained', title: 'Public', languages: [] }] });
+      if (url.endsWith('/model/' + id)) return Response.json({ _id: id, title: 'Manual', languages: [] });
+      if (init?.method === 'POST') {
+        posts++;
+        await audio.promise;
+        return new Response('preview', { headers: { 'content-type': 'audio/mpeg' } });
+      }
+      return Response.json({ data: [] });
+    }));
+    await settlePane();
+    const personal = () => p.voices().find(row => row.children[2].textContent.includes('Personal'));
+    await personal()!.children[0].fire('click');
+    await settlePane();
+    expect(posts).toBe(1);
+    refreshing = true;
+    if (action === 'switch off') p.prefs.set(PREF_PREFIX + 'openrouter.includeOwn', false);
+    else if (action !== 'unchanged') {
+      const key = p.elements.get('ztts-fish-api-key')!;
+      key.value = action === 'replace' ? 'replacement' : '';
+      await key.fire('input');
+    }
+    audio.resolve();
+    await settlePane();
+    const beforeListing = [...p.played];
+    listing.resolve();
+    await settlePane();
+    expect(reloads).toBe(action === 'unchanged' ? 0 : 1);
+    expect(beforeListing).toEqual(['published', 'official', 'manual', 'unchanged'].includes(action) ? ['preview'] : []);
+    expect(!!personal()).toBe(action === 'unchanged');
+    expect(posts).toBe(1);
+  },
+);
