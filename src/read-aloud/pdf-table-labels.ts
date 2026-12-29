@@ -2,7 +2,7 @@ import { blockText, pageRectsOf, type BlockLike } from './skipped-lines';
 
 interface TextNode {
   text?: string;
-  refs?: ArrayLike<ArrayLike<number>>;
+  refs?: ArrayLike<unknown>;
   anchor?: { textMap?: string };
 }
 interface PdfBlock extends BlockLike {
@@ -106,7 +106,7 @@ function repeatedHeading(blocks: ArrayLike<PdfBlock>, index: number, numbered: M
     const refs = node.refs;
     for (let j = 0; refs && j < refs.length; j++) {
       const ref = refs[j];
-      if (ref?.length !== 1 || !Number.isInteger(ref[0]) || ref[0] < 0) return;
+      if (!Array.isArray(ref) || ref.length !== 1 || !Number.isInteger(ref[0]) || ref[0] < 0) return;
       if (destination !== undefined && destination !== ref[0]) return;
       destination = ref[0];
     }

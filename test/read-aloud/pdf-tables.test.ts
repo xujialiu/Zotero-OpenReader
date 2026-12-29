@@ -56,7 +56,8 @@ function setup(enabled = true, type = 'pdf', original = legacySegments(), conten
     _type = type;
     _readAloudManager = new Manager();
     _readAloudSegments = { segments: list, getSegmentTextSpans, _sources: sources, addSegment: vi.fn() };
-    _sdt = { structure: { content }, mapper: { sourceToSDTPosition: (target: Item) => target.position } };
+    _sdt = { structure: { content, catalog: { pages: [0, 1].map(() => ({ viewRect: [0, 0, 612, 792] })) } },
+      mapper: { sourceToSDTPosition: (target: Item) => target.position } };
     _activePrimaryView = { getVisibleBlockIndex: () => 2 };
     _requestReadAloudSegments() {}
     _materializeSourcePositions(_items: Item[]) {}
@@ -181,11 +182,11 @@ function detached(header = 'Model Accuracy Latency Precision Recall'): Block[] {
   ];
 }
 
-function fromBlocks(content: Block[]) {
-  return setup(true, 'pdf', content.map((block, index) => ({
+function fromBlocks(content: Block[], tables = true, figures = false) {
+  return setup(tables, 'pdf', content.map((block, index) => ({
     text: block.content!.map(n => n.text).join(''), index, anchor: 'paragraphStart',
     spans: [{ block, blockRef: [index] }],
-  })), content);
+  })), content, figures);
 }
 
 describe('PDF table inside a continuing sentence (#417)', () => {
@@ -238,6 +239,23 @@ describe('PDF table inside a continuing sentence (#417)', () => {
 });
 
 describe('PDF table labels (#409)', () => {
+  it.each(['Tbl. 2 continued', '表２（续）', 'Table 2 continued'])(
+    'keeps “%s” with the table when a Figure immediately precedes it', text => {
+      const blocks = detached().slice(0, 8);
+      blocks[3].content = [{ text, refs: [[1]] }];
+      blocks.splice(3, 0, { type: 'image', flowClass: 'auxiliary', content: [{ text: 'Chart' }],
+        anchor: { pageRects: [[1, 74, 710, 300, 780]] } });
+      for (const tables of [false, true]) for (const figures of [false, true]) {
+        const f = fromBlocks(blocks, tables, figures);
+        f.start(4);
+        const ids = f.list.map(s => s.index);
+        expect(ids.includes(3)).toBe(!figures);
+        for (const id of [1, 2, 4, 5, 6, 7]) expect(ids.includes(id)).toBe(!tables);
+        expect(f.list[f.manager.start]).toBe(f.original[tables ? 8 : 4]);
+        expect(f.list[f.locate(4)]).toBe(f.original[tables ? 8 : 4]);
+      }
+    });
+
   it.each([
     { lang: 'en', refs: [[], [[1]]], omit: true },
     { lang: 'en', refs: [[[1]], [[1]]], omit: true },

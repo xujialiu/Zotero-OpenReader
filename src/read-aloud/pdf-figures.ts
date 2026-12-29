@@ -1,4 +1,5 @@
 import { hasPanelLabels, type PdfLabelBlock } from './pdf-panel-labels';
+import { pdfTableLabels } from './pdf-table-labels';
 
 interface Block extends PdfLabelBlock {
   type?: string;
@@ -172,10 +173,13 @@ function imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayL
   }
 
   if (!figures.size) return figures;
+  // A linked continuation can border an image above its repeated heading.
+  // It still belongs to the table even when table skipping is off.
+  const tableLabels = pdfTableLabels(content);
   const captions = new Set<T>();
   for (let i = 0; i < content.length; i++) {
     const b = content[i];
-    if (b.flowClass !== 'auxiliary' || (b.type !== 'caption' && b.type !== 'paragraph')) continue;
+    if (b.flowClass !== 'auxiliary' || (b.type !== 'caption' && b.type !== 'paragraph') || tableLabels.has(b)) continue;
     const text = label(b);
     // Parse the number first so a title delimiter cannot match the dot in 2.1.
     const number = figureNumber.exec(text);
@@ -194,7 +198,7 @@ function imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayL
   for (const caption of captions) figures.add(caption);
   for (let i = 1; i < content.length; i++) {
     const b = content[i], previous = content[i - 1], next = content[i + 1];
-    if (b.type !== 'paragraph' || b.flowClass !== 'auxiliary' || b.backRefs?.length || !figures.has(previous)
+    if (b.type !== 'paragraph' || b.flowClass !== 'auxiliary' || b.backRefs?.length || tableLabels.has(b) || !figures.has(previous)
       || (previous.type !== 'image' && !captions.has(previous)) || !nearby(previous, b, 14)) continue;
     if (rect(b)![4] > rect(previous)![2] + 1) continue;
     if (next && ['image', 'table', 'caption'].includes(next.type ?? '') && nearby(b, next, 14)) continue;
