@@ -69,7 +69,9 @@ export interface DocumentPositions {
   /** Seed from the store, once, after it opened. */
   load(loaded: { documents: DocumentRow[]; positions: SharedItem[] }): void;
   /** Name an attachment now — its reader opened, or a resume is about to pull: recheck the file on open, sharing an in-flight identification with captures and resume. */
-  name(lib: number, key: string, recheck?: boolean): Promise<string | null>;
+  name(lib: number, key: string, recheck?: boolean, reader?: object): Promise<string | null>;
+  /** A previous reader may still be open on a different edition of this attachment. */
+  isCurrentReader(reader: unknown, lib: number, key: string): boolean;
   checking(lib: number, key: string): boolean;
   retiredThrough(lib: number, key: string): number | undefined;
   incomingEdition(entry: PositionEntry): 'current' | 'retired' | 'unknown';
@@ -97,7 +99,16 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
   const holders = new Map<string, Set<string>>();
   // Keep the previous binding only for comparison after a failed recheck.
   const priorBindings = new Map<string, DocumentRow>();
-  const verified = new Set<string>();
+  // Each new reader checks its own file. Keep only the check, never a
+  // strong reference to the window. Duplicates may prove to be the same book.
+  interface Check {
+    key: string;
+    previousStamp?: number;
+    id?: string | null;
+    resolved?: (id: string | null) => void;
+  }
+  const checks = new Map<string, Check>();
+  const readers = new WeakMap<object, Check>();
   const identifying = new Map<string, Promise<string | null>>();
   const unnamed = new Set<string>();
   // Two attachments may turn out to be the same book. Order local
@@ -106,6 +117,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     order: number;
     capture: SharedCapture;
     at: number;
+    check?: Check;
     confirm?: (stamp: number) => boolean;
   }
   let order = 0;
@@ -138,19 +150,34 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     set.add(k);
   }
 
+  function saveBinding(row: DocumentRow): void {
+    remember(row);
+    try {
+      deps.saveDocument(row);
+    } catch (e) {
+      report(e);
+    }
+  }
+
   /** Reuse only an identity checked in this session. A reader open requests a fresh check. */
-  function ensureId(lib: number, key: string, recheck = false): Promise<string | null> {
+  function ensureId(lib: number, key: string, recheck = false, reader?: object): Promise<string | null> {
     const k = keyOf(lib, key);
     const known = byAttachment.get(k) ?? priorBindings.get(k);
     const running = identifying.get(k);
-    if (running) return running;
-    if (!recheck && verified.has(k) && known) return Promise.resolve(known.documentId);
+    const prior = checks.get(k);
+    // Rendering the same toolbar again cannot rebind a stale window.
+    const opened = reader && readers.get(reader);
+    if (opened?.key === k) return opened === prior && running ? running : Promise.resolve(opened.id ?? null);
+    if (!recheck && running) return running;
+    if (!recheck && prior?.id) return Promise.resolve(prior.id);
     if (!recheck && unnamed.has(k)) return Promise.resolve(null);
     // Until the new file has been identified, no capture or resume may use
     // the previous binding. Its shared item remains in byId for that edition.
-    verified.delete(k);
     unnamed.delete(k);
-    const previousStamp = deps.nativeStamp?.(lib, key);
+    const previousStamp = running ? prior?.previousStamp : deps.nativeStamp?.(lib, key);
+    const check: Check = { key: k, previousStamp };
+    checks.set(k, check);
+    if (reader) readers.set(reader, check);
     if (known) {
       priorBindings.set(k, known);
       byAttachment.delete(k);
@@ -163,8 +190,19 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       } catch (e) {
         report(e);
       }
+      check.id = id;
+      if (checks.get(k) !== check) {
+        check.resolved?.(id);
+        delete check.resolved;
+        return null;
+      }
+      const latest = waiting.get(k);
+      waiting.delete(k);
+      // A desktop row may already have been written during a superseded
+      // check. It can seed this book only if both reads agree (#598).
+      const earlier = latest?.check;
+      const unverified = earlier && earlier.id !== id;
       if (id) {
-        verified.add(k);
         priorBindings.delete(k);
         const row: DocumentRow = known?.documentId === id ? known : { lib, key, documentId: id, publicationId: null, identifiedAt: deps.now() };
         if (known && known.documentId !== id) {
@@ -174,20 +212,27 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
           const cutoff = Math.max(known.retiredThrough ?? -Infinity, previousStamp ?? -Infinity);
           if (Number.isFinite(cutoff)) row.retiredThrough = cutoff;
         }
-        remember(row);
-        try {
-          if (row !== known) deps.saveDocument(row);
-        } catch (e) {
-          report(e);
-        }
+        if (unverified && latest) {
+          saveBinding({ ...row, retiredThrough: Math.max(row.retiredThrough ?? -Infinity, latest.at) });
+          // A duplicate can finish first. Restore the row only on proof
+          // of the same edition. publish also checks for intervening reads.
+          if (earlier.id === undefined) {
+            earlier.resolved = earlierId => {
+              if (earlierId !== id || checks.get(k) !== check) return;
+              saveBinding(row);
+              publish(id, latest);
+            };
+          }
+        } else if (row !== known) saveBinding(row);
+        else remember(row);
       } else {
         unnamed.add(k);
       }
-      const latest = waiting.get(k);
-      waiting.delete(k);
-      if (id && latest) publish(id, latest);
+      if (id && latest && !unverified) publish(id, latest);
       return id;
-    })().finally(() => identifying.delete(k));
+    })().finally(() => {
+      if (checks.get(k) === check) identifying.delete(k);
+    });
     identifying.set(k, promise);
     return promise;
   }
@@ -234,6 +279,12 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       for (const item of loaded.positions) byId.set(item.id, item);
     },
     name: ensureId,
+    isCurrentReader: (reader, lib, key) => {
+      const opened = reader && typeof reader === 'object' ? readers.get(reader) : undefined;
+      if (!opened) return true;
+      const current = checks.get(keyOf(lib, key));
+      return current === opened || (!!opened.id && opened.id === current?.id);
+    },
     checking: (lib, key) => identifying.has(keyOf(lib, key)),
     retiredThrough: (lib, key) => {
       const k = keyOf(lib, key);
@@ -262,13 +313,13 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     recorded: (lib, key, capture, at, confirm) => {
       const k = keyOf(lib, key);
       const known = byAttachment.get(k);
-      if (known && verified.has(k)) {
+      if (known && checks.get(k)?.id === known.documentId) {
         publish(known.documentId, { order: ++order, capture, at });
         return;
       }
       if (unnamed.has(k)) return;
-      waiting.set(k, { order: ++order, capture, at, confirm });
       void ensureId(lib, key);
+      waiting.set(k, { order: ++order, capture, at, confirm, check: checks.get(k) });
     },
     derived: (lib, key, capture, at) => {
       const known = byAttachment.get(keyOf(lib, key));

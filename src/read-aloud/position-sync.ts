@@ -73,6 +73,8 @@ export interface PositionSyncDeps {
   readers(): unknown[];
   /** The reader's attachment (`Zotero.Items.get(reader.itemID)`), or null when it has none. */
   attachmentOf(reader: unknown): Attachment | null;
+  /** An old window can keep reading an EPUB after its file was replaced. */
+  isCurrentReader?(reader: unknown, lib: number, key: string): boolean;
   /** `reader._internalReader._readAloudManager`. `active` means the session is open; paused leaves it true. */
   managerOf(reader: unknown): { active?: boolean; paused?: boolean; activeSegment?: unknown } | null;
   /** `reader._internalReader._state.readAloudState.savedPosition`. */
@@ -234,9 +236,14 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   /** Set by observation or disappearance; sample() announces it once. */
   let stopped = false;
 
+  function currentAttachment(reader: unknown): Attachment | null {
+    const a = deps.attachmentOf(reader);
+    return a && deps.isCurrentReader?.(reader, a.lib, a.key) === false ? null : a;
+  }
+
   function observe(reader: unknown, force = false): Seen | null {
     if (!reader || typeof reader !== 'object' || closed.has(reader)) return null;
-    const attachment = guard(() => deps.attachmentOf(reader), null);
+    const attachment = guard(() => currentAttachment(reader), null);
     if (!attachment) return null;
     const id = attachment.lib + '/' + attachment.key;
     const previous = readers.get(reader);
@@ -375,7 +382,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
         for (const other of deps.readers()) {
           if (other === reader || !other || typeof other !== 'object' || closed.has(other)) continue;
           if (guard(() => {
-            const attachment = deps.attachmentOf(other);
+            const attachment = currentAttachment(other);
             if (attachment?.lib !== seen.attachment.lib || attachment?.key !== seen.attachment.key) return false;
             const manager = deps.managerOf(other);
             return !!manager?.active && !manager.paused;
@@ -438,7 +445,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   }
 
   function lookup(reader: unknown): unknown | null {
-    const attachment = guard(() => deps.attachmentOf(reader), null);
+    const attachment = guard(() => currentAttachment(reader), null);
     if (!attachment) return null;
     return entryOf(attachment.lib, attachment.key)?.pos ?? null;
   }
@@ -472,7 +479,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   return {
     start, stop, sample, captureClose, lookup, entryOf, list, adopt, remove,
     incoming(reader) {
-      const a = deps.attachmentOf(reader);
+      const a = currentAttachment(reader);
       const entry = a && entryOf(a.lib, a.key);
       if (!entry || !incoming.has(entry)) return null;
       const paused = guard(() => JSON.parse(JSON.stringify(deps.savedPositionOf(reader))), null);

@@ -1187,7 +1187,8 @@ async function nameThenSyncOnOpen(reader: any): Promise<void> {
   const attachment = readerAttachment(reader);
   if (positions && attachment?.epub) {
     const known = positions.documentIdOf(attachment.lib, attachment.key);
-    const id = await positions.name(attachment.lib, attachment.key, true);
+    const id = await positions.name(attachment.lib, attachment.key, true, reader);
+    if (documentPositions !== positions || !positions.isCurrentReader(reader, attachment.lib, attachment.key)) return;
     if (id && id !== known) Zotero.debug(`[zotero-tts] document named on open: ${attachment.lib}/${attachment.key}`);
     sharedTransport?.poke('reader-open');
     // An attachment-keyed desktop row saved for the previous edition cannot
@@ -1925,6 +1926,11 @@ async function resumeFromShared(reader: any, item: SharedItem, current: () => bo
 async function resumeAfterPull(reader: any, attachment: { lib: number; key: string; epub: boolean } | null, sync: PositionSync, current: () => boolean): Promise<void> {
   await pullBeforeResume(attachment);
   if (!current()) return;
+  // A linked EPUB may have been replaced in another window during the pull.
+  if (attachment?.epub && documentPositions && !documentPositions.isCurrentReader(reader, attachment.lib, attachment.key)) {
+    deliverReadingStart(reader);
+    return;
+  }
   const entry = attachment ? sync.entryOf(attachment.lib, attachment.key) : null;
   const shared = attachment ? (documentPositions?.itemFor(attachment.lib, attachment.key) ?? null) : null;
   if (shared && shared.stamp.at > (entry?.ts ?? Number.NEGATIVE_INFINITY)) {
@@ -1999,6 +2005,7 @@ function pullBeforePlay(reader: any, control: { resume(): void; release(): void 
     try {
       await pullBeforeResume(attachment);
       if (!current() || reader?._internalReader?.getSelectionPosition?.()) return;
+      if (!positions.isCurrentReader(reader, attachment.lib, attachment.key)) return;
       const entry = sync.entryOf(attachment.lib, attachment.key);
       const shared = positions.itemFor(attachment.lib, attachment.key);
       if (shared && shared.stamp.at > (entry?.ts ?? Number.NEGATIVE_INFINITY)) {
@@ -2062,7 +2069,8 @@ async function deriveSharedFromNative(reader: any): Promise<void> {
   const internal = reader?._internalReader;
   if (!internal || typeof internal._loadSDT !== 'function') return;
   const sdt = await internal._loadSDT();
-  if (!sdt?.mapper || !sdt.structure || positions.documentIdOf(attachment.lib, attachment.key) !== documentId) return;
+  if (!sdt?.mapper || !sdt.structure || positions.documentIdOf(attachment.lib, attachment.key) !== documentId
+    || !positions.isCurrentReader(reader, attachment.lib, attachment.key)) return;
   // `_sdt.mapper` arrives behind an Xray wrapper — unlike `_internalReader`
   // and `_readAloudManager` — and an Xray of a class instance shows its own
   // data properties and none of its prototype's methods: measured live
@@ -2168,6 +2176,7 @@ async function startPositionTracking(): Promise<void> {
     sharedItemOf: ({ lib, key }) => positions.itemFor(lib, key),
     retiredThrough: positions.retiredThrough,
     incomingEdition: positions.incomingEdition,
+    isCurrentReader: positions.isCurrentReader,
     checking: positions.checking,
     recordedShared: (attachment, capture, ts, confirm) => positions.recorded(attachment.lib, attachment.key, capture, ts, confirm),
     onPauseOrStop: syncAfterPause,
