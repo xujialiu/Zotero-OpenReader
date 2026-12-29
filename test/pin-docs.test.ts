@@ -1,3 +1,4 @@
+import { checkTranslations } from '../scripts/check-translations.mjs';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -45,4 +46,20 @@ it('still supports a full refresh with mixed page line endings', () => {
   expect(result.status, result.stderr).toBe(0);
   expect(read('README.zh.md')).toContain(`sha256:${hash} -->\r\nUpdated\r\n`);
   expect(read('tutorials/setup.zh.md')).toBe(`<!-- translated-from: setup.md sha256:${hash} -->\nEarlier\n`);
+});
+
+it('pins a tutorial with spaces exactly once and detects later edits', () => {
+  const source = join('tutorials', 'my guide.md');
+  const translated = join('tutorials', 'my guide.zh.md');
+  writeFileSync(join(dir, source), 'New step\n');
+  writeFileSync(join(dir, translated), 'Updated\r\n');
+  const check = () => checkTranslations(dir).pairs.find(pair => pair.source === source)?.error;
+  for (let i = 0; i < 2; i++) {
+    const result = run(source);
+    expect(result.status, result.stderr).toBe(0);
+    expect(read(translated)).toBe(`<!-- translated-from: my guide.md sha256:${hash} -->\r\nUpdated\r\n`);
+    expect(check()).toBeUndefined();
+  }
+  writeFileSync(join(dir, source), 'Changed\n');
+  expect(check()).toContain('follows an older');
 });

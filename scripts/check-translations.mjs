@@ -5,7 +5,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 
 const suffix = '.zh.md';
-const marker = /^<!-- translated-from: (\S+) sha256:([0-9a-f]{12}) -->$/;
+export const marker = /^<!-- translated-from: ([^\r\n]+) sha256:([0-9a-f]{12}) -->(?:\r?\n|$)/;
 
 function revisionError(root, source, translated) {
   const first = readFileSync(join(root, translated), 'utf8').split(/\r?\n/, 1)[0];

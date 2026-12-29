@@ -6,9 +6,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join, sep } from 'node:path';
+import { marker } from './check-translations.mjs';
 
 const SUFFIX = '.zh.md';
-const MARKER = /^<!-- translated-from: \S+ sha256:[0-9a-f]{12} -->\r?\n?/;
 
 function pin(source) {
   // Hashed after CRLF → LF: a checkout with core.autocrlf pins the same
@@ -38,7 +38,7 @@ for (const page of selected) {
   const original = readFileSync(translated, 'utf8');
   const eol = original.includes('\r\n') ? '\r\n' : '\n';
   const line = `<!-- translated-from: ${basename(source)} sha256:${pin(source)} -->${eol}`;
-  writes.push({ translated, source, text: line + original.replace(MARKER, '') });
+  writes.push({ translated, source, text: line + original.replace(marker, '') });
 }
 for (const { translated, source, text } of writes) {
   writeFileSync(translated, text, 'utf8');
