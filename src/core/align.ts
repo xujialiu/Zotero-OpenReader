@@ -197,7 +197,7 @@ type SpokenToken = { word: string; token: Token };
 
 /**
  * A Provider may time the two parts of a single token separately (5 + mg).
- * Accept those boundaries only when the literal pieces cover every source
+ * Accept those boundaries only when the folded pieces cover every source
  * token in order. Gaps between tokens already exclude spaces and punctuation.
  * A partial or rewritten reply keeps the whole-token alignment of #86.
  */
@@ -206,6 +206,10 @@ function splitExactTokens(text: string, parts: SpokenToken[]): Token[] {
   if (parts.length <= source.length) return source;
   const split: Token[] = [];
   for (const token of source) {
+    if (token.key === parts[split.length]?.token.key) {
+      split.push(token);
+      continue;
+    }
     let start = token.start;
     while (start < token.end) {
       const part = parts[split.length];
@@ -214,8 +218,20 @@ function splitExactTokens(text: string, parts: SpokenToken[]): Token[] {
       let from = part.token.start;
       if (start > token.start && from > 0 && APOSTROPHE.test(part.word[from - 1])) from--;
       const literal = part.word.slice(from, part.token.end);
-      const end = start + literal.length;
-      if (end > token.end || !text.startsWith(literal, start)) return source;
+      let end = start + literal.length;
+      if (end > token.end || !text.startsWith(literal, start)) {
+        // A fold can expand a character (İ → i + dot). Walk only the
+        // original code points, never using a folded index as an offset.
+        end = start;
+        let key = '';
+        while (end < token.end && key.length < part.token.key.length) {
+          const ch = String.fromCodePoint(text.codePointAt(end)!);
+          key += keyOf(ch);
+          end += ch.length;
+        }
+        if (end === start || key !== part.token.key) return source;
+      }
+      if (end === token.end - 1 && APOSTROPHE.test(text[end])) end++;
       split.push({ key: part.token.key, start, end });
       start = end;
     }

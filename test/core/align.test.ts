@@ -65,6 +65,24 @@ describe('alignWordsToText', () => {
     ]);
   });
 
+  it('keeps both quantities in order when the Provider changes case', () => {
+    expect(alignWordsToText(spoken(['take', '5', 'mg', '5', 'mg']), 'Take 5mg, 5 mg.')).toEqual([
+      { start: 0, end: 0.1, charStart: 0, charEnd: 4 },
+      { start: 0.1, end: 0.2, charStart: 5, charEnd: 6 },
+      { start: 0.2, end: 0.3, charStart: 6, charEnd: 8 },
+      { start: 0.3, end: 0.4, charStart: 10, charEnd: 11 },
+      { start: 0.4, end: 0.5, charStart: 12, charEnd: 14 },
+    ]);
+  });
+
+  it.each([
+    ['It’s 5mg.', ['It', "'s", '5', 'mg'], ['It', '’s', '5', 'mg']],
+    ['İ5MG.', ['i\u0307', '5', 'mg'], ['İ', '5', 'MG']],
+    ['İstanbul 5mg.', ['i\u0307stanbul', '5', 'mg'], ['İstanbul', '5', 'mg']],
+  ] as const)('preserves original adjacent boundaries in %s after folding', (text, words, expected) => {
+    expect(slices(text, alignWordsToText(spoken([...words]), text))).toEqual(expected);
+  });
+
   it('rejects a partial word match when the Provider omits the rest of the text', () => {
     expect(alignWordsToText(spoken(['5', 'mg']), '5mgx')).toEqual([]);
     expect(alignWordsToText(spoken(['point']), 'branchpoints')).toEqual([]);
