@@ -221,6 +221,55 @@ it('applies only enabled Replacements and restores document priority when both a
   for (const [key, value] of Object.entries(saved)) expect(prefs.get(key)).toBe(value);
 });
 
+it('keeps both lists and sync history intact when a Replacement move fails in the Player (#547)', async () => {
+  const global = PREF_PREFIX + 'readAloud.replacements', doc = PREF_PREFIX + 'documentReplacements.user/ABCDEFGH';
+  const moved = { text: 'IL', readAs: 'interleukin', mode: 'exact', matchCase: true };
+  const prefs = new Map<string, unknown>([[global, JSON.stringify([moved])], [doc, JSON.stringify({ rows: [], ts: 10 })]]);
+  const observers = new Map<string, Array<() => void>>();
+  const Prefs = stub({
+    get: (key: string) => prefs.get(key), clear: (key: string) => prefs.delete(key), prefHasUserValue: (key: string) => prefs.has(key),
+    set(key: string, value: unknown) {
+      if (key === global) throw Error('Refused global write');
+      prefs.set(key, value);
+      for (const fn of observers.get(key) ?? []) fn();
+    },
+    registerObserver(name: string, fn: () => void) {
+      const key = 'extensions.zotero.' + name;
+      observers.set(key, [...(observers.get(key) ?? []), fn]);
+      return Symbol();
+    },
+  });
+  const controls = new Map<string, any>();
+  const control = () => Object.assign(new EventTarget(), { append() {}, setAttribute() {}, focus() {} });
+  const getElementById = (id: string) => {
+    if (!controls.has(id)) controls.set(id, control());
+    return controls.get(id);
+  };
+  const document = () => Object.assign(new EventTarget(), { getElementById, createElementNS: control, querySelectorAll: () => [] });
+  const main = document(), editor = document();
+  const require = () => ({ createRoot: () => ({ render() {} }), createElement: (_: unknown, props: any) =>
+    props.ref({ selection: { selected: new Set([0]), select() {} }, invalidate() {} }) });
+  let closed: boolean | undefined;
+  const parent = { openDialog(_url: string, _name: string, _flags: string, list: any) {
+    list.init({ document: main, require, alert() {}, openDialog(_url: string, _name: string, _flags: string, row: any) {
+      row.init({ document: editor });
+      getElementById('ztts-replacement-scope').value = 'document';
+      editor.dispatchEvent(new Event('dialogaccept'));
+    } });
+    getElementById('ztts-replacements-edit').dispatchEvent(new Event('command'));
+    closed = main.dispatchEvent(new Event('dialogaccept', { cancelable: true }));
+  } };
+  const { diagnostics } = await start([{ itemID: 1, _internalReader: {}, _window: parent }], {
+    prefs, zotero: { Prefs, Items: stub({ get: () => ({ libraryID: 1, key: 'ABCDEFGH' }) }), Libraries: stub({ userLibraryID: 1 }) },
+  });
+  const state = () => [global, doc, PREF_PREFIX + 'documentReplacementsChanged', PREF_PREFIX + 'webdav.syncState'].map(key => prefs.get(key));
+  const before = state();
+  diagnostics.openReplacementsWindow(0);
+  await vi.waitFor(() => expect(closed).toBeDefined());
+  expect(closed).toBe(false);
+  expect(state()).toEqual(before);
+});
+
 it('moves an official account before catalog startup and does not publish credentials in diagnostics (#306)', async () => {
   const prefix = 'extensions.zotero.zotero-tts.';
   const { diagnostics, prefs, report } = await start([], { prefs: {

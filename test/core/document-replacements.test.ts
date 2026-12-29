@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   createDocumentReplacements,
+  DOCUMENT_REPLACEMENTS_CHANGED,
   documentReplacementSettings,
+  GLOBAL_REPLACEMENTS_KEY,
   readGlobalReplacements,
   writeGlobalReplacements,
 } from '../../src/core/document-replacements';
@@ -17,6 +19,71 @@ function prefs(): PrefsBackend & { values: Map<string, unknown> } {
 }
 
 const row = (text: string, readAs: string): Replacement => ({ text, readAs, mode: 'exact', matchCase: true });
+
+describe('saving edits to both Replacement lists (#547)', () => {
+  const doc = 'user/ABCDEFGH', globalKey = PREF_PREFIX + GLOBAL_REPLACEMENTS_KEY;
+  const documentKey = PREF_PREFIX + 'documentReplacements.' + doc;
+  const now = 1_700_000_000_000;
+  const full = Array.from({ length: 87 }, (_, i) => row('IL-' + i, '字'.repeat(3990)));
+  const moved = row('IL-100', '字'.repeat(4000));
+
+  it.each(['document', 'global'])('rejects an oversized %s list before writing either preference', target => {
+    const p = prefs(), lists = createDocumentReplacements(p, () => now);
+    const toDocument = target === 'document';
+    lists.save(doc, toDocument ? full : [moved]);
+    writeGlobalReplacements(p, toDocument ? [moved] : full);
+    const before = new Map(p.values);
+    const writes: string[] = [];
+    p.set = key => { writes.push(key); };
+    const next = [...full, moved];
+    expect(() => lists.saveLists({ document: { id: doc, rows: toDocument ? next : [] }, global: toDocument ? [] : next }))
+      .toThrow(/too large/);
+    expect(writes).toEqual([]);
+    expect(p.values).toEqual(before);
+  });
+
+  it.each(['throw', 'ignore'])('undoes a failed second write (%s) without notifying sync, then retries once', failure => {
+    const p = prefs(), lists = createDocumentReplacements(p, () => now);
+    const before = lists.save(doc, [row('ABC', 'a b c')]);
+    writeGlobalReplacements(p, [moved]);
+    const events: string[] = [];
+    const onGlobal = lists.observe('zotero-tts.' + GLOBAL_REPLACEMENTS_KEY, () => events.push('global'));
+    const onDocument = lists.observe(DOCUMENT_REPLACEMENTS_CHANGED, () => events.push('document'));
+    const side = PREF_PREFIX + 'webdav.replacementClock.' + doc;
+    p.set(side, 'prior metadata');
+    const original = new Map(p.values), write = p.set;
+    let refuse = true;
+    p.set = (key, value) => {
+      if (refuse && key === globalKey) {
+        if (failure === 'throw') throw Error('Write failed');
+        return;
+      }
+      write(key, value);
+      if (key === globalKey) onGlobal();
+      if (key === PREF_PREFIX + 'documentReplacementsChanged') onDocument();
+    };
+    const edit = { document: { id: doc, rows: [...before.rows, moved] }, global: [] };
+    expect(() => lists.saveLists(edit)).toThrow();
+    expect(p.values).toEqual(original);
+    expect(events).toEqual([]);
+    refuse = false;
+    lists.saveLists(edit);
+    expect(events.sort()).toEqual(['document', 'global']);
+    expect(lists.get(doc)).toEqual({ rows: edit.document.rows, ts: now + 1 });
+    expect(readGlobalReplacements(p)).toEqual([]);
+  });
+
+  it('allows exactly 1 MiB of text and timestamp even with a separate clock', () => {
+    const p = prefs(), future = Date.now() + 60_000;
+    const lists = createDocumentReplacements(p, () => future);
+    const rows = [...full, row('end', '')];
+    const left = 1_048_576 - new TextEncoder().encode(JSON.stringify({ rows, ts: future })).length;
+    rows.at(-1)!.readAs = 'a'.repeat(left);
+    lists.saveLists({ document: { id: doc, rows } });
+    expect(new TextEncoder().encode(String(p.get(documentKey)))).toHaveLength(1_048_576);
+    expect(lists.get(doc)).toEqual({ rows, ts: future });
+  });
+});
 
 it('backs up and syncs the two default-on switches independently of the lists', () => {
   const source = prefs(), target = prefs();

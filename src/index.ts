@@ -15,7 +15,6 @@ import {
   GLOBAL_REPLACEMENTS_KEY,
   isDocumentReplacementsKey,
   readGlobalReplacements,
-  writeGlobalReplacements,
 } from './core/document-replacements';
 import { sameReplacement, type Replacement } from './core/replacements';
 import { prepareSegmentSpeech, snapshotSpeechSegment, type SpeechSegment, TEXT_CLEANING_RULES, type TextCleaningContext } from './core/text-cleaning';
@@ -2403,7 +2402,7 @@ function startSettingsAutoUpload(): void {
     enabled: () => webdavSwitchOn(loadSettings(prefs).webdav, 'autoUploadSettings'),
     // Every settings pref there is; the observer names are relative to extensions.zotero.
     keys: [...Object.keys(flattenSettings(DEFAULTS)).map((key) => 'zotero-tts.' + key), DOCUMENT_VOICE_CHANGED, DOCUMENT_REPLACEMENTS_CHANGED],
-    registerObserver: (name, handler) => Zotero.Prefs.registerObserver(name, handler),
+    registerObserver: observeCommittedSetting,
     unregisterObserver: (token) => Zotero.Prefs.unregisterObserver(token),
     upload: async isCurrent => {
       const id = machineId(prefs, defaultMachineName);
@@ -2486,7 +2485,7 @@ function startSettingsSync(): void {
     },
     keys: [...SYNCABLE_KEYS.map((key) => ({ key, observer: 'zotero-tts.' + key })), { key: 'documentVoiceChanged', observer: DOCUMENT_VOICE_CHANGED },
       { key: 'documentReplacementsChanged', observer: DOCUMENT_REPLACEMENTS_CHANGED }],
-    registerObserver: (name, handler) => Zotero.Prefs.registerObserver(name, handler),
+    registerObserver: observeCommittedSetting,
     unregisterObserver: (token) => Zotero.Prefs.unregisterObserver(token),
     setTimeout: (fn, ms) => setTimeout(fn, ms),
     clearTimeout: (handle: any) => clearTimeout(handle),
@@ -3071,7 +3070,10 @@ function stopTextSettings(): void {
 // instance, as the Player's resource name is, so an in-place upgrade never
 // opens the old build's markup.
 
-const documentReplacements = createDocumentReplacements(prefs);
+const documentReplacements = createDocumentReplacements(prefs, Date.now, e => Zotero.logError(e));
+function observeCommittedSetting(name: string, handler: () => void): symbol {
+  return Zotero.Prefs.registerObserver(name, documentReplacements.observe(name, handler));
+}
 let replacementRunner: ReplacementRunner | null = null;
 let replacementRefresh: ReplacementRefresh | null = null;
 let replacementChrome: { destruct(): void } | null = null;
@@ -3196,8 +3198,8 @@ function startReplacements(rootURI: string): void {
     debug: (message) => Zotero.debug('[zotero-tts] ' + message),
   });
   replacementObservers = [
-    Zotero.Prefs.registerObserver('zotero-tts.' + GLOBAL_REPLACEMENTS_KEY, () => scheduleReplacementRefresh('global')),
-    Zotero.Prefs.registerObserver(DOCUMENT_REPLACEMENTS_CHANGED, () => scheduleReplacementRefresh('document')),
+    observeCommittedSetting('zotero-tts.' + GLOBAL_REPLACEMENTS_KEY, () => scheduleReplacementRefresh('global')),
+    observeCommittedSetting(DOCUMENT_REPLACEMENTS_CHANGED, () => scheduleReplacementRefresh('document')),
     Zotero.Prefs.registerObserver('zotero-tts.readAloud.globalReplacementsEnabled', () => scheduleReplacementRefresh()),
     Zotero.Prefs.registerObserver('zotero-tts.readAloud.documentReplacementsEnabled', () => scheduleReplacementRefresh()),
   ];
@@ -3250,8 +3252,12 @@ function openReplacements(parent: any, reader: any | null): void {
   // A document the plugin cannot name keeps no rows of its own: the global ones only
   if (!key) reader = null;
   const zh = String(Zotero.locale ?? '').toLowerCase().startsWith('zh');
-  const result = openReplacementsDialog(parent, {
+  openReplacementsDialog(parent, {
     base: replacementWindows,
+    save: result => documentReplacements.saveLists({
+      global: result.changed.global ? result.global : undefined,
+      document: result.changed.document && key && result.document ? { id: key, rows: result.document } : undefined,
+    }),
     validateRegex: row => replacementRunner?.validate(row) ?? Promise.resolve({ reason: 'check' }),
     launchURL: (url) => Zotero.launchURL(url),
     log: (e) => Zotero.logError(e),
@@ -3263,9 +3269,6 @@ function openReplacements(parent: any, reader: any | null): void {
     slow: reader ? replacementSlow.get(reader) ?? [] : [],
     tutorialURL: TUTORIAL_URL + (zh ? '.zh.html' : '.html'),
   });
-  if (!result) return;
-  if (result.changed.global) writeGlobalReplacements(prefs, result.global);
-  if (result.changed.document && key && result.document) documentReplacements.save(key, result.document);
 }
 
 /**

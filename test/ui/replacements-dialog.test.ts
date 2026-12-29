@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import { ReplacementListTooLarge } from '../../src/core/document-replacements';
 import { findReplacements } from '../../src/core/replacements';
 import { openReplacementsDialog } from '../../src/ui/replacements-dialog';
 
@@ -18,6 +19,38 @@ function dialog() {
   };
   return Object.assign(new EventTarget(), { getElementById, createElementNS: () => new Control(), querySelectorAll: () => [] });
 }
+
+it.each([
+  { error: Error('Write failed'), message: /try saving again/i },
+  { error: new ReplacementListTooLarge(), message: /shorten/i },
+])('keeps a refused scope move editable and retries the same draft on OK ($message, #547)', ({ error, message }) => {
+  const main = dialog(), editor = dialog();
+  const selected = new Set([0]);
+  const tree = { invalidate() {}, selection: { selected, select: vi.fn() } };
+  const modules = { createRoot: () => ({ render() {} }),
+    createElement: (_component: unknown, props: { ref(value: unknown): void }) => props.ref(tree) };
+  const save = vi.fn().mockImplementationOnce(() => { throw error; });
+  const alert = vi.fn();
+  const parent = { openDialog(_url: string, _name: string, _flags: string, list: { init(win: unknown): void }) {
+    list.init({ document: main, require: () => modules, alert,
+      openDialog(_url: string, _name: string, _flags: string, row: { init(win: unknown): void }) {
+        row.init({ document: editor });
+        editor.getElementById('ztts-replacement-scope').value = 'document';
+        editor.dispatchEvent(new Event('dialogaccept'));
+      },
+    });
+    main.getElementById('ztts-replacements-edit').dispatchEvent(new Event('command'));
+    const submit = () => main.dispatchEvent(new Event('dialogaccept', { cancelable: true }));
+    expect(submit()).toBe(false);
+    expect(alert).toHaveBeenCalledWith(expect.stringMatching(message));
+    expect(submit()).toBe(true);
+  } };
+  const row = { text: 'IL', readAs: 'interleukin', mode: 'exact' as const, matchCase: true };
+  const result = openReplacementsDialog(parent, { base: '', validateRegex: () => null, launchURL() {}, log: vi.fn(), save },
+    { document: { title: 'Paper', rows: [] }, global: [row], tutorialURL: '' });
+  expect(result).toEqual({ document: [row], global: [], changed: { document: true, global: true } });
+  expect(save.mock.calls).toEqual([[result], [result]]);
+});
 
 it('saves the literal space at each edge of a Regular expression through the row and list dialogs', () => {
   const main = dialog(), editor = dialog();

@@ -2,7 +2,7 @@ import { sha256Hex } from './document-id/sha256';
 
 // Gecko limits each string preference to 1 MiB (#14). A valid list can
 // occupy all of it before adding local clock or upload information.
-const PREF_BYTES = 1_048_576;
+export const PREF_BYTES = 1_048_576;
 type Reader = { get(key: string): unknown };
 type Store = Reader & { set(key: string, value: string): void };
 

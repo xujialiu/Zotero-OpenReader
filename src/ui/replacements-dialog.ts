@@ -1,4 +1,5 @@
 import { MAX_REPLACEMENT_FIELD, validateReplacement, type MatchMode, type Replacement, type ReplacementProblem } from '../core/replacements';
+import { ReplacementListTooLarge } from '../core/document-replacements';
 import { t } from '../core/l10n';
 import { initHelpTips } from './help-tips';
 import { createReplacementsModel, type ReplacementScope, type ReplacementsModel } from './replacements-model';
@@ -38,6 +39,8 @@ export interface ReplacementsDialogDeps {
   base: string;
   validateRegex(row: Replacement): Promise<ReplacementProblem | null> | null;
   launchURL(url: string): void;
+  /** Run before the modal window closes so a failed save leaves the draft editable. */
+  save?(result: ReplacementsDialogResult): void;
   log(e: unknown): void;
 }
 
@@ -261,7 +264,20 @@ function initMain(win: any, model: ReplacementsModel, deps: ReplacementsDialogDe
   $('ztts-replacements-add').addEventListener('command', () => editRow(null));
   $('ztts-replacements-edit').addEventListener('command', () => { const rows = selected(); if (rows.length === 1) editRow(rows[0]); });
   $('ztts-replacements-remove').addEventListener('command', removeSelected);
-  doc.addEventListener('dialogaccept', () => accept({ ...model.result(), changed: model.changed() }));
+  doc.addEventListener('dialogaccept', (event: Event) => {
+    const result = { ...model.result(), changed: model.changed() };
+    try {
+      if (result.changed.document || result.changed.global) deps.save?.(result);
+      accept(result);
+    } catch (error) {
+      event.preventDefault();
+      if (error instanceof ReplacementListTooLarge) win.alert(t('ztts-replacements-too-large'));
+      else {
+        deps.log(error);
+        win.alert(t('ztts-replacements-save-failed'));
+      }
+    }
+  });
   updateButtons();
 }
 
