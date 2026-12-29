@@ -109,7 +109,7 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   });
   vi.stubGlobal('fetch', fetch);
   const elements = new Map<string, Element>();
-  for (const id of [...Object.values(POSITIONS_IDS), 'ztts-restore', 'ztts-webdav-download', 'ztts-backup-message']) {
+  for (const id of [...Object.values(POSITIONS_IDS), 'ztts-restore', 'ztts-webdav-download', 'ztts-backup-message', 'ztts-favorites-only']) {
     elements.set(id, new Element());
   }
   for (const id of ['azure', 'cloudflare', 'compatible', 'fish', 'openrouter', 'system', 'zotero-standard', 'zotero-premium'] as const) {
@@ -1450,3 +1450,49 @@ describe('OpenRouter preview eligibility across a settings restore (#653)', () =
     expect(posts).toBe(1);
   });
 });
+
+for (const id of ['compatible', 'mimo'] as const) {
+  it.each([
+    { taggedDefault: true, collision: false }, { taggedDefault: false, collision: false },
+    { taggedDefault: true, collision: true }, { taggedDefault: false, collision: true },
+  ])('checks Only favorites against the listed ' + id + ' pair: %j (#656)', async ({ taggedDefault, collision }) => {
+    const model = id === 'mimo' ? 'mimo-v2.5-tts' : 'demo-tts';
+    const literal = '@model/' + model + '/eve';
+    const fetch = async () => Response.json({ data: [{ id: model }] });
+    const hooks = providerHooks(fetch);
+    const config = { enabled: true, apiKey: 'fixture', baseURL: 'https://server.invalid', model: 'All models' };
+    const pair = async (voices: string) => {
+      const provider = createProvider(id, { ...DEFAULTS, [id]: { ...DEFAULTS[id], ...config, voices } }, hooks.providerDeps!());
+      const rows = await provider.listVoices();
+      return id + '::' + rows.find(v => v.label === model + ' · eve')!.id;
+    };
+    const tagged = await pair('eve,' + literal);
+    const ordinary = await pair('eve');
+    expect(tagged).not.toBe(ordinary);
+    const saved = JSON.stringify({ id: taggedDefault ? tagged : ordinary, lang: 'mul' });
+    const p = pane({
+      [id + '.enabled']: true, [id + '.apiKey']: config.apiKey, [id + '.model']: config.model,
+      [id + '.voices']: collision ? 'eve,' + literal : 'eve', 'compatible.baseURL': config.baseURL,
+      'readAloud.defaultVoice': saved,
+      'readAloud.favoriteVoices': JSON.stringify(taggedDefault ? (collision ? [ordinary] : []) : [tagged]),
+    }, hooks);
+    const alert = vi.fn();
+    vi.stubGlobal('Services', { prompt: { alert } });
+    await settlePane();
+    const heart = () => p.voices().find(row => row.children[2].textContent === model + ' · eve')!.children[1];
+    if (taggedDefault && !collision) await heart().fire('click');
+    expect(heart().textContent).toBe(taggedDefault && collision ? '♡' : '♥');
+    const box = p.elements.get('ztts-favorites-only')!;
+    box.checked = true;
+    await box.fire();
+    expect(p.prefs.get(PREF_PREFIX + 'readAloud.favoritesOnly')).toBe(!collision);
+    expect(alert).toHaveBeenCalledTimes(collision ? 1 : 0);
+    expect(p.prefs.get(PREF_PREFIX + 'readAloud.defaultVoice')).toBe(saved);
+    expect(p.prefs.get(PREF_PREFIX + 'readAloud.favoriteVoices')).toBe(JSON.stringify([taggedDefault ? ordinary : tagged]));
+    if (!collision) {
+      await heart().fire('click');
+      expect(p.prefs.get(PREF_PREFIX + 'readAloud.favoriteVoices')).toBe('[]');
+      expect(p.prefs.get(PREF_PREFIX + 'readAloud.defaultVoice')).toBe('');
+    }
+  });
+}

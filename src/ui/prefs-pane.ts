@@ -18,7 +18,7 @@ import { sentences, t } from '../core/l10n';
 import { withTimeout } from '../core/timeout';
 import { createWebDAVClient } from '../core/webdav';
 import { CATALOG_CAP_MS, listNamedCatalog, providerNaming, providerTierColumns } from '../read-aloud/catalog';
-import { FAVORITES_OBSERVER, FAVORITES_ONLY_OBSERVER, parseFavoriteVoices } from '../read-aloud/favorites';
+import { FAVORITES_OBSERVER, FAVORITES_ONLY_OBSERVER } from '../read-aloud/favorites';
 import { languageNames } from '../read-aloud/language-dropdown';
 import { READ_ALOUD_MEMORY_OBSERVER, SPEED_PERCENT_OBSERVER } from '../read-aloud/read-aloud-memory';
 import type { PositionEntry } from '../read-aloud/read-aloud-position';
@@ -607,9 +607,8 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     // (issue #35). Named as the browser names it when it is listed, by its
     // id when it is not — the status line's own convention.
     unmarkedDefault: () => {
-      const settings = loadSettings(prefs);
       const voice = readDefaultVoice(prefs);
-      if (!voice || parseFavoriteVoices(settings.readAloud.favoriteVoices).includes(voice.id)) return null;
+      if (!voice || voiceBrowserRows.isFavorite(voice)) return null;
       return voiceBrowserRows.labelOf(voice.id) ?? displayVoiceId(voice.id);
     },
   });

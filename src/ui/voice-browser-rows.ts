@@ -462,6 +462,12 @@ export interface StatusInput {
   favorites: readonly string[];
 }
 
+// Only a listed row can prove that two saved Model pair spellings coincide.
+// An unavailable or ambiguous choice still requires the exact favorite (#656).
+function markedDefault(choice: VoiceChoice, home: BrowserVoice | null, favorites: readonly string[]): boolean {
+  return home ? favoriteIds(favorites).has(home.encoded) : favorites.includes(choice.id);
+}
+
 /**
  * The status line once voices are listed: the default voice and the speed
  * (defaultVoiceLine), with the not-a-favorite warning — a default that is
@@ -475,7 +481,7 @@ export function statusLine({ voices, problems, choice, home, tiers, speed, sameV
   // No column at all: every provider and both of Zotero's tiers are off (issue #111)
   if (!voices.length) return problems.length ? t('ztts-listing-failed', { problems: problems.join('; ') }) : tiers.length ? t('ztts-no-voices') : t('ztts-no-providers-on');
   let line = defaultVoiceLine(choice, home, tiers, speed, sameVoice);
-  if (sameVoice && choice && favoritesOnly && !favoriteIds(favorites).has(home?.encoded ?? choice.id)) line = t('ztts-status-not-a-favorite', { line });
+  if (sameVoice && choice && favoritesOnly && !markedDefault(choice, home, favorites)) line = t('ztts-status-not-a-favorite', { line });
   if (problems.length) line = t('ztts-status-trouble', { line, problems: problems.join('; ') });
   return line;
 }
@@ -501,7 +507,8 @@ export function initVoiceBrowserRows(
     createElementNS(ns: string, tag: string): any;
   },
   deps: VoiceBrowserDeps,
-): { load(): Promise<void>; invalidate(cancelPreview?: (voice: BrowserVoice) => boolean): void; refresh(): void; labelOf(id: string): string | null; dispose(): void } {
+): { load(): Promise<void>; invalidate(cancelPreview?: (voice: BrowserVoice) => boolean): void; refresh(): void;
+  isFavorite(voice: VoiceChoice): boolean; labelOf(id: string): string | null; dispose(): void } {
   const namesOf = deps.languageNames ?? ((locales: readonly string[]) => languageNames(locales));
   /** The line under the columns, written as text: a description's `value` never wraps, and this line grows past the window (issue #31). */
   const status = (text: string) => {
@@ -1070,7 +1077,8 @@ export function initVoiceBrowserRows(
   /** The label a listed voice is shown under, by the id Read Aloud knows it by; null until listed, or for a voice not listed now. */
   const labelOf = (id: string): string | null => listed?.find((voice) => matchesListedId(id, voice.encoded))?.label ?? null;
 
-  return { load, invalidate, refresh, labelOf, dispose };
+  const isFavorite = (voice: VoiceChoice) => markedDefault(voice, defaultVoiceRows(listed ?? [], voice)[0] ?? null, readFavorites());
+  return { load, invalidate, refresh, isFavorite, labelOf, dispose };
 }
 
 /**
