@@ -94,6 +94,7 @@ interface ElementLike {
 }
 
 interface RowsDocument {
+  defaultView?: { addEventListener(type: 'unload', fn: () => void, options: { once: true }): void } | null;
   getElementById(id: string): ElementLike | null;
 }
 
@@ -135,9 +136,17 @@ export interface WebDAVRows {
   verifyEnabled(wanted: boolean | undefined, source?: 'file' | 'server'): Promise<string>;
 }
 
+// All Settings windows in this plugin instance use the same WebDAV folder.
+// A later check or Disable must supersede work from an earlier window (#569).
+let checkRevision = 0;
+let disabledRevision = 0;
+
 export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVRows {
+  let closed = false;
+  doc.defaultView?.addEventListener('unload', () => { closed = true; }, { once: true });
   /** Written as text: a description's `value` never wraps (issue #31). */
   const lineWriter = (id: string) => (text: string) => {
+    if (closed) return;
     const line = doc.getElementById(id);
     if (line) line.textContent = text;
   };
@@ -147,9 +156,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
   // to the server would only produce a second dialog or a second upload
   let busy = false;
   // A check of the folder running: Enable's, Test connection's or a restore's
-  let checking: { cfg: Settings['webdav']; create: boolean; result: Promise<boolean> } | null = null;
-  let checkRevision = 0;
-  let disabledRevision = 0;
+  let checking: { cfg: Settings['webdav']; create: boolean; revision: number; restoring: boolean; result: Promise<boolean> } | null = null;
   const enabled = () => deps.prefs.get(WEBDAV_ENABLED_PREF) === true;
 
   /**
@@ -159,6 +166,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
    * greyed. Both buttons are free again.
    */
   function paint(): void {
+    if (closed) return;
     const on = enabled();
     const toggle = doc.getElementById(WEBDAV_IDS.toggle);
     toggle?.setAttribute('label', on ? t('ztts-switch-disable') : t('ztts-switch-enable'));
@@ -194,26 +202,35 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
    * folder the server does not have yet (issue #186): nothing else can,
    * since every upload waits for the folder to be on.
    */
-  function check(progress: string, create: boolean): Promise<boolean> {
+  function check(progress: string, create: boolean, restoring = false): Promise<boolean> {
     const cfg = loadSettings(deps.prefs).webdav;
-    if (checking && checking.create === create && sameFolder(cfg, checking.cfg)) return checking.result;
+    if (checking?.revision === checkRevision && checking.create === create && sameFolder(cfg, checking.cfg)) {
+      checking.restoring ||= restoring;
+      return checking.result;
+    }
     hold();
     if (create) doc.getElementById(WEBDAV_IDS.toggle)?.setAttribute('label', t('ztts-switch-checking'));
     connectionLine(progress);
     const warning = isPlainHttpURL(cfg.url) ? t('ztts-webdav-plain-http') : '';
     const revision = ++checkRevision;
-    const current = () => revision === checkRevision && sameFolder(cfg, loadSettings(deps.prefs).webdav);
+    const current = () => revision === checkRevision && (!closed || !!checking?.restoring) &&
+      sameFolder(cfg, loadSettings(deps.prefs).webdav);
     const result = probe().then(outcome => {
-      if (revision !== checkRevision) return false;
-      checking = null;
+      if (checking?.revision !== revision) return false;
       const unchanged = current();
+      checking = null;
+      if (revision !== checkRevision) {
+        connectionLine('');
+        paint();
+        return false;
+      }
       const ok = unchanged && outcome.ok;
       if (create && ok) deps.prefs.set(WEBDAV_ENABLED_PREF, true);
       connectionLine(sentences(unchanged ? outcome.message : t('ztts-provider-settings-changed'), warning));
       paint();
       return ok;
     });
-    checking = { cfg, create, result };
+    checking = { cfg, create, revision, restoring, result };
     return result;
 
     async function probe() {
@@ -240,7 +257,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
       if (!enabled()) return;
       busy = true;
       const revision = disabledRevision;
-      const current = () => revision === disabledRevision;
+      const current = () => revision === disabledRevision && (!closed || id === WEBDAV_IDS.upload);
       try {
         message(progress());
         const folder = loadSettings(deps.prefs).webdav;
@@ -268,6 +285,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     if (checking) return;
     if (enabled()) {
       disabledRevision++;
+      checkRevision++;
       if (busy) backupLine('');
       deps.prefs.set(WEBDAV_ENABLED_PREF, false);
       // The last check's "Connected…" beside an Enable button would read as if it still held
@@ -363,7 +381,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
       }
       // Off while it is checked: the file held no switch, so it was left as it was
       deps.prefs.set(WEBDAV_ENABLED_PREF, false);
-      const ok = await check(t('ztts-switch-checking'), true);
+      const ok = await check(t('ztts-switch-checking'), true, true);
       return ok ? '' : t('ztts-webdav-turned-off');
     },
   };

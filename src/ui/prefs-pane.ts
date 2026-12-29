@@ -888,6 +888,9 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     const token = Zotero.Prefs.registerObserver(name, onChange);
     return () => Zotero.Prefs.unregisterObserver(token);
   };
+  // A restored folder can finish verification after Settings reopens (#569).
+  const unwatchFolder = watchPref(WEBDAV_FOLDER_OBSERVER, () => webdavRows?.refresh());
+  win?.addEventListener('unload', unwatchFolder, { once: true });
   // A line follows its switch and the folder's: off, either one hides it (issue #173)
   const watchSwitchAndFolder = (name: string, onChange: () => void) => {
     const unwatch = [watchPref(name, onChange), watchPref(WEBDAV_FOLDER_OBSERVER, onChange)];

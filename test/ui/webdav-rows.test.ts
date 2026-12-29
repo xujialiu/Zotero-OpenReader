@@ -48,6 +48,7 @@ const MACHINE_FILE = machineSettingsFilename('this-mac');
 function setup(
   options: {
     prefs?: Record<string, unknown>;
+    shared?: ReturnType<typeof fakePrefs>;
     url?: string;
     confirm?: boolean;
     reading?: string[];
@@ -63,8 +64,9 @@ function setup(
   const fields = { url: new FakeElement(), username: new FakeElement(), password: new FakeElement() };
   fields.password.setAttribute('class', 'ztts-secret');
   els.get(WEBDAV_IDS.folder)!.children = Object.values(fields);
-  const doc = { getElementById: (id: string) => els.get(id) ?? null };
-  const prefs = fakePrefs({
+  const win = new FakeElement();
+  const doc = { defaultView: win, getElementById: (id: string) => els.get(id) ?? null };
+  const prefs = options.shared ?? fakePrefs({
     // On unless a test says otherwise: the server copy's buttons use the folder only while it is (issue #173)
     [PREF_PREFIX + 'webdav.enabled']: true,
     [PREF_PREFIX + 'webdav.url']: options.url ?? 'https://dav.example.com/zotero-tts',
@@ -109,6 +111,7 @@ function setup(
   const rows = initWebDAVRows(doc, deps);
   return {
     prefs,
+    win,
     deps,
     client,
     rows,
@@ -968,4 +971,47 @@ it('does not create a folder on a superseded Enable after restoring Off (#333)',
   release();
   await enable;
   expect(methods).toEqual(['PROPFIND']);
+});
+
+describe('WebDAV across Settings windows (#569)', () => {
+  const enabled = PREF_PREFIX + 'webdav.enabled';
+  it.each(['close', 'disable', 'restore off', 'restore on', 'superseded restore'])('finishes a delayed check after %s', async action => {
+    const first = setup({ prefs: { [enabled]: false } });
+    let release!: () => void;
+    first.client.check.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const old = action.endsWith('restore') || action === 'restore on'
+      ? first.rows.verifyEnabled(true) : first.el(WEBDAV_IDS.toggle).fire('command');
+    await first.win.fire('unload');
+    const next = setup({ shared: first.prefs });
+    if (action === 'disable' || action === 'superseded restore') {
+      await next.el(WEBDAV_IDS.toggle).fire('command');
+      await next.el(WEBDAV_IDS.toggle).fire('command');
+    }
+    if (action === 'restore off') await next.rows.verifyEnabled(false);
+    release();
+    await old;
+    expect(first.prefs.get(enabled)).toBe(action === 'restore on');
+    if (action !== 'restore on') {
+      expect(next.el(WEBDAV_IDS.toggle).getAttribute('label')).toBe('Enable');
+      expect(next.fields.url.disabled).toBe(false);
+    }
+  });
+
+  it.each(['unload', 'cycle'])('discards an old server download before confirmation after %s', async action => {
+    const first = setup();
+    let release!: (content: string) => void;
+    first.client.download.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    const old = first.el(WEBDAV_IDS.download).fire('command');
+    await Promise.resolve();
+    if (action === 'unload') await first.win.fire('unload');
+    else {
+      const next = setup({ shared: first.prefs });
+      await next.el(WEBDAV_IDS.toggle).fire('command');
+      await next.el(WEBDAV_IDS.toggle).fire('command');
+    }
+    release(serializeBackup(createBackup(first.prefs)));
+    await old;
+    expect(first.deps.confirm).not.toHaveBeenCalled();
+    expect(first.deps.onRestored).not.toHaveBeenCalled();
+  });
 });
