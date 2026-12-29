@@ -109,8 +109,11 @@ export function withModelVoices(
 
   // A newer request can fail or be canceled before this one succeeds.
   // Only a newer successful publication supersedes a usable mapping.
-  function publish(revision: number, voices: VoiceInfo[], targets: Map<string, Target>, signal?: AbortSignal) {
-    if (signal?.aborted) throw new SynthesisError('network', 'Voice listing cancelled');
+  function publish(revision: number, voices: VoiceInfo[], targets: Map<string, Target>, options?: ListVoicesOptions) {
+    if (options?.signal?.aborted) throw new SynthesisError('network', 'Voice listing cancelled');
+    // Test connection fetched its Models before this listing began. Its
+    // suggestions and voice count belong to that check alone (#552).
+    if (options?.modelOptions) return { voices, targets };
     if (!catalog.published || revision > catalog.published.revision) {
       catalog.published = { revision, voices, targets, notices: base.voiceListNotices?.() ?? [] };
     }
@@ -125,7 +128,7 @@ export function withModelVoices(
         const revision = ++catalog.revision;
         const voices = (await base.listVoices(options)).filter(fits);
         const targets = new Map(voices.map(v => [v.id, { model: config.model, voice: v.id }]));
-        return publish(revision, voices, targets, options?.signal).voices;
+        return publish(revision, voices, targets, options).voices;
       },
       async synthesize(text, options) {
         // A pending preview may still carry an All models voice after a filter change.
@@ -168,7 +171,7 @@ export function withModelVoices(
         voices.push({ ...speaker, id, label: model + ' · ' + speaker.label });
       }
     }
-    return publish(revision, voices, targets, options.signal);
+    return publish(revision, voices, targets, options);
   }
 
   return {

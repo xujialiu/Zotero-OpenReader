@@ -1,3 +1,4 @@
+import { testConnection } from '../../../src/ui/prefs-pane';
 import { expect, it, vi } from 'vitest';
 import { createProvider } from '../../../src/core/providers/factory';
 import { withModelVoices } from '../../../src/core/providers/model-voices';
@@ -76,4 +77,35 @@ it.each(['fish', 'mimo'] as const)('returns only the current %s rows and notices
   expect(first.voiceListNotices!()).toEqual([{ kind: 'stale' }]);
   await make().synthesize('Read this.', { voice: rows[0].id, signal: new AbortController().signal });
   expect(posts).toEqual(['current']);
+});
+
+it.each(['first', 'last'])('keeps Compatible checks separate when the check finishes %s (#552)', async order => {
+  const check = gate<Response>(), player = gate<Response>(), posts: unknown[] = [];
+  const reply = (id: string) => Response.json({ data: [{ id }] });
+  let gets = 0;
+  const fetch: typeof globalThis.fetch = async (_url, init) => {
+    if (init?.method !== 'POST') return [check.wait, player.wait, reply('replacement-tts')][gets++];
+    posts.push(JSON.parse(String(init.body)));
+    return new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } });
+  };
+  const make = () => createProvider('compatible', {
+    ...DEFAULTS, compatible: { ...DEFAULTS.compatible, baseURL: 'https://fixture.invalid', model: '', voices: 'eve' },
+  }, { fetch, newRequestId: () => '', getWebSocket: () => WebSocket });
+  const checking = testConnection(make(), { probeSynthesis: true });
+  const listing = make().listVoices();
+  if (order === 'first') {
+    check.release(reply('older-tts'));
+    await checking;
+  }
+  player.release(reply('current-tts'));
+  const [row] = await listing;
+  if (order === 'last') check.release(reply('older-tts'));
+  expect(await checking).toMatchObject({ ok: true, models: ['older-tts'] });
+  expect(gets).toBe(2);
+  expect(posts).toHaveLength(0);
+  const read = () => make().synthesize('Read.', { voice: row.id, signal: new AbortController().signal });
+  await read();
+  await make().listVoices();
+  await expect(read()).rejects.toMatchObject({ kind: 'unavailable-choice' });
+  expect(posts).toEqual([expect.objectContaining({ model: 'current-tts', voice: 'eve' })]);
 });
