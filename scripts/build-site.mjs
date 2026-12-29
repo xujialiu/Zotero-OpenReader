@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
-  realpathSync, renameSync, unlinkSync, writeFileSync,
+  realpathSync, renameSync, rmSync, unlinkSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -261,7 +261,14 @@ export function buildSite({
     const file = outputFile(root, rel);
     if (!file) throw new Error('Invalid or linked output: ' + rel);
     mkdirSync(dirname(file), { recursive: true });
-    save(file);
+    // Replace the directory entry without changing a hard-linked snapshot.
+    const next = join(dirname(file), '.' + randomUUID());
+    try {
+      save(next);
+      renameSync(next, file);
+    } finally {
+      rmSync(next, { force: true });
+    }
     const id = fingerprint(file);
     if (!id) throw new Error('Missing or linked output: ' + rel);
     written.set(rel, id);

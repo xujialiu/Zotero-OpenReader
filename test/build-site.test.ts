@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -297,5 +297,23 @@ it('does not use a linked output root to prune another build', () => {
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('linked output');
     expect(existsSync(join(dir, 'saved/tutorials/setup.html'))).toBe(true);
+  });
+}, 30_000);
+
+it('preserves hard-linked backups of pages and images during a rebuild', () => {
+  withSiteFixture(dir => {
+    mkdirSync(join(dir, 'custom/assets'), { recursive: true });
+    for (const file of ['index.html', 'assets/icon.png']) {
+      const backup = join(dir, file + '.backup');
+      writeFileSync(backup, 'saved');
+      linkSync(backup, join(dir, 'custom', file));
+    }
+    const result = runSite(dir, 'custom');
+    expect(result.status, result.stderr).toBe(0);
+    expect(readFileSync(join(dir, 'custom/index.html'), 'utf8')).toContain('<!doctype html>');
+    expect(readFileSync(join(dir, 'custom/assets/icon.png'))).toEqual(readFileSync(join(dir, 'assets/icon.png')));
+    for (const file of ['index.html', 'assets/icon.png']) {
+      expect(readFileSync(join(dir, file + '.backup'), 'utf8')).toBe('saved');
+    }
   });
 }, 30_000);
