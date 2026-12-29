@@ -609,7 +609,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.navigation++;
     this.generation++;
     // The old voice may already be waiting for the Handoff at the position we are leaving.
-    if (this.awaitingHandoff !== null || this.handoff?.textEdit) {
+    if (this.handoff) {
       this.awaitingHandoff = null;
       this.handoff?.moved();
     }

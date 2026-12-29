@@ -44,7 +44,7 @@
  */
 
 import { inspectWordHandoff, pausedWordHandoff, type WordBoundary } from '../voice-switch';
-import { ClipStore } from './clips';
+import { ClipError, ClipStore } from './clips';
 import type { SessionDeps } from './session';
 import type { EngineSession } from './session';
 import type { EngineClip, EngineSegment, EngineVoice } from './types';
@@ -383,6 +383,10 @@ export class Handoff<Clip extends EngineClip> {
       this.updatePausedNotice();
     } catch (e) {
       if (speechRevision !== undefined && this.store.revision(index) !== speechRevision) return;
+      if (e instanceof ClipError && e.stage === 'withdrawn') {
+        if (index === this.session.position) this.loadedFirst = false;
+        return;
+      }
       if (beside || ahead) this.deps.debug?.(`voice audio not prepared: segment ${index}: ${String(e)}`);
       else this.fail(e);
     } finally {
@@ -545,6 +549,7 @@ export class Handoff<Clip extends EngineClip> {
     if (this.done) return;
     this.landingRevision++;
     if (this.textEdit) this.store.withdrawUnsent();
+    else this.store.leavePosition();
     this.disarm();
     this.loadedFirst = false;
     this.missed = 0;

@@ -65,7 +65,7 @@ class ClipRequest<Clip extends EngineClip> implements Decoding<Clip> {
 export class ClipError extends Error {
   constructor(
     readonly code: string,
-    readonly stage: 'fetch' | 'decode' | 'closed',
+    readonly stage: 'fetch' | 'decode' | 'closed' | 'withdrawn',
     readonly cause?: unknown,
   ) {
     super(`OpenReader: no audio (${stage}: ${code})`);
@@ -501,6 +501,7 @@ export class ClipStore<Clip extends EngineClip> {
           if (store.pending.get(index) === request && store.wanted.has(index) && (store.deps.maySubmit?.() ?? true)) return true;
         }
         // No synthesis was attempted, so a later window may still ask (#421).
+        request.withdrawn = true;
         for (const store of request.stores) {
           if (store.pending.get(index) === request) store.prefetchAttempts.delete(index);
         }
@@ -544,7 +545,7 @@ export class ClipStore<Clip extends EngineClip> {
     }
     // An open store still checks superseded bytes for cache discard (#426).
     if (this.closed && !request.stores.size) throw new ClipError('unknown', 'closed');
-    if (!result?.audio) throw new ClipError(result?.error || 'unknown', 'fetch');
+    if (!result?.audio) throw new ClipError(result?.error || 'unknown', request.withdrawn ? 'withdrawn' : 'fetch');
     for (const store of request.stores) store.timer.record(segment, this.deps.clock.now() - started);
     request.stage = 'decoding';
     request.timings = result.timestamps;

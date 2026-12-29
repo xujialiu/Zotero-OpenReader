@@ -1131,3 +1131,52 @@ it.each([
   expect(f.calls).toHaveLength(texts.length);
   expect(new Set(f.calls)).toEqual(new Set(expected));
 });
+
+it.each(['Skip', 'Skip and Stop', 'PDF Skip', 'Jump'])('drops unsent Voice preparation after %s (#543)', async action => {
+  const f = setup(['First.', 'Second.', 'Third.', 'Fourth.', 'Last.'], false, {}, false);
+  f.prefetch.sentences = 3;
+  f.play();
+  await f.clock.advance(100);
+  const text = gate(), page = gate();
+  f.preparing.set('First.', text.wait);
+  f.preparing.set('Second.', text.wait);
+  f.pick();
+  await f.clock.advance(150);
+  if (action === 'Jump') {
+    f.s.bind({ segments: f.s.segments!, voice: f.s.voice!, backwardStopIndex: 4, forwardStopIndex: null, jump: true });
+    f.play();
+  } else {
+    if (action === 'PDF Skip') {
+      let checked = false;
+      f.s.notePages = {
+        prepare: () => checked ? undefined : page.wait.then(() => { checked = true; }),
+        omitted: () => false, revision: () => 0,
+      };
+    }
+    for (let i = 0; i < 4; i++) f.s.skipAhead('sentence');
+  }
+  text.release();
+  await f.clock.advance(300);
+  const sent = () => f.calls.filter(call => call.startsWith('B:'));
+  if (action !== 'Jump') expect(sent()).toEqual([]);
+  if (action === 'Skip and Stop') f.s.end();
+  page.release();
+  await f.clock.advance(1000);
+  expect(sent()).toEqual(action === 'Skip and Stop' ? [] : ['B:Last.']);
+  if (action !== 'Skip and Stop') expect(f.audio.current?.clip.name).toBe('B:Last.');
+});
+
+it('uses the new Voice request already submitted for the Skip landing (#543)', async () => {
+  const f = setup(['First.', 'Second.'], false, {}, false), sent = gate();
+  f.play();
+  await f.clock.advance(100);
+  f.delays.set('B:Second.', sent.wait);
+  f.pick();
+  await f.clock.advance(150);
+  expect(f.calls).toContain('B:Second.');
+  f.s.skipAhead('sentence');
+  sent.release();
+  await f.clock.advance(650);
+  expect(f.calls.filter(call => call === 'B:Second.')).toHaveLength(1);
+  expect(f.audio.current?.clip.name).toBe('B:Second.');
+});
