@@ -1,9 +1,10 @@
+import { ordinaryModelPair } from '../core/providers/model-voices';
 import { withTimeout } from '../core/timeout';
 import type { AnyFn } from './proto-patches';
 import { isPlayerOpen } from './player-stop';
 import type { Engine } from './engine';
 import type { RemoteInterface } from './remote-interface';
-import { decodeVoiceId, type VoiceCatalogSnapshot } from './voice-catalog';
+import { decodeVoiceId, type CatalogVoice, type VoiceCatalogSnapshot } from './voice-catalog';
 
 interface LiveVoiceListDeps {
   readers(): readonly any[];
@@ -34,6 +35,15 @@ interface LiveVoiceListDeps {
   waiveXrays?<T>(value: T): T;
   isDead?(value: unknown): boolean;
   error(error: unknown): void;
+}
+
+/** Keep an explicitly tagged pair under the saved ID when its colliding
+ * literal disappears. Both catalog views and the manager see one row. */
+function restorePair(catalog: VoiceCatalogSnapshot, saved: string | null): VoiceCatalogSnapshot {
+  const ordinary = saved && ordinaryModelPair(saved);
+  if (!ordinary || !saved) return catalog;
+  const restore = (row: CatalogVoice) => row.id === ordinary ? { ...row, id: saved } : row;
+  return { ...catalog, offered: catalog.offered.map(restore), published: catalog.published.map(restore) };
 }
 
 /** Discover on a separate receiver, then publish choices without touching
@@ -70,8 +80,9 @@ export function createLiveVoiceList(deps: LiveVoiceListDeps) {
       const engine = source && deps.engine?.();
       const live = () => !disposed && revision === entry.revision && !deps.isDead?.(m) && isPlayerOpen(entry.reader);
       if (source && engine) {
-        await source.discoverVoices(catalog => {
+        await source.discoverVoices(snapshot => {
           if (!live()) return;
+          const catalog = restorePair(snapshot, wanted);
           const list = engine.catalogVoices(entry.reader, catalog);
           if (!list) return;
           entry.catalog = catalog;

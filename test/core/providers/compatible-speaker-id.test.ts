@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { createProvider } from '../../../src/core/providers/factory';
 import { compatibleVoicePrefix } from '../../../src/core/providers/compatible-voice';
-import { DEFAULTS, PREF_PREFIX } from '../../../src/core/settings';
+import { audioIdentity, DEFAULTS, PREF_PREFIX } from '../../../src/core/settings';
 import { createDocumentVoices, parseVoice, readDefaultVoice, writeDefaultVoice } from '../../../src/core/document-voices';
 import { applyBackup, createBackup, parseBackup, serializeBackup } from '../../../src/core/settings-backup';
 import { mergeSharedSettings } from '../../../src/core/settings-sync';
@@ -149,4 +149,36 @@ it('round trips typed scopes, old ambiguous records and the full raw speaker bud
       'readAloud.defaultVoice': JSON.stringify(choice),
     });
   }
+});
+
+it('resolves an explicitly tagged pair after its colliding literal disappears, including cold starts (#602)', async () => {
+  const posts: unknown[] = [];
+  const make = (voices: string, server = baseURL, model = '') => {
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      if (String(url).endsWith('/models')) return Response.json({ data: [{ id: 'demo-tts' }] });
+      posts.push(JSON.parse(String(init?.body)));
+      return new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } });
+    };
+    const settings = { ...DEFAULTS, compatible: { ...DEFAULTS.compatible, voices, baseURL: server, model } };
+    return {
+      ...createProvider('compatible', settings, { fetch, getWebSocket: () => WebSocket, newRequestId: () => '' }),
+      identity: (id: string) => audioIdentity(settings, 'compatible', id, fetch),
+    };
+  };
+  const initial = make('eve,' + literal);
+  const [pair] = await initial.listVoices();
+  const read = (provider: typeof initial, voice = pair.id) => provider.synthesize('Read.', { voice, signal });
+  const after = make('eve'), current = await after.listVoices();
+  expect(current).toHaveLength(1);
+  expect(current[0].id).toBe(prefix + literal);
+  expect(after.identity(pair.id)).toBe(after.identity(current[0].id));
+  expect(() => initial.identity(current[0].id)).toThrow();
+  await expect(read(initial, current[0].id)).rejects.toMatchObject({ kind: 'unavailable-choice' });
+  for (const removed of [make('amy'), make('eve', 'https://other.invalid'), make('eve', baseURL, 'demo-tts')]) {
+    await expect(read(removed)).rejects.toMatchObject({ kind: 'unavailable-choice' });
+  }
+  expect(posts).toEqual([]);
+  await read(after);
+  await read(make('eve'));
+  expect(posts).toEqual(Array(2).fill(expect.objectContaining({ model: 'demo-tts', voice: 'eve' })));
 });

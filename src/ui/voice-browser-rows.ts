@@ -1,3 +1,4 @@
+import { matchesListedId, ordinaryModelPair } from '../core/providers/model-voices';
 import { displayVoiceId } from '../core/providers/compatible-voice';
 import { readDefaultVoice } from '../core/document-voices';
 import type { FlatSettings } from '../core/settings-backup';
@@ -9,7 +10,7 @@ import { PREF_PREFIX, type PrefsBackend } from '../core/settings';
 import type { CatalogEntry } from '../read-aloud/catalog';
 import { setDefaultSpeed, type SpeedManagerLike } from '../read-aloud/default-speed';
 import { regionOfLocale, setDefaultVoice } from '../read-aloud/default-voice';
-import { parseFavoriteVoices, serializeFavoriteVoices, toggleFavoriteVoice } from '../read-aloud/favorites';
+import { favoriteIds, parseFavoriteVoices, serializeFavoriteVoices, toggleFavoriteVoice } from '../read-aloud/favorites';
 import { languageNames } from '../read-aloud/language-dropdown';
 import { isMultilingualVoiceId, memoryLangForLocale, readMemory, sameChoice, type VoiceChoice } from '../read-aloud/read-aloud-memory';
 import { compareVoiceLabels, encodeVoiceId, isZoteroTier, matchesVoiceChoice, providerTierLabel, tierForProvider, zoteroTierLabel, type TierEntry } from '../read-aloud/voice-catalog';
@@ -314,7 +315,10 @@ export function languageNameOf(tiers: readonly TierGroup[], voice: BrowserVoice)
  */
 export function defaultVoiceRows(voices: readonly BrowserVoice[], choice: VoiceChoice | null): BrowserVoice[] {
   if (!choice) return [];
-  const matches = voices.filter(voice => matchesVoiceChoice(choice, voice.encoded, voice.locale));
+  const ordinary = ordinaryModelPair(choice.id);
+  const alias = ordinary && { ...choice, id: ordinary };
+  const matches = voices.filter(voice => matchesVoiceChoice(choice, voice.encoded, voice.locale) ||
+    (alias && matchesVoiceChoice(alias, voice.encoded, voice.locale)));
   const exact = matches.find(voice => voice.locale === choice.lang);
   if (exact) return [exact];
   const legacy = matches.find(voice => memoryLangForLocale(voice.locale) === choice.lang);
@@ -476,7 +480,7 @@ export function statusLine({ voices, problems, choice, home, tiers, speed, sameV
   // No column at all: every provider and both of Zotero's tiers are off (issue #111)
   if (!voices.length) return problems.length ? t('ztts-listing-failed', { problems: problems.join('; ') }) : tiers.length ? t('ztts-no-voices') : t('ztts-no-providers-on');
   let line = defaultVoiceLine(choice, home, tiers, speed, sameVoice);
-  if (sameVoice && choice && favoritesOnly && !favorites.includes(choice.id)) line = t('ztts-status-not-a-favorite', { line });
+  if (sameVoice && choice && favoritesOnly && !favoriteIds(favorites).has(home?.encoded ?? choice.id)) line = t('ztts-status-not-a-favorite', { line });
   if (problems.length) line = t('ztts-status-trouble', { line, problems: problems.join('; ') });
   return line;
 }
@@ -686,11 +690,11 @@ export function initVoiceBrowserRows(
     if (!listed?.includes(voice)) return;
     // Evaluate the proposed list before writing it; unrelated favorites
     // may change while every current and prepared voice stays available.
-    const removing = readFavorites().includes(voice.encoded);
+    const removing = favoriteIds(readFavorites()).has(voice.encoded);
     let next: string[];
     for (;;) {
       const current = readFavorites();
-      if (current.includes(voice.encoded) !== removing) return;
+      if (favoriteIds(current).has(voice.encoded) !== removing) return;
       next = toggleFavoriteVoice(current, voice.encoded);
       if (!favoritesOnly()) break;
       if (await refuseWhileReading(deps, { 'readAloud.favoriteVoices': serializeFavoriteVoices(next) })) return;
@@ -700,7 +704,7 @@ export function initVoiceBrowserRows(
     deps.prefs.set(FAVORITES_PREF, serializeFavoriteVoices(next));
     paintHeart(button, next.includes(voice.encoded));
     if (!favoritesOnly()) return;
-    const unmarkedDefault = removing && readDefaultVoice(deps.prefs)?.id === voice.encoded;
+    const unmarkedDefault = removing && matchesListedId(readDefaultVoice(deps.prefs)?.id ?? '', voice.encoded);
     if (unmarkedDefault) setDefault(null);
     renderVoices();
     if (unmarkedDefault) status(t('ztts-default-cleared', { label: voice.label }));
@@ -714,7 +718,7 @@ export function initVoiceBrowserRows(
       setDefault(null);
       return;
     }
-    if (favoritesOnly() && !readFavorites().includes(voice.encoded)) return;
+    if (favoritesOnly() && !favoriteIds(readFavorites()).has(voice.encoded)) return;
     setDefault({ id: voice.encoded, lang: voice.locale,
       region: regionOfLocale(voice.locale), tier: voice.tier });
   }
@@ -786,7 +790,7 @@ export function initVoiceBrowserRows(
     if (!column) return;
     playButtons.clear();
     defaultRow = null;
-    const favorites = readFavorites();
+    const favorites = favoriteIds(readFavorites());
     const onlyFavorites = favoritesOnly();
     column.replaceChildren(
       ...(languageGroup()?.voices ?? []).map((voice) => {
@@ -805,13 +809,13 @@ export function initVoiceBrowserRows(
 
         const heart = doc.createElementNS(XHTML, 'button');
         heart.setAttribute('title', t('ztts-favorite'));
-        paintHeart(heart, favorites.includes(voice.encoded));
+        paintHeart(heart, favorites.has(voice.encoded));
         heart.addEventListener('click', () => onHeart(voice, heart));
         row.appendChild(heart);
 
         const label = doc.createElementNS(XHTML, 'button');
         label.textContent = voice.label;
-        const blocked = !isDefault && onlyFavorites && !favorites.includes(voice.encoded);
+        const blocked = !isDefault && onlyFavorites && !favorites.has(voice.encoded);
         label.setAttribute('style', blocked ? ROW_LABEL_BLOCKED_STYLE : ROW_LABEL_STYLE);
         label.setAttribute('title', isDefault ? t('ztts-row-default') : blocked ? t('ztts-row-blocked') : t('ztts-row-pick'));
         label.addEventListener('click', () => onPick(voice));
@@ -1073,7 +1077,7 @@ export function initVoiceBrowserRows(
   }
 
   /** The label a listed voice is shown under, by the id Read Aloud knows it by; null until listed, or for a voice not listed now. */
-  const labelOf = (id: string): string | null => listed?.find((voice) => voice.encoded === id)?.label ?? null;
+  const labelOf = (id: string): string | null => listed?.find((voice) => matchesListedId(id, voice.encoded))?.label ?? null;
 
   return { load, invalidate, refresh, labelOf, dispose };
 }

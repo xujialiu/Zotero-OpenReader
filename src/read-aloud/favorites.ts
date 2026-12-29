@@ -1,3 +1,4 @@
+import { matchesListedId, ordinaryModelPair } from '../core/providers/model-voices';
 import type { CatalogEntry } from './catalog';
 import { decodeVoiceId, encodeVoiceId, type VoiceCatalogSnapshot } from './voice-catalog';
 
@@ -31,8 +32,19 @@ export function serializeFavoriteVoices(ids: readonly string[]): string {
   return JSON.stringify(ids);
 }
 
+/** Lookup only. Keep the original tagged favorites in storage. */
+export function favoriteIds(ids: readonly string[]): Set<string> {
+  const result = new Set(ids);
+  for (const id of ids) {
+    const ordinary = ordinaryModelPair(id);
+    if (ordinary) result.add(ordinary);
+  }
+  return result;
+}
+
 export function toggleFavoriteVoice(ids: readonly string[], id: string): string[] {
-  return ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id];
+  const kept = ids.filter(saved => !matchesListedId(saved, id));
+  return kept.length === ids.length ? [...ids, id] : kept;
 }
 
 export type FavoriteListings = Pick<VoiceCatalogSnapshot, 'published' | 'sources'>;
@@ -57,7 +69,7 @@ export function favoritesLimitList(favorites: ReadonlySet<string>, listings: Fav
  */
 export function filterCatalogToFavorites(entries: CatalogEntry[], favorites: readonly string[]): CatalogEntry[] {
   if (!favorites.length) return entries;
-  const wanted = new Set(favorites);
+  const wanted = favoriteIds(favorites);
   return entries
     .map((entry) => ({ ...entry, voices: entry.voices.filter((voice) => wanted.has(encodeVoiceId(entry.provider, voice.id))) }))
     .filter((entry) => entry.voices.length > 0);

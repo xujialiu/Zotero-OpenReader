@@ -781,3 +781,34 @@ it.each([['slider', 1.25], ['preset', 1.5], ['Faster', 1.25]] as const)(
       expect(f.errors).toEqual([]);
     } finally { await f.close(); }
   });
+
+for (const provider of ['compatible', 'mimo'] as const) {
+  it.each([false, true])('reopens a tagged ' + provider + ' pair after removing the other speaker (Only favorites %s, #602)', async only => {
+    const model = provider === 'mimo' ? 'mimo-v2.5-tts' : 'demo-tts';
+    const list = (voices: string) => createProvider(provider, { ...DEFAULTS,
+      [provider]: { ...DEFAULTS[provider], apiKey: 'fixture', model: 'All models', baseURL: 'https://fixture.invalid', voices },
+    }, { fetch: async () => Response.json({ data: [{ id: model }] }), getWebSocket: () => WebSocket, newRequestId: () => '' }).listVoices();
+    const [pair] = await list('eve,@model/' + model + '/eve');
+    const primary = { provider, voices: await list('eve,amy') };
+    const saved = provider + '::' + pair.id;
+    const f = fixture({ primary, saved, savedLang: 'mul', keepNativeVoice: true, favorites: only ? [saved] : undefined });
+    try {
+      f.pendingZotero.resolve({ voices: {} });
+      await f.clock.advance(1);
+      const original = f.record();
+      await f.play();
+      expect(f.requests).toEqual([saved, saved, saved]);
+      expect(f.player().voices.map(v => v.label)).toEqual(only ? [model + ' · eve'] : [model + ' · amy', model + ' · eve']);
+      if (only) expect(f.player().favorites).toContain(f.player().voice);
+      expect(f.record()).toEqual(original);
+      expect(f.problems).toEqual([]);
+      await f.stop();
+      f.requests.length = 0;
+      primary.voices = await list('amy');
+      f.lists.invalidate();
+      await f.play();
+      expect(f.requests).toEqual([]);
+      expect(f.record()).toEqual(original);
+    } finally { await f.close(); }
+  });
+}

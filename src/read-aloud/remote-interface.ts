@@ -9,7 +9,7 @@ import { silentWav } from '../core/silence';
 import type { ProviderId, SynthesisResult, Timestamp, TTSProvider } from '../core/providers/types';
 import { withTimeout } from '../core/timeout';
 import { unlistedProviders, type CatalogEntry, type UnlistedProvider } from './catalog';
-import { countVoicesResponse, favoritesLimitList, filterCatalogToFavorites, filterVoicesResponseToFavorites } from './favorites';
+import { countVoicesResponse, favoriteIds, favoritesLimitList, filterCatalogToFavorites, filterVoicesResponseToFavorites } from './favorites';
 import { isInvisibleSegment } from './invisible-text';
 import { buildVoicesResponse, decodeVoiceId, encodeVoiceId, listVoicesResponse, playableVoices, tierForProvider, withoutTiers,
   type CatalogSource, type CatalogVoice, type ListedVoice, type ListingState, type VoiceCatalogSnapshot } from './voice-catalog';
@@ -639,7 +639,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
     const wantZotero = !!deps.native && signedIn && ZOTERO_TIERS.some(tier => !hidden.includes(tier));
     if (!signedIn) deps.debug?.("Zotero's own voices not asked for: no Zotero account is signed in");
     if (wantZotero) sources.zotero = 'loading';
-    const favorites = new Set(deps.getFavoriteVoices?.() ?? []);
+    const favorites = favoriteIds(deps.getFavoriteVoices?.() ?? []);
     const local = new Map<ProviderId, { entry: CatalogEntry; voices: CatalogVoice[] }>();
     let zotero: VoicesResult | null = null;
     let nativeList: CatalogVoice[] = [];

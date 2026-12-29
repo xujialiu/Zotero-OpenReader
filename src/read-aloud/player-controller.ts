@@ -1,3 +1,4 @@
+import { matchesListedId } from '../core/providers/model-voices';
 import { readDefaultVoice, writeDefaultVoice } from '../core/document-voices';
 import type { FollowMode } from './follow-intent';
 import type { RemainingSnapshot } from '../core/engine/session';
@@ -8,7 +9,7 @@ import type { FlatSettings } from '../core/settings-backup';
 import { NAVIGATION_ACTIONS, type NavigationAction } from '../core/shortcut-actions';
 import { PREF_PREFIX, type PrefsBackend } from '../core/settings';
 import { VOLUME_PREF, clampVolume } from '../core/read-aloud-volume';
-import { parseFavoriteVoices, serializeFavoriteVoices, toggleFavoriteVoice } from './favorites';
+import { favoriteIds, parseFavoriteVoices, serializeFavoriteVoices, toggleFavoriteVoice } from './favorites';
 import { baseLanguage, languageNames, voiceLanguages } from './language-dropdown';
 import { openRouterChoice } from '../core/providers/openrouter';
 import { compareVoiceLabels, decodeVoiceId } from './voice-catalog';
@@ -197,7 +198,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       followMode, automatic: followMode === 'A', providers, locales,
       // Without a tier the manager pools speakers across Providers (#455).
       voices: provider ? voicesOf(draft ? entryVoices(m.allVoices, draft.tier, draft.locale) : m.voicesForLanguage) : [],
-      favorites,
+      favorites: [...favoriteIds(favorites)],
       error: playbackError ?? status?.error ?? null,
       retry: m?.active && playbackError ? 'playback' : !m?.active && status?.retry === 'start' ? 'start' : 'catalog',
       waitingForVoice: deps.waitingForVoice?.(reader),
@@ -285,12 +286,12 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         return;
       case 'favorite': {
         const voice = requireChoice(voicesOf(m.allVoices));
-        const next = serializeFavoriteVoices(toggleFavoriteVoice(state.favorites, voice));
+        const next = serializeFavoriteVoices(toggleFavoriteVoice(parseFavoriteVoices(pref('favoriteVoices')), voice));
         const affected = deps.affectedTabs ? deps.affectedTabs({ 'readAloud.favoriteVoices': next }).length > 0
           : pref('favoritesOnly') === true && deps.anyReading();
         if (affected) throw new Error(deps.message('ztts-player-favorite-guard'));
         write('favoriteVoices', next);
-        if (pref('favoritesOnly') === true && state.favorites.includes(voice) && readDefaultVoice(deps.prefs)?.id === voice) {
+        if (pref('favoritesOnly') === true && state.favorites.includes(voice) && matchesListedId(readDefaultVoice(deps.prefs)?.id ?? '', voice)) {
           writeDefaultVoice(deps.prefs, null);
         }
         return;

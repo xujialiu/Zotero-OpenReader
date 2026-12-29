@@ -25,8 +25,32 @@ const MODEL_LIMIT = 2048;
 // generated pairs always have a nonempty encoded Model after @model/.
 const MIMO_LITERAL = '@model//v,';
 const MIMO_PAIR = '@model//p,';
-const mimoReserved = (name: string) => /^@model\/mimo-v[0-9]+(?:\.[0-9]+)*-tts\/[\s\S]+$/.test(name) ||
-  name.startsWith(MIMO_LITERAL) || name.startsWith(MIMO_PAIR);
+const mimoPair = /^@model\/mimo-v[0-9]+(?:\.[0-9]+)*-tts\/[\s\S]+$/;
+const mimoReserved = (name: string) => mimoPair.test(name) || name.startsWith(MIMO_LITERAL) || name.startsWith(MIMO_PAIR);
+
+/** A tagged choice proves it was a pair. It can match a current ordinary
+ * pair on that same server when the colliding literal has gone (#602).
+ * Never map in reverse: an old ordinary ID could be the literal (#468). */
+export function ordinaryModelPair(saved: string): string | undefined {
+  if (/^compatible::@[a-f0-9]{24}~@model\/[^/]+\/[\s\S]+$/.test(saved)) return saved.replace('~', ':');
+  if (saved.startsWith('mimo::' + MIMO_PAIR)) {
+    const pair = saved.slice('mimo::'.length + MIMO_PAIR.length);
+    if (mimoPair.test(pair)) return 'mimo::' + pair;
+  }
+  return undefined;
+}
+
+export function matchesListedId(saved: string, listed: string): boolean {
+  return saved === listed || (!!listed && ordinaryModelPair(saved) === listed);
+}
+
+function pairTarget(targets: Map<string, Target>, provider: ProviderId, id: string): Target | undefined {
+  const exact = targets.get(id);
+  if (exact) return exact;
+  const prefix = provider + '::';
+  const ordinary = ordinaryModelPair(prefix + id);
+  return ordinary ? targets.get(ordinary.slice(prefix.length)) : undefined;
+}
 
 /** The server and Model qualifiers each have their own budget. A literal
  * speaker still has the original limit including the Provider prefix. */
@@ -93,7 +117,8 @@ export function listedModelVoice(fetch: typeof globalThis.fetch, provider: Provi
     if (config.model === ALL_MODELS || modelQualified(voice)) throw new ModelCatalogRequired(catalog.scope);
     return { model: config.model, voice };
   }
-  const target = catalog.published.targets.get(voice);
+  const target = config.model === ALL_MODELS ? pairTarget(catalog.published.targets, provider, voice)
+    : catalog.published.targets.get(voice);
   if (!target) throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
   return target;
 }
@@ -204,7 +229,7 @@ export function withModelVoices(
         throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
       }
       const targets = catalog.published?.targets ?? (await loadCatalog({ signal: options.signal })).targets;
-      const target = targets.get(options.voice);
+      const target = pairTarget(targets, base.id, options.voice);
       checkDemand(options);
       if (!target) throw new SynthesisError('unavailable-choice', 'Choose an available Model and voice.');
       return make(target.model).synthesize(text, { ...options, voice: target.voice });

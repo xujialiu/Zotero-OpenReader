@@ -1581,6 +1581,25 @@ describe('only a favorite can be the default while the switch is on', () => {
   const alloy = encodeVoiceId('compatible', 'alloy');
   const WARNING = ' — not a favorite, while only favorites are offered: Read Aloud cannot start with it';
 
+  it('recognizes a tagged default and favorite on the surviving Settings row without rewriting either (#602)', async () => {
+    const server = '@' + 'a'.repeat(24), pair = '@model/demo-tts/eve';
+    const saved = 'compatible::' + server + '~' + pair;
+    const t = setup({
+      favoritesOnly: true, prefs: { ...remembered(saved, 'mul'), ...favorites(saved, xiaoxiao) },
+      catalog: [{ provider: 'compatible', voices: [{ id: server + ':' + pair, label: 'demo-tts · eve', locale: 'mul' }] }],
+    });
+    await t.rows.load();
+    expect.soft(t.rows.labelOf(saved)).toBe('demo-tts · eve');
+    expect.soft(t.highlighted()).toEqual(['demo-tts · eve']);
+    expect.soft(t.heart(0).textContent).toBe(GLYPHS.favorite);
+    expect(readDefaultVoice(t.prefs)?.id).toBe(saved);
+    expect(t.prefs.store[FAVORITES_PREF]).toBe(JSON.stringify([saved, xiaoxiao]));
+    await t.heart(0).fire('click');
+    expect(t.prefs.store[FAVORITES_PREF]).toBe(JSON.stringify([xiaoxiao]));
+    expect(readDefaultVoice(t.prefs)).toBeNull();
+    t.rows.dispose();
+  });
+
   // The popup offers only the favorites then; another default would never be offered
   it('grays a row that is not a favorite, which does not react, and says why', async () => {
     const t = setup({ favoritesOnly: true, prefs: favorites(alloy) });
