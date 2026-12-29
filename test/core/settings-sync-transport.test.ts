@@ -766,6 +766,27 @@ describe('createSettingsSyncTransport', () => {
     expect(h.errors).toHaveLength(1);
   });
 
+  it('rejects an oversized merge before recording a PUT and recovers with a smaller file (#616)', async () => {
+    const key = 'readAloud.volume';
+    // The peer's item fits on its own. The local change pushes the merge above the limit.
+    const peer = item({ key: 'peer.data', value: '' });
+    const limit = 10 * 1024 * 1024;
+    const remote = file({ ...peer, value: 'x'.repeat(limit - file(peer).length) });
+    expect(remote.length).toBe(limit);
+    const h = harness({ remote });
+    h.userSets(key, 73);
+    await h.transport.flush('change');
+    expect(h.transport.stats()).toMatchObject({ lastOutcome: 'error', uploaded: false, lastError: expect.stringContaining('10 MiB') });
+    expect(h.uploads).toHaveLength(0);
+    expect(h.state().observed?.[key]?.attempt).toBeUndefined();
+    await h.advance(SETTINGS_SYNC_RETRY_MS * 2);
+    expect(h.downloads).toHaveLength(1);
+    h.setRemote(file(peer));
+    await h.transport.flush('reader-open');
+    expect(h.transport.stats().lastOutcome).toBe('ok');
+    expect(h.remoteItems()).toContainEqual(expect.objectContaining({ key, value: 73 }));
+  });
+
   it('an unusable configuration is reported and arms no retry', async () => {
     const h = harness({ state: { stamps: {}, held: {}, seeded: true }, over: { client: () => { throw new WebDAVError('config', 'WebDAV URL is not set'); } } });
     h.transport.poke('startup');

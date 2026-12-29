@@ -222,6 +222,28 @@ describe('check', () => {
 });
 
 describe('upload', () => {
+  it.each(['zotero-tts-shared-settings.json', 'zotero-openreader-positions.json', 'openreader-positions.json'])(
+    'keeps the last readable %s when the next upload exceeds 10 MiB by one UTF-8 byte (#616)', async name => {
+      let stored = '';
+      const methods: string[] = [];
+      const dav = client(async (_url: string, init: RequestInit) => {
+        methods.push(init.method!);
+        if (init.method === 'GET') return new Response(stored);
+        stored = String(init.body);
+        return status(201);
+      });
+      const text = '"文' + 'x'.repeat(10 * 1024 * 1024 - 5) + '"';
+      await dav.upload(name, text);
+      expect(await dav.download(name)).toBe(text);
+      // The extra space fits a character-count check but exceeds the byte limit.
+      await expect(dav.upload(name, text + ' ')).rejects.toThrow(/10 MiB/);
+      expect(methods).toEqual(['PUT', 'GET']);
+      expect(await dav.download(name)).toBe(text);
+      await dav.upload(name, '{}');
+      expect(await dav.download(name)).toBe('{}');
+    },
+  );
+
   it('PUTs the text as JSON at the file URL', async () => {
     const fetchImpl = vi.fn(async () => status(201));
     await client(fetchImpl).upload('zotero-tts-settings.json', '{"a":1}');

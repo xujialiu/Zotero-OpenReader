@@ -28,7 +28,7 @@ import {
   type SyncState,
 } from './settings-sync';
 import { createSingleFlight } from './single-flight';
-import { WebDAVError } from './webdav';
+import { checkWebDAVUploadSize, WebDAVError } from './webdav';
 
 /**
  * Carries the settings both ways over the user's WebDAV folder (#68): the
@@ -686,8 +686,11 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       }
       if (remoteText === null ? plan.items.length > 0 : plan.changed) {
         if (expired()) return;
+        const text = serializeSharedSettings(plan.items);
+        // An oversized merge cannot have reached the server. Record no PUT attempt.
+        checkWebDAVUploadSize(text);
         prepareUpload(plan);
-        await client.upload(SHARED_SETTINGS_FILENAME, serializeSharedSettings(plan.items));
+        await client.upload(SHARED_SETTINGS_FILENAME, text);
         if (expired()) return;
         uploadedFlag = true;
         if (plan.pushed.some(key => !isDocumentSetting(key))) updateState(s => rememberPublished(s, plan));
@@ -707,9 +710,8 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       lastError = String(e);
       lastFailureAt = deps.now();
       reportGated(e);
-      // An unusable configuration retries on the next change, not on a
-      // timer — otherwise a blank URL logs an error a minute forever
-      if (!(e instanceof WebDAVError && e.kind === 'config')) arm(SETTINGS_SYNC_RETRY_MS, 'retry');
+      // A blank URL or oversized merge needs a change before retrying.
+      if (!(e instanceof WebDAVError && (e.kind === 'config' || e.kind === 'upload-too-large'))) arm(SETTINGS_SYNC_RETRY_MS, 'retry');
     }
     try {
       deps.onSynced?.(batch);

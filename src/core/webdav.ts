@@ -25,6 +25,8 @@ export type WebDAVErrorKind =
   | 'not-found'
   /** The request could not be made, or its reply did not come in time or broke off */
   | 'network'
+  /** Sending this file would make it too large to download again. */
+  | 'upload-too-large'
   /** Any other status, or a reply too large to be one of ours */
   | 'http';
 
@@ -41,14 +43,16 @@ export class WebDAVError extends Error {
 
 export const WEBDAV_TIMEOUT_MS = 15_000;
 
-/**
- * The most of one reply the client reads (#169, the cap #168 proposed). Ours
- * are a settings file, two positions files whose items cost a few hundred
- * bytes each (docs/spec/SYNC-FORMAT.md) and one folder's listing, so a reply
- * past this is a misbehaving server, and reading it whole would only fill
- * Zotero's memory.
- */
+/** Bound memory for downloads and folder listings (#169). An upload must fit the same limit (#616). */
 export const WEBDAV_MAX_REPLY_BYTES = 10 * 1024 * 1024;
+
+export function checkWebDAVUploadSize(text: string): void {
+  // A UTF-16 code unit takes at most three UTF-8 bytes. Only encode near the limit.
+  if (text.length * 3 <= WEBDAV_MAX_REPLY_BYTES) return;
+  if (text.length > WEBDAV_MAX_REPLY_BYTES || new TextEncoder().encode(text).length > WEBDAV_MAX_REPLY_BYTES) {
+    throw new WebDAVError('upload-too-large', `The file exceeds the ${WEBDAV_MAX_REPLY_BYTES / 1024 / 1024} MiB download limit. The server copy was left unchanged.`);
+  }
+}
 
 /** The folder URL with exactly one trailing slash; rejects anything that is not http(s). */
 export function normalizeWebDAVURL(url: string): string {
@@ -281,7 +285,7 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
    */
   async function readText({ response, abort }: Reply): Promise<string> {
     const stalled = () => new WebDAVError('network', `The reply from ${url} stalled: nothing arrived for ${Math.round(timeoutMs / 1000)} s.`);
-    const tooLarge = () => new WebDAVError('http', `The reply from ${url} is larger than ${WEBDAV_MAX_REPLY_BYTES / 1024 / 1024} MB; no file of ours is that big.`);
+    const tooLarge = () => new WebDAVError('http', `The reply from ${url} is larger than ${WEBDAV_MAX_REPLY_BYTES / 1024 / 1024} MB.`);
     const body = response.body;
     if (!body) return withTimeout(response.text(), timeoutMs, stalled, abort);
     if (Number(response.headers.get('content-length')) > WEBDAV_MAX_REPLY_BYTES) {
@@ -338,6 +342,7 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
     },
 
     async upload(name, text) {
+      checkWebDAVUploadSize(text);
       const target = webDAVResourceURL(url, name);
       const put = async () => (await request('PUT', target, { headers: { 'Content-Type': 'application/json' }, body: text })).response;
       let response = await put();
