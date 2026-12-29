@@ -267,10 +267,13 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     state.speaking = speaking;
     const seen: Seen = { reader, attachment, id, active, speaking, text: null };
     if (erased.has(id)) return seen;
-    // Preparation and gaps retain Zotero's last savedPosition. It can
-    // predate a freshly adopted target (#345). A real Segment will publish
-    // another state change even when the voice is still buffering.
-    if (active && manager?.activeSegment === null) return seen;
+    // Preparation, gaps and unmapped Segments retain an older savedPosition
+    // (#345, #628). Zotero updates it only for a mapped Segment (10.0.11
+    // reader.js 83961–83966, 11.0 reader.js 89609–89614).
+    if (active && guard(() => {
+      const segment = manager?.activeSegment as { sourcePosition?: unknown } | null | undefined;
+      return segment === null || segment?.sourcePosition === null;
+    }, true)) return seen;
     if (active) state.hadSession = true;
     // A normal Player close leaves the manager paused with a frozen
     // savedPosition. Consume it once, before the close sync. Further changes
@@ -328,6 +331,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
       return;
     }
     const entry: PositionEntry = { lib: attachment.lib, key: attachment.key, pos: norm, ts };
+    if (!isPositionEntry(entry)) return;
     entries.set(id, entry);
     guard(() => deps.save(entry), undefined);
     if (capture) guard(() => deps.recordedShared?.(attachment, capture, entry.ts, stamp => {

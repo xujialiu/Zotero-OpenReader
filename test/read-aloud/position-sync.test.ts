@@ -396,6 +396,17 @@ describe('createPositionSync', () => {
 
 // What the WebDAV transport reads and writes (position-transport.ts, #40)
 describe('list and adopt', () => {
+  it.each([{ saved: false }, { saved: [] }])('never replaces a valid point with malformed reader state %j (#628)', ({ saved }) => {
+    const r = reader();
+    const h = harness([r]);
+    h.sync.sample();
+    r.saved = saved;
+    h.sync.sample();
+    h.sync.captureClose(r);
+    expect(h.sync.lookup(r)).toEqual(PDF_POINT);
+    expect(h.saved).toHaveLength(1);
+  });
+
   it('ignores a malformed stored selector so a valid earlier Position can recover it (#553)', () => {
     const bad = { lib: 1, key: 'ABCD1234', pos: [], ts: 2000 };
     const h = harness([], {}, [bad]);

@@ -185,6 +185,50 @@ describe('sampling a Reading session', () => {
   });
 });
 
+describe('a Segment without a source position (#628)', () => {
+  const range = (start: number) => ({ type: 'TextPositionSelector', start, end: start + 15 });
+  const held = { ...att, pos: range(92), ts: 100 };
+  function snapshot(saved: unknown) {
+    const manager = { active: true, paused: false, activeSegment: { sourcePosition: null } as { sourcePosition: unknown } | null };
+    const reader = {
+      _readAloudManager: manager,
+      _onReadAloudEngineStateChanged() {
+        // Zotero keeps the previous savedPosition for image text without an anchor.
+        if (manager.activeSegment?.sourcePosition) saved = manager.activeSegment.sourcePosition;
+      },
+    };
+    const save = vi.fn();
+    const sync = createPositionSync({
+      initial: [held], readers: () => [reader], attachmentOf: () => att, managerOf: () => manager,
+      savedPositionOf: () => saved, now: () => 200, save, retryWrites() {}, setTimeout() {}, clearTimeout() {},
+      error: e => { throw e; },
+    });
+    watchPositionChanges(reader, sync.sample, { error: e => { throw e; } });
+    reader._onReadAloudEngineStateChanged();
+    return { reader, manager, save, sync };
+  }
+
+  it.each([range(4), false])('keeps the stored Position through close when Zotero retains %j', saved => {
+    const { reader, manager, save, sync } = snapshot(saved);
+    sync.sample();
+    Object.assign(manager, { active: false, paused: true, activeSegment: null });
+    reader._onReadAloudEngineStateChanged();
+    sync.captureClose(reader);
+    expect(sync.list()).toEqual([held]);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('records the next mapped paused Skip once', () => {
+    const { reader, manager, save, sync } = snapshot(range(4));
+    manager.paused = true;
+    manager.activeSegment = { sourcePosition: range(20) };
+    reader._onReadAloudEngineStateChanged();
+    sync.captureClose(reader);
+    expect(sync.lookup(reader)).toEqual(range(20));
+    expect(save).toHaveBeenCalledOnce();
+  });
+});
+
 it('does not lose an offline shared Position while its identity is being checked (#348)', async () => {
   const positions = createDocumentPositions({ identify: async () => id, saveDocument() {}, saveSharedPosition() {}, device: () => 'desk', now: () => 1000, error: vi.fn() });
   positions.load({ documents: [loaded], positions: [peer(2, 500)] });
