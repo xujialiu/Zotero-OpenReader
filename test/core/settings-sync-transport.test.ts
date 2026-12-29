@@ -1043,6 +1043,57 @@ describe.each(['local', 'fishspeech'] as const)('%s server changes (#430)', sect
   });
 });
 
+describe('restoring a Provider held off on this computer (#559)', () => {
+  const enabled = item({ key: 'cloudflare.enabled', value: true });
+  const account = item({ key: 'cloudflare.accountId', value: 'fixture' });
+  const token = item({ key: 'cloudflare.apiToken', value: 'first' });
+
+  it('keeps a restored Disable on both sides when a newer token arrives', async () => {
+    const h = harness({ remote: file(enabled, account, token) });
+    const prefs: PrefsBackend = {
+      get: key => h.store[key.slice(PREF_PREFIX.length)],
+      set: (key, value) => {
+        if (prefs.get(key) !== value) h.userSets(key.slice(PREF_PREFIX.length), value as SettingValue);
+      },
+    };
+    h.deps.readState = () => readSyncState(prefs);
+    h.deps.writeState = state => writeSyncState(prefs, state);
+    const requests: string[] = [];
+    h.deps.checkProvider = id => runConnectionCheck(prefs, id, {
+      getWebSocket: () => WebSocket, newRequestId: () => '',
+      fetch: async (_, init) => {
+        requests.push(init?.method ?? 'GET');
+        if (requests.length === 1) return new Response(null, { status: 401 });
+        if (init?.method === 'POST') return Response.json({ result: { audio: 'AQ==' } });
+        return Response.json({ result: [{ name: '@cf/myshell-ai/melotts' }] });
+      },
+    });
+    await h.transport.flush('startup');
+    expect(h.transport.stats().held.cloudflare).toBeTruthy();
+    expect(h.store[enabled.key]).toBe(false);
+    applyBackup(prefs, parseBackup(serializeBackup(createBackup(prefs))), h.now());
+    h.setRemote(file(enabled, account, { ...token, ts: h.now() + 100, value: 'corrected' }));
+    await h.transport.flush('restore');
+    await h.transport.flush('again');
+    expect(requests).toEqual(['GET']);
+    expect(h.store[token.key]).toBe('corrected');
+    expect(h.store[enabled.key]).toBe(false);
+    expect(h.remoteItems().find(i => i.key === enabled.key)?.value).toBe(false);
+    expect(h.transport.stats().held).toEqual({});
+  });
+
+  it('does not retry a hold left by an earlier build over a newer local Disable', async () => {
+    const h = harness({
+      remote: file(enabled, account, { ...token, ts: 900 }),
+      state: { seeded: true, held: { cloudflare: { ts: 600, reason: 'offline' } }, stamps: { [enabled.key]: 800 } },
+    });
+    await h.transport.flush('startup');
+    expect(h.checks).toEqual([]);
+    expect(h.store[enabled.key]).toBe(false);
+    expect(h.remoteItems().find(i => i.key === enabled.key)?.value).toBe(false);
+  });
+});
+
 // Issue #192: the hold is the sync's, and the user's own Enable ends it
 describe('a provider the settings sync held off, then enabled by hand', () => {
   async function heldAzure() {

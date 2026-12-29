@@ -330,13 +330,11 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
         // (the rule of document-voices.ts and SYNC-FORMAT.md 6.6)
         const keys = SERVER_PAIRS.find(([url, headers]) => key === url || key === headers) ?? [key];
         stampEdit(state, keys, now, section === 'compatible' ? compatibleKeys : keys);
-        // The user switched a provider the sync held off back on (#192):
-        // the hold was the sync's, and the Enable that passed its own check ends it
+        // Only a verified Enable resolves an unreadable Disable time (#453).
         if (key === `${section}.enabled` && isSwitchId(section, providerIds)
-          && (state.held[section] || state.undatedDisables?.includes(section))
+          && state.undatedDisables?.includes(section)
           && readValue(key) === true) {
           resolveSwitchTime(state, section);
-          delete state.held[section];
         }
       });
     } catch (e) {
@@ -438,6 +436,14 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       if (account && incoming) {
         remoteByKey.set('compatible.enabled', { ...account, key: 'compatible.enabled', value: incoming['compatible.enabled'] });
       } else remoteByKey.delete('compatible.enabled');
+
+      // Older builds could leave a hold behind a newer restored Disable (#559).
+      function retryHeld(state: SyncState, id: SwitchId): boolean {
+        const key = id + '.enabled';
+        const choice = remoteByKey.get(key);
+        return !!state.held[id] && !state.undatedDisables?.includes(id)
+          && choice?.value === true && choice.ts >= (state.stamps[key] ?? 0);
+      }
 
       // The first sync with the switch on: what differs from its default
       // counts as set now, what is still at its default takes the file's
@@ -567,7 +573,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
             for (const section of applied.map(sectionOf)) {
               if (!isSwitchId(section, providerIds)) continue;
               const key = section + '.enabled';
-              if (readValue(key) === true || (s.held[section] && remoteByKey.get(key)?.value === true)) pending.add(section);
+              if (readValue(key) === true || retryHeld(s, section)) pending.add(section);
               else pending.delete(section);
             }
             if (pending.size) s.pendingChecks = [...pending];
@@ -596,8 +602,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
           const enabledKey = `${section}.enabled`;
           if (blocked.has(enabledKey)) continue;
           let on = readValue(enabledKey) === true;
-          const retry = !on && state.held[section] && remoteByKey.get(enabledKey)?.value === true
-            && !state.undatedDisables?.includes(section);
+          const retry = !on && retryHeld(state, section);
           if ((on || retry) && (deps.affectedTabs ? deps.affectedTabs({ [enabledKey]: !on }).length : deps.readingTabs().length)) {
             deferred++; continue;
           }

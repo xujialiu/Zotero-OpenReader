@@ -367,7 +367,12 @@ export function stampEdit(state: SyncState, keys: readonly string[], now: number
   const prior = Math.max(...group.map(k => state.stamps[k] ?? 0));
   const floor = Math.max(...group.map(k => state.observed?.[k]?.order ?? 0));
   const { ts, order } = editTime(now, prior, floor);
-  for (const key of keys) stampSetting(state, key, ts, false, order);
+  for (const key of keys) {
+    stampSetting(state, key, ts, false, order);
+    // A restored Disable can match the held value and fire no observer (#559).
+    const id = sectionOf(key);
+    if (key === id + '.enabled' && isSwitchId(id)) delete state.held[id];
+  }
 }
 
 export function resolveSwitchTime(state: SyncState, id: UndatedSwitch): void {
