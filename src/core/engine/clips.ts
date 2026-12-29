@@ -27,6 +27,11 @@ import type { EngineClip, EngineClock, EngineSegment, EngineVoice, FetchResult, 
 /** Read Aloud keeps 32 decoded clips (reader.js 39901). */
 export const CLIP_CACHE_CAPACITY = 32;
 
+/** An edit can change how a later PDF omission affects otherwise identical speech. */
+export interface EditedSpeech extends SpeechText {
+  recheck?(segment: EngineSegment): SpeechText;
+}
+
 /** Audio and its original timings. Each store applies its own revision
  * check and document mapping before keeping the result. */
 export interface Decoding<Clip> {
@@ -334,10 +339,12 @@ export class ClipStore<Clip extends EngineClip> {
   }
 
   /** Reuse the provider timings when the same audio now covers different document text. */
-  remap(index: number, pieces: readonly SpeechPiece[]): boolean {
-    // A Replacement edit supersedes the matches captured during preparation.
-    this.footnoteChecks.delete(index);
-    return this.applyMapping(index, pieces);
+  remap(index: number, speech: EditedSpeech): boolean {
+    // Keep the latest matches even when no word timing moved (#633).
+    if (this.deps.omitted && speech.recheck && (this.clips.has(index) || this.inflight.has(index))) {
+      this.footnoteChecks.set(index, speech.recheck);
+    } else this.footnoteChecks.delete(index);
+    return this.applyMapping(index, speech.pieces);
   }
 
   /** A link can update every piece of a divided sentence. Reconsider the
@@ -435,7 +442,7 @@ export class ClipStore<Clip extends EngineClip> {
     while (this.undo.size + this.clips.size > CLIP_CACHE_CAPACITY) this.undo.delete(this.undo.keys().next().value!);
   }
 
-  restoreEdits(prepared: ReadonlyMap<number, string | SpeechText> | undefined, position: number, source?: Decoding<Clip>): void {
+  restoreEdits(prepared: ReadonlyMap<number, string | EditedSpeech> | undefined, position: number, source?: Decoding<Clip>): void {
     if (!prepared || (!source && !this.undo.size)) return;
     for (const [index, value] of prepared) {
       if (!this.needsPrefetch(index)) continue;
@@ -445,8 +452,10 @@ export class ClipStore<Clip extends EngineClip> {
       const audio = index === position && source?.speechText === text ? source : prior?.audio;
       if (!prior && !audio) continue;
       this.undo.delete(key);
-      if (audio) this.joinDecode(index, audio, index !== position, typeof value === 'string' ? undefined : value.pieces);
-      else {
+      if (audio) {
+        this.joinDecode(index, audio, index !== position);
+        if (typeof value !== 'string') this.remap(index, value);
+      } else {
         this.failedSpeech.set(index, text);
         this.restoreFailedPrefetch(index);
       }

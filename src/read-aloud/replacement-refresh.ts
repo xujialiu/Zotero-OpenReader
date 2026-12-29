@@ -1,7 +1,9 @@
+import type { EditedSpeech } from '../core/engine/clips';
 import type { HandoffReport } from '../core/engine/handoff';
 import type { EngineSession } from '../core/engine/session';
 import type { EngineClip, EngineSegment } from '../core/engine/types';
-import type { SpeechText } from '../core/replacements';
+import type { ReplacedSpan } from '../core/replacements';
+import { prepareSegmentSpeech, snapshotSpeechSegment, type SpeechPreparationOptions, type SpeechSegment } from '../core/text-cleaning';
 
 export type RefreshOutcome = 'none' | 'dropped' | 'handoff';
 
@@ -15,10 +17,19 @@ export interface RefreshRecord {
 export interface ReplacementRefreshDeps {
   session(reader: unknown): EngineSession<EngineClip> | null;
   /** Return the mapping too when the voice supplies word timings. */
-  speechText(reader: unknown, segment: EngineSegment): Promise<string | SpeechText> | string | SpeechText;
+  speechText(reader: unknown, segment: EngineSegment): Promise<string | EditedSpeech> | string | EditedSpeech;
   now?(): number;
   log?(e: unknown): void;
   debug?(message: string): void;
+}
+
+/** Reuse the edit's matches on the full Segment when a PDF link arrives.
+ * Read the new omissions then, without retaining the reader or repeating a worker pass. */
+export function prepareEditedSpeech(input: SpeechSegment, spans: readonly ReplacedSpan[], options: SpeechPreparationOptions) {
+  return {
+    ...prepareSegmentSpeech(input, spans, options),
+    recheck: (updated: EngineSegment) => prepareSegmentSpeech(snapshotSpeechSegment(updated), spans, options),
+  };
 }
 
 export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
@@ -45,7 +56,7 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
       for (const index of clips.failedPrefetch.keys()) indices.add(index);
       for (const index of clips.editedIndices()) indices.add(index);
     }
-    const prepared = new Map<number, string | SpeechText>();
+    const prepared = new Map<number, string | EditedSpeech>();
     try {
       for (const index of [...indices].sort((a, b) => a - b)) {
         if (pending.get(session) !== token || session.ended) return 'none';
@@ -73,7 +84,7 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
           continue;
         }
         if (speech !== text) (clips === store ? changed : changedTarget).add(index);
-        else if (typeof value !== 'string' && clips.remap(index, value.pieces) && clips === store) {
+        else if (typeof value !== 'string' && clips.remap(index, value) && clips === store) {
           session.refreshWordMapping(index);
         }
       }

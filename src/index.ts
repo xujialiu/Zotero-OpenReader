@@ -17,9 +17,9 @@ import {
   readGlobalReplacements,
 } from './core/document-replacements';
 import { sameReplacement, type Replacement, type ReplacementRange } from './core/replacements';
-import { prepareSegmentSpeech, replacementRange, snapshotSpeechSegment, type SpeechSegment, TEXT_CLEANING_RULES, type TextCleaningContext } from './core/text-cleaning';
+import { replacementRange, snapshotSpeechSegment, type SpeechSegment, TEXT_CLEANING_RULES, type TextCleaningContext } from './core/text-cleaning';
 import { createReplacementRunner, type ReplacementRunner, type RunResult, type WorkerLike } from './read-aloud/replacement-runner';
-import { createReplacementRefresh, type ReplacementRefresh } from './read-aloud/replacement-refresh';
+import { createReplacementRefresh, prepareEditedSpeech, type ReplacementRefresh } from './read-aloud/replacement-refresh';
 import { openReplacementsDialog } from './ui/replacements-dialog';
 import type { ReplacementScope } from './ui/replacements-model';
 import { getChromeWebSocket, newRequestId } from './core/providers/azure';
@@ -3172,7 +3172,7 @@ async function preparedSpeechFor(reader: any, segment: string | SpeechSegment, v
   const pairs = textSettings?.pairs(reader) ?? loadSettings(prefs).readAloud.bracketPairs;
   const context = readerCleaningContext(reader, voiceId);
   const { spans } = await replacementsFor(reader, input.openReaderOriginal ?? input.text, replacementRange(input));
-  return { ...prepareSegmentSpeech(input, spans, { stripBrackets: strip, bracketPairs: pairs, context }), context };
+  return { ...prepareEditedSpeech(input, spans, { stripBrackets: strip, bracketPairs: pairs, context }), context };
 }
 
 async function replacementSpeechText(reader: any, text: string | SpeechSegment): Promise<string> {
