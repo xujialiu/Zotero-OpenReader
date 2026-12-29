@@ -226,6 +226,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   suspendPrefetch(): void {
     this.draftPending = true;
+    // Selecting the same Voice reuses this store. Only Play may renew
+    // pending demand after the selection clears the draft flag (#549).
+    this.store?.leavePosition();
     this.prefetcher.cancel();
   }
 

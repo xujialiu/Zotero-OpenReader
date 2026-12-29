@@ -1180,3 +1180,30 @@ it('uses the new Voice request already submitted for the Skip landing (#543)', a
   expect(f.calls.filter(call => call === 'B:Second.')).toHaveLength(1);
   expect(f.audio.current?.clip.name).toBe('B:Second.');
 });
+
+it.each([false, true])('only Play can reclaim Prefetch after choosing the original Voice (early Play %s, #549)', async early => {
+  const f = setup(['First.', 'Second.', 'Third.']), text = gate();
+  f.preparing.set('Third.', text.wait);
+  f.play();
+  await f.clock.advance(100);
+  f.s.suspendPrefetch();
+  f.s.setPaused(true);
+  f.s.selectFromDraft(() => {
+    f.s.bind({ segments: f.s.segments!, voice: f.s.voice!, backwardStopIndex: 0, forwardStopIndex: null });
+    f.s.setPaused(true);
+  });
+  expect(f.calls).toEqual(['A:First.', 'A:Second.']);
+  if (early) {
+    f.play();
+    await f.clock.advance(10);
+  }
+  text.release();
+  await f.clock.advance(100);
+  if (!early) {
+    expect(f.calls).toEqual(['A:First.', 'A:Second.']);
+    f.play();
+    await f.clock.advance(10);
+  }
+  expect(f.audio.current).toMatchObject({ clip: { name: 'A:First.' }, offset: 0 });
+  expect(f.calls).toEqual(['A:First.', 'A:Second.', 'A:Third.']);
+});
