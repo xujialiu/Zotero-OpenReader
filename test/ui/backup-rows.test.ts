@@ -1,7 +1,7 @@
 import { openHighlightPane, sentence, word } from './restore-highlight-fixture';
 import { affectedReading } from '../../src/read-aloud/settings-impact';
 import { flattenSettings } from '../../src/core/settings-backup';
-import { loadSettings } from '../../src/core/settings';
+import { loadSettings, webdavSwitchOn } from '../../src/core/settings';
 import { describe, expect, it, vi } from 'vitest';
 import { PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
 import { BACKUP_FILENAME, BACKUP_FORMAT, createBackup, parseBackup, serializeBackup, type FlatSettings } from '../../src/core/settings-backup';
@@ -436,4 +436,47 @@ describe('Import reading positions', () => {
     expect(t.deps.positions.importEntries).not.toHaveBeenCalled();
     expect(t.message()).toBe('');
   });
+});
+
+it.each(['off', 'damaged', 'cancel', 'unrelated'])('guards an earlier WebDAV check across an interrupted file restore: %s (#634)', async action => {
+  const settings = action === 'unrelated' ? {} : { 'webdav.enabled': action === 'damaged' ? 0 : false, 'webdav.syncSettings': true };
+  const t = setup({
+    prefs: { [PREF_PREFIX + 'webdav.url']: 'https://dav.example/', [PREF_PREFIX + 'webdav.syncSettings']: false },
+    file: JSON.stringify({ format: BACKUP_FORMAT, settings: { ...settings, 'readAloud.volume': 75 } }),
+    confirm: action !== 'cancel',
+    verify: async () => '',
+  });
+  const set = t.prefs.set;
+  t.prefs.set = (key, value) => {
+    if (key === PREF_PREFIX + 'readAloud.volume') throw Error('Preference write refused');
+    set(key, value);
+  };
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const check = vi.fn(() => pending);
+  let mayRequest!: () => boolean;
+  const win = new FakeElement();
+  const deps = {
+    prefs: t.prefs, machineId: { get: () => 'desktop', set: (value: string) => value },
+    createClient: (_folder: unknown, current?: () => boolean) => {
+      mayRequest = current!;
+      return { url: 'https://dav.example/', check, upload: async () => {}, download: async () => '', list: async () => [] };
+    },
+  };
+  const first = initWebDAVRows({ defaultView: win, getElementById: () => null }, deps);
+  const old = first.verifyEnabled(true);
+  await win.fire('unload');
+  const second = initWebDAVRows({ getElementById: id => t.el(id) }, deps);
+  t.deps.verifyProviders = values => second.verifyEnabled(values['webdav.enabled'] as boolean);
+  await t.el('ztts-restore').fire('command');
+  if (action !== 'cancel') expect(t.message()).toContain('Restore failed');
+  const closed = action === 'off' || action === 'damaged';
+  expect(t.prefs.get(PREF_PREFIX + 'webdav.syncSettings')).toBe(closed);
+  expect(mayRequest()).toBe(!closed);
+  release();
+  await old;
+  expect(check).toHaveBeenCalledOnce();
+  const folder = loadSettings(t.prefs).webdav;
+  expect(folder.enabled).toBe(!closed);
+  expect(webdavSwitchOn(folder, 'syncSettings')).toBe(false);
 });

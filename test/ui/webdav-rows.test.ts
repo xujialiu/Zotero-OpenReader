@@ -2,7 +2,7 @@ import { unregisterPrefsPane } from '../../src/ui/prefs-pane';
 import { openHighlightPane, sentence, word } from './restore-highlight-fixture';
 import { describe, expect, it, vi } from 'vitest';
 import { PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
-import { BACKUP_FILENAME, BACKUP_FORMAT, createBackup, machineSettingsFilename, parseBackup, serializeBackup, type FlatSettings } from '../../src/core/settings-backup';
+import { applyBackup, BACKUP_FILENAME, BACKUP_FORMAT, createBackup, machineSettingsFilename, parseBackup, serializeBackup, type FlatSettings } from '../../src/core/settings-backup';
 import { createWebDAVClient, WebDAVError, type WebDAVClient, type WebDAVConfig, type WebDAVFile } from '../../src/core/webdav';
 import { initWebDAVRows, settingsFileLabel, WEBDAV_IDS, type WebDAVRowsDeps } from '../../src/ui/webdav-rows';
 
@@ -706,6 +706,7 @@ describe('verifyEnabled, after a restore', () => {
     let pass!: () => void;
     t.client.check.mockImplementationOnce(() => new Promise<void>((resolve) => (pass = resolve)));
     const enable = t.el(WEBDAV_IDS.toggle).fire('command');
+    applyBackup(t.prefs, { settings: { 'webdav.enabled': true }, ignored: [] });
     const result = t.rows.verifyEnabled(true);
     expect(t.client.check).toHaveBeenCalledOnce();
     pass();

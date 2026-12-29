@@ -130,6 +130,10 @@ export function parseBackup(text: string): ParsedBackup {
   };
 }
 
+// One folder across all Settings windows. Closing it during restore can be
+// an unchanged preference write, and a later error can skip verification (#634).
+export let webDAVRestoreRevision = 0;
+
 /**
  * Writes the parsed settings to the prefs and returns how many. The WebDAV
  * folder's switch is the exception (issue #175): a restore writes it off,
@@ -158,6 +162,7 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
       if (invalidSwitch) parsed.settings['webdav.enabled'] = false;
       else if ('webdav.enabled' in parsed.settings) applied++;
       else parsed.settings['webdav.enabled'] = prefs.get(WEBDAV_ENABLED_PREF) === true;
+      ++webDAVRestoreRevision;
       prefs.set(WEBDAV_ENABLED_PREF, false);
     }
     for (const [key, value] of entries) {

@@ -1,6 +1,6 @@
 import { sentences, t } from '../core/l10n';
 import { loadSettings, WEBDAV_ENABLED_PREF, type PrefsBackend, type Settings } from '../core/settings';
-import { applyBackup, createBackup, machineSettingsFilename, parseBackup, serializeBackup, SETTINGS_FILE_PATTERN, type FlatSettings } from '../core/settings-backup';
+import { applyBackup, createBackup, machineSettingsFilename, parseBackup, serializeBackup, SETTINGS_FILE_PATTERN, webDAVRestoreRevision, type FlatSettings } from '../core/settings-backup';
 import { isPlainHttpURL, webDAVResourceURL, type WebDAVClient, type WebDAVConfig, type WebDAVFile } from '../core/webdav';
 import { checkingProviders, verifyRestoredProviders } from './backup-rows';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
@@ -164,7 +164,10 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
   // to the server would only produce a second dialog or a second upload
   let busy = false;
   // A check of the folder running: Enable's, Test connection's or a restore's
-  let checking: { cfg: Settings['webdav']; create: boolean; revision: number; restoring: boolean; result: Promise<boolean> } | null = null;
+  let checking: {
+    cfg: Settings['webdav']; create: boolean; revision: number; restoring: boolean;
+    restoreRevision: number; result: Promise<boolean>;
+  } | null = null;
   const enabled = () => deps.prefs.get(WEBDAV_ENABLED_PREF) === true;
 
   /**
@@ -213,7 +216,11 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
   function check(progress: string, create: boolean, restoring = false): Promise<boolean> {
     const cfg = loadSettings(deps.prefs).webdav;
     if (checking?.revision === checkRevision && checking.create === create && sameFolder(cfg, checking.cfg)) {
-      checking.restoring ||= restoring;
+      // A completed restore may explicitly adopt a matching Enable probe (#333).
+      if (restoring) {
+        checking.restoring = true;
+        checking.restoreRevision = webDAVRestoreRevision;
+      }
       return checking.result;
     }
     hold();
@@ -221,8 +228,9 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     connectionLine(progress);
     const warning = isPlainHttpURL(cfg.url) ? t('ztts-webdav-plain-http') : '';
     const revision = ++checkRevision;
-    const current = () => !retired() && revision === checkRevision && (!closed || !!checking?.restoring) &&
-      sameFolder(cfg, loadSettings(deps.prefs).webdav);
+    const pending = { cfg, create, revision, restoring, restoreRevision: webDAVRestoreRevision };
+    const current = () => !retired() && revision === checkRevision && (!closed || pending.restoring) &&
+      pending.restoreRevision === webDAVRestoreRevision && sameFolder(cfg, loadSettings(deps.prefs).webdav);
     const result = probe().then(outcome => {
       if (checking?.revision !== revision) return false;
       const unchanged = current();
@@ -238,7 +246,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
       paint();
       return ok;
     });
-    checking = { cfg, create, revision, restoring, result };
+    checking = Object.assign(pending, { result });
     return result;
 
     async function probe() {
