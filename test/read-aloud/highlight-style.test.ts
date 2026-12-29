@@ -1722,9 +1722,9 @@ describe('EPUB Highlight and Follow across inline elements (#537)', () => {
     expect(r.primary()).toEqual({ text: segment.text, color: SENTENCE });
   });
 
-  it('follows the corrected word on the same line and moves only at a real line change', () => {
-    const p = paragraph([{ span: ['Start'] }, ' DBAs ', { span: ['end.'] }, BR, ' SREs ']);
-    const [start, dbas, end, sres] = p.texts;
+  it.each(['SREs', 'DBAs'])('follows the corrected word even with %s on a later line (#575)', later => {
+    const p = paragraph([{ span: ['Start'] }, ' DBAs ', { span: ['end.'] }, BR, ' ' + later + ' ']);
+    const [start, dbas, end, other] = p.texts;
     const segment = { text: 'Start DBAs end.', selector: cfi(',/2/1:0,/4/1:4') };
     const line = (range: ReturnType<typeof p.range>, top: number) => Object.assign(range, {
       getClientRects: () => [{ left: 0, right: 100, width: 100, top, bottom: top + 20, height: 20 }],
@@ -1734,7 +1734,7 @@ describe('EPUB Highlight and Follow across inline elements (#537)', () => {
       switch (sel.value) {
         case segment.selector.value: return line(p.range(start, 0, end, 4), 700);
         case cfi('/2/1,:0,:5').value: return line(p.range(start, 0, start, 5), 700);
-        case cfi('/3,:1,:5').value: return line(p.range(sres, 1, sres, 5), 900);
+        case cfi('/3,:1,:5').value: return line(p.range(other, 1, other, 5), 900);
         case cfi('/1,:0,:1').value: return line(p.range(dbas, 0, dbas, 1), 700);
         case cfi('/1,:1,:5').value: return line(p.range(dbas, 1, dbas, 5), 700);
         case cfi('/4/1,:0,:3').value: return line(p.range(end, 0, end, 3), 720);
@@ -1755,6 +1755,7 @@ describe('EPUB Highlight and Follow across inline elements (#537)', () => {
     Object.assign(timestamp, { charStart: 6, charEnd: 10 });
     r.read(segment, cfi('/3,:1,:5'));
     expect(r.primary()).toEqual({ text: 'DBAs', color: WORD });
+    expect.soft(r.view._spotlights.get('ReadAloudActiveSegment')).toEqual(cfi('/1,:1,:5'));
     expect.soft(scrollTo).toHaveBeenCalledTimes(1);
     Object.assign(timestamp, { charStart: 11, charEnd: 14 });
     r.read(segment, cfi('/4/1,:0,:3'));
@@ -1762,6 +1763,35 @@ describe('EPUB Highlight and Follow across inline elements (#537)', () => {
     expect.soft(scrollTo).toHaveBeenCalledTimes(2);
     expect(r.error).not.toHaveBeenCalled();
     follow.dispose();
+    r.highlight.dispose();
+  });
+
+  it.each(['word', 'point', 'whole sentence', 'cross-node'])('maps a repeated %s exactly once (#575)', kind => {
+    const p = paragraph([{ span: [] }, 'Again.', BR, 'Again.', BR, 'Again.']);
+    const single = cfi('/5,:0,:6');
+    const cross = cfi(',/3:0,/5:6');
+    const segment = kind === 'cross-node' ? { selector: cross, text: 'Again. Again.' } : { selector: single, text: 'Again.' };
+    const timed = kind === 'word' || kind === 'point';
+    const r = positionsView(sel => {
+      const one = /\/(\d+),:(\d+),:(\d+)\)$/.exec(sel.value);
+      if (one) {
+        const node = p.texts[(Number(one[1]) - 1) / 2];
+        return node ? p.range(node, Number(one[2]), node, Number(one[3])) : null;
+      }
+      if (sel.value === cross.value) return p.range(p.texts[1], 0, p.texts[2], 6);
+      if (sel.value === cfi(',/1:0,/3:6').value) return p.range(p.texts[0], 0, p.texts[1], 6);
+      return null;
+    }, timed ? { ...REAL_TIMESTAMP, charEnd: kind === 'point' ? 1 : 5 } : wholeOf(segment.text));
+    const expected = kind === 'cross-node' ? cfi(',/1:0,/3:6') : cfi('/3,:0,:' + (kind === 'point' ? 1 : timed ? 5 : 6));
+    const helper = r.view._readAloud;
+    const state = { active: true, popupOpen: true, activeSegment: segment,
+      activeWordSourcePosition: kind === 'point' ? cfi('/5:0') : timed ? cfi('/5,:0,:5') : segment.selector };
+    // Follow asks for the word before the view draws from the same state.
+    expect.soft(r.highlight.epubWordPosition(r.reader, helper, state)).toEqual(expected);
+    helper.setState(state);
+    expect.soft(r.view._spotlights.get('ReadAloudActiveSegment')).toEqual(expected);
+    expect(helper._resolveSegmentSelector(state)).toEqual(kind === 'cross-node' ? expected : cfi('/3,:0,:6'));
+    expect(r.error).not.toHaveBeenCalled();
     r.highlight.dispose();
   });
 });

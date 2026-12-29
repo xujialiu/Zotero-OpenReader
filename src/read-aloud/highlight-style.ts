@@ -587,19 +587,17 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
    * among all children (the CFI spec) — a paragraph that starts with an
    * element (the pagebreak anchors of printed EPUBs) gets a selector the
    * resolver cannot find, and Zotero's own primary goes dark with it
-   * (issue #3). If a word or sentence misses, translate the text step to
-   * the resolver's convention and verify the displayed text (`showsText`).
+   * (issue #3). Check the text step against the resolver's convention
+   * as well as verifying the displayed text (`showsText`).
    */
   // NFC first: Zotero hands the segment text NFC-normalized while
   // toDisplayedRange() returns the document's own form, so a document stored
   // decomposed spelled every word differently from its segment and failed
   // every check below (issue #74). Both sides go through here.
   const normText = (s: unknown) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
-  /** The selector's displayed text (normalized), or null when it does not resolve. */
-  const displayedText = (view: any, sel: any): string | null => {
+  const displayedRange = (view: any, sel: any) => {
     try {
-      const range = sel != null ? view.toDisplayedRange(sel) : null;
-      return range ? normText(range.toString()) : null;
+      return sel != null ? view.toDisplayedRange(sel) : null;
     } catch (e) {
       deps.error(e);
       return null;
@@ -609,12 +607,11 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
    * Whether the selector shows `text` (normalized, non-empty): its displayed
    * text is it, or its range does once a `<br>` counts as the newline Zotero
    * read and an inline image as a gap for whatever Zotero read for it — the
-   * page holds neither (issue #209, range-text.ts). A selector on the wrong
-   * node shows the wrong text around the gaps too (issues #3/#4).
+   * page holds neither (issue #209, range-text.ts). Equal text alone
+   * cannot distinguish repeated words in different nodes (#575).
    */
-  const showsText = (view: any, sel: any, text: string): boolean => {
+  const showsText = (range: any, text: string): boolean => {
     try {
-      const range = sel != null ? view.toDisplayedRange(sel) : null;
       if (!range) return false;
       if (normText(range.toString()) === text) return true;
       const parts = rangeParts(range);
@@ -656,6 +653,9 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     }
   }
   const probeSteps = [1, 3, 5, 7, 9];
+  // Follow and the drawing pass can see the very same corrected selector.
+  // Its text step is already in the view's numbering (#575).
+  const mappedSelectors = new WeakSet<object>();
 
   /** Any short range in the same parent exposes all of its text nodes. */
   function textStepsForPath(view: any, path: string, makeSelector: (value: string) => unknown): Map<number, number> | null {
@@ -671,8 +671,8 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     return null;
   }
   /**
-   * Rewrite the selector into one that shows `text`; only a rewrite whose
-   * displayed text equals `text` counts. The shapes:
+   * Verify the source node before accepting a text match. A later sibling
+   * can show exactly the same word at the same offsets (#575). The shapes:
    *
    * - A point CFI, `epubcfi(P:o)`: Zotero writes a span of one character
    *   that way (a word "A", a heading "7"), and the EPUB view resolves a
@@ -689,9 +689,13 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
    * Candidates are cloned before probing — reader code cannot read a
    * sandbox object — and keep the selector's TextPositionSelector refinement.
    */
-  function repairSelectorForText(reader: unknown, view: any, selector: any, text: string): any {
+  function selectorForText(reader: unknown, view: any, selector: any, text: string): any {
     let value = typeof selector?.value === 'string' ? selector.value : '';
     if (!text) return null;
+    if (!value.startsWith('epubcfi(') || mappedSelectors.has(waive(selector))) {
+      if (showsText(displayedRange(view, selector), text)) return selector;
+      if (selector?.type !== 'CssSelector') return null;
+    }
     const mk = (v: string) => {
       const ref = selector.refinedBy;
       const raw: Record<string, unknown> = { type: selector.type, conformsTo: selector.conformsTo, value: v };
@@ -704,26 +708,36 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       // The view appends two today: the annotation overlay and Read Aloud's jump button
       for (let k = 2; k <= MAX_APPENDED_TO_BODY + 1; k++) {
         const candidate = mk(`${last[1]}:nth-last-${last[2]}(${k})${value.slice(last[0].length)}`);
-        if (showsText(view, candidate, text)) return candidate;
+        if (showsText(displayedRange(view, candidate), text)) return candidate;
       }
       return null;
     }
+    const mappedSelector = (v: string) => {
+      const candidate = mk(v);
+      if (!showsText(displayedRange(view, candidate), text)) return null;
+      mappedSelectors.add(waive(candidate));
+      return candidate;
+    };
     const point = /^epubcfi\(([^,[\]]+):(\d+)\)$/.exec(value);
     if (point) {
       value = `epubcfi(${point[1]},:${point[2]},:${Number(point[2]) + 1})`;
-      const candidate = mk(value);
-      if (showsText(view, candidate, text)) return candidate;
+      selector = mk(value);
     }
+    const range = displayedRange(view, selector);
     const single = /^epubcfi\(([^,[\]]*)\/(\d*[13579])(,[^,[\]]*,[^,[\]]*)?\)$/.exec(value);
     if (single) {
       const source = Number(single[2]);
-      const mapped = textStepsForPath(view, single[1], mk)?.get(source);
+      // The first source step always names the first text node.
+      if (source === 1 && showsText(range, text)) return selector;
+      const direct = textStepMap(range?.startContainer?.parentNode)?.get(source);
+      if (source !== 1 && (direct === undefined || direct === source) && showsText(range, text)) return selector;
+      const mapped = direct ?? textStepsForPath(view, single[1], mk)?.get(source);
       // Only guess when the mapping is unavailable. An earlier sibling
       // can spell the same word at the same offsets.
       for (const step of mapped === undefined ? probeSteps : [mapped]) {
         if (step === source) continue;
-        const candidate = mk(`epubcfi(${single[1]}/${step}${single[3] ?? ''})`);
-        if (showsText(view, candidate, text)) return candidate;
+        const candidate = mappedSelector(`epubcfi(${single[1]}/${step}${single[3] ?? ''})`);
+        if (candidate) return candidate;
       }
       return null;
     }
@@ -734,16 +748,17 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       const endpoint = /^((?:\/\d*[02468])*)\/(\d*[13579])(:\d+)$/;
       const start = endpoint.exec(cross[2]);
       const end = endpoint.exec(cross[3]);
-      if (!start || !end) return null;
-      const first = textStepsForPath(view, cross[1] + start[1], mk);
-      const last = start[1] === end[1] ? first : textStepsForPath(view, cross[1] + end[1], mk);
+      if (!start || !end) return showsText(range, text) ? selector : null;
+      const first = textStepMap(range?.startContainer?.parentNode) ?? textStepsForPath(view, cross[1] + start[1], mk);
+      const last = start[1] === end[1] ? first
+        : textStepMap(range?.endContainer?.parentNode) ?? textStepsForPath(view, cross[1] + end[1], mk);
       const a = first?.get(Number(start[2]));
       const b = last?.get(Number(end[2]));
-      if (!a || !b) return null;
-      const candidate = mk(`epubcfi(${cross[1]},${start[1]}/${a}${start[3]},${end[1]}/${b}${end[3]})`);
-      if (showsText(view, candidate, text)) return candidate;
+      if (a && b && (a !== Number(start[2]) || b !== Number(end[2]))) {
+        return mappedSelector(`epubcfi(${cross[1]},${start[1]}/${a}${start[3]},${end[1]}/${b}${end[3]})`);
+      }
     }
-    return null;
+    return showsText(range, text) ? selector : null;
   }
   function resolvableSelector(reader: unknown, view: any, selector: any, segment: any): any {
     if (typeof view?.toDisplayedRange !== 'function') return selector;
@@ -752,8 +767,9 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     // legacy numbering reads the spec's /3 as the second of them (issue #4).
     // So a resolved range only counts when its text is the sentence.
     const text = normText(segment?.text);
-    if (text ? showsText(view, selector, text) : displayedText(view, selector) !== null) return selector;
-    const repaired = repairSelectorForText(reader, view, selector, text);
+    if (!text) return displayedRange(view, selector) ? selector : null;
+    const repaired = selectorForText(reader, view, selector, text);
+    if (repaired === selector) return selector;
     if (repaired) {
       logChange('sentence-repair', 'highlight: sentence selector repaired');
       return repaired;
@@ -794,14 +810,12 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     const wholeText = String(segment.text ?? '');
     const expected = normText(kind === 'real' && timestamp ? wholeText.slice(timestamp.charStart, timestamp.charEnd) : wholeText);
     if (!expected) return null;
-    if (showsText(view, selector, expected)) {
-      hiddenPrimary.set(helper, false);
-      return selector;
-    }
-    const repaired = repairSelectorForText(reader, view, selector, expected);
+    const repaired = selectorForText(reader, view, selector, expected);
     if (repaired) {
-      logChange('word-repair', 'highlight: word position repaired before drawing');
-      state.activeWordSourcePosition = repaired;
+      if (repaired !== selector) {
+        logChange('word-repair', 'highlight: word position repaired before drawing');
+        state.activeWordSourcePosition = repaired;
+      }
       hiddenPrimary.set(helper, false);
       return repaired;
     }
