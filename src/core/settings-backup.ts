@@ -127,7 +127,7 @@ export function parseBackup(text: string): ParsedBackup {
   // folder whenever it held an address: the upgrade's rule, and the
   // restore then checks the folder as Enable would
   const url = settings['webdav.url'];
-  if (!('webdav.enabled' in settings) && typeof url === 'string' && url.trim() !== '') settings['webdav.enabled'] = true;
+  if (!('webdav.enabled' in backup.settings) && typeof url === 'string' && url.trim() !== '') settings['webdav.enabled'] = true;
   return {
     settings,
     ignored,
@@ -158,10 +158,13 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
     const entries = Object.entries(parsed.settings);
     // Switch observers run inside the pref write. A legacy backup can put the
     // inferred folder switch last, after the sync switches have fired (#448).
-    if (entries.some(([key]) => key.startsWith('webdav.'))) {
+    const invalidSwitch = parsed.ignored.includes('webdav.enabled');
+    if (invalidSwitch || entries.some(([key]) => key.startsWith('webdav.'))) {
       // A partial backup without a switch asks the pane to recheck the prior
       // choice. Capture it before closing the gate, without counting an extra key.
-      if ('webdav.enabled' in parsed.settings) applied++;
+      // A damaged switch cannot authorize a check, even if the old folder was on.
+      if (invalidSwitch) parsed.settings['webdav.enabled'] = false;
+      else if ('webdav.enabled' in parsed.settings) applied++;
       else parsed.settings['webdav.enabled'] = prefs.get(WEBDAV_ENABLED_PREF) === true;
       prefs.set(WEBDAV_ENABLED_PREF, false);
     }

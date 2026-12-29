@@ -126,6 +126,26 @@ describe('Backup settings', () => {
 });
 
 describe('Restore settings', () => {
+  it.each([false, true])('never checks a folder with a damaged switch, previously On=%s (#564)', async on => {
+    const folder = PREF_PREFIX + 'webdav.enabled';
+    const file = JSON.stringify({ format: BACKUP_FORMAT, settings: {
+      'webdav.url': 'https://restored.example/', 'webdav.enabled': 0, 'readAloud.volume': 75,
+    } });
+    const t = setup({ file, prefs: { [folder]: on }, verify: async () => '' });
+    const check = vi.fn(async () => {});
+    const rows = initWebDAVRows({ getElementById: id => t.el(id) }, {
+      prefs: t.prefs, machineId: { get: () => 'desktop', set: v => v },
+      createClient: () => ({ url: 'https://restored.example/', check, upload: async () => {}, download: async () => '', list: async () => [] }),
+    });
+    t.deps.verifyProviders = settings => rows.verifyEnabled(settings['webdav.enabled'] as boolean);
+    await t.el('ztts-restore').fire('command');
+    expect(check).not.toHaveBeenCalled();
+    expect(t.prefs.get(folder)).toBe(false);
+    expect(t.prefs.get(PREF_PREFIX + 'readAloud.volume')).toBe(75);
+    expect(t.message()).toContain('Restored 2 settings');
+    expect(t.message()).toContain('Skipped 1: webdav.enabled');
+  });
+
   it.each([false, true])('drops a late server backup after a file restore, folder On=%s (#450)', async on => {
     const folder = PREF_PREFIX + 'webdav.enabled';
     const volume = PREF_PREFIX + 'readAloud.volume';

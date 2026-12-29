@@ -346,6 +346,15 @@ describe('parseBackup / applyBackup', () => {
     expect(parsed.settings['webdav.enabled']).toBe(wanted ?? true);
   });
 
+  it('keeps a partial WebDAV restore off when it explicitly contains a damaged switch (#564)', () => {
+    const prefs = fakePrefs({ [PREF_PREFIX + 'webdav.enabled']: true });
+    const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings: { 'webdav.syncSettings': true, 'webdav.enabled': null } }));
+    expect(parsed.ignored).toEqual(['webdav.enabled']);
+    expect(applyBackup(prefs, parsed)).toBe(1);
+    expect(prefs.get(PREF_PREFIX + 'webdav.enabled')).toBe(false);
+    expect(parsed.settings['webdav.enabled']).toBe(false);
+  });
+
   it('retains the previous folder choice for verification of a partial WebDAV restore (#448)', () => {
     const prefs = fakePrefs({ [PREF_PREFIX + 'webdav.enabled']: true });
     const parsed = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings: { 'webdav.syncSettings': true } }));
