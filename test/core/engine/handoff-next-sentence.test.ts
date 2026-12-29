@@ -291,17 +291,18 @@ describe('Handoff: a cut at a word waits until the next sentence can be in time 
 });
 
 describe('Handoff: a cut at a word on a server that makes one request at a time (issue #226)', () => {
-  it('never counts the next sentence\'s wait in the queue as progress: no sentence after the takeover waits', async () => {
-    const late: number[] = [];
-    for (let pickAt = 3000; pickAt <= 13_500; pickAt += 250) {
-      const t = setup({ serial: true, oldMs: 1500, newMs: 1500, texts: MIXED });
-      await t.clock.advance(pickAt);
-      t.pick();
-      await t.readToEnd();
-      expect(t.takenAt(), `picked at ${pickAt}`).not.toBeNull();
-      if (t.waitsAfterTakeover().length) late.push(pickAt);
-    }
-    expect(late).toEqual([]);
+  // Each simulated reading gets its own Vitest deadline (#661).
+  const pickTimes: number[] = [];
+  for (let at = 3000; at <= 13_500; at += 250) pickTimes.push(at);
+
+  it.each(pickTimes)('never counts queued time as progress when the Voice is picked at %i ms', async pickAt => {
+    const t = setup({ serial: true, oldMs: 1500, newMs: 1500, texts: MIXED });
+    await t.clock.advance(pickAt);
+    t.pick();
+    await t.readToEnd();
+    expect(t.takenAt()).not.toBeNull();
+    expect(t.waitsAfterTakeover()).toEqual([]);
+    expect(t.session.completed).toBe(true);
   });
 });
 
