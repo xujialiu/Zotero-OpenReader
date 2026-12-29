@@ -187,9 +187,13 @@ export class ClipStore<Clip extends EngineClip> {
     }
   }
 
-  /** The new window can still need a pending clip from the previous location. */
-  retainPending(indices: readonly number[]): void {
-    for (const index of indices) if (this.inflight.has(index)) this.wanted.add(index);
+  /** Refresh every decoded hit before filling the window. Otherwise an
+   * unread clip can become older than the clips just played (#540). */
+  retainWindow(indices: readonly number[]): void {
+    for (const index of indices) {
+      if (this.inflight.has(index)) this.wanted.add(index);
+      else this.clips.get(index);
+    }
   }
 
   prefetch(index: number): Promise<Clip> | undefined {

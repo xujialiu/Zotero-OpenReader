@@ -1316,7 +1316,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       omitted: this.notePages?.omitted,
     });
     this.lastPrefetch = { from: startIndex, sentences, requests, order, ...(startup ? { startup } : {}) };
-    store.retainPending(order);
+    store.retainWindow(order);
     this.prefetcher.run(order, {
       fetch: async (index) => {
         const end = this.forwardStopIndex ?? segments.length;

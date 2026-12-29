@@ -1114,3 +1114,20 @@ it('retries the original short sentence after a dropped JSON speech body (#511)'
   expect(requests.filter(text => text === 'Hello!')).toHaveLength(2);
   session.end();
 });
+
+it.each([
+  { sentences: 20, requests: 3, native: false },
+  { sentences: 17, requests: 3, native: false },
+  { sentences: 20, requests: 1, native: true },
+])('synthesizes each sentence once with no audio cache ($sentences ahead, native $native, #540)', async options => {
+  const texts = Array.from({ length: 70 }, (_, i) => `Sentence number ${i}.`);
+  const f = setup(texts, options.native);
+  f.prefetch.sentences = options.sentences;
+  f.prefetch.requests = options.requests;
+  f.play();
+  await f.clock.advance(281_000);
+  const expected = texts.map(text => (options.native ? 'premium:' : 'A:') + text);
+  expect(f.audio.started.map(source => source.clip.name)).toEqual(expected);
+  expect(f.calls).toHaveLength(texts.length);
+  expect(new Set(f.calls)).toEqual(new Set(expected));
+});
