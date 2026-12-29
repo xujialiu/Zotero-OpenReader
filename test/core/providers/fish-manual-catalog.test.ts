@@ -117,3 +117,36 @@ it.each(['OpenRouter first', 'Fish Audio first', 'specific Model'])('refreshes e
   expect(await direct().listVoices()).toEqual(current);
   expect({ personal, official, lookups }).toEqual({ personal: 2, official: 2, lookups: 2 });
 });
+
+it.each(['fish', 'router'] as const)('never grants %s a second speaker from a manual metadata response (#578)', async source => {
+  const posts: string[] = [];
+  let returned = other;
+  const p = providers(async (input, init) => {
+    if (String(input).endsWith('/models')) return routes();
+    if (String(input).endsWith('/model/' + ref)) return metadata(returned, returned === other ? 'Wrong' : 'Correct');
+    if (init?.method !== 'POST') throw Error('Unexpected request');
+    const body = JSON.parse(String(init.body));
+    posts.push(body.voice ?? body.reference_id);
+    return source === 'fish' ? new Response('data: {"audio_base64":"YQ=="}\n\n')
+      : new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } });
+  });
+  const make = p[source], first = make(), prefix = source === 'fish' ? 'en/' : model + '#';
+  const speak = (id: string) => make().synthesize('Read.', { voice: prefix + id, signal: new AbortController().signal });
+  const rows = await first.listVoices();
+  expect.soft(rows.map(v => v.id)).toEqual(source === 'fish' ? [] : [prefix + ref]);
+  expect.soft(first.voiceListNotices!()).toMatchObject([{ kind: 'stale' }]);
+  await expect.soft(speak(other)).rejects.toMatchObject({ kind: 'unavailable-choice' });
+  expect.soft(posts).toEqual([]);
+
+  returned = ref;
+  const recovered = make();
+  const correct = [{ id: prefix + ref, label: 'Correct', locale: 'en' }];
+  expect(await recovered.listVoices({ refresh: true })).toEqual(correct);
+  expect(recovered.voiceListNotices!()).toEqual([]);
+  returned = other;
+  const retry = make();
+  expect(await retry.listVoices({ refresh: true })).toEqual(correct);
+  expect(retry.voiceListNotices!()).toMatchObject([{ kind: 'stale' }]);
+  await speak(ref);
+  expect(posts).toEqual([ref]);
+});

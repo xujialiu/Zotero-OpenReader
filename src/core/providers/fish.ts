@@ -775,13 +775,22 @@ function buildFishProvider(cfg: FishConfig, deps: FishDeps, publicListing: boole
     const response = await request(`/model/${id}`, { headers: headers({}, key), ...(signal ? { signal } : {}) }, what);
     if (response.status === 404) return { id: `${MULTILINGUAL}/${id}`, label: `${id} (not found)`, locale: MULTILINGUAL };
     if (!response.ok) throw refusal(response, await response.text().catch(() => ''), what);
-    return fishVoice(await readJSON<FishModel>(response, what)) ?? { id: `${MULTILINGUAL}/${id}`, label: id, locale: MULTILINGUAL };
+    const model = await readJSON<FishModel>(response, what);
+    const voice = model && fishVoice(model);
+    if (!voice || modelId(voice) !== id) {
+      throw new SynthesisError('unknown', `${what}: the reply did not identify the requested voice`);
+    }
+    return voice;
   }
 
   async function speak(text: string, voice: string, signal?: AbortSignal, languageHint = '', shouldSubmit?: () => boolean): Promise<SynthesisResult> {
     requireKey();
     const decoded = decodeFishVoice(voice);
     if (!decoded) throw new SynthesisError('unknown', `Unknown Fish Audio voice: ${voice}`);
+    if (decoded.id !== DEFAULT_VOICE && cfg.includeOfficial === false && cfg.includeOwn === false &&
+        cfg.includeManual !== false && !fishVoiceIds(cfg.voices).includes(decoded.id.toLowerCase())) {
+      throw new SynthesisError('unavailable-choice', 'Choose a configured Fish Audio voice.');
+    }
     // Nothing to say: no request, and the empty audio plays as a pause
     if (!isSpeakable(text)) return { audio: new Blob([], { type: 'audio/mpeg' }), note: 'no speakable text' };
     const what = `Fish Audio ${model()}`;
