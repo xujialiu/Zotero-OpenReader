@@ -443,7 +443,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
   const retryVersions = new LruMap<string, number>(64);
   // Without a stable target, only this reader can reuse a pending native reply.
   const localNativePending: PendingNativeAudio = new Map();
-  const nativeAttempts = new WeakMap<object, Map<string, { key: string; version: number }>>();
+  const nativeAttempts = new WeakMap<object, Map<string, () => void>>();
   const creditTimeout = () => new Error('Zotero credit request timed out');
 
   async function nativeCredits(call: 'getCreditsRemaining' | 'resetCredits') {
@@ -861,18 +861,23 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
           if ((result?.error === 'daily-limit-exceeded' || result?.error === 'quota-exceeded')
               && account !== deps.nativeAccountRevision?.()) return { audio: null, error: 'network' };
           if (!result?.audio) return result;
-          if (segment !== 'sample') {
-            if (result.noStore) nativeAttempts.get(segment)?.delete(voiceId);
-            else {
-              if (!nativeAttempts.has(segment)) nativeAttempts.set(segment, new Map());
-              nativeAttempts.get(segment)!.set(voiceId, { key, version });
-            }
+          // The Segment can have newer speech by the time this answer fails
+          // decode. Even a no-store reply needs its own (inert) discard (#550).
+          const discard = segment === 'sample' || result.noStore ? () => {} : () => {
+            if ((retryVersions.get(key) ?? 0) === version) retryVersions.set(key, version + 1);
+          };
+          if (segment !== 'sample' && !options?.withDiscard) {
+            if (!nativeAttempts.has(segment)) nativeAttempts.set(segment, new Map());
+            nativeAttempts.get(segment)!.set(voiceId, discard);
           }
           if (result.timestamps?.length) options?.onTimings?.(result.timestamps);
           // The text given, for an edit to compare with (issue #237)
-          return prepared.changed && result.timestamps?.length
-            ? { ...result, timestamps: mapTimestampsToDocument(result.timestamps, prepared.pieces), speechText: prepared.text }
-            : { ...result, speechText: prepared.text };
+          return {
+            ...result, speechText: prepared.text,
+            ...(prepared.changed && result.timestamps?.length
+              ? { timestamps: mapTimestampsToDocument(result.timestamps, prepared.pieces) } : {}),
+            ...(options?.withDiscard ? { discard } : {}),
+          };
         } catch (e) {
           if (!signal?.aborted) log(e);
           return { audio: null, error: toZoteroError(e) };
@@ -949,10 +954,7 @@ export function createRemoteInterface(deps: RemoteInterfaceDeps): RemoteInterfac
       if (segment === 'sample') return;
       const decoded = decodeVoiceId(voice?.id ?? '');
       if (!decoded) {
-        const attempt = nativeAttempts.get(segment)?.get(voice.id);
-        if (attempt && (retryVersions.get(attempt.key) ?? 0) === attempt.version) {
-          retryVersions.set(attempt.key, attempt.version + 1);
-        }
+        nativeAttempts.get(segment)?.get(voice.id)?.();
         return;
       }
       const strip = deps.getStripAngleBrackets?.() ?? true;
