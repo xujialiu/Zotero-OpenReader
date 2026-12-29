@@ -31,6 +31,27 @@ function label(block: Block): string {
   return text.trim();
 }
 
+const figureNumber = /^(?:fig(?:ure)?\.?|[图圖])\s*([0-9一二三四五六七八九十]+(?:[.．]\d+)*)[a-z]?/iu;
+
+/** Only a link on the leading label identifies a referring sentence. A
+ * genuine title can itself cite another Figure later in its text. */
+function refersToFigure(content: ArrayLike<Block>, block: Block, number: RegExpExecArray): boolean {
+  let at = 0;
+  const nodes = block.content;
+  for (let i = 0; nodes && i < nodes.length && at < number[0].length; i++) {
+    const { text = '', refs } = nodes[i];
+    at += (at ? text : text.trimStart()).length;
+    if (!at) continue;
+    for (let j = 0; refs && j < refs.length; j++) {
+      const ref = refs[j];
+      if (!Array.isArray(ref) || ref.length !== 1 || !Number.isInteger(ref[0])) continue;
+      const target = content[ref[0]];
+      if (target !== block && target?.type === 'caption' && figureNumber.exec(label(target))?.[1] === number[1]) return true;
+    }
+  }
+  return false;
+}
+
 function linkedTitle(content: ArrayLike<Block>, index: number): boolean {
   const title = content[index];
   if (title.type !== 'caption' || title.flowClass !== 'auxiliary' || !title.backRefs?.length) return false;
@@ -157,7 +178,8 @@ function imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayL
     if (b.flowClass !== 'auxiliary' || (b.type !== 'caption' && b.type !== 'paragraph')) continue;
     const text = label(b);
     // Parse the number first so a title delimiter cannot match the dot in 2.1.
-    const number = /^(?:fig(?:ure)?\.?|[图圖])\s*[0-9一二三四五六七八九十]+(?:[.．]\d+)*[a-z]?/iu.exec(text);
+    const number = figureNumber.exec(text);
+    if (number && refersToFigure(content, b, number)) continue;
     const rest = number ? text.slice(number[0].length).trimStart() : '';
     if (b.type === 'paragraph' && !/^[.:：．、]/u.test(rest)) continue;
     if (/^(?:(?:shows?|illustrates?|depicts?)\b|所示|显示|顯示)/iu.test(rest)) continue;

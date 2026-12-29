@@ -35,3 +35,26 @@ it('continues to recognize an unnumbered native caption', () => {
   expect(besideImage('caption', 'Treatment response')).toBe(true);
   expect(besideImage('paragraph', 'Treatment response')).toBe(false);
 });
+
+describe('a native caption beside a different Figure', () => {
+  function omitted(nodes: { text: string; refs?: number[][] }[]) {
+    const block = (type: string, y: number) => ({ type, flowClass: 'auxiliary', anchor: { pageRects: [[0, 50, y, 360, y + 10]] } });
+    const title = { ...block('caption', 700), content: [{ text: 'Figure 2. Results' }], backRefs: [[2, nodes.findIndex(n => n.refs)]] };
+    const image = block('image', 550);
+    const passage = { ...block('caption', 530), content: nodes };
+    return pdfFigureBlocks([title, image, passage], [{ viewRect: [0, 0, 612, 792] }]).has(passage);
+  }
+
+  it.each(['compares the models.', 'reports the results.', 'demonstrates this trend.', 'shows the results.'])(
+    'keeps the linked sentence “Figure 2 %s”', tail => {
+      expect(omitted([{ text: 'Figure 2', refs: [[0]] }, { text: ' ' + tail }])).toBe(false);
+    });
+
+  it('recognizes a link on the number alone', () => {
+    expect(omitted([{ text: ' Fig. ' }, { text: '2', refs: [[0]] }, { text: ' compares the models.' }])).toBe(false);
+  });
+
+  it('still omits a genuine title with a later reference', () => {
+    expect(omitted([{ text: 'Figure 3. Comparison with ' }, { text: 'Figure 2', refs: [[0]] }])).toBe(true);
+  });
+});
