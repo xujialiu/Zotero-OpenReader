@@ -147,6 +147,14 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
     }
   }
 
+  async function probe(voice: string, signal?: AbortSignal) {
+    const result = await speak(PROBE_TEXT, voice, signal);
+    if (!result.audio.size) {
+      throw new SynthesisError('decode-failed', `The ${platformName(backend())} speech helper returned no samples for the speech check`);
+    }
+    return result;
+  }
+
   /** A backend without word marks: the audio is handed over as it is, and the pane says so instead of probing. */
   const sentenceOnly = (): boolean => !backend().wordTimestamps;
 
@@ -186,7 +194,7 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
      */
     async checkWordTimestamps(voice: string, signal?: AbortSignal): Promise<{ ok: boolean; detail?: string }> {
       if (sentenceOnly()) return { ok: false, detail: `${platformName(backend())} voices have none, so the sentence is highlighted` };
-      const { ms, words, timingNote } = await speak(PROBE_TEXT, voice, signal);
+      const { ms, words, timingNote } = await probe(voice, signal);
       if (!words.length) return { ok: false, detail: timingNote || 'the engine reported no word marks' };
       const timestamps = timestampsFromMarks(words, ms, PROBE_TEXT);
       return timestamps.length ? { ok: true } : { ok: false, detail: `the engine's ${words.length} word marks do not fit ${ms} ms of audio` };
@@ -198,7 +206,7 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
   // marks probe above already is that synthesis, so there is no second one.
   if (deps.backend && !deps.backend.wordTimestamps) {
     provider.checkSynthesis = async (voice: string, signal?: AbortSignal): Promise<void> => {
-      await speak(PROBE_TEXT, voice, signal);
+      await probe(voice, signal);
     };
   }
 
