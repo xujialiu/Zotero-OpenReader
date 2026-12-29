@@ -36,7 +36,7 @@ export function createFishSpeechProvider(cfg: FishSpeechConfig, deps: { fetch: t
       ? new SynthesisError('auth', `${what}: the server rejected the credentials (${status})${detail}`)
       : status === 429
         ? new SynthesisError('rate-limit', `${what}: rate limited (429)`)
-        : new SynthesisError('unknown', `${what} returned ${status}${detail}`);
+        : new SynthesisError(status === 402 ? 'quota' : 'unknown', `${what} returned ${status}${detail}`);
 
   async function call(path: string, init: RequestInit): Promise<Response> {
     const headers = { ...(cfg.headers ?? {}), ...((init.headers as Record<string, string> | undefined) ?? {}) };

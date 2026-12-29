@@ -71,7 +71,7 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
       ? new SynthesisError('auth', `${what}: the server rejected the credentials (${status})`)
       : status === 429
         ? new SynthesisError('rate-limit', `${what}: rate limited (429)`)
-        : new SynthesisError('unknown', `${what} returned ${status}`);
+        : new SynthesisError(status === 402 ? 'quota' : 'unknown', `${what} returned ${status}`);
   const call = async (path: string, init: RequestInit): Promise<Response> => {
     const headers = { ...(deps.headers ?? {}), ...((init.headers as Record<string, string> | undefined) ?? {}) };
     try {
@@ -135,7 +135,7 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
       };
 
       const captioned = await call('/dev/captioned_speech', init);
-      if (captioned.status === 401 || captioned.status === 403 || captioned.status === 429) {
+      if ([401, 402, 403, 429].includes(captioned.status)) {
         // The plain endpoint sits behind the same gateway; no point trying it
         throw statusError('Kokoro speech', captioned.status);
       }
@@ -197,7 +197,7 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
       };
       const notKokoro = 'this looks like a plain OpenAI-compatible server (those belong in OpenAI Compatible), or an old Kokoro-FastAPI';
       const captioned = await call('/dev/captioned_speech', init);
-      if (captioned.status === 401 || captioned.status === 403 || captioned.status === 429) {
+      if ([401, 402, 403, 429].includes(captioned.status)) {
         throw statusError('Kokoro speech', captioned.status);
       }
       if (!captioned.ok) {
