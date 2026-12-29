@@ -175,6 +175,9 @@ function createKokoroProvider(rawBaseURL: string, deps: LocalEngineDeps): TTSPro
       const note = captioned.ok
         ? 'the captioned reply had no audio; fell back to /v1/audio/speech'
         : `/dev/captioned_speech returned ${captioned.status}; fell back to /v1/audio/speech`;
+      if (o.signal?.aborted || o.shouldSubmit?.() === false) {
+        throw new SynthesisError('network', 'Kokoro fallback cancelled');
+      }
       const plain = await call('/v1/audio/speech', init);
       if (!plain.ok) {
         throw statusError('Kokoro speech', plain.status);
