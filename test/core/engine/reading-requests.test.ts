@@ -1207,3 +1207,30 @@ it.each([false, true])('only Play can reclaim Prefetch after choosing the origin
   expect(f.audio.current).toMatchObject({ clip: { name: 'A:First.' }, offset: 0 });
   expect(f.calls).toEqual(['A:First.', 'A:Second.', 'A:Third.']);
 });
+
+it.each([
+  { notes: 0, failure: 'decode' },
+  { notes: 1, failure: 'decode' },
+  { notes: 3, failure: 'network' },
+])('bounds Handoff requests after $notes omitted sentences ($failure, #554)', async ({ notes, failure }) => {
+  const f = setup(['First.', ...Array<string>(notes).fill('Note.'), 'Next.'], false, {}, false);
+  f.s.notePages = { prepare: () => undefined, omitted: i => i > 0 && i <= notes, revision: () => 0 };
+  const decode = f.audio.decode;
+  f.audio.decode = async data => {
+    const clip = await decode(data);
+    if (failure === 'decode' && clip.name === 'B:Next.') throw new Error('undecodable');
+    return clip;
+  };
+  f.play();
+  await f.clock.advance(100);
+  const failed = gate();
+  if (failure === 'network') f.delays.set('B:Next.', failed.wait.then(() => { throw new Error('offline'); }));
+  f.pick();
+  await f.clock.advance(150);
+  failed.release();
+  await f.clock.advance(3000);
+  expect(f.calls.filter(name => name === 'B:Next.')).toHaveLength(2);
+  expect(f.s.handoff).toBeNull();
+  await f.clock.advance(1000);
+  expect(f.audio.current?.clip.name).toBe('A:Next.');
+});

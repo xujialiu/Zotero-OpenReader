@@ -306,7 +306,9 @@ export class Handoff<Clip extends EngineClip> {
         // sentences. Never arm a word cut from that clip back to itself (#421).
         if (i === this.session.position && i === this.session.currentIndex && this.store.cached(i) === this.session.clip) continue;
       }
-      if (!this.ready.has(i) && !this.loads.has(i)) void this.load(i, i !== index);
+      // The first readable sentence is primary even when the requested
+      // index was omitted. Otherwise every poll retries it as optional.
+      if (!this.ready.has(i) && !this.loads.has(i)) void this.load(i, count > 1);
     }
   }
 
