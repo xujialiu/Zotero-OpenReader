@@ -1,5 +1,5 @@
 import type { FlatSettings } from '../core/settings-backup';
-import { favoritesLimitList, parseFavoriteVoices, type FavoriteListings } from './favorites';
+import { favoriteIds, favoritesLimitList, parseFavoriteVoices, type FavoriteListings } from './favorites';
 import { decodeVoiceId } from './voice-catalog';
 import { sectionOf } from '../core/settings-sync';
 import { SWITCH_IDS } from '../core/settings';
@@ -47,8 +47,12 @@ export function affectedReading(current: FlatSettings, changes: FlatSettings, se
   return affectedSessions(current, changes, sessions).map(session => session.title);
 }
 
+// The live catalog can expose a surviving ordinary Model pair under the
+// reader's saved ID. The correspondence is specific to that listing (#654).
+type SessionListings = FavoriteListings & { restoredPair?: { saved: string; ordinary: string } };
+
 function affectedSessions<S extends ReadingSession>(current: FlatSettings, changes: FlatSettings, sessions: readonly S[],
-  listings?: (reader: unknown) => FavoriteListings | null, publicReference?: (id: string) => boolean): S[] {
+  listings?: (reader: unknown) => SessionListings | null, publicReference?: (id: string) => boolean): S[] {
   const changed = Object.keys(changes).filter(key => changes[key] !== current[key]);
   const next = { ...current, ...changes };
   const allModels = !current['openrouter.model'];
@@ -80,7 +84,15 @@ function affectedSessions<S extends ReadingSession>(current: FlatSettings, chang
     if (!favorites.size || !session.voices.some(voice => !favorites.has(voice.id))) return false;
     // A simultaneous provider edit can invalidate what this catalog knows.
     const catalog = providerKeys.length ? null : listings?.(session.reader);
-    return !catalog || favoritesLimitList(favorites, catalog);
+    if (!catalog) return true;
+    // Use the same IDs for both the fallback decision and the protected
+    // voices. A tagged favorite can trim the list to one ordinary row (#657).
+    const marked = favoriteIds([...favorites]);
+    const pair = catalog.restoredPair;
+    if (pair && marked.delete(pair.ordinary)) marked.add(pair.saved);
+    if (!favoritesLimitList(marked, catalog)) return false;
+    return session.voices.some(({ id }) =>
+      !favorites.has(id) && !(marked.has(id) && catalog.published.some(row => row.id === id)));
   });
 }
 
@@ -88,7 +100,7 @@ export function createReadingImpact(deps: {
   values(): FlatSettings;
   readers(): readonly any[];
   pending(reader: any): readonly string[];
-  listings?(reader: unknown): FavoriteListings | null;
+  listings?(reader: unknown): SessionListings | null;
   publicReference?(id: string): boolean;
   title(reader: any): string;
 }) {

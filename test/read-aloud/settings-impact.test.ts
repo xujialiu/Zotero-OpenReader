@@ -120,3 +120,44 @@ it('accepts a retired voice switch change but protects Global speed for a paused
   expect(impact.affectedTabs(restored)).toEqual([]);
   expect(impact.affectedTabs({ ...restored, 'readAloud.globalSpeed': false })).toEqual(['Paper']);
 });
+
+for (const provider of ['compatible', 'mimo'] as const) {
+  it('uses the offered ' + provider + ' pair for the Reading guard without resolving a live collision (#657)', () => {
+    const pair = '@model/' + (provider === 'mimo' ? 'mimo-v2.5-tts' : 'demo-tts') + '/eve';
+    const server = 'compatible::@' + 'd'.repeat(24);
+    const ordinary = provider === 'mimo' ? 'mimo::' + pair : server + ':' + pair;
+    const saved = provider === 'mimo' ? 'mimo::@model//p,' + pair : server + '~' + pair;
+    const other = 'azure::ava';
+    const voice = (id: string) => ({ id, label: id, language: 'mul', tier: 'local', segmentGranularity: 'sentence', sentenceDelay: 0 });
+    const manager = { active: true, paused: true, selectedVoiceID: other };
+    const reader = { _internalReader: { _readAloudManager: manager } };
+    const pending: string[] = [];
+    const catalog = {
+      published: [voice(ordinary), voice(other)], sources: { [provider]: 'ready' as const, azure: 'ready' as const },
+      restoredPair: undefined as { ordinary: string; saved: string } | undefined,
+    };
+    const impact = createReadingImpact({
+      readers: () => [reader], pending: () => pending, title: () => 'Book', values: () => ({}), listings: () => catalog,
+    });
+    const affected = (...favorites: string[]) => impact.affectedTabs({
+      'readAloud.favoritesOnly': true, 'readAloud.favoriteVoices': JSON.stringify(favorites),
+    });
+    // The tagged favorite matches the ordinary row, so the filter removes the unmarked voice.
+    expect(affected(saved)).toEqual(['Book']);
+    manager.selectedVoiceID = ordinary;
+    expect(affected(saved, other)).toEqual([]);
+    pending.push(other);
+    expect(affected(saved)).toEqual(['Book']);
+    pending.pop();
+    // A reader may restore the one ordinary row to its saved tagged ID (#654).
+    manager.selectedVoiceID = saved;
+    catalog.published = [voice(saved), voice(other)];
+    catalog.restoredPair = { saved, ordinary };
+    expect(affected(ordinary, other)).toEqual([]);
+    // Another listing with the literal present cannot authorize the reverse match.
+    catalog.restoredPair = undefined;
+    expect(affected(ordinary, other)).toEqual(['Book']);
+    expect(affected(ordinary)).toEqual([]);
+    expect(affected(saved)).toEqual([]);
+  });
+}
