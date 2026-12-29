@@ -18,9 +18,10 @@ check. Since 1.16.12 Enable and that restore check create a folder the
 server does not have yet (issue #186); Test connection creates nothing.
 Decision: ADR 0015.
 
-Run the baseline first, with its test WebDAV isolation: the test
-configuration in place and every automatic sync and upload suspended
-before the build is installed, so the upgrade runs on the test address.
+Item 14 has a separate loopback-only setup. For items 1–13 run the
+baseline first. Put the test WebDAV configuration in place and suspend
+every automatic sync and upload before installing the build so the
+upgrade runs on the test address.
 Items 6 and 7 point the URL at local addresses on `127.0.0.1` that hold no
 data. Put the test configuration back after each of them and confirm it,
 and restore the original configuration and switches at the end as the
@@ -156,3 +157,36 @@ connection, and whether the warning reads well where it wraps.
   starts. For #406, `test/core/settings-sync-transport.test.ts` and
   `test/core/settings-autoupload.test.ts` check that a late 409 cannot
   start MKCOL or a retry PUT against the previous folder.
+
+### 14. Close Settings during Enable (#569)
+
+Use a fresh offline READY profile, [baseline 0](../baseline.md) and
+[isolation](../../../MEMORY/testing.md#protect-live-state-before-driving).
+Proceed only if the dedicated test destination is verified as this
+run's credential-free loopback fixture. Otherwise report NOT TESTABLE
+before opening Settings. Do not use any external server. Keep all
+automatic sync and backup off. Block outbound requests, including
+background Model discovery, before opening the pane.
+
+1. Use the pane controls from kit step 03 and the valid collection
+   response from `html-dav-fixture.mjs`. In one bounded runner step
+   hold the first Enable's depth-zero PROPFIND. Verify the
+   `#ztts-webdav-enable` button says Checking. Close Settings,
+   observe unload and open a new Settings window on
+   the same folder. Require a different document.
+2. Deliver the held 207 success before the 15 s timeout. After settlement
+   `diagnostics.positionSync().folder` must remain false. The new
+   window still shows Enable, an editable URL and disabled sync rows.
+   A canceled request or timeout cannot establish late success.
+3. With sync and backup still suspended, change only the disposable
+   `webdav.enabled` preference externally to true, then false. The
+   open pane must follow both writes without reopening. Expect Disable
+   with the URL locked, then Enable with the URL editable again.
+   This checks the installed preference observer. No restore is needed.
+
+Always settle requests under isolation, close Settings, stop the stub
+and restore the original folder configuration, switches, pane state,
+hooks and preference flags. Verify idle transports, no uploads and
+[cleanup 7](../cleanup.md). Keep the same-address switch cycle, restore
+and delayed download in `test/ui/webdav-rows.test.ts`. Never open a
+picker or confirmation to test them.

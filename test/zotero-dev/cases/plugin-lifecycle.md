@@ -6,7 +6,7 @@ What an install, an in-place reinstall with a tab open and a plugin
 reload leave behind. Item 5.7's reload is the last thing a pass drives.
 
 Items 1.1, 5.6 and 5.7 of the checklist, under their original numbers,
-and 5.9–5.15, added after the split.
+and 5.9–5.16, added after the split.
 
 ### 1.1
 
@@ -244,3 +244,39 @@ and 5.9–5.15, added after the split.
     - Restore any touched settings and close and erase the fixture
       (3.26). Complete cleanup 7. The version bounds and the Zotero 10
       callback are covered by the local build and PDF Follow tests.
+
+### 5.16 — Resume fails before the Player refreshes (#595)
+
+Use [baseline 0](../baseline.md) and only the retained reader setup of
+5.12. In an empty offline READY profile, use `fixture-b.pdf` and the
+[loopback OpenAI Compatible double](voice-catalog.md#retry-across-readers).
+Adapt the kit's `update-open.js`, `update-pair.js` and `update-hidden.js`
+for one reader. Disable caching. Count speech POSTs for the target
+sentence separately from Prefetch.
+
+1. Start a long silent clip. Reinstall the assigned XPI in place while
+   it plays. Verify both hashes, startup, WebDAV off, mute and the
+   replacement sandbox's interception before input. Require the same
+   active manager, paused without an error, and a hidden Player with a
+   new resource URI. In `diagnostics.engine()` require `stats.adopted`
+   above zero and `controller.ours` true.
+2. With no selection, press trusted Shift+Space once. Immediately
+   reject the target POST as a network failure. Record the order of
+   keydown, error and frame reveal in one runner step. Observe the
+   manager state callback and actual frame visibility. Require
+   `paused: true` with `error: "network"` while the frame is still
+   hidden. A Player already open before failure cannot test this race.
+3. Without further input, expect `diagnostics.pluginPlayer()` to show
+   `open: true`, `state.playing: false` and `state.retry: "playback"`.
+   Check a visible, nonzero `#ztts-player-frame` and toolbar
+   `aria-expanded="true"`. Open the status button. The playback error
+   and `.retry[data-operation="playback"]` must be visible. Leave Retry
+   untouched. Expect one target POST after reinstall and no new audio
+   start. Record the injected error separately during cleanup.
+
+Use `update-close.js` and `update-audit.js` for teardown and preference
+checks, [3.26](playback.md) and [cleanup 7](../cleanup.md). Restore any
+hooks before leaving the fixture. `test/ui/player.test.ts` controls the
+250 ms interval and covers preexisting errors and unrelated listing
+failures. Only the installed reader can show the actual replacement
+frame and trusted key path.

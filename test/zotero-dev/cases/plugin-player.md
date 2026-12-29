@@ -122,6 +122,11 @@ top-bar default, also run [the player-controls case](player-controls.md).
 
    `test/ui/player.test.ts` covers the synchronous refusal, attachment
    errors, resume, media Play, delayed activation and late frame recovery.
+   For #619 the same suite throws during button creation, the initial
+   snapshot and frame callback export. It checks refusal, reattachment
+   and removal of the hiding rule on Disable. Keep those injected faults
+   local. Item 3 exercises the shared refusal in Zotero through a frame
+   timeout. It cannot establish that a callback export threw.
 4. **An update mid-reading shows no Zotero player.** This beta must
    already be installed: an update *from* a build before #134 still shows
    Zotero's popup once, since that build's shutdown takes the hiding rule

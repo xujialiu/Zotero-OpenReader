@@ -45,3 +45,32 @@ at the end; nothing else is touched.
 6. **Cleanup.** Erase every annotation the run created
    (`item.eraseTx()`), close the popup, close the player if the run
    opened it.
+
+### 7. Annotate the last sentence heard (#620)
+
+Run [baseline 0](../baseline.md) with WebDAV off, a fresh `fixture-b.pdf`
+and the [muted loopback voice](voice-catalog.md#retry-across-readers).
+Use the trusted keys and item checks from kit steps 02 and 04. Skip
+Settings. The annotation popup belongs to the reader. No system dialog
+is needed. Require a running audio clock and no existing annotations.
+
+1. Start at the penultimate sentence, confirming the actual first
+   playing Segment and its text. At 1× use a six-second silent clip
+   and a four-second pause between sentences. Pause after four seconds of
+   playback and resume promptly. Press Shift+H during the gap, checking
+   `diagnostics.engine()` for `session.inGap: true` at the press. Require
+   one new highlight on that penultimate sentence.
+2. Dismiss the reader popup. Let the last sentence play and finish
+   naturally. Confirm the manager stays active and paused without an
+   error, `session.currentIndex` is null and `session.position` has
+   returned to the replay start. Press Shift+U. Require one new
+   underline on the **last** sentence. Playback stays stopped.
+
+For each press compare `annotationText` with the recorded Segment and
+`annotationType` with the key. Match `annotationPopup.annotation.id`
+to the new item's `key`. A returned Segment alone cannot prove Zotero
+created the annotation. If the press missed its interval, report the
+missing observation. Dismiss the popup, erase both fixture annotations
+and complete [3.26](playback.md) and [cleanup 7](../cleanup.md), including
+the pause preferences. Speed changes, bounded runs and exact targeting
+remain local in `test/core/engine/session.test.ts`.

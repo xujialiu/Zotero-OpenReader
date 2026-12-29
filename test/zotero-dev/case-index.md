@@ -10,13 +10,14 @@ One case, one behavior. Item numbers stay stable across moves; see
 
 ## The plugin and its settings pane
 
-- [Install, in-place reinstall and reload](cases/plugin-lifecycle.md) — 1.1, 5.6, 5.7, 5.9–5.15
+- [Install, in-place reinstall and reload](cases/plugin-lifecycle.md)
+  — 1.1, 5.6, 5.7, 5.9–5.15, 5.16 (failed resume after reinstall, #595)
 - [A tab open across an update keeps building its voice list (issue #131)](cases/update-open-tab-voices.md)
 - [The settings pane: its layout, the About group and the help icons](cases/settings-pane.md) — 1.2, 1.4
 - [The plugin's strings in Zotero's language](cases/localization.md) — 1.10–1.12
 - [The plugin's icon](cases/plugin-icon.md) — 1.13
 - [The plugin player: layouts, real controls, favorites and following](cases/plugin-player.md)
-  — 5.3 (no speech after a frame failure, #541)
+  — 5.3 (no speech after a frame failure, #541, local setup errors, #619)
 - [A provider section: locked fields, Test connection and Enable](cases/provider-controls.md) — 1.3, 1.5, 1.6–1.6.2 (checked settings, #214)
 - [Provider replies read as what they are: HTTP errors, login pages, long Segments, Azure keys (issues #198-#202)](cases/provider-replies.md)
 - [The secret fields: covered, uncovered by the eye, and copyable](cases/secret-fields.md) — the masked half of 1.3
@@ -110,8 +111,10 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [The docked bars lie over the document (issues #135, #137, #164)](cases/player-cover.md)
 - [The Player's three dropdowns share the bar's width (issue #227)](cases/player-dropdown-widths.md)
 - [Highlight while waiting for audio (issue #408)](cases/waiting-highlight.md)
+  — 3 (return to a paused tab, #604)
 - [The highlight and its colors](cases/highlight.md) — 3.5, 5.5,
-  3.5.1–3.5.2 (EPUB markers, #493 and #494), 3.5.3 (new panes, #515)
+  3.5.1–3.5.2 (EPUB markers, #493 and #494), 3.5.3 (new panes, #515),
+  3.5.4 (repeated EPUB word, #575)
 - [The Sentence and Word switches (issue #114, 1.12.11)](cases/highlight-levels.md)
 - [A sentence holding a line break or an inline image keeps its highlight (issue #209)](cases/breaks-and-images.md)
 - [A one-letter word in an EPUB and a snapshot's last block keep their highlight (issues #235, #236)](cases/one-letter-words-and-last-blocks.md)
@@ -132,6 +135,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Stop reading everywhere](cases/stop-key.md) — 4.9
 - [Word highlight on / off](cases/word-highlight-key.md) — 4.10
 - [Highlight and underline the sentence (issue #145, 1.15.1)](cases/annotate-keys.md)
+  — 7 (during a gap and at completion, #620)
 
 ## Positions, sync and backup
 
@@ -140,7 +144,8 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Reading position sync over WebDAV](cases/position-sync.md) — 6.1–6.5, 6.10–6.15, 6.27
 - [The Positions File shared with OpenReader](cases/document-positions.md)
   — 1–18 (issues #126, #129, #138, #139, #207, #296),
-  19 (update while paused, #486), 20 (late desktop Position, #487)
+  19 (update while paused, #486), 20 (late desktop Position, #487),
+  21 (two open editions, #598)
 - [A phone's position resolves to its quotation, not a similar or earlier copy](cases/shared-anchor-integrity.md) — 1–9 (issues #234 and #283)
 - [A position written under another computer's library number is taken here](cases/position-library-numbers.md) — 1–3 (issue #187)
 - [Settings backup](cases/settings-backup.md) — 3.21, 6.6–6.9, 6.21, 6.30–6.31
@@ -149,7 +154,8 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [A synced provider that fails its check goes off here only](cases/settings-sync-provider-check.md) — 3.20, 6.20, 6.23, 6.24
 - [The global speed travels](cases/global-speed.md) — 1–7 (issue #82)
 - [A WebDAV reply that stalls, breaks or runs too large fails instead of hanging, and its connection is closed](cases/webdav-reply-bounds.md) — 1–8 (issue #169)
-- [The WebDAV folder has Enable / Disable, creates a folder that does not exist yet, and an http:// folder is warned about, never refused](cases/webdav-folder-switch.md) — 1–12 (issues #172–#175, #186)
+- [WebDAV folder controls and HTTP warning](cases/webdav-folder-switch.md)
+  — 1–13 (#172–#175, #186, #269), 14 (Settings unload, #569)
 - [A WebDAV folder that stops answering: the shutdown waits one bound, and the stopped build stays stopped](cases/webdav-shutdown.md) — 1–2 (issues #219, #220)
 
 ## The end of a pass

@@ -2,8 +2,8 @@
 
 ## The Positions File shared with OpenReader (issue #126; 1.13.2)
 
-**Items 19 and 20 use only simulated files.** For items 1–18, use
-the test WebDAV folder (`MEMORY/testing.md`, Test WebDAV first),
+**Items 19 and 20 use only simulated files. Item 21 keeps WebDAV off.**
+For items 1–18, use the test WebDAV folder (`MEMORY/testing.md`),
 never the owner's own, under the same switch as the plugin's own positions
 file (`Sync reading positions between computers`): every crafted item and
 every test file deleted from the server at the end, the switch restored,
@@ -366,3 +366,44 @@ baseline. Use only the keyed SQL in
 Drop simulated files and scratch copies. Restore prefs and flags,
 including filename migrations, voices and volume, memory last. Confirm
 zero external requests, folder off and [cleanup 7](../cleanup.md).
+
+### 21 — Two open readers of one replaced EPUB (#598)
+
+Run [baseline 0](../baseline.md) on an empty offline READY profile.
+Keep WebDAV and all sync and backup switches off throughout. Use only
+the [muted loopback voice](voice-catalog.md#retry-across-readers).
+Run `python3 test/fixtures/reader-regressions/prepare.py` for fresh
+editions. Use the labels from `harvest.json` and the linked copy method
+in `_shared/positions-open.js`. Skip the file transports and the close
+step in `487-replace.js`.
+
+1. Link a new scratch copy of `position-A.epub`. In its tab, start at
+   A1 and pause there. After writes drain, record the attachment key,
+   the `documents.documentId` and its `document_positions.anchorExact`.
+   Keep A open. Replace **only that scratch copy** with
+   `position-B.epub` and open the same attachment with
+   `openInWindow: true`.
+2. Require two reader handles, the same key and distinct actual texts
+   in the views and Segments. Check the `documents` row now names B
+   with A as `previousDocumentId`. Use the kit's `38-harvest-positions.js`
+   method on each handle. The editions share paragraph paths, so a CFI
+   alone cannot identify the text. If Zotero reused a single reader or
+   reloaded both on one edition, report NOT TESTABLE for the overlap.
+3. Read and pause at B4. Record the desktop Position and the exact B4
+   quotation under B's Id. In the older tab explicitly start A8.
+   Verify the playing text and match `diagnostics.position().readers`
+   by reader index. Expect A's `stored` null and B's still at B4.
+   Close A's tab through Zotero and let writes drain. B keeps its
+   desktop Position, binding and B4 quotation. A's quotation stays A1.
+   Check the actual rows with `_shared/positions-baseline.js`'s table
+   reader. Inspect only the assigned disposable database.
+
+Close the window with `reader.close()`. Even on failure restore A's
+bytes after both readers close. Adapt `_shared/positions-teardown.js`
+to erase only the verified fixture key, both generated Ids and scratch
+copy. Discard the generated directory. Verify all four tables and
+tombstones against baseline. Restore hooks and preferences and finish
+[3.26](playback.md) and
+[cleanup 7](../cleanup.md). The completion orders of overlapping file
+reads, held captures and same-edition duplicates are local in
+`test/read-aloud/position-editions.test.ts`.

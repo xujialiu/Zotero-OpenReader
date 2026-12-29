@@ -162,6 +162,41 @@ window geometry and Follow as well.
 Waiting and teardown order are local in
 `test/read-aloud/{dom-follow,highlight-style}.test.ts`.
 
+### 3.5.4 — The same word on two lines in an EPUB (#575)
+
+Run [baseline 0](../baseline.md) in an empty offline READY profile.
+Use the kit's timed loopback Kokoro setup and `hl-frame.js` observations
+with WebDAV off, volume zero, Word and Sentence on. Use a scratch copy
+of [the EPUB builder](../../fixtures/epub-footnotes/build.py). Put this
+paragraph between enough filler paragraphs to scroll in both directions.
+
+```html
+<p><em>Start</em> DBAs <em>end.</em><br/> DBAs </p>
+```
+
+1. Use scrolled flow, automatic Follow and *Scroll at every line*.
+   Keep Start and the first DBAs on one line. Verify the paragraph has
+   two direct text nodes with DBAs at offsets 1–5 on different lines.
+   Record their rectangles and the actual Segment. If the reader merges
+   the nodes or the lines, report NOT TESTABLE for this fixture.
+2. When the manager's timestamp covers the first DBAs, require
+   `activeWordTimestamp: "real"` on the DOM view in
+   `diagnostics.highlight()`. Resolve its `ReadAloudActiveSegment`
+   spotlight with `toDisplayedRange`. Its start and end must be in the
+   **first** text node at offsets 1 and 5. Record the selector and node
+   identity. Matching letters alone cannot distinguish the copies.
+3. Trace the view's scroll targets from Start through the next line.
+   Compare `diagnostics.autoScroll()` (`mode: "line"`, `placedLine`)
+   with the word rectangles in document coordinates. No target may
+   move to the later copy during the first DBAs. Follow advances when
+   the spoken line changes. The simulated pixel values are not portable.
+
+Restore the scroll probe, flow and Follow settings and run the
+[fixture cleanup](#cleanup-after-either-paragraph).
+`test/read-aloud/highlight-style.test.ts` covers repeated sentences,
+point and cross-node ranges and the different-word control. The live
+check requires Zotero's generated selectors and rendered lines.
+
 ## Voice fixture setup (#530)
 
 Run [baseline 0](../baseline.md) in an empty, signed-out, offline READY
