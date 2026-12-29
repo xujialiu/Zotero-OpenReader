@@ -96,6 +96,8 @@ export class ClipStore<Clip extends EngineClip> {
   readonly timings = new Map<number, ArrayLike<WordTiming>>();
   readonly inflight = new Map<number, Promise<Clip>>();
   private readonly pending = new Map<number, Decoding<Clip>>();
+  /** A cache miss is a normal Handoff outcome, never a failed Provider request. */
+  private readonly heldLookups = new Map<number, { request: Decoding<Clip>; result: Promise<Clip | null> }>();
   /** Displaced wording during edits of the same passage. Text Handoffs
    * share this space. Current clips always have first claim on the 32 slots. */
   private undo = new LruMap<string, PriorSpeech<Clip>>(CLIP_CACHE_CAPACITY);
@@ -276,12 +278,32 @@ export class ClipStore<Clip extends EngineClip> {
     if (cached) return Promise.resolve(cached);
     const inflight = this.inflight.get(index);
     if (inflight) return inflight.catch(() => null);
+    const held = this.heldLookups.get(index);
+    if (held) return held.result;
     const lookup = this.deps.held;
     if (!lookup || this.closed) return Promise.resolve(null);
     this.lookups++;
     const segment = this.deps.segments[index];
     const request = new ClipRequest<Clip>(job => this.decodeReply(segment, () => lookup(segment, this.deps.voice), job));
-    return this.acceptDecode(index, this.revision(index), request).catch(() => null);
+    const result = this.acceptDecode(index, this.revision(index), request).catch(() => null).finally(() => {
+      if (this.heldLookups.get(index)?.request === request) this.heldLookups.delete(index);
+    });
+    this.heldLookups.set(index, { request, result });
+    return result;
+  }
+
+  /** Include cache lookups even if Skip has since moved away (#594). */
+  *pendingIndices(): Iterable<number> {
+    yield* this.inflight.keys();
+    yield* this.heldLookups.keys();
+  }
+
+  /** Undefined means there is nothing to refresh. A pending lookup whose
+   * text is still unknown must be reconsidered on an edit. */
+  speechForRefresh(index: number): string | null | undefined {
+    const held = this.heldLookups.get(index);
+    if (held) return held.request.speechText ?? null;
+    if (this.clips.has(index) || this.inflight.has(index) || this.failedSpeech.has(index)) return this.speech.get(index) ?? null;
   }
 
   /** The clip of segment `index` if it is decoded and kept; refreshes it, as Read Aloud's `get` does. */
@@ -350,6 +372,7 @@ export class ClipStore<Clip extends EngineClip> {
 
   forget(indices: Iterable<number>): void {
     for (const index of indices) {
+      this.heldLookups.delete(index);
       this.clips.delete(index);
       this.timings.delete(index);
       this.release(index);
@@ -500,6 +523,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.undo = new LruMap(CLIP_CACHE_CAPACITY);
     this.clips.clear();
     this.timings.clear();
+    this.heldLookups.clear();
     for (const index of this.pending.keys()) this.release(index);
     for (const request of this.jobs) this.releaseSlot(request);
     this.wanted.clear();

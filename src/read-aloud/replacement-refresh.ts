@@ -41,7 +41,7 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
     if (session.currentSource || session.buffering || session.inGap) indices.add(session.position);
     for (const clips of stores) {
       for (const index of clips.clips.keys()) indices.add(index);
-      for (const index of clips.inflight.keys()) indices.add(index);
+      for (const index of clips.pendingIndices()) indices.add(index);
       for (const index of clips.failedPrefetch.keys()) indices.add(index);
       for (const index of clips.editedIndices()) indices.add(index);
     }
@@ -67,11 +67,12 @@ export function createReplacementRefresh(deps: ReplacementRefreshDeps) {
           clips.restoreFailedPrefetch(index);
           continue;
         }
-        if (!clips.clips.has(index) && !clips.inflight.has(index) && !clips.failedPrefetch.has(index)) {
+        const speech = clips.speechForRefresh(index);
+        if (speech === undefined) {
           if (clips === store && index === session.position && source && source.speechText !== text) changed.add(index);
           continue;
         }
-        if (clips.speech.get(index) !== text) (clips === store ? changed : changedTarget).add(index);
+        if (speech !== text) (clips === store ? changed : changedTarget).add(index);
         else if (typeof value !== 'string' && clips.remap(index, value.pieces) && clips === store) {
           session.refreshWordMapping(index);
         }
