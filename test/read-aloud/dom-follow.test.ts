@@ -699,6 +699,40 @@ it('places the whole waiting sentence in line mode before any timed word (#408)'
   } finally { f.module.dispose(); }
 });
 
+it.each(['visible', 'newer', 'manual', 'withdrawn', 'closed'])(
+  'finishes only the current paused waiting placement after a hidden EPUB returns — %s (#604)', mode => {
+    const f = fixture();
+    try {
+      f.module.attach(f.reader);
+      f.push(f.range('before', 600, 680));
+      f.helper.setState({ ...f.helper.state, paused: true });
+      f.win.scrollTo.mockClear();
+      f.win.document.hidden = true;
+      const waiting = { active: true, popupOpen: true, paused: true, openReaderWaiting: true,
+        activeSegment: { sourcePosition: f.range('target', 2000, 2100) } };
+      f.helper.setState(waiting);
+      f.helper.setState(waiting);
+      expect(f.module.inspect(f.reader).pending).toBe(true);
+      expect(f.win.scrollTo).not.toHaveBeenCalled();
+      const next = { sourcePosition: f.range('new', 3000, 3100) };
+      if (mode === 'newer') f.helper.setState({ ...waiting, activeSegment: next });
+      if (mode === 'withdrawn') f.helper.setState({ ...waiting, activeSegment: next, openReaderWaiting: false });
+      if (mode === 'closed') f.helper.setState({ active: false, popupOpen: false });
+      if (mode === 'manual') f.view.navigateToNextPage();
+      f.win.scrollTo.mockClear();
+      f.win.document.hidden = false;
+      f.win.document.dispatchEvent(new Event('visibilitychange'));
+      f.win.dispatchEvent(new Event('focus'));
+      f.win.dispatchEvent(new Event('resize'));
+      if (mode === 'visible' || mode === 'newer') {
+        expect(f.win.scrollTo).toHaveBeenCalledOnce();
+        expect(f.win.scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: mode === 'newer' ? 3550 : 2550 }));
+        expect(f.helper.state.paused).toBe(true);
+      } else expect(f.win.scrollTo).not.toHaveBeenCalled();
+      expect(f.module.inspect(f.reader).pending).toBe(false);
+    } finally { f.module.dispose(); }
+  });
+
 it('attaches Highlight before capturing a new helper and skips later broadcasts (#515)', () => {
   const a = fixture(), b = fixture();
   const internal = Object.assign(a.reader._internalReader, {

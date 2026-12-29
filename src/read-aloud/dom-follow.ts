@@ -155,9 +155,10 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     if (deps.enabled?.() === false && !(r.force && r.reason === 'explicit')) return;
     if (disposed || dead(r.view) || !state?.active || !state.popupOpen || state.annotationPopup || !r.view.initialized) return;
     if (!intents.displayed(r.reader, r.view)) return;
-    // A page check can finish after Pause. Locate the new target once in an automatic pane.
-    const newWaitingTarget = state.openReaderWaiting && waive(r.helper.state)?.activeSegment !== state.activeSegment;
-    if (state.paused && !r.force && !newWaitingTarget) return;
+    // A hidden pane still owes the first placement after the helper has
+    // accepted the new waiting Segment into its own state (#604).
+    const waitingTarget = state.openReaderWaiting && (r.pending || waive(r.helper.state)?.activeSegment !== state.activeSegment);
+    if (state.paused && !r.force && !waitingTarget) return;
     if (!r.intent.automatic && !r.force) return;
     if (!visible(r)) { r.pending = true; return; }
     let selector = r.force && !state.activeSegment && r.gapSelector
@@ -444,6 +445,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
             const win = r.view.iframeWindow; win.scrollTo(win.scrollX, win.scrollY);
           }
           r.active = !!state?.active; r.paused = !!state?.paused;
+          if (r.paused && !r.force && !state.openReaderWaiting) r.pending = false;
           if (!r.active || !state.popupOpen) { r.force = false; r.pending = false; }
           // Mount/navigate before native spotlight rendering, as Zotero does.
           attempt(r, state);
@@ -494,7 +496,10 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
           if (e.isTrusted === false || !e.buttons || !content(e) || doc.getSelection?.()?.isCollapsed !== false) return;
           if (e.clientX < 20 || e.clientY < 20 || e.clientX > win.innerWidth - 20 || e.clientY > win.innerHeight - 20) disengage(r, 'selection');
         });
-        const restore = () => { if (r.paused && !r.force) return; if (r.intent.automatic || r.force) { r.pending = true; attempt(r); } };
+        const restore = () => {
+          if (!r.active || !waive(helper.state)?.popupOpen || (r.paused && !r.force && !r.pending)) return;
+          if (r.intent.automatic || r.force) { r.pending = true; attempt(r); }
+        };
         for (const name of ['resize', 'focus', 'pageshow']) listen(r, win, name, restore);
         listen(r, doc, 'visibilitychange', restore);
         if (reader._window) for (const name of ['sizemodechange', 'focus']) listen(r, reader._window, name, restore);

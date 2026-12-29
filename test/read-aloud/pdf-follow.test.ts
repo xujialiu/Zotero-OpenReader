@@ -537,6 +537,38 @@ it('locates a newly resolved waiting sentence in only the automatic split pane a
   } finally { f.controller.dispose(); }
 });
 
+it.each(['visible', 'newer', 'manual', 'withdrawn', 'closed'])(
+  'finishes only the current paused waiting placement after a hidden PDF returns — %s (#604)', mode => {
+    const f = fixture();
+    try {
+      f.start();
+      f.view.setReadAloudState({ ...f.state(), paused: true });
+      f.follow.mockClear();
+      f.document.hidden = true;
+      const waiting = { ...f.state(5), openReaderWaiting: true, paused: true };
+      f.view.setReadAloudState(waiting);
+      f.view.setReadAloudState(waiting);
+      expect(f.controller.inspect(f.view).pending).toBe(true);
+      expect(f.follow).not.toHaveBeenCalled();
+      if (mode === 'newer') f.view.setReadAloudState({ ...waiting, activeSegment: f.state(8).activeSegment });
+      if (mode === 'withdrawn') f.view.setReadAloudState({ ...f.state(8), paused: true });
+      if (mode === 'closed') f.view.setReadAloudState({ active: false, popupOpen: false });
+      f.document.hidden = false;
+      f.document.emit('visibilitychange');
+      if (mode === 'manual') f.view.navigateToNextPage();
+      f.win.emit('focus');
+      f.flush();
+      f.win.emit('resize');
+      f.flush();
+      if (mode === 'visible' || mode === 'newer') {
+        expect(f.follow).toHaveBeenCalledOnce();
+        expect(f.follow.mock.calls[0].slice(4)).toEqual([false, { pageIndex: mode === 'newer' ? 8 : 5 }]);
+        expect(f.view._readAloudState.paused).toBe(true);
+      } else expect(f.follow).not.toHaveBeenCalled();
+      expect(f.controller.inspect(f.view).pending).toBe(false);
+    } finally { f.controller.dispose(); }
+  });
+
 describe('PDF Return once during a configured pause (#526)', () => {
   it('uses the retained geometry immediately without changing the reader snapshot or following the next landing', () => {
     const f = fixture();

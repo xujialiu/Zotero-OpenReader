@@ -97,10 +97,11 @@ export function createPdfFollow(deps: Deps) {
     if (deps.enabled?.() === false && !(r.force && r.reason === 'explicit')) return;
     if (disposed || dead(r.view) || !records.has(r.id)) return;
     if (!intents.displayed(r.reader, r.view)) return;
-    if (r.paused && !r.force && !newWaitingTarget) return;
+    const state = waive(r.view._readAloudState);
+    // A hidden pane still owes the first placement of a waiting target (#604).
+    if (r.paused && !r.force && !newWaitingTarget && !(r.pending && state?.openReaderWaiting)) return;
     if (!r.intent.automatic && !r.force) return;
     bindFind(r);
-    const state = waive(r.view._readAloudState);
     if (!state?.active || !state.popupOpen || state.annotationPopup) return;
     const position = waive(state.activeSegment)?.sourcePosition ?? (r.force ? r.gapPosition : null);
     if (!position) return;
@@ -115,7 +116,7 @@ export function createPdfFollow(deps: Deps) {
   }
 
   function schedule(r: OwnedView): void {
-    if (r.paused && !r.force) return;
+    if (r.paused && !r.force && !r.pending) return;
     if ((!r.intent.automatic && !r.force) || !r.active || dead(r.view)) return;
     r.reset = true;
     r.pending = true;
@@ -332,6 +333,10 @@ export function createPdfFollow(deps: Deps) {
           }
           r.active = !!state?.active;
           r.paused = !!state?.paused;
+          if (r.paused && !r.force && r.pending && !state.openReaderWaiting) {
+            r.pending = false;
+            cancelFrame(r);
+          }
           if (!state?.active || !state.popupOpen) { r.force = false; r.pending = false; cancelFrame(r); }
           run(r, state?.openReaderWaiting && previous?.activeSegment !== state.activeSegment);
         }
