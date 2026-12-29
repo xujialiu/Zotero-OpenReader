@@ -709,7 +709,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     const index = this.indexOf(segment);
     if (index < 0 || !this.store) return null;
     if (this.currentIndex === index && this.isPlaying) return this.timings;
-    return this.store.timings.get(index) ?? null;
+    return this.tailTimings.get(index) ?? this.store.timings.get(index) ?? null;
   }
 
   /** Mapping edits reuse the playing source. The manager needs a new segment
@@ -1192,6 +1192,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.retireEditedClip();
     this.lastSkipGranularity = null;
     this.afterTail(() => {
+      this.tailTimings.delete(index);
       this.deps.emit('ActiveSegmentChanging', null);
       this.deps.emit('ActiveSegmentChange', null);
     });
@@ -1461,6 +1462,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   // to the output device. Only the remaining highlight events wait, never the
   // next source or its configured gap (#396).
   private readonly tailTimers = new Set<unknown>();
+  // A sentence Handoff can close the old store before its final word
+  // reaches the manager. Several short clips can share the output delay.
+  private readonly tailTimings = new Map<number, ArrayLike<WordTiming>>();
   private tailEnd = 0;
   private completionPending = false;
 
@@ -1468,6 +1472,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.completionPending = false;
     for (const timer of this.tailTimers) this.deps.clock.clearTimeout(timer);
     this.tailTimers.clear();
+    this.tailTimings.clear();
     this.tailEnd = 0;
   }
 
@@ -1494,6 +1499,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     const end = audibleStart + (duration - offset) / rate;
     const now = this.deps.audio.now();
     if (end <= now) return;
+    this.tailTimings.set(this.position, times);
     let previous = this.lastWord;
     const tick = () => {
       const elapsed = (this.deps.audio.now() - audibleStart) * rate;

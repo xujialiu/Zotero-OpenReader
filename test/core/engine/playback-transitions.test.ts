@@ -307,3 +307,30 @@ it.each([
   else expect(f.audio.current?.clip.name).toBe('B:Next.');
   expect(f.events.of('Error')).toEqual([]);
 });
+
+it.each(['elapsed', 'Skip', 'Stop'])('keeps the audible Voice’s final word over a sentence Handoff until %s (#624)', async until => {
+  const f = fixture(['One two three.', 'Four five.']);
+  f.audio.latencySeconds = 0.3;
+  const words = [
+    { start: 0, end: 0.2, charStart: 0, charEnd: 3 },
+    { start: 0.25, end: 0.45, charStart: 4, charEnd: 7 },
+    { start: 0.5, end: 0.7, charStart: 8, charEnd: 13 },
+  ];
+  f.fetch.answer = (seg, v) => ({
+    audio: { name: v.id, duration: 0.7 },
+    timestamps: v.id === 'A' ? words : [{ start: 0, end: 86400, charStart: 0, charEnd: seg.text.length }],
+  });
+  f.open();
+  const first = f.s.currentSegment!;
+  await f.clock.advance(480);
+  f.pick();
+  await f.clock.advance(370);
+  expect(f.audio.current?.clip.name).toBe('B');
+  expect(f.audio.current?.at).toBeCloseTo(0.7);
+  expect(f.s.activeTimestampIndex).toBe(2);
+  expect(f.s.getTimestampsForSegment(first)?.[2]).toEqual(words[2]);
+  if (until === 'Skip') f.s.skipBack('sentence');
+  if (until === 'Stop') f.s.end();
+  await f.clock.advance(200);
+  expect(f.s.getTimestampsForSegment(first)?.[2]).toBeUndefined();
+});
