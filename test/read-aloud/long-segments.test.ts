@@ -136,3 +136,46 @@ describe('long Segments in the reader', () => {
     expect(t.list.every(s => !/[\uD800-\uDFFF]/u.test(s.text))).toBe(true);
   });
 });
+
+it.each([false, true])('keeps direct Jump and Retry while skipping a subdivided Figure continuation (%s, #629)', async continuation => {
+  const source = new Collection();
+  const suffix = Array.from({ length: 95 }, (_, i) => 'after' + i).join(' ') + '.';
+  const prefix = 'Before Panel X ';
+  for (const text of ['Before', suffix, 'Final.']) source.addSegment({ text }, 0, text.length, 'sentence');
+  const list = source.segments;
+  if (continuation) Object.assign(list[1], {
+    openReaderOriginal: prefix + suffix, openReaderContinuesSentence: true,
+    openReaderProseStart: prefix.length, openReaderProseEnd: prefix.length + suffix.length,
+  });
+  divideLongSegments(source, list, { textNodeSpansToSourcePosition: spans => ({ spans }) });
+  expect(list.length).toBeGreaterThanOrEqual(5);
+  const clock = new VirtualClock(), audio = new FakeAudio(clock), fetch = new FakeFetch();
+  const session = new EngineSession({ clock, audio, fetch: fetch.fetch, emit() {},
+    pauses: () => ({ sentence: { enabled: true, ms: 700 }, paragraph: { enabled: true, ms: 900 } }) });
+  const bind = { voice: voice(), segments: list, forwardStopIndex: null };
+  const jump = (index: number, paused = true) => {
+    session.bind({ ...bind, jump: true, backwardStopIndex: index });
+    session.setPaused(paused);
+  };
+  jump(continuation ? 0 : 1);
+  session.skipAhead('sentence');
+  expect(session.currentSegment).toBe(continuation ? list.at(-1) : list[2]);
+  jump(list.length - 1);
+  session.skipBack('sentence');
+  expect(session.currentSegment).toBe(continuation ? list[0] : list.at(-2));
+  expect(fetch.texts()).toEqual([]);
+  fetch.hold = true;
+  jump(2, false);
+  await clock.advance(0);
+  fetch.respond(list[2].text, { error: 'network' });
+  await clock.advance(0);
+  expect(session.error).toBe('network');
+  session.retry();
+  await clock.advance(0);
+  expect(fetch.texts()).toEqual([list[2].text, list[2].text]);
+  fetch.respond(list[2].text);
+  await clock.advance(0);
+  expect(session.currentSegment).toBe(list[2]);
+  expect(audio.current?.clip.name).toContain(list[2].text);
+  session.end();
+});

@@ -63,7 +63,9 @@ function divide(collection: Collection, original: Segment, mapper: Mapper): Segm
       if (!piece.sourcePosition) return null;
       piece.paragraphSourcePosition = original.paragraphSourcePosition;
       piece.anchor = pieces.length ? null : original.anchor;
-      if (!pieces.length && original.openReaderContinuesSentence) piece.openReaderContinuesSentence = true;
+      // Every piece after an inline Figure still belongs to the sentence
+      // before it. Ordinary long Segments keep their individual Skip targets.
+      if (original.openReaderContinuesSentence) piece.openReaderContinuesSentence = true;
       piece.openReaderOriginal = original.openReaderOriginal ?? original.text;
       if (original.openReaderProseStart !== undefined) {
         piece.openReaderProseStart = original.openReaderProseStart;
