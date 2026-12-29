@@ -276,7 +276,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
   }
 
   return {
-    attach, detach, cancel, catalogChanged, mayActivate,
+    attach, detach, cancel, catalogChanged, mayActivate, takeOver,
     hasPending: () => !!pending,
     cancelZoteroStart() {
       if (pending && voiceSource(pending.choice.id) === 'zotero') cancel(pending.reader);

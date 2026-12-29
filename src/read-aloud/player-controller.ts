@@ -65,6 +65,7 @@ export interface PlayerControllerDeps {
   waitingForVoice?(reader: any): string | null;
   catalogLoading?(reader: any): boolean | undefined;
   retryCatalog?(reader: any): Promise<void> | void;
+  beforePlaybackRetry?(reader: any): void;
   catalogStatus?(reader: any, favorites: readonly string[]): { error: string; retry: 'catalog' | 'start' } | null;
   /** The voice a pending switch is to, shown in place of the one reading (issue #225). */
   pendingVoice?(reader: any): string | null;
@@ -298,8 +299,12 @@ export function createPlayerController(deps: PlayerControllerDeps) {
         // A click can race the next snapshot. Never turn an old listing
         // Retry into permission to start speech (or the reverse).
         if (value !== undefined && value !== state.retry) return;
-        if (state.retry === 'playback') await m.retry?.();
-        else if (state.retry === 'start') deps.start(reader);
+        if (state.retry === 'playback') {
+          // The manager retries the failed Segment without going through Play (#551).
+          if (typeof m.retry !== 'function' || deps.needsVoice?.(reader)) return;
+          deps.beforePlaybackRetry?.(reader);
+          await m.retry();
+        } else if (state.retry === 'start') deps.start(reader);
         else await deps.retryCatalog?.(reader);
         return;
       default: throw new Error(deps.message('ztts-player-invalid-value'));
