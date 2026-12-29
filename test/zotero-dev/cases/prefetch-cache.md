@@ -188,3 +188,16 @@ and finish [3.26](playback.md). Clear fixture tombstones. Restore
 client and guards by identity, tier switches, fixture voices and
 Replacements, then prefs and flags (memory last). Verify zero outbound
 calls, no fixture rows or pending requests and [cleanup 7](../cleanup.md).
+
+### Local recovery of a cached Zotero sentence (#556)
+
+In `test/read-aloud/native-retry.test.ts`, two readers share a simulated
+native cache. The original reply at version `7` is corrupt. Retry fetches
+`7-retry-1` and the next reader gets the repaired speech with no third
+cache miss. A different account gets the original version. A `noStore`
+reply never advances the shared version.
+`test/read-aloud/voice-recovery.test.ts` covers the reader-local fallback.
+Item 12 uses pending `noStore` replies.
+Neither it nor a loopback Provider establishes how long Zotero retains
+completed speech after closing a tab. Report that limit when testing
+with local Providers.

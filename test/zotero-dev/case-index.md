@@ -16,6 +16,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [The plugin's strings in Zotero's language](cases/localization.md) — 1.10–1.12
 - [The plugin's icon](cases/plugin-icon.md) — 1.13
 - [The plugin player: layouts, real controls, favorites and following](cases/plugin-player.md)
+  — 5.3 (no speech after a frame failure, #541)
 - [A provider section: locked fields, Test connection and Enable](cases/provider-controls.md) — 1.3, 1.5, 1.6–1.6.2 (checked settings, #214)
 - [Provider replies read as what they are: HTTP errors, login pages, long Segments, Azure keys (issues #198-#202)](cases/provider-replies.md)
 - [The secret fields: covered, uncovered by the eye, and copyable](cases/secret-fields.md) — the masked half of 1.3
@@ -46,6 +47,8 @@ One case, one behavior. Item numbers stay stable across moves; see
 ## Voices
 
 - [The Player can use a ready voice while another Provider is loading (issue #261)](cases/voice-catalog.md)
+- [Retry across readers](cases/voice-catalog.md#retry-across-readers)
+  — 7 (playback takes over, #551), 8 (changed Document voice, #561)
 - [Independent document voices, global default, backup and sync, an unreachable provider, a pick while unavailable (issues #146, #179, #183)](cases/document-voices.md)
 - [The voice browser: the listing, the default voice and speed](cases/voice-browser.md) — 1.9, 2.1, 2.2, 2.7
 - [Favorite voices](cases/favorites.md) — 2.3–2.5, 2.8
@@ -56,6 +59,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [One entry per provider in the player's first dropdown (issue #110)](cases/provider-tiers.md)
 - [Zotero's Standard and Premium behind switches of their own (issues #111, #215)](cases/zotero-tiers.md) — item 12: external switch changes
 - [Each Zotero tier's remaining time in the settings, with Add more time and Log in (issues #159, #140)](cases/zotero-credits.md)
+  — local account change during Enable (#558)
 - [A Zotero voice's remaining time in the player, and a tier switched off when it runs out (issue #140)](cases/zotero-time-left.md)
 - [The player without a Zotero account (issue #130)](cases/signed-out-voices.md)
 - [A voice list landing on the playing voice keeps the sentence](cases/unchanged-voice.md) — 3.27
@@ -78,7 +82,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [3l. Playback preparation notice (issue #120)](cases/playback-notice.md)
 - [Invisible text and empty audio](cases/silent-segments.md) — 3.6, 3.7
 - [Prefetch and cache (issue #166)](cases/prefetch-cache.md) — 3.8,
-  12 (pending Premium speech across tabs, #439)
+  12 (pending Premium speech across tabs, #439), local cache recovery (#556)
 - [The reading guard](cases/reading-guard.md) — 3.9,
   3.9.1 (Fish Audio key for OpenRouter, #466)
 - [The pauses between sentences and paragraphs](cases/sentence-pauses.md) — 3.10
@@ -91,6 +95,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Skip PDF tables (issue #307)](cases/pdf-tables.md)
 - [Skip PDF and EPUB figures (issue #410)](cases/figures.md)
 - [Replacements (issue #237)](cases/replacements.md)
+  — local deadline for mixed lists (#548)
 - [Automatic, scoped Text cleaning (issue #240)](cases/text-cleaning.md)
 - [3j. A sentence across Zotero's paragraph break, read as one (issue #104, 1.12.8)](cases/paragraph-parts.md)
 - [3k. Audio that arrives after its tab closed is dropped (issue #116, 1.12.11)](cases/late-audio.md)

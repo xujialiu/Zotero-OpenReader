@@ -158,3 +158,16 @@ The main session checks these assertions locally:
 - `test/index.test.ts` prefills the full selection across the 200-unit
   boundary. `test/read-aloud/voice-recovery.test.ts` classifies a short
   refusal using the text sent for speech.
+
+### Local deadline for mixed lists (#548)
+
+`test/read-aloud/replacement-runner.test.ts` uses a controlled clock.
+Two 500 ms Exact phases cost none of the 250 ms pattern budget.
+Pattern phases of 150 and 100 ms exhaust it together. After a timeout
+a fresh worker runs the remaining Exact rows. Check the phase messages
+in `test/read-aloud/replacements-worker.test.ts` and the matching rules in
+`test/core/replacements.test.ts`. In the Node worker reproduction, put
+`IL-(\d+)` → `interleukin $1` before and then after 600 case-sensitive
+Exact rows (`AB-0` through `AB-599`). Expect `IL-6 concentrations recovered
+in all mice.` to start with `interleukin 6` in both orders, with no
+timeout. This check sets no wall-clock target for Gecko.

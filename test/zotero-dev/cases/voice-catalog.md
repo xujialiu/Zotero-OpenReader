@@ -2,6 +2,9 @@
 
 ## The Player can use a ready voice while another Provider is loading (issue #261)
 
+For items 7 and 8 use the separate [Retry setup](#retry-across-readers)
+below. The System voice and hand-back steps apply only to items 1–6.
+
 Run [baseline 0](../baseline.md) first and restore all state in
 [cleanup](../cleanup.md). Use standalone copies of `fixture-a.pdf` and
 `fixture-b.pdf`; do not play or change a user's document. With WebDAV
@@ -128,3 +131,98 @@ the manager fixture releases the obsolete controller, becomes inactive,
 and starts the migrated voice only on Play. For an installed reader kept
 open across the upgrade, the distinguishing observation is its manager's
 playing state: it must be idle while it has no controller.
+
+## Retry across readers
+
+Use [baseline 0](../baseline.md) and the session command from each
+empty, offline Zotero 10 and 11 READY record. Confirm the installed XPI
+and bundle hashes, clean startup, idle transports, WebDAV folder off and
+volume zero. Keep accounts, personal data, native dialogs and external
+services out of these checks. Before changes snapshot Provider settings,
+favorites, cache, volume, default and Document voices, native voice
+memory and all other touched preferences and user flags privately.
+
+Use the [shared runner](../scripts/_shared/README.md). Adapt the guards
+and silent WAV replies in the
+[lifecycle kit](../scripts/plugin-lifecycle/README.md)
+(`update-base.js`, `update-open.js`) and the held listing in
+`probe-04-06.js` from the [catalog kit](../scripts/voice-catalog/README.md).
+The original scripts use other fixtures or System voices. Use only
+credential-free local doubles, block all other requests and check the
+effective addresses and empty headers before enabling either Provider.
+
+- Offer a fixed Model and speaker through OpenAI Compatible. Use its
+  full server-qualified ID and `mul`. For items 7 and 8 also offer
+  Kokoro `local::af_sample` in `en-US`. Keep all other Providers off.
+  Disable Only favorites and audio caching. Verify each saved
+  `voice.id` and `voice.lang` in `diagnostics.documentVoices()` before Play.
+- Count attempts at the transport by Provider, speaker and fixture
+  sentence, including Prefetch, `/dev/captioned_speech` and
+  `/v1/audio/speech`. The catalog stub's `speechTotal` counts only
+  the plain route. Read each reader's own `#ztts-player-frame` and
+  manager. Match the parsed results of
+  `diagnostics.liveVoiceList()` and `diagnostics.engine().readers` by
+  reader index. Open `.status-button` to inspect `.retry` and its
+  `data-operation`. Use the installed controls for each action.
+
+### 7. Playback Retry takes over from a waiting tab (#551)
+
+1. Use two attachments, `fixture-a.pdf` in A with Kokoro and
+   `fixture-b.pdf` in B with OpenAI Compatible. Start B. Fail its first
+   sentence's speech request with a network error after the Player opens.
+   Let B's listings finish. Leave B active and paused with a playback
+   error and Retry `playback`. Keep the failed sentence for comparison.
+2. Keep the hold, Retry and release in one bounded runner step.
+   Hold A's Kokoro listing on Play. Require a pending request,
+   `sources.local: "loading"`, disabled Play naming Kokoro and no
+   controller. Switch back to B and confirm the wait survives the tab
+   change. Click B's playback Retry once. Answer the same sentence with
+   a long silent WAV. Before releasing A's list, verify B resumes
+   and A's `state.waitingForVoice` clears in `diagnostics.pluginPlayer()`
+   while the listing is still held.
+3. Release the list with A's saved voice before the listing times out.
+   Require `sources.local: "ready"` and the waiting label gone. A has
+   zero speech POSTs, no controller and no increase in `stats.started`.
+   B alone is active and unpaused with `controller.ours: true`,
+   `session.playing: true` and the original voice. Check
+   `session.playbackTime` advances across release if the audio baseline
+   passed. A timeout or a failed list cannot demonstrate takeover.
+
+### 8. A second reader changes the voice after a failed Play (#561)
+
+1. Open **one** fresh `fixture-a.pdf` in a tab and a second reader
+   (`openInWindow: true`). Verify two distinct handles and the same
+   attachment key. Save Kokoro before opening either Player. Refuse
+   Kokoro's listing while keeping OpenAI Compatible ready in both.
+   Start in the tab. Confirm `sources.local: "failed"`, an inactive
+   manager and a Kokoro error with Retry `start`. Keep the tab open.
+2. Opening the second Player also attempts Play. Let it fail on Kokoro,
+   then choose OpenAI Compatible, Multilingual and the fixture speaker
+   in that Player. Close its Player without pressing Play again.
+   Both rows in `diagnostics.documentVoices().readers` must show the
+   same new ID and Language in `saved.voice`, with `saved.manual: true`.
+3. Leave Kokoro failed. On returning to the original tab, read its
+   `.status-button` title after the next update, before calling
+   `pluginPlayer()`, which recomputes the error. The old message and
+   Retry `start` must be gone. If a listing-only Retry remains, its
+   operation is `catalog`. Both managers stay inactive with **zero**
+   speech POSTs through this point. Press Play in the original tab. Only now
+   should its first POST name the new speaker and `session.voice` match
+   the saved ID. The second reader stays idle.
+
+### Local coverage and cleanup
+
+`test/read-aloud/reading-start.test.ts` covers a pending Position,
+pausing an active reader, an unfinished voice choice, stale clicks,
+missing voices, timeouts and a Language change on the same ID.
+`test/read-aloud/catalog-retry.test.ts` and `test/ui/player-controls.test.ts`
+cover same-choice recovery and the distinction between Retry operations.
+
+On every exit stop the fixture Players, settle held replies under
+interception and close reader windows with `reader.close()`. Finish
+[3.26](playback.md) and [cleanup 7](../cleanup.md). Remove fixture records
+and verify Position and tombstone counts. Restore addresses while
+Providers are off, hooks by identity, preferences and flags with
+`readAloud.memory` last. Confirm isolation and restoration, review errors
+and report any missing precondition as NOT TESTABLE. Muted playback
+does not establish listening quality.

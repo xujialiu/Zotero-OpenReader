@@ -145,3 +145,16 @@ Not testable live: a real sign-out and a real sign-in started from Log
 in (the owner stays signed in); the unit tests in
 `test/ui/zotero-credit-rows.test.ts` cover every state, a failed listing
 and a stale refresh.
+
+### Local account change during Enable (#558)
+
+`test/ui/prefs-pane-state.test.ts` holds a positive Credits reply while
+simulated account notifications replace the account. Premium stays off
+when the old reply arrives. A fresh check reports no time left. With the
+original account unchanged, Enable succeeds. The temporary observer
+count returns to baseline in both cases. `test/ui/provider-rows.test.ts`
+checks stale settings and sign-out during a check.
+`test/ui/zotero-tier-check.test.ts` covers the zero-Credits decision.
+These doubles cannot confirm notification delivery on a real account
+change. No account, tier controls or live Credits calls are needed for
+this local check.

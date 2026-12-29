@@ -1,6 +1,7 @@
 # Plugin player
 
-[Checklist index](../README.md)
+[Checklist index](../README.md) ·
+[Script kit](../scripts/plugin-player/README.md)
 
 Run the baseline first. Use disposable PDF and EPUB fixtures, a configured
 provider, and muted output. Do not start or resume the owner's document.
@@ -84,25 +85,43 @@ top-bar default, also run [the player-controls case](player-controls.md).
    trips on for that item until a restart. Six startup steps failed on
    it at the next reinstall (2026-09-24); since 1.14.4-beta7 every
    startup walk skips it (issue #143, [plugin-lifecycle](plugin-lifecycle.md) 5.9).
-3. **A Player that cannot load refuses the reading.** Take the Player's
-   resource away for the run: `setSubstitution(<the host of
-   pluginPlayer().resource>, null)` on
-   `Services.io.getProtocolHandler('resource')` as
-   `nsISubstitutingProtocolHandler`. Open a new fixture tab. Once its
-   connection gives up — 100 × 50 ms, about 5 s, later with the window in
-   the background or the bridge busy (2026-09-24) — its reader reports
-   `failed: "frame"`, and one `player did not finish loading` error is
-   logged. Let the document settle before a key: on a reader given no
-   time, Shift+Space started nothing. Then:
-   - the plugin's button shows the toast *The OpenReader player could not
-     load here. …* and nothing reads (`active` false);
-   - Shift+Space's reading is closed at the Player's next check, every
-     250 ms and later when Zotero is busy (`popupOpen` false), with the
-     same toast, once;
-   - Zotero's popup is never displayed.
+3. **A failed Player blocks speech before the next refresh (#541).**
+   Run [baseline 0](../baseline.md) on each disposable Zotero 10 and 11
+   installation. Use the [Retry setup](voice-catalog.md#retry-across-readers)
+   with only OpenAI Compatible and `fixture-b.pdf`. Adapt steps 12 and 13
+   for input and frame failure. Step 13 alone leaves the resource broken
+   and checks only eventual closure.
 
-   Item 4's reinstall registers the resource afresh; close the tab
-   first.
+   - Parse the awaited `diagnostics.pluginPlayer()` result. Save its
+     `resource` host's mapping with `nsISubstitutingProtocolHandler`'s
+     `getSubstitution` and record the resolved URI. Remove only
+     this instance's mapping with `setSubstitution(host, null)` before
+     opening a fresh fixture tab. Wait for the document and manager,
+     `failed: "frame"`, `ready: false` and the log entry
+     `player did not finish loading`. Allow for background timer delays.
+   - Start counting speech POSTs before input. Try the toolbar button,
+     a trusted Shift+Space in the selected reader and the reader's
+     `startReadAloudAtPosition` command for *Read Aloud from Here*.
+     This checks the native entry point without opening a menu. Check
+     each action separately. The reader or main window's
+     `#ztts-speed-toast` must change from absent or transparent to
+     visible with the localized `ztts-player-failed` message. Require
+     no active manager, no open Player and **zero speech POSTs** from
+     dispatch through the next refresh and settling.
+     Check `_internalReader._state.readAloudState.popupOpen`
+     is false and `.read-aloud-popup` absent or hidden. An undelivered
+     key or a final closed state alone cannot establish refusal.
+   - In `finally` restore the saved mapping with
+     `setSubstitutionWithFlags` and `ALLOW_CONTENT_ACCESS` as at startup.
+     Verify the original URI resolves again, even on failure. Close and
+     reopen the fixture tab. Require `ready: true`, `failed: null` and
+     no automatic speech. A fresh trusted Shift+Space must open the
+     Player and send the fixture voice's first speech POST. Finish
+     [3.26](playback.md) and [cleanup 7](../cleanup.md) even when
+     running item 3 alone.
+
+   `test/ui/player.test.ts` covers the synchronous refusal, attachment
+   errors, resume, media Play, delayed activation and late frame recovery.
 4. **An update mid-reading shows no Zotero player.** This beta must
    already be installed: an update *from* a build before #134 still shows
    Zotero's popup once, since that build's shutdown takes the hiding rule
