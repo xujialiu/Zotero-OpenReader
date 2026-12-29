@@ -472,6 +472,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
    * bind takes back is called off at its next look.
    */
   end(options: { park?: boolean } = {}): void {
+    if (this.deviceProbe !== null) this.deps.clock.clearTimeout(this.deviceProbe);
+    this.deviceProbe = null;
+    this.checkDeviceOnStart = false;
     this.showWaiting(null);
     this.awaitingHandoff = null;
     this.clearTail();
@@ -1388,6 +1391,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.source = source;
     this.startedAt = started.startedAt;
     this.isPlaying = true;
+    if (this.checkDeviceOnStart) this.deviceChanged();
     this.outputStarted();
     if (timings?.length) this.startWordClock();
   }
@@ -1541,6 +1545,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   // ---- The output device ----------------------------------------------------
 
+  private deviceProbe: unknown = null;
+  private checkDeviceOnStart = false;
+
   /**
    * An audio device came or went. Gecko on Windows leaves a context on a
    * removed output silent: if the clock has not moved 400 ms later, the
@@ -1548,19 +1555,34 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
    * (reader.js 39964-39993).
    */
   deviceChanged(): void {
-    if (this.ended || !this.isPlaying || !this.clip) return;
-    const source = this.source;
+    if (this.ended) return;
+    // Sources can change on the same stalled AudioContext. Only the end
+    // of the session retires its check, and an idle source waits for Play.
+    if (this.deviceProbe !== null) this.deps.clock.clearTimeout(this.deviceProbe);
+    this.deviceProbe = null;
+    this.checkDeviceOnStart = !this.isPlaying && !this.tailTimers.size;
+    if (this.checkDeviceOnStart) return;
     const sampled = this.deps.audio.now();
-    this.deps.clock.setTimeout(() => {
-      if (this.ended || this.source !== source || !this.isPlaying || !this.clip) return;
-      if (this.deps.audio.now() > sampled) return;
+    this.deviceProbe = this.deps.clock.setTimeout(() => {
+      this.deviceProbe = null;
+      if (this.ended || this.deps.audio.now() > sampled) return;
+      if (!this.isPlaying || !this.clip) {
+        this.checkDeviceOnStart = true;
+        const renderedEnd = this.completionPending;
+        this.clearTail();
+        if (renderedEnd) this.finishRun();
+        return;
+      }
       const clip = this.clip;
       const offset = this.currentPlaybackTime();
       const rate = this.playbackRate;
       const timings = this.timings;
+      const delayedStart = this.tailEnd > sampled;
       this.stopSource();
       this.clearTail();
       this.deps.audio.rebuild();
+      if (!this.deps.audio.running()) this.deps.audio.resume();
+      if (delayedStart) this.deps.emit('ActiveSegmentChange', this.currentSegment);
       this.playClip(clip, offset, rate, timings);
     }, STALL_PROBE_MS);
   }

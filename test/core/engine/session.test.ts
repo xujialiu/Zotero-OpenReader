@@ -1433,3 +1433,67 @@ it.each(['draft', 'rebuild'])('keeps a shared Voice ID in the selected Language 
   expect(languages.slice(4)).toEqual(Array(5).fill('en-GB'));
   expect(t.audio.started.slice(1).map(entry => entry.clip.name)).toEqual(t.list.map(s => 'en-GB:' + s.text));
 });
+
+it.each(['speed', 'pause', 'Skip', 'paused', 'gap', 'moving', 'end'])('tracks the output clock across %s during device recovery (#592)', async action => {
+  const t = setup({ texts: ['First sentence here.', 'Next sentence.'], settings: pauses(600, 600) });
+  t.open();
+  await t.clock.advance(action === 'gap' ? 1100 : 200);
+  if (action === 'paused') t.session.setPaused(true);
+  if (action !== 'moving') t.audio.stall();
+  t.session.deviceChanged();
+  t.session.deviceChanged();
+  await t.clock.advance(100);
+  if (action === 'speed' || action === 'moving') t.session.setSpeed(1.5);
+  if (action === 'Skip') t.session.skipAhead('sentence');
+  if (action === 'end') t.session.end();
+  if (action === 'pause') t.session.setPaused(true);
+  if (t.session.paused) {
+    await t.clock.advance(500);
+    expect(t.audio.current).toBeUndefined();
+    t.session.setPaused(false);
+  }
+  await t.clock.advance(5000);
+  expect(t.audio.rebuilds).toBe(action === 'moving' || action === 'end' ? 0 : 1);
+  if (action === 'end') {
+    expect(t.audio.current).toBeUndefined();
+    return;
+  }
+  if (action === 'speed') expect(t.audio.started[2]).toMatchObject({ offset: 0.2, rate: 1.5 });
+  if (action === 'Skip' || action === 'gap') expect(t.audio.started.slice(1).every(s => s.clip.name.endsWith('Next sentence.'))).toBe(true);
+  expect(t.fetch.texts()).toEqual(['First sentence here.', 'Next sentence.']);
+  expect(t.session.completed).toBe(true);
+  expect(t.log.of('Complete')).toHaveLength(1);
+});
+
+it('settles a rendered ending exactly once on a stalled output device (#592)', async () => {
+  const t = setup({ texts: ['One two.'] });
+  t.audio.latencySeconds = 0.2;
+  t.fetch.timings = () => [
+    { start: 0, end: 0.22, charStart: 0, charEnd: 3 },
+    { start: 0.3, end: 0.4, charStart: 4, charEnd: 7 },
+  ];
+  t.open();
+  await t.clock.advance(430);
+  expect(t.session.completed).toBe(false);
+  t.audio.stall();
+  t.session.deviceChanged();
+  await t.clock.advance(1000);
+  expect(t.log.of('Complete')).toHaveLength(1);
+  expect(t.audio.started).toHaveLength(1);
+  expect(t.clock.pending).toBe(0);
+});
+
+it('publishes the current sentence when recovery clears the previous delayed word (#592)', async () => {
+  const t = setup({ texts: ['One two.', 'Another sentence.'] });
+  t.audio.latencySeconds = 0.2;
+  t.fetch.timings = segment => segment.text === 'One two.' ? [{ start: 0.3, end: 0.4, charStart: 4, charEnd: 7 }] : null;
+  t.open();
+  await t.clock.advance(430);
+  expect(t.log.of('ActiveSegmentChange')).toEqual(['One two.']);
+  t.audio.stall();
+  t.session.deviceChanged();
+  await t.clock.advance(500);
+  expect(t.log.of('ActiveSegmentChange').at(-1)).toBe('Another sentence.');
+  expect(t.audio.current?.clip.name).toContain('Another sentence.');
+  expect(t.log.of('ActiveWordChange')).toEqual([]);
+});
