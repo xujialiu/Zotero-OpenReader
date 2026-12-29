@@ -235,6 +235,59 @@ describe('the Player, the only player (#134)', () => {
     } finally { shortcuts.dispose(); player.dispose(); }
   });
 
+  it('reveals a retained Player whose resume fails between refreshes (#595)', async () => {
+    const { deps } = setup();
+    const a = fakeReader(), b = fakeReader();
+    const { ReadAloudManager } = loadZoteroReadAloud();
+    const manager = new ReadAloudManager({ onStateChange() {} });
+    manager._active = true;
+    Object.assign(a.reader, { _internalReader: { _readAloudManager: manager } });
+    const keys = createReadAloudShortcuts({
+      prefs: deps.prefs, getBindings: () => DEFAULTS.shortcuts, getManager: () => manager,
+      canReadAloud: () => true, startReadAloud: () => manager.play(), togglePaused: () => manager.togglePaused(),
+    });
+    const controller = createPlayerController({
+      prefs: deps.prefs, labels: () => ({}), clone: (_, value) => value, message: key => key,
+      start() {}, close() {}, togglePaused() {}, rememberSpeed() {}, follow() {}, navigate() {},
+      followMode: () => 'A', manual() {}, anyReading: () => true,
+    });
+    let shown: PlayerSnapshot | undefined;
+    const player = createPluginPlayer({
+      ...deps, snapshot: reader => reader === a.reader ? controller.snapshot(reader) : snapshot(true),
+      update: (target, json) => { if (target === frameOf(a.doc).contentWindow) shown = JSON.parse(json); return true; },
+    });
+    try {
+      player.attach(a.reader);
+      player.attach(b.reader);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(player.isOpen(a.reader)).toBe(false);
+      expect(keys.smartPlay(a.reader)).toBe(true);
+      expect(manager.paused).toBe(false);
+      manager._error = 'network';
+      manager.pause();
+      await vi.advanceTimersByTimeAsync(550);
+      expect(shown).toMatchObject({ playing: false, error: 'ztts-player-playback-error', retry: 'playback' });
+      expect(frameOf(a.doc).hidden).toBe(false);
+      expect(toggleOf(a.doc).getAttribute('aria-expanded')).toBe('true');
+      expect(frameOf(b.doc).hidden).toBe(true);
+      expect(deps.command).not.toHaveBeenCalled();
+    } finally { keys.dispose(); player.dispose(); }
+  });
+
+  it.each(['playback', 'catalog'] as const)('keeps the successor closed for a preexisting or unrelated %s error (#595)', async retry => {
+    const { deps } = setup();
+    const { reader, doc } = fakeReader();
+    let error = retry === 'playback' ? 'already failed' : null;
+    const player = createPluginPlayer({ ...deps, snapshot: () => ({ ...snapshot(true), error, retry }) });
+    try {
+      player.attach(reader);
+      if (retry === 'catalog') error = 'listing failed';
+      await vi.advanceTimersByTimeAsync(550);
+      expect(frameOf(doc).hidden).toBe(true);
+      expect(toggleOf(doc).getAttribute('aria-expanded')).toBe('false');
+    } finally { player.dispose(); }
+  });
+
   it('keeps a retained Player closed on Stop and opens on the next fresh start (#522)', async () => {
     const { deps, state } = setup();
     const { reader, doc } = fakeReader();

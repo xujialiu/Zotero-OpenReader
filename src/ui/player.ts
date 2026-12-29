@@ -70,7 +70,9 @@ export function createPluginPlayer(deps: {
       updateSettingsLayout(doc);
     }
   }
-  const entries = new Map<Document, { frame: HTMLIFrameElement; style: HTMLStyleElement; button: HTMLButtonElement; open: boolean; reader: any; nativeOpened: boolean; wasPlaying: boolean;
+  const playbackState = (state: PlayerSnapshot) =>
+    state.playing ? 'playing' : state.retry === 'playback' ? 'failed' : 'idle';
+  const entries = new Map<Document, { frame: HTMLIFrameElement; style: HTMLStyleElement; button: HTMLButtonElement; open: boolean; reader: any; nativeOpened: boolean; playback: ReturnType<typeof playbackState>;
     /** Why this reader's Player cannot appear, if it cannot: its attach threw, or its frame never finished loading (ADR 0007). */
     failed: 'attach' | 'frame' | null;
     /** The reading this Player refused is already closed and said so. */
@@ -317,7 +319,7 @@ export function createPluginPlayer(deps: {
       void act(doc, entry.open ? 'open' : 'close');
     };
     const initial = deps.snapshot(reader);
-    entries.set(doc, { frame, style, button, open: false, reader, nativeOpened: initial.opened, wasPlaying: initial.playing, failed: null, refused: false, lastSnapshot: '', actionError: null, openedAt: 0, moved: false, remaining: false, expanded: initial.expandOnOpen, menuInset: 0, listener, resize, connect, cleanup: () => {
+    entries.set(doc, { frame, style, button, open: false, reader, nativeOpened: initial.opened, playback: playbackState(initial), failed: null, refused: false, lastSnapshot: '', actionError: null, openedAt: 0, moved: false, remaining: false, expanded: initial.expandOnOpen, menuInset: 0, listener, resize, connect, cleanup: () => {
       clearTimeout(connectionTimer);
       for (const cleanup of [() => unlistenKeys?.(), () => button.removeEventListener('click', toggle),
         () => geometry?.disconnect(), () => changes?.disconnect(), () => scheme?.removeEventListener('change', resize),
@@ -385,9 +387,11 @@ export function createPluginPlayer(deps: {
       }
     }
     // After an update the paused session still reports opened (#522).
-    // Its next Play can come from the keyboard without a toolbar click.
-    const resumed = !entry.wasPlaying && state.playing;
-    entry.wasPlaying = state.playing;
+    // A keyboard resume can fail between polls. Only a new playback error
+    // counts, never an existing error or a catalog refresh (#595).
+    const playback = playbackState(state);
+    const resumed = playback !== 'idle' && playback !== entry.playback;
+    entry.playback = playback;
     if (state.opened !== entry.nativeOpened || (resumed && !entry.open)) {
       entry.nativeOpened = state.opened;
       if (entry.open !== state.opened) { if (state.opened) entry.expanded = state.expandOnOpen; entry.open = state.opened; entry.openedAt = state.opened ? Date.now() : 0; paint(doc); }
