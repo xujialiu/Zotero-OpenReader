@@ -815,3 +815,24 @@ describe('key-only check feedback (#464)', () => {
     t.rows.dispose();
   });
 });
+
+it.each(['restore', 'test', 'failed test', 'other Provider'])('settles an unchanged restore after a newer %s in another pane (#586)', async action => {
+  const sharedPrefs = fakePrefs({ [enabledPref('compatible')]: true });
+  const old = deferred<CheckOutcome>();
+  const first = setup({ sharedPrefs, observe: true, check: () => old.promise });
+  const pending = first.rows.verifyEnabled();
+  first.rows.dispose();
+  const second = setup({ sharedPrefs, observe: true });
+  if (action === 'restore') await second.rows.verifyEnabled();
+  else {
+    if (action === 'failed test') second.check.mockResolvedValueOnce(REFUSED);
+    await second.of(action === 'other Provider' ? 'azure' : 'compatible').test.fire('command');
+  }
+  old.resolve(REFUSED);
+  await pending;
+  const kept = action === 'restore' || action === 'test';
+  expect(second.of('compatible').enabled()).toBe(kept);
+  expect(second.of('compatible').label()).toBe(kept ? 'Disable' : 'Enable');
+  second.rows.dispose();
+  expect(sharedPrefs.observers.size).toBe(0);
+});

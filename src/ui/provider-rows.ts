@@ -92,6 +92,11 @@ export function providerRowIds(id: SwitchId): { section: string; toggle: string;
 /** The section's fields: every input and the Server dropdown — the buttons are not among them. */
 const FIELDS_SELECTOR = 'input, menulist, checkbox';
 
+// One Provider switch across all Settings windows. Identical restores and
+// successful retests need not write a preference for an observer to see (#586).
+let checkSequence = 0;
+const latestVerification = new Map<SwitchId, number>();
+
 export function initProviderRows(
   doc: { getElementById(id: string): any },
   deps: ProviderRowsDeps,
@@ -201,8 +206,12 @@ export function initProviderRows(
     if (isZoteroSwitch(id) && deps.watchAccount) {
       observers.push(deps.watchAccount(() => { edited = true; }));
     }
-    const current = () => !edited && snapshot() === checked && blocked(id) === reason;
-    const job = { current, result: previous?.current() ? previous.result : probe(id) };
+    const sequence = ++checkSequence;
+    const current = () => (latestVerification.get(id) ?? 0) <= sequence &&
+      !edited && snapshot() === checked && blocked(id) === reason;
+    const reuse = previous?.current() ? previous.result : null;
+    if (restoring) latestVerification.set(id, sequence);
+    const job = { current, result: reuse ?? probe(id) };
     busy.set(id, job);
     paint(id);
     say(id, progress);
@@ -211,6 +220,8 @@ export function initProviderRows(
       if (busy.get(id) !== job) return null;
       busy.delete(id);
       if (current()) {
+        // A failed Test connection alone cannot take over the restore's duty to switch off.
+        if (outcome.ok) latestVerification.set(id, sequence);
         if (!disposed && id === 'mimo' && outcome.ok && outcome.models) {
           modelMenus.mimo.listed((outcome.modelOptions ?? outcome.models.map(id => ({ id }))).map(m => modelOption(m)));
         }
