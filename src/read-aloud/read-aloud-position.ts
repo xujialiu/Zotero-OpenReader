@@ -53,8 +53,9 @@ export function isPositionEntry(value: unknown): value is PositionEntry {
     typeof e.key === 'string' &&
     !!e.key &&
     validPositionTime(e.ts) &&
-    e.pos !== undefined &&
-    e.pos !== null
+    typeof e.pos === 'object' &&
+    e.pos !== null &&
+    !Array.isArray(e.pos)
   );
 }
 

@@ -1,4 +1,4 @@
-import { nextPositionTime, normalizePosition, samePosition, validPositionTime, type PdfCapture, type PositionEntry } from './read-aloud-position';
+import { isPositionEntry, nextPositionTime, normalizePosition, samePosition, type PdfCapture, type PositionEntry } from './read-aloud-position';
 import type { ProtoPatchDeps } from './proto-patches';
 import type { StoredPosition } from './position-store';
 import type { SharedItem } from './xujialiu-positions-file';
@@ -162,6 +162,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   // Normalized on the way in: rows from the database already are, but the
   // legacy-pref fallback can carry pre-#14 rect lists
   for (const { incoming: pending, ...e } of deps.initial) {
+    if (!isPositionEntry(e)) continue;
     const entry = { ...e, pos: normalizePosition(e.pos) };
     entries.set(e.lib + '/' + e.key, entry);
     if (pending) incoming.add(entry);
@@ -443,7 +444,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
 
   function adopt(entry: PositionEntry): boolean {
     const id = entry.lib + '/' + entry.key;
-    if (erased.has(id) || !validPositionTime(entry.ts) || entry.ts <= cutoff(entry.lib, entry.key)) return false;
+    if (erased.has(id) || !isPositionEntry(entry) || entry.ts <= cutoff(entry.lib, entry.key)) return false;
     const existing = entries.get(id);
     if (existing && existing.ts >= entry.ts) return false;
     const edition = deps.incomingEdition?.(entry);

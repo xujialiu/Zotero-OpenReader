@@ -506,6 +506,18 @@ describe('a group library numbered differently on two computers (issue #187)', (
     };
   }
 
+  it('retains the PDF point and repairs a newer malformed desktop Position (#553)', async () => {
+    const shared = folder();
+    const a = computer(shared, 2);
+    await a.readTo(AT_A, 1000);
+    const bad = { lib: 2, key: KEY, ts: 2000, pos: false };
+    shared.server.text = serializePositions([bad]);
+    await a.transport.flush('resume');
+    expect(a.sync.lookup({})).toEqual(AT_A);
+    expect(shared.server.text).toBe(serializePositions([{ lib: 2, key: KEY, ts: 1000, pos: AT_A }]));
+    expect(a.sync.adopt(bad)).toBe(false);
+  });
+
   it('resumes on B where A stopped, and on A where B then stopped', async () => {
     const shared = folder();
     const a = computer(shared, 2);

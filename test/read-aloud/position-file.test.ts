@@ -66,6 +66,15 @@ describe('serializePositions / parsePositions', () => {
     expect(parsePositions(text)).toEqual([good]);
   });
 
+  it('keeps a valid Position on import alongside malformed newer selectors (#553)', () => {
+    const mine = entry();
+    const other = entry({ key: 'OTHER123', pos: { value: 'body > p', extra: true } });
+    const bad = [false, 1, 'selector', [], null].map(pos => entry({ pos, ts: 2000 }));
+    const imported = parsePositions(serializePositions([...bad, other]));
+    expect(imported).toEqual([other]);
+    expect(mergePositions([mine], imported)).toEqual([mine, other]);
+  });
+
   it('accepts an empty items list', () => {
     expect(parsePositions(serializePositions([]))).toEqual([]);
   });

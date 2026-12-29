@@ -396,6 +396,15 @@ describe('createPositionSync', () => {
 
 // What the WebDAV transport reads and writes (position-transport.ts, #40)
 describe('list and adopt', () => {
+  it('ignores a malformed stored selector so a valid earlier Position can recover it (#553)', () => {
+    const bad = { lib: 1, key: 'ABCD1234', pos: [], ts: 2000 };
+    const h = harness([], {}, [bad]);
+    expect(h.sync.list()).toEqual([]);
+    expect(h.sync.adopt({ ...bad, pos: PDF_POINT, ts: 1000 })).toBe(true);
+    expect(h.sync.adopt(bad)).toBe(false);
+    expect(h.sync.lookup(reader())).toEqual(PDF_POINT);
+  });
+
   it('list() returns everything held, initial entries included', () => {
     const h = harness([reader()], {}, [{ lib: 2, key: 'INIT0001', pos: { value: 'cfi' }, ts: 5 }]);
     h.sync.sample();
