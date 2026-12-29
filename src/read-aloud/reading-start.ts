@@ -61,7 +61,10 @@ interface ReadingStartDeps extends ProtoPatchDeps {
 
 /** A Play is permission for one document, one voice and one initial position. */
 export function createReadingStart(deps: ReadingStartDeps) {
-  type Entry = { internal: any; undo: (() => void)[]; captured?: { position: unknown }; error?: StartProblem };
+  type Entry = {
+    internal: any; undo: (() => void)[]; captured?: { position: unknown };
+    error?: { problem: StartProblem; choice: VoiceChoice | null };
+  };
   type Attempt = { reader: unknown; choice: VoiceChoice; armed: boolean; delayed: boolean; timer?: unknown };
   const entries = new Map<unknown, Entry>();
   const clock: Clock = deps.clock ?? {
@@ -93,10 +96,10 @@ export function createReadingStart(deps: ReadingStartDeps) {
     return true;
   }
 
-  function fail(reader: unknown, problem: StartProblem): void {
+  function fail(reader: unknown, problem: StartProblem, choice: VoiceChoice | null): void {
     cancel(reader);
     const entry = entries.get(reader);
-    if (entry) entry.error = problem;
+    if (entry) entry.error = { problem, choice };
     deps.report(reader, problem);
   }
 
@@ -123,7 +126,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
     const attempt: Attempt = { reader, choice: { ...choice }, armed: false, delayed: false };
     pending = attempt;
     attempt.timer = clock.setTimeout(() => {
-      if (pending === attempt) fail(reader, { kind: 'timeout', source: voiceSource(choice.id) });
+      if (pending === attempt) fail(reader, { kind: 'timeout', source: voiceSource(choice.id) }, attempt.choice);
     }, deps.timeoutMs ?? 30_000);
     return token;
   }
@@ -143,8 +146,18 @@ export function createReadingStart(deps: ReadingStartDeps) {
     return listingProblem(snapshot, source) ?? { kind: 'unavailable', id: attempt.choice.id };
   }
 
-  function sameVoice(attempt: Attempt, choice: VoiceChoice | null): boolean {
-    return !!choice && attempt.choice.id === choice.id && attempt.choice.lang === choice.lang;
+  function sameVoice(attempt: { choice: VoiceChoice | null }, choice: VoiceChoice | null): boolean {
+    return attempt.choice?.id === choice?.id && attempt.choice?.lang === choice?.lang;
+  }
+
+  function currentError(reader: unknown): StartProblem | null {
+    const entry = entries.get(reader);
+    if (!entry?.error) return null;
+    // A second window can change the Document voice without a pick here.
+    // Recheck at dispatch too, before a stale Retry can start that Voice (#561).
+    if (sameVoice(entry.error, deps.choice(reader))) return entry.error.problem;
+    delete entry.error;
+    return null;
   }
 
   function catalogChanged(reader: unknown): void {
@@ -152,7 +165,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
     // after fail() retired the Play. Keep timeouts and live attempts separate
     // from those recovered errors (#458, #528).
     const entry = entries.get(reader);
-    const failure = entry?.error;
+    const failure = currentError(reader);
     if (entry && (failure?.kind === 'unavailable' || failure?.kind === 'unreachable' || failure?.kind === 'key')) {
       const snapshot = deps.catalog(reader);
       const choice = deps.choice(reader);
@@ -163,7 +176,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
     if (!attempt || attempt.reader !== reader || !attempt.armed) return;
     if (!sameVoice(attempt, deps.choice(reader))) { cancel(reader); return; }
     const state = readiness(attempt);
-    if (typeof state !== 'string') fail(reader, state);
+    if (typeof state !== 'string') fail(reader, state, attempt.choice);
   }
 
   /** Called only for an inactive manager's activation. Publication itself does not grant it. */
@@ -225,7 +238,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
       }
       if (internal._state?.readAloudFirstRunPopup) internal._updateState?.(deps.cloneForReader?.(reader, { readAloudFirstRunPopup: false }) ?? { readAloudFirstRunPopup: false });
       const result = Reflect.apply(original, self, args);
-      if (!attempt) fail(reader, { kind: 'no-voice' });
+      if (!attempt) fail(reader, { kind: 'no-voice' }, null);
       else {
         catalogChanged(reader);
         // Reusing a ready catalog need not emit a new voice-list update.
@@ -301,7 +314,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
     waiting(reader: unknown): CatalogSource | null {
       return pending && pending.reader === reader && pending.armed && readiness(pending) === 'waiting' ? voiceSource(pending.choice.id) : null;
     },
-    error: (reader: unknown) => entries.get(reader)?.error ?? null,
+    error: currentError,
     clearError(reader: unknown) { const entry = entries.get(reader); if (entry) delete entry.error; },
     dispose() { disposed = true; retire(); latest = null; for (const reader of [...entries.keys()]) detach(reader); },
   };

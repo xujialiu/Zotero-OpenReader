@@ -1,6 +1,7 @@
 import { expect, it, onTestFinished, vi } from 'vitest';
+import { createDocumentVoices } from '../../src/core/document-voices';
 import { createPlayerController } from '../../src/read-aloud/player-controller';
-import { createReadingStart } from '../../src/read-aloud/reading-start';
+import { catalogStatus, createReadingStart } from '../../src/read-aloud/reading-start';
 import { VirtualClock } from '../core/engine/harness';
 import { loadZoteroReadAloud } from './engine/zotero';
 
@@ -57,5 +58,48 @@ it.each(['listing', 'Position', 'playing', 'catalog Retry', 'stale click', 'draf
       ready = true;
       start.catalogChanged(a);
       expect(start.mayActivate(a, choice)).toBe(!tookOver);
+    }
+  });
+
+it.each(['failed', 'missing', 'timeout', 'Language', 'unchanged'])(
+  'binds Retry to the failed Document voice across windows — %s (#561)', async mode => {
+    const clock = new VirtualClock();
+    const values = new Map<string, unknown>();
+    const prefs = { get: (key: string) => values.get(key), set: (key: string, value: unknown) => { values.set(key, value); } };
+    const first = createDocumentVoices(prefs), second = createDocumentVoices(prefs);
+    const key = 'user/RETRY001';
+    first.choose(key, choice);
+    const saved = () => first.get(key)!.voice;
+    const tab = reader();
+    const next = { ...azure, id: mode === 'Language' ? azure.id : 'premium', language: 'en-GB' };
+    const catalog = {
+      offered: [next], published: [next], rejectedKeys: [], zotero: null,
+      sources: { azure: mode === 'timeout' ? 'loading' as const : mode === 'failed' ? 'failed' as const : 'ready' as const },
+    };
+    const start = createReadingStart({
+      clock, timeoutMs: 100, readers: () => [tab], ownsCatalog: () => true,
+      choice: saved, catalog: () => catalog, report() {}, error(e) { throw e; },
+    });
+    onTestFinished(() => start.dispose());
+    start.attach(tab);
+    const requests: string[] = [];
+    const player = createPlayerController({
+      prefs, labels: () => ({}), clone: (_, value) => value, message: name => name,
+      start: () => { requests.push(saved().id); }, close() {}, togglePaused() {}, rememberSpeed() {}, follow() {}, navigate() {},
+      followMode: () => 'A', manual() {}, anyReading: () => false,
+      catalogStatus: () => catalogStatus(catalog, saved(), [], start.error(tab), problem => problem.kind),
+    });
+    tab._internalReader.startReadAloudAtPosition();
+    await clock.advance(101);
+    const shown = player.snapshot(tab);
+    expect(shown.retry).toBe('start');
+    second.choose(key, mode === 'unchanged' ? choice : { id: next.id, lang: next.language });
+    await player.command(tab, 'retry', shown.retry);
+    if (mode === 'unchanged') expect(requests).toEqual([choice.id]);
+    else {
+      expect(requests).toEqual([]);
+      expect(player.snapshot(tab).error).toBeNull();
+      await player.command(tab, 'play');
+      expect(requests).toEqual([next.id]);
     }
   });
