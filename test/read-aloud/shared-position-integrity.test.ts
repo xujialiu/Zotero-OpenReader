@@ -112,6 +112,8 @@ describe('context clipped inside a word (#560)', () => {
   const capture = (block: ReturnType<typeof blocksOf>[number], start: number) => captureShared(block, {
     text: 'Yes.', start: [0, 0, start], end: [0, 0, start + 4],
   })!;
+  const decimal = '.2 was the limit in this trial. ';
+  const price = ' The price was set at a flat 12.';
 
   it.each([
     lead + 'Yes.' + tail + lead.replace('he ', 'she ') + 'Yes.' + tail,
@@ -125,6 +127,42 @@ describe('context clipped inside a word (#560)', () => {
     for (const where of [second.locator, missingLocator]) {
       expect(resolveSharedItem(second.anchor, where, [block])).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });
     }
+  });
+
+  it.each([
+    [decimal, '1' + decimal],
+    [decimal.replace('.', ','), '1' + decimal.replace('.', ',')],
+    [decimal.replace('.2', "'s"), 'A' + decimal.replace('.2', "'s")],
+  ])('refuses identical captures with a prefix clipped at punctuation in %s (#630)', (first, second) => {
+    const [block] = blocksOf(first + 'Yes.' + tail + second + 'Yes.' + tail);
+    const saved = capture(block, 105);
+    expect(saved).toEqual(capture(block, 32));
+    for (const where of [saved.locator, missingLocator]) {
+      expect(resolveSharedItem(saved.anchor, where, [block])).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });
+    }
+  });
+
+  it('refuses a tie when the suffix ends at the decimal point (#630)', () => {
+    const text = lead + 'Yes.' + price + ' ' + lead + 'Yes.' + price + '7';
+    const [block] = blocksOf(text);
+    const saved = capture(block, text.lastIndexOf('Yes.'));
+    expect(saved).toEqual(capture(block, text.indexOf('Yes.')));
+    expect(resolveSharedItem(saved.anchor, saved.locator, [block])).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });
+  });
+
+  it('retains the visible digit when the two clipped prefixes differ (#630)', () => {
+    const text = '1' + decimal.replace('2', '3') + 'Yes.' + tail + '1' + decimal + 'Yes.' + tail;
+    const [block] = blocksOf(text);
+    const start = text.lastIndexOf('Yes.');
+    const saved = capture(block, start);
+    expect(resolveSharedItem(saved.anchor, saved.locator, [block])).toMatchObject({ outcome: 'resolved', start, agreement: 'exact' });
+  });
+
+  it('keeps the correct adjacent Han quotation with full context (#630)', () => {
+    const text = '甲' + '前'.repeat(31) + '你好' + '后'.repeat(32) + '乙' + '前'.repeat(31) + '你好' + '后'.repeat(32);
+    const start = text.lastIndexOf('你好');
+    const anchor = createTextAnchor(text, start, start + 2);
+    expect(resolveSharedItem(anchor, locator(paths[0]), blocksOf(text))).toMatchObject({ outcome: 'resolved', start, agreement: 'exact' });
   });
 
   it.each([

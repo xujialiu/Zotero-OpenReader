@@ -200,7 +200,7 @@ export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | nul
   // not just a prefix of the Block (#283); no sort or per-hit full-text scan.
   let best: AnchorMatch | null = null;
   for (const span of spans) {
-    const candidate: AnchorMatch = { ...span, agreement, context: contextScore(tokens, prefix, suffix, span), ambiguous: false };
+    const candidate: AnchorMatch = { ...span, agreement, context: contextScore(text, tokens, prefix, suffix, span), ambiguous: false };
     const order = best ? compareMatches(candidate, best) : -1;
     if (order < 0) best = candidate;
     else if (order === 0 && best) best.ambiguous = true;
@@ -406,6 +406,7 @@ function alignedSpan(exact: string, text: string, tokens: readonly Token[], tota
 interface ContextWords {
   keys: string[];
   clipped: boolean;
+  window: string | null;
 }
 
 function contextWords(text: string, side: 'prefix' | 'suffix'): ContextWords {
@@ -413,8 +414,8 @@ function contextWords(text: string, side: 'prefix' | 'suffix'): ContextWords {
   // Only the far edge can be a fragment, e.g. "he" cut from "she".
   // Capture slices before NFC, so even a shorter string may fill the window.
   const touchesEdge = side === 'prefix' ? words[0]?.start === 0 : words.at(-1)?.end === text.length;
-  const clipped = touchesEdge && text.normalize('NFD').length >= ANCHOR_CONTEXT;
-  return { keys: words.map(word => word.key), clipped };
+  const full = text.normalize('NFD').length >= ANCHOR_CONTEXT;
+  return { keys: words.map(word => word.key), clipped: touchesEdge && full, window: full ? normalizeAnchorText(text) : null };
 }
 
 /**
@@ -426,25 +427,36 @@ function contextWords(text: string, side: 'prefix' | 'suffix'): ContextWords {
  * punctuation or normalisation differs still scores; the keys are
  * `core/align.ts`'s, so this is the same comparison the match itself used.
  */
-function contextScore(tokens: readonly Token[], prefix: ContextWords, suffix: ContextWords, span: Span): number {
+function contextScore(text: string, tokens: readonly Token[], prefix: ContextWords, suffix: ContextWords, span: Span): number {
   // Tokens are ordered in original-text coordinates. Find the two edges in
   // log time, then inspect only the stored context (32 code units per side).
   const before = tokenBoundary(tokens, (token) => token.end > span.start);
   const after = tokenBoundary(tokens, (token) => token.start >= span.end);
-  let score = 0;
+  let left = 0;
   for (let i = 1; i <= Math.min(before, prefix.keys.length); i++) {
     const actual = tokens[before - i].key;
     const expected = prefix.keys[prefix.keys.length - i];
     if (actual !== expected && !(prefix.clipped && i === prefix.keys.length && actual.endsWith(expected))) break;
-    score++;
+    left++;
   }
+  let right = 0;
   for (let i = 0; i < Math.min(tokens.length - after, suffix.keys.length); i++) {
     const actual = tokens[after + i].key;
     const expected = suffix.keys[i];
     if (actual !== expected && !(suffix.clipped && i === suffix.keys.length - 1 && actual.startsWith(expected))) break;
-    score++;
+    right++;
   }
-  return score;
+  // Cutting "1.2" to ".2" drops the separator during tokenization.
+  // The same captured window after NFC still earns every word.
+  if (left < prefix.keys.length && prefix.window) {
+    const before = text.slice(Math.max(0, span.start - ANCHOR_CONTEXT), span.start);
+    if (normalizeAnchorText(before) === prefix.window) left = prefix.keys.length;
+  }
+  if (right < suffix.keys.length && suffix.window) {
+    const after = text.slice(span.end, span.end + ANCHOR_CONTEXT);
+    if (normalizeAnchorText(after) === suffix.window) right = suffix.keys.length;
+  }
+  return left + right;
 }
 
 /** First token satisfying a monotone predicate, or tokens.length. */
