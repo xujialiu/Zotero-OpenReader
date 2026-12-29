@@ -1,3 +1,4 @@
+import { unregisterPrefsPane } from '../../src/ui/prefs-pane';
 import { openHighlightPane, sentence, word } from './restore-highlight-fixture';
 import { describe, expect, it, vi } from 'vitest';
 import { PREF_PREFIX, type PrefsBackend } from '../../src/core/settings';
@@ -1014,4 +1015,37 @@ describe('WebDAV across Settings windows (#569)', () => {
     expect(first.deps.confirm).not.toHaveBeenCalled();
     expect(first.deps.onRestored).not.toHaveBeenCalled();
   });
+});
+
+it.each(['queued', 'PUT', 'MKCOL'])('retires a manual upload at plugin shutdown while waiting for %s (#576)', async stage => {
+  const first = setup();
+  const methods: string[] = [];
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  const fetch: typeof globalThis.fetch = async (_, init) => {
+    const method = String(init?.method);
+    methods.push(method);
+    if (method === stage) await hold;
+    return new Response(null, { status: methods.length === 1 ? 409 : 201 });
+  };
+  first.deps.createClient.mockImplementation((cfg, isCurrent?: () => boolean) => createWebDAVClient(cfg, { fetch, isCurrent }));
+  if (stage === 'queued') {
+    Object.assign(first.deps, { queueUpload: async (_: string, write: () => Promise<string>) => { await hold; return write(); } });
+  }
+  const uploading = first.el(WEBDAV_IDS.upload).fire('command');
+  if (stage !== 'queued') await vi.waitFor(() => expect(methods.at(-1)).toBe(stage));
+  vi.stubGlobal('Zotero', { PreferencePanes: { unregister: vi.fn() } });
+  try {
+    unregisterPrefsPane();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  release();
+  await uploading;
+  expect(methods).toEqual(stage === 'queued' ? [] : stage === 'PUT' ? ['PUT'] : ['PUT', 'MKCOL']);
+  const next = setup({ shared: first.prefs });
+  next.deps.createClient.mockImplementation((cfg, isCurrent?: () => boolean) => createWebDAVClient(cfg, { fetch, isCurrent }));
+  methods.length = 0;
+  await next.el(WEBDAV_IDS.upload).fire('command');
+  expect(methods).toEqual(['PUT', 'MKCOL', 'PUT']);
 });

@@ -140,13 +140,21 @@ export interface WebDAVRows {
 // A later check or Disable must supersede work from an earlier window (#569).
 let checkRevision = 0;
 let disabledRevision = 0;
+let registration = 0;
+
+/** A window can outlive the plugin that installed its button handlers (#576). */
+export function retireWebDAVRows(): void {
+  ++registration;
+}
 
 export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVRows {
+  const instance = registration;
+  const retired = () => instance !== registration;
   let closed = false;
   doc.defaultView?.addEventListener('unload', () => { closed = true; }, { once: true });
   /** Written as text: a description's `value` never wraps (issue #31). */
   const lineWriter = (id: string) => (text: string) => {
-    if (closed) return;
+    if (closed || retired()) return;
     const line = doc.getElementById(id);
     if (line) line.textContent = text;
   };
@@ -166,7 +174,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
    * greyed. Both buttons are free again.
    */
   function paint(): void {
-    if (closed) return;
+    if (closed || retired()) return;
     const on = enabled();
     const toggle = doc.getElementById(WEBDAV_IDS.toggle);
     toggle?.setAttribute('label', on ? t('ztts-switch-disable') : t('ztts-switch-enable'));
@@ -213,7 +221,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     connectionLine(progress);
     const warning = isPlainHttpURL(cfg.url) ? t('ztts-webdav-plain-http') : '';
     const revision = ++checkRevision;
-    const current = () => revision === checkRevision && (!closed || !!checking?.restoring) &&
+    const current = () => !retired() && revision === checkRevision && (!closed || !!checking?.restoring) &&
       sameFolder(cfg, loadSettings(deps.prefs).webdav);
     const result = probe().then(outcome => {
       if (checking?.revision !== revision) return false;
@@ -252,12 +260,12 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     action: (client: WebDAVClient, current: () => boolean) => Promise<string>,
   ) => {
     doc.getElementById(id)?.addEventListener('command', async () => {
-      if (busy || checking) return;
+      if (retired() || busy || checking) return;
       // The server copy's buttons are greyed while the folder is off, so only a command sent past one lands here
       if (!enabled()) return;
       busy = true;
       const revision = disabledRevision;
-      const current = () => revision === disabledRevision && (!closed || id === WEBDAV_IDS.upload);
+      const current = () => !retired() && revision === disabledRevision && (!closed || id === WEBDAV_IDS.upload);
       try {
         message(progress());
         const folder = loadSettings(deps.prefs).webdav;
@@ -277,12 +285,12 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
 
   // Test connection probes without committing, the folder off or on
   doc.getElementById(WEBDAV_IDS.test)?.addEventListener('command', async () => {
-    if (busy || checking) return;
+    if (retired() || busy || checking) return;
     await check(t('ztts-webdav-testing'), false);
   });
 
   doc.getElementById(WEBDAV_IDS.toggle)?.addEventListener('command', async () => {
-    if (checking) return;
+    if (retired() || checking) return;
     if (enabled()) {
       disabledRevision++;
       checkRevision++;
@@ -355,6 +363,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
   if (field) {
     field.value = deps.machineId.get();
     field.addEventListener('change', () => {
+      if (retired()) return;
       const stored = deps.machineId.set(field.value ?? '');
       field.value = stored;
       backupLine(t('ztts-webdav-machine-file', { file: machineSettingsFilename(stored) }));
@@ -369,6 +378,7 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     },
     // Not held back by `busy`: a restore from the server runs this from inside its own button
     verifyEnabled: async (wanted, source = 'file') => {
+      if (retired()) return '';
       // File restore replaces any outstanding server operation, even if the
       // same folder is immediately re-enabled. A server restore owns its result.
       if (source === 'file') disabledRevision++;

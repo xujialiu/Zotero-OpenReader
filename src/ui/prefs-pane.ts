@@ -30,7 +30,7 @@ import { initSecretRows, type SecretRowsDocument } from './secret-rows';
 import { markPlatform } from './platform-class';
 import { initBoldLabels } from './bold-labels';
 import { initAboutRows } from './about-rows';
-import { initWebDAVRows, type WebDAVRows } from './webdav-rows';
+import { initWebDAVRows, retireWebDAVRows, type WebDAVRows } from './webdav-rows';
 import { initSyncStatusRows, type SyncOutcome } from './sync-status-rows';
 import { SYNC_SETTINGS_OBSERVER } from '../core/settings-sync';
 import type { SettingsSyncApplied, SettingsSyncStats } from '../core/settings-sync-transport';
@@ -201,6 +201,7 @@ export async function registerPrefsPane(rootURI: string, pluginID: string, versi
  * shutdown, leaves the observer nothing to do and the next register clear.
  */
 export function unregisterPrefsPane(): void {
+  retireWebDAVRows();
   if (typeof Zotero.PreferencePanes?.unregister === 'function') Zotero.PreferencePanes.unregister('zotero-tts-pane');
 }
 
