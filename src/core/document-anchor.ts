@@ -194,13 +194,13 @@ export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | nul
     spans = spans.filter((span) => quotationEdgesAgree(anchor, text, span));
   }
 
-  const prefixKeys = tokenize(anchor.prefix).map((token) => token.key);
-  const suffixKeys = tokenize(anchor.suffix).map((token) => token.key);
+  const prefix = contextWords(anchor.prefix, 'prefix');
+  const suffix = contextWords(anchor.suffix, 'suffix');
   // Keep only the winner and whether it tied. Every occurrence is eligible,
   // not just a prefix of the Block (#283); no sort or per-hit full-text scan.
   let best: AnchorMatch | null = null;
   for (const span of spans) {
-    const candidate: AnchorMatch = { ...span, agreement, context: contextScore(tokens, prefixKeys, suffixKeys, span), ambiguous: false };
+    const candidate: AnchorMatch = { ...span, agreement, context: contextScore(tokens, prefix, suffix, span), ambiguous: false };
     const order = best ? compareMatches(candidate, best) : -1;
     if (order < 0) best = candidate;
     else if (order === 0 && best) best.ambiguous = true;
@@ -383,6 +383,20 @@ function alignedSpan(exact: string, text: string, tokens: readonly Token[], tota
   return { start, end, matched };
 }
 
+interface ContextWords {
+  keys: string[];
+  clipped: boolean;
+}
+
+function contextWords(text: string, side: 'prefix' | 'suffix'): ContextWords {
+  const words = tokenize(text);
+  // Only the far edge can be a fragment, e.g. "he" cut from "she".
+  // Capture slices before NFC, so even a shorter string may fill the window.
+  const touchesEdge = side === 'prefix' ? words[0]?.start === 0 : words.at(-1)?.end === text.length;
+  const clipped = touchesEdge && text.normalize('NFD').length >= ANCHOR_CONTEXT;
+  return { keys: words.map(word => word.key), clipped };
+}
+
 /**
  * How many words of the stored context also match, immediately before and
  * immediately after the span — counted backwards from the quotation on one side
@@ -392,18 +406,22 @@ function alignedSpan(exact: string, text: string, tokens: readonly Token[], tota
  * punctuation or normalisation differs still scores; the keys are
  * `core/align.ts`'s, so this is the same comparison the match itself used.
  */
-function contextScore(tokens: readonly Token[], prefixKeys: readonly string[], suffixKeys: readonly string[], span: Span): number {
+function contextScore(tokens: readonly Token[], prefix: ContextWords, suffix: ContextWords, span: Span): number {
   // Tokens are ordered in original-text coordinates. Find the two edges in
   // log time, then inspect only the stored context (32 code units per side).
   const before = tokenBoundary(tokens, (token) => token.end > span.start);
   const after = tokenBoundary(tokens, (token) => token.start >= span.end);
   let score = 0;
-  for (let i = 1; i <= Math.min(before, prefixKeys.length); i++) {
-    if (tokens[before - i].key !== prefixKeys[prefixKeys.length - i]) break;
+  for (let i = 1; i <= Math.min(before, prefix.keys.length); i++) {
+    const actual = tokens[before - i].key;
+    const expected = prefix.keys[prefix.keys.length - i];
+    if (actual !== expected && !(prefix.clipped && i === prefix.keys.length && actual.endsWith(expected))) break;
     score++;
   }
-  for (let i = 0; i < Math.min(tokens.length - after, suffixKeys.length); i++) {
-    if (tokens[after + i].key !== suffixKeys[i]) break;
+  for (let i = 0; i < Math.min(tokens.length - after, suffix.keys.length); i++) {
+    const actual = tokens[after + i].key;
+    const expected = suffix.keys[i];
+    if (actual !== expected && !(suffix.clipped && i === suffix.keys.length - 1 && actual.startsWith(expected))) break;
     score++;
   }
   return score;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTextAnchor, type TextAnchor } from '../../src/core/document-anchor';
-import { resolveSharedItem, sdtPositionAt, snapshotBlocks } from '../../src/read-aloud/sdt-anchor';
+import { captureShared, resolveSharedItem, sdtPositionAt, snapshotBlocks } from '../../src/read-aloud/sdt-anchor';
 
 // Exercise the plugin's real SDT snapshot -> resolution -> source-position
 // boundary, without involving a WebDAV server or a user's stored positions.
@@ -69,6 +69,37 @@ describe('within-block ambiguity reaches the shared-position caller (#234)', () 
     expect(resolveSharedItem(anchor, missingLocator, blocksOf(...paragraphs))).toMatchObject({
       outcome: 'resolved', block: { text: 'Unique lead. Yes. Unique tail.' },
     });
+  });
+});
+
+describe('context clipped inside a word (#560)', () => {
+  const lead = 'Then he looked down at the old book. ';
+  const tail = ' It was the same picture as before. ';
+  const capture = (block: ReturnType<typeof blocksOf>[number], start: number) => captureShared(block, {
+    text: 'Yes.', start: [0, 0, start], end: [0, 0, start + 4],
+  })!;
+
+  it.each([
+    lead + 'Yes.' + tail + lead.replace('he ', 'she ') + 'Yes.' + tail,
+    lead + 'Yes. Then she went back to the store. ' + lead + 'Yes. Then she went back to the storehouse.',
+    ('Then he looked down at the old bók. Yes.' + tail + 'Then she looked down at the old bók. Yes.' + tail).normalize('NFD'),
+  ])('refuses identical captures at both occurrences of Yes. in %s', text => {
+    const [block] = blocksOf(text);
+    const first = capture(block, text.indexOf('Yes.'));
+    const second = capture(block, text.lastIndexOf('Yes.'));
+    expect(second).toEqual(first);
+    for (const where of [second.locator, missingLocator]) {
+      expect(resolveSharedItem(second.anchor, where, [block])).toMatchObject({ outcome: 'unresolved', search: 'ambiguous' });
+    }
+  });
+
+  it.each([
+    'He looked. Yes.' + tail + 'She looked. Yes.' + tail,
+    lead + 'Yes.' + tail + lead.replace('he ', 'we ') + 'Yes.' + tail,
+  ])('keeps distinguishing whole words and different visible letters in %s', text => {
+    const [block] = blocksOf(text);
+    const first = capture(block, text.indexOf('Yes.'));
+    expect(resolveSharedItem(first.anchor, first.locator, [block])).toMatchObject({ outcome: 'resolved', start: text.indexOf('Yes.') });
   });
 });
 
