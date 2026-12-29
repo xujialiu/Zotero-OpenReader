@@ -57,6 +57,7 @@ export const HANDOFF_COALESCE_MS = 120;
 export const HANDOFF_POLL_MS = 25;
 /** One request of the new voice's audio. */
 export const HANDOFF_REQUEST_MS = 60_000;
+class HandoffRequestTimeout extends Error {}
 /** The whole switch, while not paused. */
 export const HANDOFF_SWITCH_MS = 120_000;
 /** A word boundary must lie at least this far ahead on the audio clock, in seconds. */
@@ -388,9 +389,11 @@ export class Handoff<Clip extends EngineClip> {
         if (index === this.session.position) this.loadedFirst = false;
         return;
       }
-      // A reply for the previous destination cannot fail the new one.
-      // The request and output deadlines still bound a stalled switch.
-      if (e instanceof ClipError && landing !== this.landingRevision && index !== this.session.position) return;
+      // An abandoned request cannot undo a ready destination. Keep the
+      // request deadline for a stalled switch and the separate output bound.
+      if (landing !== this.landingRevision && index !== this.session.position) {
+        if (e instanceof ClipError || (e instanceof HandoffRequestTimeout && this.ready.has(this.session.position))) return;
+      }
       if (beside || ahead) this.deps.debug?.(`voice audio not prepared: segment ${index}: ${String(e)}`);
       else this.fail(e);
     } finally {
@@ -758,7 +761,7 @@ export class Handoff<Clip extends EngineClip> {
 
   private within<T>(job: Promise<T>, ms: number, message: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
-      const timer = this.deps.clock.setTimeout(() => reject(new Error(message)), ms);
+      const timer = this.deps.clock.setTimeout(() => reject(new HandoffRequestTimeout(message)), ms);
       job.then(
         (value) => {
           this.deps.clock.clearTimeout(timer);

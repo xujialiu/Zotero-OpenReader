@@ -615,3 +615,29 @@ describe('Handoff: paused', () => {
     expect(playing(t).at(-1)).toEqual(['nova:One two three.', 0.375]);
   });
 });
+
+it.each([false, true])('applies an expired preparation to the required landing only (Skip back %s, #639)', async back => {
+  const t = setup({ texts: [TEXT, 'Four five.'], newTimings: false });
+  t.session.setPaused(false);
+  await t.clock.advance(100);
+  t.fetch.holding = v => v.id === nova.id;
+  const handoff = t.prepare()!;
+  await t.clock.advance(150);
+  t.fetch.respond('Four five.');
+  await t.clock.advance(1);
+  handoff.pause(() => t.session.setPaused(true));
+  t.session.skipAhead('sentence');
+  await t.clock.advance(50);
+  expect(t.notices.at(-1)).toBe('ready');
+  if (back) t.session.skipBack('sentence');
+  await t.clock.advance(HANDOFF_REQUEST_MS);
+  expect(t.audio.current).toBeUndefined();
+  expect(t.notices.at(-1)).toBe(back ? 'failed' : 'ready');
+  const play = () => t.session.setPaused(false);
+  if (t.session.handoff) t.session.handoff.play(play);
+  else play();
+  await t.clock.advance(1);
+  expect(playing(t).at(-1)).toEqual([back ? 'alloy:' + TEXT : 'nova:Four five.', 0]);
+  expect(t.fetch.of(nova.id)).toEqual([TEXT, 'Four five.']);
+  t.session.end();
+});
