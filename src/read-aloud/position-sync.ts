@@ -122,7 +122,7 @@ export interface PositionSync {
   captureClose(reader: unknown): void;
   /** The stored position for a reader's attachment, or null. */
   lookup(reader: unknown): unknown | null;
-  /** The whole entry held for an attachment — position and its `ts` — or null; what the resume path compares a shared item's stamp against. */
+  /** The desktop entry available for resume, or null while its edition is unverified. */
   entryOf(lib: number, key: string): PositionEntry | null;
   /** A different Position received while this reader was paused. */
   incoming(reader: unknown): PositionEntry | null;
@@ -152,6 +152,11 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
   const incoming = new WeakSet<PositionEntry>();
   const cutoff = (lib: number, key: string) => deps.retiredThrough?.(lib, key) ?? -Infinity;
   function entryOf(lib: number, key: string): PositionEntry | null {
+    // A slow identity check can outlast the bounded resume wait (#584).
+    // Keep the row for comparisons without handing its CFI to another book.
+    return deps.checking?.(lib, key) ? null : heldEntry(lib, key);
+  }
+  function heldEntry(lib: number, key: string): PositionEntry | null {
     const entry = entries.get(lib + '/' + key);
     if (!entry || entry.ts <= cutoff(lib, key)) return null;
     // Either file can finish first. Keep an unpaired row for the merge,
@@ -277,7 +282,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     if (!changed && !beganSpeaking) return seen;
     // Merely discovering a paused duplicate is not new reading. Its first
     // observation can seed an empty store, never replace an existing entry.
-    if (first && !speaking && !openedPaused && !wasPreparing && entryOf(attachment.lib, attachment.key)) return seen;
+    if (first && !speaking && !openedPaused && !wasPreparing && heldEntry(attachment.lib, attachment.key)) return seen;
     seen.text = text;
     return seen;
   }
@@ -295,7 +300,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     // reader's raw rect list for the same sentence read as equal — compared
     // raw, every restart would re-write every open document once
     const norm = capturedPosition(seen.reader, pos);
-    const previous = entryOf(attachment.lib, attachment.key);
+    const previous = heldEntry(attachment.lib, attachment.key);
     const shared = guard(() => deps.sharedItemOf?.(attachment), null);
     const same = samePosition(previous?.pos, norm);
     // During reidentification the shared item is hidden. A real return to
@@ -448,7 +453,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     const existing = entries.get(id);
     if (existing && existing.ts >= entry.ts) return false;
     const edition = deps.incomingEdition?.(entry);
-    if (edition === 'retired' || (edition === 'unknown' && entryOf(entry.lib, entry.key))) return false;
+    if (edition === 'retired' || (edition === 'unknown' && heldEntry(entry.lib, entry.key))) return false;
     const taken: PositionEntry = { lib: entry.lib, key: entry.key, pos: normalizePosition(entry.pos), ts: entry.ts };
     entries.set(id, taken);
     incoming.add(taken);

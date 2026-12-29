@@ -195,6 +195,20 @@ it('does not lose an offline shared Position while its identity is being checked
   expect(positions.itemFor(1, att.key)).toEqual(peer(2, 500));
 });
 
+it.each([false, true])('withholds the desktop resume target while identification is pending, incoming: %s (#584)', async incoming => {
+  const row = entry(8, 200);
+  const h = await fixture([{ ...row, incoming }]);
+  const opening = h.documents.name(1, att.key, true);
+  // A bounded resume can return before the identity promise does.
+  expect(h.sync.entryOf(1, att.key)).toBeNull();
+  expect(h.sync.incoming(h.reader)).toBeNull();
+  expect(h.sync.lookup(h.reader)).toBeNull();
+  expect(h.sync.list()).toEqual([row]);
+  await opening;
+  expect(h.sync.entryOf(1, att.key)).toEqual(row);
+  expect(h.sync.incoming(h.reader)).toEqual(incoming ? row : null);
+});
+
 it.each(['before', 'during', 'after'])('keeps B when A arrives %s the identity check (#487)', async timing => {
   const b = 'sha256:' + 'b'.repeat(64);
   const earlier = peer(8, 200);
@@ -217,6 +231,7 @@ it.each(['before', 'during', 'after'])('keeps B when A arrives %s the identity c
   if (timing === 'before') sync.adopt(oldRow);
   const checking = positions.name(1, att.key, true);
   if (timing === 'during') sync.adopt(oldRow);
+  expect(sync.entryOf(1, att.key)).toBeNull(); // No old CFI on timeout (#584).
   await checking;
   if (timing === 'after') sync.adopt(oldRow);
   expect(sync.lookup(reader)).toBeNull();
