@@ -2,7 +2,7 @@ import { refusedSpeech } from '../providers/refused-speech';
 import { deferredAzure } from '../providers/deferred-azure';
 import { expect, it, vi } from 'vitest';
 import { EngineSession } from '../../../src/core/engine/session';
-import { FakeAudio, VirtualClock, segments, voice, type FakeClip } from './harness';
+import { EventLog, FakeAudio, VirtualClock, segments, voice, type FakeClip } from './harness';
 import { findReplacements, type Replacement } from '../../../src/core/replacements';
 import { prepareSegmentSpeech } from '../../../src/core/text-cleaning';
 import { createRemoteInterface, type RemoteInterfaceDeps } from '../../../src/read-aloud/remote-interface';
@@ -107,7 +107,8 @@ function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps
   audio.decode = async data => ({ name: responses.get(data as Blob) ?? 'silence', duration: responses.has(data as Blob) ? 4 : 0.4 });
   const current = voice(native ? 'premium' : 'compatible::A');
   const prefetch = { sentences: 5, requests: 2 };
-  const s = new EngineSession<FakeClip>({ clock, audio, emit() {}, prefetch: () => prefetch,
+  const events = new EventLog();
+  const s = new EngineSession<FakeClip>({ clock, audio, emit: events.emit, prefetch: () => prefetch,
     fetch: (seg, v, signal, onRequest, hooks) => remote.getAudio(seg, v, { signal: signal as AbortSignal, onRequest, ...hooks, withDiscard: true }) as any,
     discard: (seg, v) => { void remote.forget(seg, v); },
     adoptPreparation: signal => remote.adoptPreparation?.(signal as AbortSignal),
@@ -119,7 +120,7 @@ function setup(texts: string[], native = false, shared: Pick<RemoteInterfaceDeps
   s.bind({ segments: segments(...texts), voice: current, backwardStopIndex: 0, forwardStopIndex: null });
   const pick = () => s.prepareHandoff({ target: voice('compatible::B'), abort: new AbortController(), commit: () => true, notice() {},
     report: { pending: 'B', stage: 'preparing', prepared: [], last: null, wordDecision: null, audioReady: [] } });
-  return { s, clock, audio, calls, submitted, delays, preparing, edit, rule, pick, prefetch, play: () => s.setPaused(false) };
+  return { s, clock, audio, events, calls, submitted, delays, preparing, edit, rule, pick, prefetch, play: () => s.setPaused(false) };
 }
 
 it.each([true, false])('keeps the corrected cache entry across a late reply (corrupt %s, #426)', async corrupt => {
@@ -1326,4 +1327,34 @@ it.each([false, true])('keeps a ready Handoff across a late failure only when Sk
   await f.clock.advance(600);
   expect(f.audio.current?.clip.name).toBe(back ? 'A:First.' : 'B:Second.');
   expect(f.calls.filter(name => name === 'B:Second.')).toHaveLength(1);
+});
+
+it.each([false, true])('distinguishes a withdrawn opening from a real failure while paused (submitted %s, #601)', async submitted => {
+  const f = setup(['Opening.', 'Next.']), text = gate();
+  if (submitted) f.delays.set('A:Opening.', text.wait.then(() => { throw new Error('offline'); }));
+  else f.preparing.set('Opening.', text.wait);
+  f.play();
+  await f.clock.advance(30);
+  if (!submitted) f.pick();
+  await f.clock.advance(90);
+  f.s.setPaused(true);
+  text.release();
+  await f.clock.advance(500);
+  expect(f.audio.started).toHaveLength(0);
+  expect(f.s.buffering).toBe(false);
+  expect(f.events.of('Error')).toEqual(submitted ? ['Opening.'] : []);
+  if (submitted) {
+    expect(f.s.error).toBeTruthy();
+    f.delays.clear();
+    f.s.retry();
+    f.s.setPaused(false);
+    await f.clock.advance(1);
+    expect(f.audio.current?.clip.name).toBe('A:Opening.');
+  } else {
+    expect(f.s.error).toBeNull();
+    expect(f.calls).toEqual(['B:Opening.', 'B:Next.']);
+    f.s.handoff!.play(f.play);
+    await f.clock.advance(1);
+    expect(f.audio.current?.clip.name).toBe('B:Opening.');
+  }
 });

@@ -1134,6 +1134,10 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       (e: unknown) => {
         if (obsolete()) return;
         if (changed()) { this.speakInternal(); return; }
+        if (this.paused && e instanceof ClipError && e.stage === 'withdrawn') {
+          this.setBuffering(false);
+          return;
+        }
         if (this.handoff?.pending && !this.waitsForPlay) {
           this.awaitingHandoff = index;
           this.deps.waitingChanged?.();
