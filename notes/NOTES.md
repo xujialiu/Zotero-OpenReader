@@ -1081,3 +1081,6 @@ then) and is in the git history before that day.
 - A citation attached to an author name (issue #647)
 - An exit before the first site inventory (issue #646)
 - A database error during the beta upgrade
+- A PDF link can change speech during a Replacement edit (issues #658, #660)
+- A paused Skip back while a duplicate EPUB opens (issue #659)
+- A Handoff test can time out without a playback stall (issue #661)
