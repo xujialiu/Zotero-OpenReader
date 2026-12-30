@@ -33,9 +33,11 @@ in [section 3i](manual-follow.md).
    updating targets (measured 35–43). A queued native follow-shaped
    navigation is dropped. Original state/segments identity and Promise
    shape remain; strict original Promise identity is unit-tested.
-4. **Manual keys stay disengaged across playback.** Trusted PageDown:
-   consumed 2, `following: false`, `reason: 'keyboard'`; actual later
-   segments leave `last.at` frozen (43–50 measured). Trusted End:
+4. **Offscreen browsing.** Trusted PageDown enters M with
+   `following: false` and `reason: 'keyboard'`. While the spoken text
+   remains offscreen, later segments leave `last.at` frozen (43–50
+   measured). For visible text see [item 12](player-following.md).
+   Trusted End:
    consumed 1 and physical navigation (1237→9568 measured). A raw
    `dispatchEvent` is not a trusted-input test.
 5. **Read Aloud shortcuts reengage.** Trusted Shift+Enter, ArrowRight
@@ -47,8 +49,8 @@ in [section 3i](manual-follow.md).
 6. **Resume preserves manual intent (#93).** After manual disengagement,
    put the current sentence inside the viewport while paused. Direct
    manager playback and the native playback toggle must leave following
-   false; repeat with the sentence out of view. Go to reading position
-   then restores following. This replaces #90's resume-in-view behavior.
+   false at resume. Repeat with the sentence out of view. Shift+Enter
+   restores following immediately. Shift+R only locates the text once.
 7. **Trusted pointer inputs.** Prove events reach the PDF viewer. An
    ordinary click keeps following. Ctrl+wheel changes zoom (1.8→2.2
    measured) but keeps following; ordinary wheel disengages with reason

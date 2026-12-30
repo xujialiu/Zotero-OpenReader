@@ -276,8 +276,9 @@ In `test/fixtures/fixture-c.pdf` and the scrolled
 `test/fixtures/return-key/return-key.epub`, use two consecutive
 sentences in one paragraph whose Reading line targets differ. Set
 **Pause between sentences** to 4,000 ms. Choose persistent M with Shift+M
-from A before browsing away from the first sentence during Reading. Use `188-04-shiftR-once-m.js` for the
-key and `waiting-highlight/sequence.js` for the interval observation.
+from A before browsing away from the first sentence during Reading.
+Use `188-04-shiftR-once-m.js` for the key and
+`waiting-highlight/sequence.js` for the interval observation.
 
 1. Require `diagnostics.engine()` session `inGap: true`,
    `gaps.last.ms: 4000`, the manager's active Segment null and the

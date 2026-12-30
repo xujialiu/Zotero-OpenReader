@@ -5,17 +5,21 @@
 | flw-open.js | Import and verify the snapshot parent and SDT when applicable | One listed synthetic voice. For the #529 failure control expect an import error after the parent is saved. | mode, inputs directory for snapshot |
 | _shared/flw-tools.js | Clock and trusted key helpers | Running, moving clock | mode |
 | flw-article.js | 517, native start then paused returns | Inner +306 at fixed 422, clamped endpoints move root once each | — |
-| flw-gap.js | 526, PageDown while reading, Shift+R in gap | Retained mark, same stored row, return in 4000 ms, next target distinct, M still | — |
+| flw-advance.js | [#664](https://github.com/xujialiu/Zotero-OpenReader/issues/664#issuecomment-8213414100), item 12, 1×, sentence delay off | Visible → A, away → M until visible advance, explicit M stays, timed line → A | issue=526 for shared setup, trial=visible, away, manual or line (PDF only) |
+| flw-gap.js | Historical #526. For persistent M on #664, insert Shift+M before PageDown. | Retained mark, same stored row, return in 4000 ms, next target distinct, M still | — |
 | _shared/flw-exit.js | After playback, close the Player and restore flow | Inactive, original flow | — |
 | flw-teardown.js | Remove fixture, snapshot parent and keyed rows | Exact tables, idle, `parentGone=true` for a saved parent | — |
 | _shared/flw-idle.js then _shared/positions-gate.js and _shared/flw-audit.js | Stop stub and reinstall same XPI between idle and gate | Prefs exact, memory last, empty DB, no hooks, minimized | — |
 
 - Use [offline setup and cleanup](../auto-scroll/README.md) per format.
-  Run bare filenames in the indicated kit and retain runner state.
-  For #526 use fixture-c.pdf and return-key/return-key.epub.
+  Run bare filenames in their kit and keep runner state.
+  Use fixture-c.pdf and return-key/return-key.epub for #526 and #664.
+- **#664 PASS** · 2026-12-30, 70cb9ea2, 1.18.3-beta3, Zotero 10.0.11.
+  After tools, run the trials, then exit through audit per format.
+  PageDown alone for away, otherwise set start +85 px. Initial PDF layout
+  shifted 1.4 px. Compare clocks within sentences, run IDs across them.
 - For both snapshot runs set issue=517 and mode=snapshot. Use the output
-  directory of `python3 test/fixtures/reader-regressions/prepare.py` as
-  `inputs`. The ordinary snapshot-internal-scroller.html lacks p0/p12/p24.
+  of `python3 test/fixtures/reader-regressions/prepare.py` as `inputs`.
 - After normal cleanup, repeat baseline 0 through stage with fresh state,
   an empty library and a fresh valid HTML copy. Follow the [#529 control](../../cases/player-following.md)
   for one `flw-open.js` call. Wrap
@@ -29,21 +33,17 @@
   Retain state on failure. Remove the copy after audit. Keep erase failures
   in [VM tests](../../../player-following-cleanup.test.ts).
 - **Limits.** Shift+M restores A. The probe adjusts the right margin.
-  First control FAIL. Zotero copied the empty directory and saved
-  attachment 43 before SDT failed. After verified child removal, teardown
-  erased parent 42. Audit found zero items and no pref differences.
+  First control FAIL. Zotero copied the empty directory and saved item
+  43 before SDT failed. Erased 43 then parent 42. Empty and prefs exact.
 - **Runs** · 2026-12-27, 1.17.10-beta11, Zotero 10.0.11.
   [#529] Normal item 10 passed twice. The revised control passed on
-  repeat. Native start and three returns passed. One matching rejection
-  left only parent 46. The method was restored and teardown erased the
-  parent. Both audits matched all 49 and 48 prefs respectively. The gap
-  probe was outside scope.
+  repeat. Native start and three returns passed. One rejection left only
+  parent 46. Restored method, erased parent, matched 49/49 and 48/48 prefs.
 
 [#529]: https://github.com/xujialiu/Zotero-OpenReader/issues/529#issuecomment-8112054862
 
 - **Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All beta9 steps ran.
-  [#517] PASS, both clamped ends visible.
-  [#526] PASS, first motion 43/48 ms after gap start.
+  [#517] PASS at both ends. [#526] PASS, motion 43/48 ms after gap start.
 
 [#517]: https://github.com/xujialiu/Zotero-OpenReader/issues/517#issuecomment-8110821604
 [#526]: https://github.com/xujialiu/Zotero-OpenReader/issues/526#issuecomment-8110822663

@@ -3,7 +3,7 @@
 ## 3i. Manual navigation while the sentence remains visible (issue #100)
 
 Run baseline section 0 and cleanup section 7. Use disposable PDF and EPUB
-fixtures, both auto-scroll modes and both EPUB flows. Save original
+fixtures, all three scroll styles and both EPUB flows. Save original
 preferences (including user-value flags), transport/bookmark/view state
 before changing them. No WebDAV upload or full-checklist pass is required.
 
@@ -29,23 +29,28 @@ and one scrolled EPUB reentry cycle, and clean restoration. The broader
 beta4 mode matrix applies to its unchanged follow code.
 
 Issue #153 supersedes #100/#107's visibility recovery and resume policy.
-The current full behavior is in [Player following](player-following.md).
+Issue #664 adds temporary manual follow during single-pane narration.
+See [Player following](player-following.md), item 12, for the live checks.
 Keep the original section numbers for links to historical reports.
 
 ### 3i.1. Default and help
 
-The old keep-following switch is removed. The default-auto-scroll checkbox
-sets only newly opened tabs; changing it leaves existing A/M alone.
+The old keep-following switch is removed. Default scrolling applies to
+new tabs and new split reading sessions. Changing it leaves current
+choices alone.
 
 ### 3i.2. Partial disappearance and reentry
 
 Any trusted manual scrolling enters M immediately in both formats and both
-EPUB flows. Partial/full visibility and later sentences never restore A.
+EPUB flows. In temporary manual follow, a natural advance restores A
+only if some of the preceding sentence or line is still visible.
+Returning it to view alone leaves M in place.
 
 ### 3i.3. Whole sentence
 
 Automatic mode still uses complete sentence geometry, with real word timing
-for oversized sentences. Manual mode does not consult visibility to recover.
+for oversized sentences. Test the visibility of individual text
+fragments for recovery. Empty space between columns does not count.
 
 ### 3i.4. Gesture priority
 
@@ -61,14 +66,16 @@ preserves A/M; Shift+Enter locates and restores A, including while paused.
 
 ### 3i.6. Persistent disengagement
 
-M lasts until an explicit switch to A. Shift+M and the Player A/M control
-share the same action. Both scroll styles retain M through setting changes.
+Choosing M explicitly, starting with default M or browsing out of A
+while paused keeps M until an explicit switch to A. Shift+M and the
+Player A/M control share the same action. Style changes preserve M.
 
 ### 3i.7. Automatic movement and lifecycle
 
 Automatic scroll callbacks do not disengage. Stop/restart and tab switching
-preserve A/M; closing/reopening the document applies the current default.
-Split views share intent, separate documents do not. Verify clean teardown.
+preserve the letter in one pane. Stop and opening a split clear temporary
+manual follow. Each split pane keeps its choice. Reopening the document
+uses the current default. Verify clean teardown.
 
 ### 3i.8. Paused stillness and playback resume
 

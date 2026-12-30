@@ -47,13 +47,12 @@ historical values are not fresh PASS results on another build.
    edge. Repeated word updates within the same sentence do not produce
    new centering requests. Prove audio advancement, not only word timers.
 4. **Manual intent and explicit return.** Trusted wheel or PageDown enters
-   persistent M in both formats, regardless of sentence visibility. Later
-   sentences, reentry and pause/resume keep M. Shift+R locates once without
-   changing A/M; Shift+Enter locates and switches to A; Shift+M switches
-   A/M. Skip in M changes only the spoken position, whereas skip in A also
-   locates it. All keep paused audio paused. Run
-   [Player following](player-following.md) for default/tab lifetime and
-   shortcut behavior. Delayed automatic scrolling does not enter M.
+   M in both formats. In a playing single pane, check temporary manual
+   follow in [Player following](player-following.md), item 12. Click A
+   for persistent M. Shift+R locates once and keeps the current choice.
+   Shift+Enter locates and switches to A. Shift+M toggles A/M. Skip in
+   M changes only the spoken position. In A it also locates it. All keep
+   paused audio paused. Delayed automatic scrolling does not enter M.
 5. **Oversized sentences.** On entry, locate the first reading-order
    rect, including a column-crossing sentence whose whole box begins
    above its first line. Thereafter follow a real word only when clipped.
@@ -69,8 +68,8 @@ historical values are not fresh PASS results on another build.
    section before highlighting. Check both modes and return while paused.
 7. **Visibility and lifecycle.** Hidden playback defers movement. On
    return, following views locate the latest sentence; manually disengaged
-   views remain disengaged. Split views share their document's intent;
-   separate documents remain independent.
+   views wait for natural progress or an explicit return to A. Split
+   panes and separate documents keep independent choices.
    Dispose/reload restores native methods and helper properties without
    errors. Preserve current PDF section 3d ownership/input regressions.
 8. **Toggle shortcut.** Trusted Shift+A in PDF and EPUB cycles
