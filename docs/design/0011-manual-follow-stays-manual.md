@@ -1,5 +1,10 @@
 # Manual follow stays manual
 
+*The rule that all browsing leaves you in M has one exception.
+[Resuming automatic follow after browsing](0037-resuming-follow-after-browsing.md)
+covers browsing during narration in a single pane. Choosing M explicitly
+still keeps it manual.*
+
 For a split document, the two panes can follow independently. Starting a
 new reading session in split view also uses the default follow choice.
 See [Following in split view](0030-follow-in-split-view.md).

@@ -153,6 +153,15 @@ scrolling to the reader (M), or uses partial automatic follow (P) in a
 split view.
 _Avoid_: scroll style, playback state
 
+**Temporary manual follow**:
+Manual follow (M) while browsing during narration in a single pane.
+Automatic follow can resume as the narration advances.
+_Avoid_: pause (the narration continues)
+
+**Persistent manual follow**:
+Manual follow (M) that lasts until the reader chooses automatic follow.
+_Avoid_: permanent (the choice belongs to the open document)
+
 **Partial automatic follow**:
 The follow choice in a split view where one pane follows the narration
 and the reader controls scrolling in the other. The Player shows P.
