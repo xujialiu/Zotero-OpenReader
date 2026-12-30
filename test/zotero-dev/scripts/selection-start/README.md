@@ -2,14 +2,6 @@
 
 [Case](../../cases/selection-start.md) · [Checklist index](../../README.md) · [Shared runner](../_shared/README.md)
 
-This kit uses one disposable PDF and one disposable EPUB, one fixture reader
-at a time. It checks the boundary diagnostic, real mapper positions, trusted
-Shift+Space in the closed and paused states, pause-in-place, and cleanup.
-Scripts run in Zotero chrome scope through `_shared/run.js`; the full result of
-each script is saved under `.tmp/zotero-dev/<runId>/results/`.
-
-## Scripts
-
 | Script | What it checks | Expected output | Params read |
 | --- | --- | --- | --- |
 | `00-baseline.js` | Preferences, user flags, open readers, selected tab, settings window and debug state | Snapshot with secret-bearing strings represented by presence and length | none |
@@ -23,8 +15,25 @@ each script is saved under `.tmp/zotero-dev/<runId>/results/`.
 | `08-epub-selection.js` | DOM selections, closed starts and paused first-character restart | First observed active segment equals the selected sentence; real DOM target is present | state fixtures |
 | `09-close-erase-fixtures.js` | Closes fixture players/readers and erases only the fresh items | `left: 0`, `erased: true`, no teardown error | state fixtures |
 | `10-restore-audit.js` | Restores values and flags, selected tab and debug storage; audits owner readers | Restored values equal baseline; owner sessions equal baseline | state baseline |
+| `662-base.js` | Disposable baseline before install | Empty readers, zero rows, sync off, System only, mute, idle transports | none |
+| `662-open.js` | Set default and legacy voice, import EPUB, load mapper | Three live patches, remapped 0 | root |
+| `662-keys.js` | Real ranges and popup, trusted Shift+Space, first manager call | Native 0/3/3, installed 1/5/5, +1 each, separate popup 5 and +1 | inline state |
+| `662-close.js` | Item 3.26 and baseline audit | closed, erased, zero readers and rows, equal flags and values, no new plugin errors | inline state |
 
 ## Before you start
+
+- Item 6 uses **only** the four 662 scripts, in order. Use an empty disposable
+  READY with System enabled, both metered tiers off, volume zero and all sync
+  and upload switches off. Build with
+  `python3 test/fixtures/selection-start/build.py .tmp/selection.epub`.
+- Use `node scripts/test-zotero.mjs call "$session" TOOL` throughout.
+  Ping and run base with the [shared runner](../_shared/README.md).
+  Inspect flags in base key order. List, install, list, verify startup,
+  installed hashes and folder off before open. Use separate run IDs with
+  kit selection-start and keep state. Check each inner result before proceeding.
+  Run close even on failure, check errors, then reset. The host is restored
+  for rendering and focused for input. Muted System audio only.
+- The steps below cover the older #105 group (00–10).
 
 - Run `zotero_ping`, list plugins, and prove the installed bundle by its
   SHA-256. Install the requested beta build, list plugins again, then run the
@@ -47,6 +56,10 @@ each script is saved under `.tmp/zotero-dev/<runId>/results/`.
   collecting the final audit.
 
 ## Limits
+
+- #662 setup attempts stopped on missing default voice and cross-realm
+  array access in the observer. Set both voice prefs and use Reflect.apply.
+  The retained popup lookup follows the three keys and counts separately.
 
 - Trusted key return values prove event delivery, while the hook and manager
   state prove the first active segment. Human hearing and highlight motion are
@@ -76,3 +89,4 @@ each script is saved under `.tmp/zotero-dev/<runId>/results/`.
 | --- | --- | --- |
 | `2026-09-14-1.12.8-beta4-selection-start-final` | [#105 evidence](https://github.com/xujialiu/Zotero-OpenReader/issues/105#issuecomment-5662809551) | startup, owner resolver, PDF 8/8 selection starts plus pause-in-place, EPUB 3/3 starts plus paused restart, cleanup and owner/state restoration PASS; no new plugin error or dead-object line in the final run; natural audio advancement and human hearing were not assessed because the fixture run was muted |
 | `2026-09-14-1.12.8-beta4-selection-start-boundary-pdf` | [#105 evidence](https://github.com/xujialiu/Zotero-OpenReader/issues/105#issuecomment-5662809551) | target index 1 shared predecessor boundary `[0,0,32]`; PDF 8/8 starts, first-active traces and new-controller traces PASS; no-selection resume and playing pause PASS; owner/preferences/debug restoration PASS |
+| 2026-12-30 1.18.3-beta 044d946e, Zotero 10.0.11 | [#662 evidence](https://github.com/xujialiu/Zotero-OpenReader/issues/662#issuecomment-8209112047) | 662-base/open/keys/close last run, baseline, item 6 and 3.26 PASS |
