@@ -79,3 +79,28 @@ Select the third sentence in the secondary pane while paused and press
 Shift+Space. Expect a Jump there. For the timing of a selection change
 during Voice listing, the local [Player lifecycle tests](../../read-aloud/player-lifecycle.test.ts)
 delay activation and check that it consumes the original request once.
+
+### 6. EPUB selection after inline elements (issue #662)
+
+Use the [baseline](../baseline.md) in a disposable profile with a muted
+local Voice. Build the fixture with
+`python3 test/fixtures/selection-start/build.py .tmp/selection.epub`.
+Import only the generated book. No personal documents or external speech
+requests are needed. Use a real DOM range in the rendered section and
+the selection popup. Send trusted Shift+Space and record the **first**
+installed start index and Segment text, before natural advancement.
+
+- With the Player closed, select just the B of “Bravo.” after the empty
+  anchor. Reading starts at “Bravo.”, not the paragraph opening.
+- Pause on that sentence. Select “Fetch blue ink from the shelf.” across
+  the two inline elements. Shift+Space starts at “Fetch”, two sentences
+  past “Store”. Repeat this full selection with the Player closed.
+- For each start, `diagnostics.selectionStart()` reports `patched: true`
+  and an increase in `epubRemapped`. Check the original selection against
+  the native mapper before pressing the key. The short case falls back
+  to the paragraph. The long case resolves inside “Store”.
+- Close and erase the fixture, restore temporary state and check errors
+  and Position rows per item 5 and [cleanup](../cleanup.md). Listening
+  quality and visual timing are outside this check. The Voice delay,
+  secondary pane, ambiguous nodes and saved Position controls run in
+  [the local tests](../../read-aloud/selection-start.test.ts).

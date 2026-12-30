@@ -1084,3 +1084,7 @@ then) and is in the git history before that day.
 - A PDF link can change speech during a Replacement edit (issues #658, #660)
 - A paused Skip back while a duplicate EPUB opens (issue #659)
 - A Handoff test can time out without a playback stall (issue #661)
+
+### [2026-12-30](NOTES_2026-12-30.md)
+
+- A selected EPUB sentence can map two sentences back (issue #662)

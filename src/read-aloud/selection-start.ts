@@ -1,4 +1,4 @@
-/** Correct shared sentence boundaries (#105) and recover saved PDF points (#431). */
+/** Correct selection starts (#105, #662) and recover saved PDF points (#431). */
 import { createProtoPatches, type ProtoPatchDeps } from './proto-patches';
 import { pdfCenter, type PdfCapture } from './read-aloud-position';
 import type { SDTPosition } from './sdt-anchor';
@@ -22,6 +22,41 @@ function inside(segment: SDTPosition | undefined, mapped: SDTPosition | null): b
   return (compareRefs(segment.start, mapped.start) ?? 1) <= 0 && (compareRefs(mapped.end, segment.end) ?? 1) <= 0;
 }
 
+// EPUBView counts direct text nodes (reader.js 46820–46832). The document
+// worker counts preceding elements (worker.js 164882–164907). Only the
+// start matters to Reading, even for a selection ending in another element.
+function epubSelectionPoint(view: any, selection: any): string | null {
+  if (selection?.type !== 'FragmentSelector' || selection.refinedBy) return null;
+  const range = /^epubcfi\(([^,[\]]+),([^,[\]]+),[^,[\]]+\)$/.exec(selection.value);
+  const start = range && /^(.+)\/(\d*[13579]):(\d+)$/.exec(range[1] + range[2]);
+  if (!start) return null;
+  const displayed = view?.toDisplayedRange?.(selection);
+  const node = displayed?.startContainer;
+  if (node?.nodeType !== 3 || displayed.startOffset !== Number(start[3])) return null;
+  const siblings = node.parentNode?.childNodes;
+  if (!siblings) return null;
+  let sourceStep = 1, viewStep = 1;
+  let found = false, textInStep = false;
+  for (let i = 0; i < siblings.length; i++) {
+    const child = siblings[i];
+    if (child.nodeType === 1) {
+      if (found) break;
+      sourceStep += 2;
+      textInStep = false;
+    } else if (child.nodeType === 3) {
+      // Two text nodes with no intervening element share a source step.
+      if (found) return null;
+      if (child === node) {
+        if (textInStep || viewStep !== Number(start[2]) || viewStep === sourceStep) return null;
+        found = true;
+      }
+      textInStep = true;
+      viewStep += 2;
+    }
+  }
+  return found ? `epubcfi(${start[1]}/${sourceStep}:${start[3]})` : null;
+}
+
 export function createSelectionStart(deps: ProtoPatchDeps & {
   waiveXrays?<T>(value: T): T;
   cloneInto?(value: object, target: object): unknown;
@@ -31,6 +66,28 @@ export function createSelectionStart(deps: ProtoPatchDeps & {
   const stored = new WeakSet<object>();
   const mapPoint = (mapper: any, point: object) =>
     mapper.sourceToSDTPosition(deps.cloneInto ? deps.cloneInto(point, mapper) : point);
+
+  // Native capture reads the view directly. A delayed Voice can instead
+  // retain the popup's position after the selection and section are gone.
+  // Keep the original selector intact for annotations and other consumers.
+  const selectionPoints = new WeakMap<object, string>();
+  const epubRemapped = new WeakMap<object, number>();
+  function watchSelections(owner: any, popup: boolean) {
+    const proto = ownerOf(owner, 'getSelectionPosition');
+    if (!proto) return;
+    patches.shadow(proto, 'getSelectionPosition', original => function (this: any, ...args: any[]) {
+      const result = Reflect.apply(original, this, args);
+      try {
+        const selection = waive(result);
+        if (selection && !selectionPoints.has(selection)) {
+          const self = waive(this);
+          const point = epubSelectionPoint(popup ? self._lastView : self, selection);
+          if (point) selectionPoints.set(selection, point);
+        }
+      } catch (e) { deps.error(e); }
+      return result;
+    });
+  }
 
   // Use the same character spans as the word Highlight (reader.js 71280–71290).
   function pdfCapture(reader: any): PdfCapture | null {
@@ -77,7 +134,26 @@ export function createSelectionStart(deps: ProtoPatchDeps & {
       const ir = waive(reader?._internalReader);
       const proto = ir && ownerOf(ir, '_findReadAloudStartIndex');
       if (!proto) return false;
+      if (ir._type === 'epub') {
+        watchSelections(ir, true);
+        watchSelections(ir._primaryView, false);
+      }
       patches.shadow(proto, '_findReadAloudStartIndex', original => function (this: any, ...args: any[]) {
+        try {
+          const selection = waive(args[1]);
+          const value = selectionPoints.get(selection);
+          if (value) {
+            const self = waive(this);
+            const mapper = self._sdt?.mapper;
+            const point = mapper && mapPoint(mapper, { type: selection.type, conformsTo: selection.conformsTo, value });
+            // An unrecognized path can map to the entire block. A text
+            // point has identical endpoints (reader.js 62572–62615).
+            if (compareRefs(point?.start, point?.end) === 0) {
+              args[1] = point;
+              epubRemapped.set(self, (epubRemapped.get(self) ?? 0) + 1);
+            }
+          }
+        } catch (e) { deps.error(e); }
         const native = Reflect.apply(original, this, args);
         try {
           const self = waive(this);
@@ -133,6 +209,7 @@ export function createSelectionStart(deps: ProtoPatchDeps & {
       if (!ir) return null;
       const proto = ownerOf(ir, '_findReadAloudStartIndex');
       return { patched: !!proto && patches.has(proto, '_findReadAloudStartIndex'),
+        epubRemapped: epubRemapped.get(ir) ?? 0,
         ...(observations.get(ir) ?? { corrected: 0, last: null }) };
     },
     patchCounts: patches.counts,
