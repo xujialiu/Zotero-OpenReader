@@ -1,5 +1,9 @@
 | Script in order | Check | Expected | Params |
 | --- | --- | --- | --- |
+| practice-open.js | #663 only, staged READY | Signed out, empty, local only, muted, selected idle reader | stubPort |
+| practice-frame.js | Scrolled 3.5.5 at 0.5× | Native /11 P 2–10, real 3–11, fifth text 4–12 red between green pieces, joined, no overlap | tmpDir (runner) |
+| practice-close.js | Restore flow and erase fixture | Inactive, no ranges, four empty tables | — |
+| practice-audit.js | After identical reinstall | safe, idle, zero rows and tombstones, all prefs true, host 2 | — |
 | repeat.js | 3.5.4 after shared offline setup issue 575 | First node 1–5, real timing, two distinct placed lines | repeat, folder under tmpDir containing repeat.epub |
 | _shared/positions-gate.js | Active JAR, startup, PID, schema and isolation | Both candidate hashes match, all steps ok, v6, idle, off, muted | none |
 | hl-baseline.js | Empty disposable profile, named prefs, HTTP guard and debug store | Four empty tables, no readers or attachments, isolated | issue 493, 494 or 515 |
@@ -16,6 +20,22 @@
 | _shared/flw-audit.js | Restore named prefs and user flags, memory last, errors and state | No differences, rows, hooks, tabs, alerts or dead objects, minimized | none |
 
 ## Before you start
+
+For #663 only, use a fresh disposable profile prepared with
+`hl-baseline.js` (the #515 guard), `hl-stage.js` in local mode,
+the timed loopback stub and the [3.5.5 fixture](../../cases/highlight.md)
+at `.tmp/highlight.epub`. Keep the prepared `highlightCase` runner state.
+Ping, list, check startup and isolation.
+Use shared run.one with kit highlight for the four practice scripts.
+Check inner results including practice.png under tmpDir. After close,
+clear the in-memory deletion via the same XPI. Before list/install/list run
+`const {practice:s,highlightCase:h}=Zotero.ZoteroTTSRun.state;if(!h.safe()||!h.bound())throw Error("guard");s.guard=Cu.getGlobalForObject(Zotero.ZoteroTTS.startup).fetch;h.unbind();return JSON.stringify([typeof s.guard,h.unbind])`.
+Check startup and folder again, then audit to rebind. Read errors and delete
+only state.practice. Return the staged session and stub for disposal.
+Use the reader catalog. Direct HTTP is blocked. Use i._sdt.mapper across
+realms and engine().readers for the clock. Earlier probes missed those paths.
+
+### Other cases
 
 - Check the resolved colors against the eight-digit RGBA values. Sentence
   green is RGB (0, 255, 0) at 20% opacity (`#00ff0033`). Word red is
@@ -118,3 +138,5 @@ claimed here — see the case file's own history for when those last ran.
 2026-12-29 beta4 on Zotero 10.0.11, #575 repeat.js PASS, results in [#575](https://github.com/xujialiu/Zotero-OpenReader/issues/575#issuecomment-8174211888). Build repeat.epub as in the case with 28 numbered paragraphs before and after. Wait for the second timestamp to compare both lines. Use shared stop and keyed cleanup.
 
 2026-12-29 beta5 Zotero 11.0, #575 repeat.js PASS. Real timestamps and first/second DBAs nodes at 1–5, placed lines at 1285.65 and 1313.68. Results in [#575](https://github.com/xujialiu/Zotero-OpenReader/issues/575#issuecomment-8174211888).
+
+2026-12-30, 1.18.3-beta2 on Zotero 10.0.11. [#663 evidence](https://github.com/xujialiu/Zotero-OpenReader/issues/663#issuecomment-8209373676). Item 3.5.5 PASS, all four practice scripts.
