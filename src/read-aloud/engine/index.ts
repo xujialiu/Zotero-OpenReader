@@ -135,6 +135,8 @@ interface Tab {
   controller: EngineController | null;
   /** Set around `repositionTo`: the controller it builds starts where told. */
   jump: boolean;
+  /** Continuous speech between explicit landings, independent of controller rebuilds. */
+  followRun: number;
   stats: { controllers: number; carriedOn: number; started: number; ended: number; adopted: number; late: number; fallbacks: number };
 }
 
@@ -280,7 +282,7 @@ export function createEngine(deps: EngineDeps): Engine {
       session: null as unknown as EngineSession<DecodedClip>,
       audio,
       controller: null,
-      jump: false,
+      jump: false, followRun: 0,
       stats: { controllers: 0, carriedOn: 0, started: 0, ended: 0, adopted: 0, late: 0, fallbacks: 0 },
     };
     let refreshQueued = false;
@@ -321,6 +323,7 @@ export function createEngine(deps: EngineDeps): Engine {
         });
       },
       skipped: () => {
+        tab.followRun++;
         const controller = tab.controller;
         const segment = tab.session.currentSegment;
         // The manager publishes to the views in its already-queued microtask.
@@ -467,6 +470,7 @@ export function createEngine(deps: EngineDeps): Engine {
         if (tab.controller === controller) tab.session.restateWord();
       });
     } else {
+      tab.followRun++;
       tab.stats.started++;
     }
     deps.debug?.(`engine: controller ${result} for ${id}`);
@@ -586,6 +590,16 @@ export function createEngine(deps: EngineDeps): Engine {
         const manager = waive(waive(this as any)._readAloudManager);
         const current = tabs.get(manager);
         const waiting = current?.session.waitingSegment;
+        // A target can be published before a source starts, on a failed
+        // start, or on Skip while paused. Only speech can resume Follow.
+        if (current && state.active) {
+          const session = current.session;
+          state.openReaderFinished = session.completed;
+          state.openReaderRun = current.controller?.live && !state.paused && !waiting
+            && !session.completed && !session.error && current.audio.running()
+            && ((session.isPlaying && waive(state.activeSegment) === session.currentSegment)
+              || (state.activeWordSourcePosition && session.activeTimestampIndex !== null)) ? current.followRun : null;
+        }
         if (waiting && current?.controller?.live && current.controller.object === waive(manager._controller)
           && state.active && state.popupOpen && waive(state.segments) === current.session.segments) {
           state.activeSegment = waiting;

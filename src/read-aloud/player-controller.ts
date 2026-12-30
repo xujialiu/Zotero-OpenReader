@@ -20,6 +20,7 @@ import type { VoiceChoice } from './engine/voice-pick';
 /** `time` and `low`: a Zotero voice's time left, rounded up, and whether it is under 3 minutes (issue #140). */
 export interface PlayerOption { value: string; label: string; time?: string; low?: boolean; model?: string; speaker?: string }
 export interface PlayerSnapshot {
+  temporaryManual?: boolean;
   expandOnOpen: boolean; opened: boolean; active: boolean; playing: boolean; buffering: boolean;
   provider: string; locale: string; voice: string; speed: number; volume: number; automatic: boolean; followMode: FollowMode;
   /** An entry or language was picked and no voice yet (issue #224): Play waits, and the next list opens. */
@@ -50,6 +51,7 @@ export interface PlayerControllerDeps {
   follow(reader: any): void;
   navigate(reader: any, action: NavigationAction): void;
   followMode(reader: any): FollowMode;
+  temporaryManual?(reader: any): boolean;
   manual(reader: any): void;
   anyReading(): boolean;
   affectedTabs?(changes: FlatSettings): string[];
@@ -201,6 +203,7 @@ export function createPlayerController(deps: PlayerControllerDeps) {
       chooseVoice: !!draft, openRouterModel: String(deps.prefs.get(PREF_PREFIX + 'openrouter.model') ?? ''),
       speed: Number(m?.speed) || 1, volume: clampVolume(deps.prefs.get(VOLUME_PREF)),
       followMode, automatic: followMode === 'A', providers, locales,
+      temporaryManual: !!m && followMode === 'M' && !!deps.temporaryManual?.(reader),
       // Without a tier the manager pools speakers across Providers (#455).
       voices: provider ? voicesOf(draft ? entryVoices(m.allVoices, draft.tier, draft.locale) : m.voicesForLanguage) : [],
       favorites: [...marked],

@@ -1088,3 +1088,29 @@ it('projects a waiting sentence into view snapshots across Pause, Skip and Close
   expect(views._composeReadAloudStateSnapshot()).toMatchObject({ activeSegment: null, popupOpen: false, highlightGranularity: 'word' });
   expect(t.sources()).toHaveLength(0);
 });
+
+it('distinguishes continuous speech from a Skip or Jump in view snapshots (#664)', async () => {
+  const t = await setup();
+  class Views {
+    _composeReadAloudStateSnapshot(): any {
+      return { active: t.manager.active, paused: t.manager.paused, popupOpen: t.manager.active,
+        segments: t.manager.segments, activeSegment: t.manager.activeSegment };
+    }
+  }
+  const views = Object.setPrototypeOf(t.reader._internalReader, Views.prototype) as Views;
+  t.engine.attach(t.reader);
+  const run = () => views._composeReadAloudStateSnapshot().openReaderRun;
+  t.open(); await t.clock.advance(50);
+  const first = run();
+  expect(first).toBeTypeOf('number');
+  await t.clock.advance(720);
+  expect(t.manager.activeSegment).toBe(t.segments[1]);
+  expect(run()).toBe(first);
+  t.manager.skipAhead('sentence');
+  await t.clock.advance(650);
+  const skipped = run();
+  expect(skipped).toBeGreaterThan(first);
+  t.manager.repositionTo(1);
+  await t.clock.advance(50);
+  expect(run()).toBeGreaterThan(skipped);
+});

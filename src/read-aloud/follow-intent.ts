@@ -1,4 +1,4 @@
-export interface FollowIntent { automatic: boolean }
+export interface FollowIntent { automatic: boolean; temporary?: boolean }
 export type FollowMode = 'A' | 'P' | 'M';
 
 interface ReaderFollow {
@@ -24,6 +24,7 @@ export function createFollowIntents(defaultAutomatic = () => true, waive = (valu
     if (tab.secondaryView !== secondary) {
       if (tab.lastUsed === tab.secondary) tab.lastUsed = undefined;
       tab.secondaryView = secondary;
+      tab.primary.temporary = false;
       tab.secondary = secondary ? { automatic: tab.primary.automatic } : undefined;
     }
     return tab;
@@ -44,6 +45,7 @@ export function createFollowIntents(defaultAutomatic = () => true, waive = (valu
 
   function set(reader: any, automatic: boolean) {
     const { primary, secondary } = state(reader);
+    primary.temporary = false;
     primary.automatic = automatic;
     if (secondary) secondary.automatic = automatic;
   }
@@ -51,7 +53,16 @@ export function createFollowIntents(defaultAutomatic = () => true, waive = (valu
   function session(reader: any, active: boolean) {
     const tab = state(reader);
     if (active && !tab.active && tab.secondary) set(reader, defaultAutomatic());
+    if (!active) tab.primary.temporary = false;
     tab.active = active;
+  }
+
+  function browse(reader: any, view: any, playing: boolean) {
+    used(reader, view);
+    const pane = get(reader, view);
+    if (!pane.automatic) return;
+    pane.automatic = false;
+    pane.temporary = playing && !state(reader).secondary;
   }
 
   function displayed(reader: any, view: any) {
@@ -75,6 +86,6 @@ export function createFollowIntents(defaultAutomatic = () => true, waive = (valu
     return waive(view) === waive(internal?._lastView ?? internal?._primarySDTView ?? internal?._primaryView);
   }
 
-  return { get, mode, set, session, displayed, used, locate };
+  return { get, mode, set, session, displayed, used, browse, locate };
 }
 export type FollowIntents = ReturnType<typeof createFollowIntents>;

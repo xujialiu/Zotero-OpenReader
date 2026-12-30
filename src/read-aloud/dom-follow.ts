@@ -9,6 +9,7 @@
  */
 import { autoScrollMode, readingLine } from '../core/settings';
 import { followTarget, lineInputs, lineViewportChanged, lineWords, sameLine, RETARGET_MS, type Box, type LineViewport, type LineWords, type SentenceInViewDeps } from './sentence-in-view';
+import { createFollowProgress, visibleText, type SpokenText } from './follow-progress';
 import { createFollowIntents, type FollowIntent } from './follow-intent';
 
 /** Which DOM view a record follows, for the diagnostics. */
@@ -17,6 +18,7 @@ type DOMViewKind = 'epub' | 'snapshot' | 'reading-mode';
 interface Owned extends LineViewport {
   kind: DOMViewKind;
   intent: FollowIntent;
+  progress: ReturnType<typeof createFollowProgress>;
   reader: any; view: any; helper: any;
   active: boolean; paused: boolean; force: boolean;
   key: string | null; mode: string; line: number; pending: boolean; reason: string;
@@ -58,9 +60,12 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
 
   function disengage(source: Owned, reason: string) {
     if (source.navigating) return;
-    if (reason !== 'player') intents.used(source.reader, source.view);
     const wasAutomatic = source.intent.automatic;
-    source.intent.automatic = false;
+    if (reason === 'player') intents.set(source.reader, false);
+    else {
+      intents.browse(source.reader, source.view, source.active && !source.paused);
+      source.progress.gesture(reason === 'scrollbar' || reason === 'touch' || reason === 'selection');
+    }
     for (const r of records.values()) {
       if (r.reader !== source.reader || dead(r.view) || r.intent !== source.intent) continue;
       if (reason !== 'player' && !wasAutomatic && !r.force && !r.pending) continue;
@@ -73,7 +78,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
   function navigateManually(r: Owned, original: any, self: any, args: any[]) {
     if (r.navigating) return Reflect.apply(original, self, args);
     disengage(r, 'navigation');
-    return Reflect.apply(original, self, args);
+    return r.progress.navigation(Reflect.apply(original, self, args), r.view);
   }
 
   function visible(r: Owned) {
@@ -94,9 +99,9 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
    * a paginated EPUB: a page cannot scroll out from under a bar, and Zotero's
    * page margin (40 px, 20 px below 800 px wide) is what the bar mostly covers.
    */
-  function insetOf(r: Owned, height: number): { top: number; bottom: number } {
+  function insetOf(r: Owned, height: number, measuringVisibility = false): { top: number; bottom: number } {
     const frame = r.view._iframe;
-    const box = deps.covered && r.view.flowMode !== 'paginated' ? frame?.getBoundingClientRect?.() : null;
+    const box = deps.covered && (measuringVisibility || r.view.flowMode !== 'paginated') ? frame?.getBoundingClientRect?.() : null;
     if (!box) return { top: 0, bottom: 0 };
     const y = Number(box.top);
     return deps.covered!(frame, { top: y, bottom: y + height });
@@ -125,6 +130,43 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
       if (overflow === 'auto' || overflow === 'scroll') return el;
     }
     return null;
+  }
+
+  function canResume(r: Owned, previous: SpokenText, current: SpokenText, byLine: boolean) {
+    const view = r.view, win = view.iframeWindow, doc = view.iframeDocument;
+    const selector = r.helper._resolveSegmentSelector(previous.state);
+    // Only measure mounted text here. Mounting a section would itself move the page.
+    const range = selector && view.toDisplayedRange(selector);
+    if (!range) return false;
+    const width = doc.documentElement.clientWidth || win.innerWidth;
+    const height = doc.documentElement.clientHeight || win.innerHeight;
+    const pageWidth = view.spreadMode === 1 ? width / 2 : width;
+    const page = (box: Box) => view.flowMode === 'paginated' ? Math.floor((box[0] + box[2]) / (2 * pageWidth)) : 0;
+    let boxes = rects(range);
+    let line: Box | undefined;
+    if (byLine) {
+      const wordBox = (word: any) => rects(view.toDisplayedRange(r.helper._positionToSelector(word)))[0];
+      // Highlight may have corrected the previous EPUB word after the
+      // automatic pane originally received its snapshot (#537).
+      line = wordBox(previous.state.activeWordSourcePosition ?? previous.word);
+      const next = wordBox(current.word);
+      if (!line || !next) return false;
+      const previousPage = page(line);
+      if (previousPage === page(next) && sameLine(line, next)) return false;
+      boxes = boxes.filter(b => page(b) === previousPage);
+    }
+    const inset = insetOf(r, height, true);
+    const visible: Box = [0, inset.top, width, height - inset.bottom];
+    const article = !view.flowMode && scrollingArticle(range, win, doc.scrollingElement ?? doc.documentElement);
+    if (article) {
+      const bounds = article.getBoundingClientRect();
+      const x = bounds.left + (article.clientLeft || 0), y = bounds.top + (article.clientTop || 0);
+      visible[0] = Math.max(visible[0], x);
+      visible[1] = Math.max(visible[1], y);
+      visible[2] = Math.min(visible[2], x + article.clientWidth);
+      visible[3] = Math.min(visible[3], y + article.clientHeight);
+    }
+    return visibleText(boxes, visible, line);
   }
 
   // Reveal an offscreen article, or an edge its own scroll range cannot
@@ -408,7 +450,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
       const helper = waive(view._readAloud);
       const state = waive(helper.state);
       const kind: DOMViewKind = readingMode ? 'reading-mode' : ['scrolled', 'paginated'].includes(view.flowMode) ? 'epub' : 'snapshot';
-      const r: Owned = { kind, reader, view, helper, get intent() { return intents.get(reader, view); },
+      const r: Owned = { kind, reader, view, helper, progress: createFollowProgress(deps), get intent() { return intents.get(reader, view); },
         active: !!state?.active, paused: !!state?.paused, force: false, key: null, mode: autoScrollMode(deps.mode?.()), line: readingLine(deps.line?.()),
         pending: false, reason: 'initial', last: null, navigating: 0, undo: [], regime: null, placedLine: null, words: null };
       try {
@@ -447,6 +489,13 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
           r.active = !!state?.active; r.paused = !!state?.paused;
           if (r.paused && !r.force && !state.openReaderWaiting) r.pending = false;
           if (!r.active || !state.popupOpen) { r.force = false; r.pending = false; }
+          if (intents.displayed(reader, view) && r.progress.observe(reader, r.intent, state,
+            view.initialized && visible(r) && !state?.annotationPopup,
+            (previous, current, byLine) => canResume(r, previous, current, byLine),
+            kind === 'epub' && deps.epubWordPosition ? () => deps.epubWordPosition!(reader, helper, state) : undefined)) {
+            intents.set(reader, true);
+            r.reason = 'advance'; r.force = false; r.last = null; r.key = null;
+          }
           // Mount/navigate before native spotlight rendering, as Zotero does.
           attempt(r, state);
           return Reflect.apply(original, this, [rawState]);
@@ -469,8 +518,12 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
         listen(r, doc, 'touchmove', e => { if (e.isTrusted !== false && !e.defaultPrevented && e.touches?.length === 1 && content(e)) { disengage(r, 'touch'); } });
         listen(r, doc, 'keydown', e => {
           if (e.isTrusted !== false && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey &&
-            ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'].includes(e.key) && content(e)) { disengage(r, 'keyboard'); }
+            ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'].includes(e.key) && content(e)) {
+            disengage(r, 'keyboard');
+            r.progress.keyDown(e.key);
+          }
         });
+        listen(r, win, 'keyup', r.progress.keyUp);
         listen(r, doc, 'focusin', () => intents.used(r.reader, r.view));
         listen(r, doc, 'pointerdown', e => {
           if (e.isTrusted === false || e.button !== 0 || !content(e)) return;
@@ -496,6 +549,11 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
           if (e.isTrusted === false || !e.buttons || !content(e) || doc.getSelection?.()?.isCollapsed !== false) return;
           if (e.clientX < 20 || e.clientY < 20 || e.clientX > win.innerWidth - 20 || e.clientY > win.innerHeight - 20) disengage(r, 'selection');
         });
+        for (const type of ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'blur']) {
+          listen(r, win, type, r.progress.release);
+        }
+        listen(r, win, 'scroll', r.progress.scrolling);
+        listen(r, win, 'scrollend', r.progress.settled);
         const restore = () => {
           if (!r.active || !waive(helper.state)?.popupOpen || (r.paused && !r.force && !r.pending)) return;
           if (r.intent.automatic || r.force) { r.pending = true; attempt(r); }
@@ -534,7 +592,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     inspect(reader: any): Record<string, unknown> {
       const view = waive(reader?._internalReader?._lastView ?? reader?._internalReader?._primaryView);
       const r = records.get(view);
-      return r ? { kind: r.kind, patched: true, following: r.intent.automatic, paused: r.paused, pending: r.pending, mode: autoScrollMode(deps.mode?.()),
+      return r ? { kind: r.kind, patched: true, following: r.intent.automatic, temporary: !!r.intent.temporary, paused: r.paused, pending: r.pending, mode: autoScrollMode(deps.mode?.()),
         line: readingLine(deps.line?.()), flow: r.view.flowMode, reason: r.reason, last: r.last, words: r.words, placedLine: r.placedLine,
         covered: insetOf(r, r.view.iframeDocument.documentElement.clientHeight || r.view.iframeWindow.innerHeight) } : { kind: 'dom', patched: false };
     },

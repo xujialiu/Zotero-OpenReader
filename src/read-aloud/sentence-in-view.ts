@@ -38,6 +38,7 @@
 import { autoScrollMode, readingLine, type AutoScrollMode } from '../core/settings';
 import type { WordTiming } from '../core/highlight-level';
 import type { AnyFn } from './proto-patches';
+import { lineWords, sameLine, visibleText, type LineWords } from './follow-progress';
 import { createPdfFollow } from './pdf-follow';
 import type { FollowIntents } from './follow-intent';
 export { isFollowCall } from './pdf-follow';
@@ -58,32 +59,7 @@ export interface Viewport {
 /** Why following moved: sentence entry, explicit return, clipped content, a real word, or a new line of text (#157). */
 export type FollowReason = 'sentence' | 'return' | 'cut' | 'part' | 'line' | 'none';
 
-/**
- * Scroll at every line (#157): whether the sentence being read has a
- * highlighted word now (`word`), will have one once its first word is
- * spoken (`coming`), or has none to follow and scrolls at every sentence
- * (`sentence`).
- */
-export type LineWords = 'word' | 'coming' | 'sentence';
-
-/**
- * Which of the three a sentence is in. A word counts only while the Word
- * switch draws it; the whole-segment stand-in of a wordless voice is no
- * word; a sentence whose clip has real timings but no word active yet waits
- * for its first.
- */
-export function lineWords(input: { wordShown: boolean; active: WordTiming; segment: WordTiming }): LineWords {
-  if (!input.wordShown) return 'sentence';
-  if (input.active === 'real') return 'word';
-  if (input.active === 'stand-in') return 'sentence';
-  return input.segment === 'real' ? 'coming' : 'sentence';
-}
-
-/** Whether two boxes lie on one line of text: they overlap vertically by at least half the shorter one's height. */
-export function sameLine(a: Box, b: Box): boolean {
-  const overlap = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
-  return overlap > 0 && overlap >= Math.min(a[3] - a[1], b[3] - b[1]) / 2;
-}
+export { lineWords, sameLine, type LineWords } from './follow-progress';
 
 export interface FollowInput {
   mode?: AutoScrollMode;
@@ -484,6 +460,39 @@ export function createSentenceInView(deps: SentenceInViewDeps): SentenceInView {
   const controller = createPdfFollow({
     ...deps,
     clear(view) { delete view[LAST]; entries.delete(view); },
+    canResume(view, previous, current, byLine) {
+      const container = containerOf(view), pages = pagesOf(view);
+      if (!container || !pages) return false;
+      // Use each real fragment. The union can span blank space between pages or columns.
+      const offset = { scrollLeft: 0, scrollTop: 0 };
+      const boxes = (position: any, firstOnly = false, onPage?: number): Box[] => {
+        const result: Box[] = [];
+        if (!Number.isInteger(position?.pageIndex) || position.rotation) return result;
+        for (let i = 0; i < (firstOnly ? 1 : 2); i++) {
+          if (onPage !== undefined && position.pageIndex + i !== onPage) continue;
+          const page = pages[position.pageIndex + i];
+          const rects = i ? position.nextPageRects : position.rects;
+          if (!page || !Array.isArray(rects)) continue;
+          for (let j = 0; j < rects.length; j++) {
+            const box = pageBoxInContainer([rects[j]], page, offset);
+            if (box) result.push(box);
+            if (firstOnly) return result;
+          }
+        }
+        return result;
+      };
+      let line: Box | undefined;
+      if (byLine) {
+        line = boxes(previous.word, true)[0];
+        const next = boxes(current.word, true)[0];
+        if (!line || !next || (previous.word.pageIndex === current.word.pageIndex && sameLine(line, next))) return false;
+      }
+      const bounds = container.getBoundingClientRect();
+      const left = bounds.left + (container.clientLeft || 0), top = bounds.top + (container.clientTop || 0);
+      const inset = insetOf(view, top, container.clientHeight);
+      return visibleText(boxes(previous.sentence, false, byLine ? previous.word.pageIndex : undefined),
+        [left, top + inset.top, left + container.clientWidth, top + container.clientHeight - inset.bottom], line);
+    },
     follow(reader, view, originalNavigate, reset, force, position) {
       if (reset) delete view[LAST];
       let container: any = null;

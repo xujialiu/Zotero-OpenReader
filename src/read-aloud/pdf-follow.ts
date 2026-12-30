@@ -9,6 +9,8 @@
  * Only deliberate input/navigation changes our lock; no timer infers intent.
  */
 import { createProtoPatches, type AnyFn } from './proto-patches';
+import { createFollowProgress, type CheckAdvance } from './follow-progress';
+import type { SentenceInViewDeps } from './sentence-in-view';
 import { createFollowIntents, type FollowIntent, type FollowIntents } from './follow-intent';
 
 export function isFollowCall(options: unknown): boolean {
@@ -17,7 +19,8 @@ export function isFollowCall(options: unknown): boolean {
   return o.ifNeeded === true && o.inline === 'nearest' && typeof o.visibilityMargin === 'number' && o.visibilityMargin < 0;
 }
 
-interface Deps {
+interface Deps extends Pick<SentenceInViewDeps, 'now' | 'mode' | 'wordShown' | 'wordTiming' | 'segmentTiming'> {
+  canResume?(view: any, ...args: Parameters<CheckAdvance>): boolean;
   enabled?(): boolean;
   intents?: FollowIntents;
   resuming?(reader: any): boolean;
@@ -32,6 +35,7 @@ interface Deps {
 
 interface OwnedView {
   intent: FollowIntent;
+  progress: ReturnType<typeof createFollowProgress>;
   id: number;
   reader: any;
   view: any;
@@ -127,10 +131,13 @@ export function createPdfFollow(deps: Deps) {
     r.frame = win.requestAnimationFrame(exported(() => { r.frame = null; run(r); }, win));
   }
 
-  function disengage(source: OwnedView, reason: string): void {
-    if (reason !== 'player') intents.used(source.reader, source.view);
+  function disengage(source: OwnedView, reason: string, held = false): void {
     const wasAutomatic = source.intent.automatic;
-    source.intent.automatic = false;
+    if (reason === 'player') intents.set(source.reader, false);
+    else {
+      intents.browse(source.reader, source.view, source.active && !source.paused);
+      source.progress.gesture(held);
+    }
     for (const r of records.values()) {
       if (r.reader !== source.reader || dead(r.view) || r.intent !== source.intent) continue;
       if (reason !== 'player' && !wasAutomatic && !r.force && !r.pending) continue;
@@ -145,7 +152,7 @@ export function createPdfFollow(deps: Deps) {
 
   function navigateManually(r: OwnedView, reason: string, original: AnyFn, self: any, args: any[]): any {
     disengage(r, reason);
-    return Reflect.apply(original, self, args);
+    return r.progress.navigation(Reflect.apply(original, self, args), r.view);
   }
 
   function bindFind(r: OwnedView): void {
@@ -203,8 +210,12 @@ export function createPdfFollow(deps: Deps) {
     // window-bubble Home/End/page-fit navigation consumes the same keys.
     listen(r, win.document, 'keydown', e => {
       const pageTarget = [win.document.body, win.document.documentElement].some(node => node && (node === e.target || node.isSameNode?.(e.target)));
-      if (e.isTrusted !== false && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && PAGE_KEYS.has(e.key) && (pageTarget || inViewer(r, e.target))) { disengage(r, 'keyboard'); }
+      if (e.isTrusted !== false && !e.defaultPrevented && !e.ctrlKey && !e.metaKey && !e.altKey && PAGE_KEYS.has(e.key) && (pageTarget || inViewer(r, e.target))) {
+        disengage(r, 'keyboard');
+        r.progress.keyDown(e.key);
+      }
     }, true);
+    listen(r, win, 'keyup', r.progress.keyUp, true);
     listen(r, win.document, 'focusin', () => intents.used(r.reader, r.view));
     listen(r, c, 'pointerdown', e => {
       if (e.isTrusted === false || e.button !== 0 || !inViewer(r, e.target)) return;
@@ -217,22 +228,26 @@ export function createPdfFollow(deps: Deps) {
       const top = c.clientTop ?? 0;
       const vertical = c.scrollHeight > c.clientHeight && (x < left || x >= left + c.clientWidth);
       const horizontal = c.scrollWidth > c.clientWidth && (y < top || y >= top + c.clientHeight);
-      if (vertical || horizontal) { disengage(r, 'scrollbar'); return; }
+      if (vertical || horizontal) { disengage(r, 'scrollbar', true); return; }
       r.pointer = { x: e.clientX, y: e.clientY, id: e.pointerId, type: e.pointerType ?? 'mouse' };
     }, true);
     listen(r, win, 'pointermove', e => {
       const p = r.pointer;
       if (!p || e.isTrusted === false || (p.id !== undefined && p.id !== e.pointerId) || p.type !== 'mouse' || !e.buttons) return;
       if (Math.hypot(e.clientX - p.x, e.clientY - p.y) < 3) return;
-      if (r.view._tool?.type === 'hand') { disengage(r, 'pan'); return; }
+      if (r.view._tool?.type === 'hand') { disengage(r, 'pan', true); return; }
       const rect = c.getBoundingClientRect();
       const edge = e.clientY < rect.top + 20 || e.clientY > rect.bottom - 20 || e.clientX < rect.left + 20 || e.clientX > rect.right - 20;
-      if (edge && r.view.action?.type === 'selectText') disengage(r, 'selection');
+      if (edge && r.view.action?.type === 'selectText') disengage(r, 'selection', true);
     });
-    for (const type of ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'blur']) listen(r, win, type, () => { r.pointer = null; });
+    for (const type of ['pointerup', 'pointercancel', 'touchend', 'touchcancel', 'blur']) {
+      listen(r, win, type, e => { r.pointer = null; r.progress.release(e); }, true);
+    }
+    listen(r, c, 'scroll', r.progress.scrolling);
+    listen(r, c, 'scrollend', r.progress.settled);
     listen(r, c, 'touchmove', e => {
       if (e.isTrusted === false || e.defaultPrevented || e.touches?.length !== 1 || !inViewer(r, e.target)) return;
-      if ((r.view._tool?.type === 'pointer' || e.target?.id === 'viewer') && r.view.action?.type !== 'selectText') { disengage(r, 'pan'); }
+      if ((r.view._tool?.type === 'pointer' || e.target?.id === 'viewer') && r.view.action?.type !== 'selectText') { disengage(r, 'pan', true); }
     });
     listen(r, win.document, 'visibilitychange', () => schedule(r));
     for (const type of ['resize', 'focus', 'pageshow']) listen(r, win, type, () => schedule(r));
@@ -268,7 +283,7 @@ export function createPdfFollow(deps: Deps) {
       return;
     }
     const state = waive(view._readAloudState);
-    const r: OwnedView = { id: ++nextId, reader, view, originalNavigate, descriptor,
+    const r: OwnedView = { id: ++nextId, progress: createFollowProgress(deps), reader, view, originalNavigate, descriptor,
       get intent() { return intents.get(reader, view); },
       active: !!state?.active, paused: !!state?.paused, pending: false, reset: true, force: false, reason: 'initial',
       frame: null, frameWindow: null, undo: [], find: null, pointer: null };
@@ -338,6 +353,13 @@ export function createPdfFollow(deps: Deps) {
             cancelFrame(r);
           }
           if (!state?.active || !state.popupOpen) { r.force = false; r.pending = false; cancelFrame(r); }
+          if (deps.canResume && intents.displayed(r.reader, r.view)
+            && r.progress.observe(r.reader, r.intent, state, visible(r) && !state?.annotationPopup,
+              (previous, current, byLine) => deps.canResume!(r.view, previous, current, byLine))) {
+            intents.set(r.reader, true);
+            r.reason = 'advance'; r.reset = true; r.force = false;
+            deps.clear?.(r.view);
+          }
           run(r, state?.openReaderWaiting && previous?.activeSegment !== state.activeSegment);
         }
         return result;
@@ -407,7 +429,7 @@ export function createPdfFollow(deps: Deps) {
     },
     inspect(view: any): Record<string, unknown> {
       const r = recordOf(waive(view));
-      return r ? { owned: true, following: r.intent.automatic, paused: r.paused, pending: r.pending, reason: r.reason, visible: visible(r) } : { owned: false };
+      return r ? { owned: true, following: r.intent.automatic, temporary: !!r.intent.temporary, paused: r.paused, pending: r.pending, reason: r.reason, visible: visible(r) } : { owned: false };
     },
     patchCounts: () => patches.counts(),
     dispose(): void {

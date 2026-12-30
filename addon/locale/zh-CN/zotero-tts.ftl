@@ -788,6 +788,7 @@ ztts-player-speed = 速度
 ztts-player-volume = 音量
 ztts-player-automatic = 自动滚动。点击切换为手动，直到你主动切回自动。
 ztts-player-partial = 一栏跟随朗读，另一栏可自由浏览。点击让两栏回到朗读句并跟随。
+ztts-player-temporary-manual = 换句或换行时，如果刚读完的句子或行仍在视图中，就会恢复自动滚动。点击可立即恢复。
 ztts-player-manual = 手动滚动。点击返回朗读位置并切换为自动。
 ztts-player-search = 搜索
 ztts-player-empty = 没有匹配结果

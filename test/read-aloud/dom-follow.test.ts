@@ -57,7 +57,7 @@ function fixture(intents = createFollowIntents()) {
     wordTiming: (): WordTiming => 'real', segmentTiming: (): WordTiming => 'real', wordShown: () => true,
     covered: ((_frame: unknown, _box: Covered): Covered => ({ top: 0, bottom: 0 })) };
   const module = createDOMFollow(deps);
-  const push = (key: string, word?: string) => helper.setState({ active: true, popupOpen: true, activeSegment: { position: key, sourcePosition: key }, activeWordSourcePosition: word });
+  const push = (key: string, word?: string) => helper.setState({ active: true, popupOpen: true, openReaderRun: 1, activeSegment: { position: key, sourcePosition: key }, activeWordSourcePosition: word });
   return { view, helper, module, reader, range, push, win, nativeNavigate, rendered, deps, mode: (v: typeof mode) => { mode = v; },
     line: (v: number) => { line = v; } };
 }
@@ -929,4 +929,140 @@ describe('DOM Return once during a configured pause (#526)', () => {
     expect(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 3310, behavior: 'smooth' });
     f.module.dispose();
   });
+});
+
+describe('temporary manual follow in DOM views (#664)', () => {
+  it.each(['scrolled', 'paginated'])('waits for natural advance past a visible sentence in %s', flow => {
+    const f = fixture();
+    let time = 0;
+    Object.assign(f.deps, { now: () => time });
+    f.view.flowMode = flow;
+    f.module.attach(f.reader);
+    f.push(f.range('a', 10, 40)); f.view.navigateToNextPage();
+    f.range('a', -50, -1);
+    time += 500;
+    f.push(f.range('b', 990, 1030));
+    expect(f.module.automatic(f.reader)).toBe(false);
+    f.win.scrollTo.mockClear(); f.nativeNavigate.mockClear();
+    f.push(f.range('c', 1100, 1130));
+    expect(f.module.automatic(f.reader)).toBe(true);
+    expect(flow === 'paginated' ? f.nativeNavigate : f.win.scrollTo).toHaveBeenCalledOnce();
+  });
+
+  it('keeps a page key held across an advance and never scrolls just on release', () => {
+    const f = fixture();
+    let time = 0;
+    Object.assign(f.deps, { now: () => time });
+    const handlers: Record<string, (event: any) => void> = {};
+    f.view.iframeDocument.addEventListener = (type: string, listener: (event: any) => void) => { handlers[type] = listener; };
+    f.module.attach(f.reader);
+    f.push(f.range('a', 10, 30));
+    handlers.keydown({ key: 'PageDown', isTrusted: true });
+    expect(f.module.automatic(f.reader)).toBe(false);
+    time += 500;
+    f.push(f.range('b', 80, 100));
+    f.win.dispatchEvent(Object.assign(new Event('keyup'), { key: 'PageDown' }));
+    expect(f.module.automatic(f.reader)).toBe(false);
+    f.push(f.range('c', 150, 170));
+    expect(f.module.automatic(f.reader)).toBe(true);
+  });
+
+  it('retains the opportunity over Pause, Skip, Jump and return once, without moving on those landings', () => {
+    const f = fixture();
+    let time = 0;
+    Object.assign(f.deps, { now: () => time });
+    f.module.attach(f.reader);
+    const say = (key: string, run: number, paused = false) => f.helper.setState({
+      active: true, popupOpen: true, paused, openReaderRun: run,
+      activeSegment: { sourcePosition: f.range(key, 100, 120) },
+    });
+    say('a', 1); f.view._onManualNavigation(); time += 500;
+    say('a', 1, true); f.module.locate(f.reader); say('a', 1);
+    say('skip', 2); say('jump', 3);
+    expect(f.module.inspect(f.reader)).toMatchObject({ following: false, temporary: true });
+    say('next', 3);
+    expect(f.module.automatic(f.reader)).toBe(true);
+  });
+});
+
+it('uses the displayed line across same-line EPUB sentences and an intervening waiting mark (#664)', () => {
+  const f = fixture();
+  let time = 0;
+  Object.assign(f.deps, { now: () => time });
+  f.mode('line'); f.module.attach(f.reader);
+  const first = f.range('a', 100, 120), second = f.range('b', 100, 140);
+  f.push(first, f.range('one', 100, 120));
+  f.view._onManualNavigation(); time += 500;
+  f.win.scrollTo.mockClear();
+  f.helper.setState({ ...f.helper.state, activeSegment: { sourcePosition: second }, openReaderWaiting: true });
+  f.deps.wordTiming = () => 'none';
+  f.push(second);
+  f.deps.wordTiming = () => 'real';
+  f.push(second, f.range('two', 100, 120));
+  expect(f.module.automatic(f.reader)).toBe(false);
+  expect(f.win.scrollTo).not.toHaveBeenCalled();
+  f.push(second, f.range('three', 120, 140));
+  expect(f.module.automatic(f.reader)).toBe(true);
+  expect(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 630, behavior: 'smooth' });
+});
+
+it('waits for an actual new line when a paginated EPUB continues at the same height on the next page (#664)', () => {
+  const f = fixture();
+  let time = 0;
+  Object.assign(f.deps, { now: () => time });
+  f.mode('line'); f.view.flowMode = 'paginated'; f.module.attach(f.reader);
+  const a = f.range('a', 80, 100), b = f.range('b', 80, 100);
+  f.push(a, f.range('one', 80, 100));
+  f.view._onManualNavigation(); time += 500;
+  const word = f.range('next page', 80, 100);
+  f.view.toDisplayedRange(word).getClientRects = () => [{ left: 810, right: 830, width: 20, top: 80, bottom: 100, height: 20 }];
+  f.push(b, word);
+  expect(f.module.automatic(f.reader)).toBe(true);
+  expect(f.nativeNavigate).toHaveBeenCalledOnce();
+});
+
+it('ignores the part of a snapshot clipped inside an article and retries later (#664)', () => {
+  const f = scrollingArticle(250);
+  let time = 0;
+  Object.assign(f.deps, { now: () => time });
+  f.module.attach(f.reader);
+  f.push(f.range('a', 100, 130)); f.view._onManualNavigation();
+  time += 500;
+  f.range('a', 260, 280); f.push(f.range('b', 200, 220));
+  expect(f.module.automatic(f.reader)).toBe(false);
+  f.push(f.range('c', 230, 250));
+  expect(f.module.automatic(f.reader)).toBe(true);
+});
+
+it('protects the first boundary during asynchronous browsing and disregards its completion (#664)', async () => {
+  const f = fixture();
+  let time = 0;
+  let finish!: () => void;
+  const moving = new Promise<void>(resolve => { finish = resolve; });
+  f.view.navigateToNextPage = () => moving;
+  Object.assign(f.deps, { now: () => time });
+  f.module.attach(f.reader);
+  f.push(f.range('a', 10, 30));
+  expect(f.view.navigateToNextPage()).toBe(moving);
+  time += 500;
+  f.push(f.range('b', 80, 100));
+  expect(f.module.automatic(f.reader)).toBe(false);
+  finish(); await moving; f.push('b');
+  expect(f.module.automatic(f.reader)).toBe(false);
+  f.push(f.range('c', 150, 170));
+  expect(f.module.automatic(f.reader)).toBe(true);
+});
+
+it.each(['stand-in', 'off'])('falls back to sentence advances when word timing is %s (#664)', kind => {
+  const f = fixture();
+  let time = 0;
+  Object.assign(f.deps, { now: () => time });
+  f.mode('line'); f.deps.wordShown = () => kind !== 'off';
+  if (kind === 'stand-in') f.deps.wordTiming = () => 'stand-in';
+  f.module.attach(f.reader);
+  f.push(f.range('a', 10, 30)); f.view._onManualNavigation(); time += 500;
+  f.push('a', f.range('word', 10, 30));
+  expect(f.module.automatic(f.reader)).toBe(false);
+  f.push(f.range('b', 10, 30));
+  expect(f.module.automatic(f.reader)).toBe(true);
 });

@@ -331,8 +331,10 @@ for every document you have listened to.
 - **Speed controls** in the player, Settings and keyboard shortcuts change
   by 0.05×, within the existing 0.5×–3× range.
 - **A / M** controls following in a single pane. **A** follows the narration;
-  **M** leaves scrolling to you. Scrolling by hand or clicking A enters M.
-  Later sentences, pause/resume and stopping/restarting do not restore A.
+  **M** leaves scrolling to you. Scroll while listening in A to browse
+  temporarily. If you can still see part of the sentence or line just read
+  when the next one starts, A resumes. Click A or press `Shift+M` to stay
+  in M until you switch back. Hover over M to tell which applies.
 - **Split view** shows **P** (partial automatic) when one pane follows.
   Scroll one pane to a figure while the other follows the narration.
   Browse the second pane too and the Player shows M. Click P to bring
@@ -690,10 +692,17 @@ provider (or Zotero's Standard / Premium), language, voice.
   or bottom bar does not count as view. Near the start or the end of a
   document the sentence may stop short of the line. Paginated EPUBs turn
   by page and are unaffected.
-- *Browse while listening* — manual scrolling or page navigation releases
-  the pane you browsed, even if the sentence remains visible. The page stays
-  under your control through later sentences, pause/resume and stopping
-  and restarting single-pane reading. Click M or press `Shift+M` to follow again.
+- *Browse while listening* — in a single pane, scrolling, turning a page
+  or navigating by outline or search takes A to temporary M. At each new
+  sentence, A resumes if any text of the sentence just read is still visible.
+  With *Scroll at every line* and a highlighted word, the same rule applies
+  to lines. Two sentences on one line count as one line. While you are
+  scrolling, or if the text is out of view, M stays on until a later
+  sentence or line qualifies. A waiting highlight alone cannot restore A.
+- *Stay in manual scrolling* — click A, choose Manual-scroll as the default
+  for new tabs or browse from A while paused. Scrolling again keeps M.
+  Pausing, continuing, skipping and returning once preserve either kind of M.
+  Stopping or opening a split ends the chance to resume automatically.
   Automatic scrolling, zoom and window changes do not themselves enter M.
 - *Return and skip* — `Shift+R` locates the current sentence once and leaves
   the follow choice unchanged. In P it locates only the following pane.

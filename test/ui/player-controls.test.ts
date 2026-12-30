@@ -18,6 +18,7 @@ class El {
   parent: El | null = null;
   className = '';
   textContent = '';
+  title = '';
   style: Record<string, string> = {};
   dataset: Record<string, string> = {};
   attrs = new Map<string, string>();
@@ -642,4 +643,16 @@ describe('Retry beside a saved Standard Voice (#528)', () => {
       expect(f.speech).toEqual([]);
     }
   });
+});
+
+it('explains temporary M in the tooltip and accessible label without changing the button action (#664)', () => {
+  const player = loadPlayer('top');
+  const base = { followMode: 'M', automatic: false, providers: [], locales: [], voices: [], favorites: [],
+    strings: { manual: 'Manual', temporaryManual: 'Resumes when visible' } };
+  player.update({ ...base, temporaryManual: true });
+  expect(player.mode.textContent).toBe('M');
+  expect(player.mode.title).toBe('Resumes when visible');
+  expect(player.mode.getAttribute('aria-label')).toBe(player.mode.title);
+  player.update({ ...base, temporaryManual: false });
+  expect(player.mode.title).toBe('Manual');
 });

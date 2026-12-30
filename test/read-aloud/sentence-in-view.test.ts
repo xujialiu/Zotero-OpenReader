@@ -765,3 +765,95 @@ describe('PDF sentences wider than the pane (#518)', () => {
     module.dispose();
   });
 });
+
+describe('temporary manual follow in a PDF (#664)', () => {
+  const sentence = (top: number) => ({ pageIndex: 0, rects: [[10, top, 500, top + 20]] });
+  function setup(over: Partial<SentenceInViewDeps> = {}) {
+    let time = 0;
+    const f = fakeReader({ scrollTop: 1000 });
+    const deps = makeDeps({ now: () => time, ...over });
+    const module = createSentenceInView(deps);
+    module.attach(f.reader);
+    const say = (position: unknown, extra = {}) => f.view.setReadAloudState({
+      active: true, popupOpen: true, paused: false, openReaderRun: 1,
+      activeSegment: { sourcePosition: position }, ...extra,
+    });
+    const browse = () => { f.container.emit('wheel', { deltaY: 20 }); f.container.scrollTo.mockClear(); };
+    return { ...f, module, say, browse, settle: () => { time += 500; }, following: () => module.automatic(f.reader) };
+  }
+
+  it('uses the preceding sentence at speech start, across a gap and a waiting Highlight', () => {
+    const f = setup();
+    f.say(sentence(990)); f.browse();
+    expect(f.module.inspect(f.reader)).toMatchObject({ following: false, temporary: true });
+    f.settle();
+    f.say(null, { activeSegment: null });
+    f.say(sentence(2800), { openReaderWaiting: true });
+    expect(f.following()).toBe(false);
+    f.say(sentence(2800));
+    expect(f.following()).toBe(true);
+    expect(f.container.scrollTo).toHaveBeenCalledExactlyOnceWith({ cloned: { top: 2313, behavior: 'smooth' } });
+  });
+
+  it('requires visible text, retries on later speech and respects outside placement', () => {
+    const f = setup({ covered: () => ({ top: 34, bottom: 0 }) });
+    f.say({ ...sentence(1010), nextPageRects: [[10, 2100, 30, 2120]] });
+    f.browse(); f.settle();
+    f.say(sentence(1200));
+    expect(f.following()).toBe(false);
+    f.say(sentence(1300));
+    expect(f.following()).toBe(true);
+    expect(f.container.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('accepts a visible continuation when the first page is outside', () => {
+    const f = setup();
+    f.say({ ...sentence(450), nextPageRects: [[10, 1993, 110, 2005]] });
+    f.browse(); f.settle(); f.say(sentence(2040));
+    expect(f.following()).toBe(true);
+  });
+
+  it('skips an advance during a gesture and does not catch up on release or refresh', () => {
+    const f = setup();
+    f.say(sentence(1100)); f.browse(); f.settle();
+    f.container.emit('pointerdown', { button: 0, clientX: 1185, clientY: 1 });
+    f.settle(); f.say(sentence(1200));
+    f.view._iframeWindow.dispatchEvent(new Event('pointerup'));
+    f.settle(); f.module.refresh(); f.say(sentence(1200));
+    expect(f.following()).toBe(false);
+    f.say(sentence(1300));
+    expect(f.following()).toBe(true);
+  });
+
+  it('measures only the preceding spoken line and holds M across a same-line sentence change', () => {
+    const f = setup({ mode: () => 'line', wordTiming: () => 'real', segmentTiming: () => 'real' });
+    const a = { pageIndex: 0, rects: [[10, 900, 700, 920], [10, 1100, 700, 1120]] };
+    f.say(a, { activeWordSourcePosition: sentence(900) });
+    f.browse(); f.settle();
+    f.say(a, { activeWordSourcePosition: sentence(1100) });
+    expect(f.following()).toBe(false);
+    const b = { pageIndex: 0, rects: [[710, 1100, 810, 1120], [10, 1250, 710, 1270]] };
+    f.say(b, { activeWordSourcePosition: null });
+    f.say(b, { activeWordSourcePosition: sentence(1100) });
+    expect(f.following()).toBe(false);
+    f.say(b, { activeWordSourcePosition: sentence(1250) });
+    expect(f.following()).toBe(true);
+    expect(f.container.scrollTo).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['paused', 'stopped', 'explicit', 'split'])('retains persistent M after %s', reason => {
+    const f = setup();
+    f.say(sentence(1100), { paused: reason === 'paused' });
+    if (reason === 'explicit') f.module.manual(f.reader);
+    f.browse(); f.settle();
+    if (reason === 'stopped') f.say(null, { active: false, popupOpen: false });
+    if (reason === 'split') {
+      const internal: any = f.reader._internalReader;
+      internal._secondaryView = {};
+      f.say(sentence(1150));
+      internal._secondaryView = null;
+    }
+    f.say(sentence(1200)); f.browse(); f.settle(); f.say(sentence(1300));
+    expect(f.module.inspect(f.reader)).toMatchObject({ following: false, temporary: false });
+  });
+});

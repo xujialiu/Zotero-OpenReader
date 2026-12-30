@@ -436,3 +436,10 @@ it.each([null, 'Waiting for Azure'])('keeps Voice unavailable until a Provider i
   expect(state.voice).toBe('');
   expect(f.manager.selectVoice).not.toHaveBeenCalled();
 });
+
+it('reports temporary manual follow only while M is active (#664)', () => {
+  const f = fixture({ temporaryManual: () => true });
+  expect(f.controller.snapshot(f.reader).temporaryManual).toBe(false);
+  f.manual(f.reader);
+  expect(f.controller.snapshot(f.reader)).toMatchObject({ temporaryManual: true, followMode: 'M', automatic: false });
+});

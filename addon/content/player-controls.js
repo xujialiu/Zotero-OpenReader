@@ -119,7 +119,7 @@ function updateControls() {
   const letter = state.followMode ?? (state.automatic ? 'A' : 'M');
   mode.textContent = letter;
   mode.classList.toggle('automatic', letter === 'A');
-  mode.title = text({ A: 'automatic', P: 'partial', M: 'manual' }[letter]);
+  mode.title = text({ A: 'automatic', P: 'partial', M: state.temporaryManual ? 'temporaryManual' : 'manual' }[letter]);
   mode.setAttribute('aria-label', mode.title);
   mode.setAttribute('aria-pressed', letter === 'P' ? 'mixed' : String(letter === 'A'));
   $('.layout-menu').title = text('layout'); $('.layout-menu').setAttribute('aria-label', text('layout'));

@@ -859,6 +859,7 @@ ztts-player-speed = Speed
 ztts-player-volume = Volume
 ztts-player-automatic = Automatic scrolling. Click to switch to manual until you explicitly switch back.
 ztts-player-partial = One pane follows the narration. Click to return both panes to the spoken sentence and follow.
+ztts-player-temporary-manual = Automatic scrolling resumes if the sentence or line just read is still visible as the next one starts. Click to follow now.
 ztts-player-manual = Manual scrolling. Click to go to the reading position and switch to automatic.
 ztts-player-search = Search
 ztts-player-empty = No matches

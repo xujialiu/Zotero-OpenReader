@@ -1,9 +1,9 @@
-# Player follow in single and split views (issues #117, #153, #285)
+# Player follow in single and split views (issues #117, #153, #285, #664)
 
 [Checklist index](../README.md) · [Scripts](../scripts/player-following/README.md)
 
 Run baseline section 0 and cleanup section 7 under the required test WebDAV
-isolation. Use disposable PDF and EPUB fixtures, muted output, both scroll
+isolation. Use disposable PDF and EPUB fixtures, muted output, all three scroll
 styles and scrolled/paginated EPUB. Preserve original preferences and their
 user-value flags, voice memory, owner readers and positions. Never start
 or resume an owner document.
@@ -22,9 +22,10 @@ oracles either and must not control the new behavior.
 - With the new default on, open a fixture and start reading: A. Pause
   without navigating: still A and no page movement.
 - Use trusted wheel or PageDown input: M immediately, whether the current
-  sentence is visible, clipped or outside. Later visible/offscreen sentences,
-  word updates, viewport reentry, pause/resume, focus and mode changes remain
-  M and issue no automatic positioning. Repeat during paused reading.
+  sentence is visible, clipped or outside. While playing in a single pane
+  expect temporary manual follow (item 12). Starting the gesture in A
+  while paused gives persistent M. Focus, changing style, scrolling back
+  and continuing playback alone must leave either M in place.
 - Normal playback in A still follows according to the chosen scroll style.
   Automatic scroll notifications, ordinary clicks and zoom do not enter M.
   Retain whole-sentence and real-word geometry coverage from auto-scroll.
@@ -45,8 +46,8 @@ From both clicked M and gesture-induced M, verify playing and paused:
 
 - Click M, press Shift+M, or press Shift+Enter: locate the current sentence
   and display A. Shift+M from A instead enters M and stops following.
-- Shift+R: locate the current sentence once and keep M. Subsequent sentences
-  do not scroll; the action must not merely flash M after enabling follow.
+- Shift+R: locate the current sentence once and keep the same kind of M.
+  Only temporary manual follow can resume on a later natural advance.
   From A, Shift+R locates once and retains A.
 - Previous/next sentence and paragraph in M change the segment but leave
   the viewport/page unchanged. In A they locate the new sentence and keep A.
@@ -274,8 +275,8 @@ Keep erase failures and unrelated records in the offline VM test
 In `test/fixtures/fixture-c.pdf` and the scrolled
 `test/fixtures/return-key/return-key.epub`, use two consecutive
 sentences in one paragraph whose Reading line targets differ. Set
-**Pause between sentences** to 4,000 ms. In M browse away from the
-first sentence during Reading. Use `188-04-shiftR-once-m.js` for the
+**Pause between sentences** to 4,000 ms. Choose persistent M with Shift+M
+from A before browsing away from the first sentence during Reading. Use `188-04-shiftR-once-m.js` for the
 key and `waiting-highlight/sequence.js` for the interval observation.
 
 1. Require `diagnostics.engine()` session `inGap: true`,
@@ -292,7 +293,38 @@ key and `waiting-highlight/sequence.js` for the interval observation.
    (within 1 CSS px). Exact scheduling and superseding Skips are local
    in `test/read-aloud/{dom-follow,pdf-follow}.test.ts`.
 
-### Cleanup after either item
+### 12 — Resume automatic follow after browsing (#664)
+
+Run [baseline 0](../baseline.md) on an empty disposable profile with
+sync and WebDAV off, volume zero and the silent loopback voice from
+item 11. Use the same PDF and scrolled EPUB fixtures. Keep the reader
+selected. Check the running clock, the view snapshot's `openReaderRun`,
+the actual page offsets and the Player button after its next poll.
+Record the spoken text rectangles and the part of the pane clear of the
+Player. Use trusted input. Identify any controlled viewport setup.
+
+1. Set *Scroll at every sentence*. While listening in A, browse in a
+   single pane. Expect M, `temporaryManual: true` in the Player snapshot,
+   `temporary: true` in the Follow diagnostic and the temporary tooltip
+   matching the accessible label. Leave the sentence visible away from
+   the reading line. Verify no immediate return. At the next spoken
+   sentence expect A, `temporary: false`, `reason: advance` and placement
+   of that sentence at the reading line. Repeat for both formats.
+2. Move the entire sentence off screen. The next sentence leaves M and
+   the offset unchanged. Return once with Shift+R. Expect temporary M
+   until the next natural advance from visible text. Then choose M
+   explicitly and browse with the text still visible. The next sentence
+   must leave M, the persistent tooltip and the page offset unchanged.
+3. With *Scroll at every line* and word highlighting, browse within a
+   multi-line sentence. Confirm a timed word on the same line leaves M
+   and a word moving to another line restores A. Record the physical
+   offset and new target. Use a scrolled EPUB or PDF with measured lines.
+
+Keep the timing, clipping, Skip, Jump, split and pause matrix in
+`test/read-aloud/{dom-follow,sentence-in-view,engine/engine}.test.ts`.
+Report motion comfort separately as a human judgment.
+
+### Cleanup after items 10–12
 
 Close the Player and tab. Erase the fixture and any snapshot parent
 ([3.26](playback.md)). Delete the scratch copy, stop the stub and
