@@ -197,6 +197,31 @@ Restore the scroll probe, flow and Follow settings and run the
 point and cross-node ranges and the different-word control. The live
 check requires Zotero's generated selectors and rendered lines.
 
+### 3.5.5 — A word after empty index anchors (#663)
+
+Run [baseline 0](../baseline.md) with an empty disposable profile,
+WebDAV off and volume zero. Use the kit's timed local Voice, Word and
+Sentence on, in a scrolled EPUB. Build the synthetic input with
+`python3 test/fixtures/selection-start/build.py .tmp/highlight.epub`.
+Only import this generated attachment. No external speech is needed.
+
+1. Locate the paragraph beginning “In practice writers”. The source
+   point for “practice” is in the text step /11, offsets 4–12. Resolve
+   the unmodified word selector and record the endpoint node types.
+   The case targets a range that starts on the paragraph element.
+2. With a timing covering “practice”, check `diagnostics.highlight()`
+   for a real word timestamp. Resolve the three active spotlights.
+   Expect “In ”, “practice” and the remaining sentence starting with
+   “ writers” after leading and trailing whitespace is removed from
+   the combined text. Verify the middle range points to the paragraph's
+   fifth direct text node at offsets 4–12, with the configured Word
+   color. Verify the surrounding ranges have the Sentence color and
+   the displayed text has no gap. Capture the frame if available.
+3. Restore flow and temporary settings and run the
+   [fixture cleanup](#cleanup-after-either-paragraph). Synchronization
+   by ear remains a human judgment. Point and cross-node fallbacks are
+   covered in [the local tests](../../read-aloud/highlight-style.test.ts).
+
 ## Voice fixture setup (#530)
 
 Run [baseline 0](../baseline.md) in an empty, signed-out, offline READY

@@ -1088,3 +1088,4 @@ then) and is in the git history before that day.
 ### [2026-12-30](NOTES_2026-12-30.md)
 
 - A selected EPUB sentence can map two sentences back (issue #662)
+- A short EPUB text node can leave a word boundary on its parent (issue #663)

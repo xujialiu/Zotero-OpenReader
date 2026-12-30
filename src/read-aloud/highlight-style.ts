@@ -629,9 +629,12 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       return false;
     }
   };
-  /** The parent's spec-to-legacy text-step map, from its real child list: spec numbers a text step by elements-before (2k+1), the resolver by its position in the text-node list. */
-  function textStepMap(parent: any): Map<number, number> | null {
+  /** Map source text steps (preceding elements) to the view's text-node ordinals. */
+  function textStepMap(container: any): Map<number, number> | null {
     try {
+      // If a text offset overflows a shorter sibling, EpubCFI.fixMiss can
+      // leave the boundary on the parent itself (reader.js 46994–47027).
+      const parent = container?.nodeType === 1 ? container : container?.parentNode;
       const nodes = parent?.childNodes;
       if (!nodes) return null;
       const map = new Map<number, number>();
@@ -662,8 +665,8 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     for (const step of probeSteps) {
       try {
         const range = view.toDisplayedRange(makeSelector(`epubcfi(${path}/${step},:0,:1)`));
-        const parent = range?.startContainer?.parentNode;
-        if (parent) return textStepMap(parent);
+        const steps = textStepMap(range?.startContainer);
+        if (steps) return steps;
       } catch (e) {
         deps.error(e);
       }
@@ -729,7 +732,7 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       const source = Number(single[2]);
       // The first source step always names the first text node.
       if (source === 1 && showsText(range, text)) return selector;
-      const direct = textStepMap(range?.startContainer?.parentNode)?.get(source);
+      const direct = textStepMap(range?.startContainer)?.get(source);
       if (source !== 1 && (direct === undefined || direct === source) && showsText(range, text)) return selector;
       const mapped = direct ?? textStepsForPath(view, single[1], mk)?.get(source);
       // Only guess when the mapping is unavailable. An earlier sibling
@@ -749,9 +752,9 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       const start = endpoint.exec(cross[2]);
       const end = endpoint.exec(cross[3]);
       if (!start || !end) return showsText(range, text) ? selector : null;
-      const first = textStepMap(range?.startContainer?.parentNode) ?? textStepsForPath(view, cross[1] + start[1], mk);
+      const first = textStepMap(range?.startContainer) ?? textStepsForPath(view, cross[1] + start[1], mk);
       const last = start[1] === end[1] ? first
-        : textStepMap(range?.endContainer?.parentNode) ?? textStepsForPath(view, cross[1] + end[1], mk);
+        : textStepMap(range?.endContainer) ?? textStepsForPath(view, cross[1] + end[1], mk);
       const a = first?.get(Number(start[2]));
       const b = last?.get(Number(end[2]));
       if (a && b && (a !== Number(start[2]) || b !== Number(end[2]))) {

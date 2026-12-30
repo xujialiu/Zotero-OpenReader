@@ -1,4 +1,4 @@
-"""Build an EPUB with two different text-step collisions for selection starts."""
+"""Build an EPUB with text-step collisions for selection starts and Word Highlight."""
 import sys
 from pathlib import Path
 from zipfile import ZipFile
@@ -11,6 +11,21 @@ chapter = """<html xmlns="http://www.w3.org/1999/xhtml" lang="en">
 with <em>paper</em> and <em>pens</em> in the drawer. Leave the desk tidy.
 Fetch <code>blue</code> <em>ink</em> from the shelf.</p>
 <p>Finish here.</p>
+<div>
+<h3>At the desk</h3>
+<p id="practice"><a id="a"></a>
+<a id="b"></a>
+<a id="c"></a>
+<a id="d"></a>
+<a id="e"></a>
+In practice writers keep spare paper and pens in the nearest drawer.
+The label reads <em>supplies</em>
+[<a href="#a">3</a>].</p>
+<p>Take a sheet.</p>
+<p>Choose a pen.</p>
+<p>Write a note.</p>
+<p>Return the pen.</p>
+</div>
 </body></html>"""
 
 with ZipFile(template) as source, ZipFile(sys.argv[1], "w") as output:

@@ -1796,6 +1796,52 @@ describe('EPUB Highlight and Follow across inline elements (#537)', () => {
   });
 });
 
+describe('EPUB text offsets resolved on the paragraph element (#663)', () => {
+  const cfi = (suffix: string) => ({ type: 'FragmentSelector', conformsTo: 'cfi', value: `epubcfi(/6/2!/4/4${suffix})` });
+
+  it.each(['practice', 'p', 'wrong'])('checks the word and the surrounding sentence for %s', word => {
+    const p = paragraph(['\n', { span: [] }, '\n', { span: [{ span: [] }, 'In practice.', { span: [] }, ' '] }]);
+    const text = p.texts[2];
+    const end = word === 'p' ? 4 : 11;
+    const r = positionsView(sel => {
+      if (sel.value === cfi(`/3,:3,:${end}`).value) {
+        // fixMiss can leave both boundaries on the element. Its parent
+        // also has a /3, but there it names the second direct text node.
+        return { startContainer: text.parentNode, endContainer: text.parentNode, toString: () => '' };
+      }
+      if (sel.value === cfi(`/1,:3,:${end}`).value) return p.range(text, 3, text, end);
+      if (sel.value === cfi('/1,:0,:1').value) return p.range(text, 0, text, 1);
+      if (sel.value === cfi('/1,:0,:12').value) return p.range(text, 0, text, 12);
+      return null;
+    }, { ...REAL_TIMESTAMP, charStart: 3, charEnd: end });
+    r.read({ text: word === 'wrong' ? 'In training.' : 'In practice.', selector: cfi('/3,:0,:12') },
+      cfi(word === 'p' ? '/3:3' : '/3,:3,:11'));
+    if (word === 'wrong') {
+      expect(r.primary().color).toBe('#00000000');
+      return;
+    }
+    expect(r.primary()).toEqual({ text: word, color: WORD });
+    expect(r.drawn(HEAD)).toBe('In ');
+    expect(r.drawn(TAIL)).toBe('In practice.'.slice(end));
+    expect(r.error).not.toHaveBeenCalled();
+  });
+
+  it('uses each endpoint’s own element for a sentence across inline elements', () => {
+    const p = paragraph(['\n', { span: [] }, '\n', { span: [{ span: [] }, 'In ', { span: [{ span: [] }, 'practice.'] }] }]);
+    const [, , first, last] = p.texts;
+    const selector = cfi(',/3:0,/4/3:9');
+    const r = positionsView(sel => {
+      if (sel.value === selector.value) return {
+        startContainer: first.parentNode, endContainer: last.parentNode, toString: () => '',
+      };
+      if (sel.value === cfi(',/1:0,/4/1:9').value) return p.range(first, 0, last, 9);
+      return null;
+    }, wholeOf('In practice.'));
+    r.read({ text: 'In practice.', selector }, selector);
+    expect(r.primary()).toEqual({ color: SENTENCE, text: 'In practice.' });
+  });
+});
+
 describe('EPUB word highlights after several inline elements (#535)', () => {
   const cfi = (suffix: string) => ({ type: 'FragmentSelector', conformsTo: 'cfi', value: `epubcfi(/6/2!/4/2${suffix})` });
 
