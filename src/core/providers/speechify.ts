@@ -295,11 +295,16 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
   function audioBytes(reply: SpeechReply, what: string): Uint8Array<ArrayBuffer> {
     const data = reply.audio_data;
     if (typeof data !== 'string' || !data) throw new SynthesisError('unknown', `${what}: the reply carried no audio`);
+    let bytes: Uint8Array<ArrayBuffer>;
     try {
-      return decodeBase64(data);
+      bytes = decodeBase64(data);
     } catch (e) {
       throw new SynthesisError('unknown', `${what}: the audio was not valid base64 (${e})`);
     }
+    if (str(reply.audio_format) === 'pcm' && (!bytes.length || bytes.length % 2 !== 0)) {
+      throw new SynthesisError('unknown', `${what}: expected nonempty PCM16 audio with complete samples`);
+    }
+    return bytes;
   }
 
   async function synthesizeOnce(body: Record<string, unknown>, what: string, signal?: AbortSignal, shouldSubmit?: (retry: boolean) => boolean): Promise<{ reply: SpeechReply; note: string }> {

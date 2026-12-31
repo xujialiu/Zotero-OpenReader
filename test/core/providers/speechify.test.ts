@@ -481,6 +481,28 @@ describe('createSpeechifyProvider', () => {
       expect(result.note).toBe(`${MODEL_ENGLISH} in 2 pieces`);
     });
 
+    it.each([[1, 2], [2, 1], [1, 1], [2, 3]])('rejects incomplete PCM16 pieces of %i and %i bytes', async (first, last) => {
+      const fetchImpl = vi.fn()
+        .mockResolvedValueOnce(reply([], new Uint8Array(first), 'pcm'))
+        .mockResolvedValueOnce(reply([], new Uint8Array(last), 'pcm'));
+      const result = provider(fetchImpl).synthesize('x'.repeat(2000) + 'y', GEORGE);
+      await expect(result).rejects.toMatchObject({ kind: 'unknown', message: /PCM/ });
+      expect(fetchImpl).toHaveBeenCalledTimes(first === 1 ? 1 : 2);
+    });
+
+    it.each(['AQ==', '  '])('requires complete samples even for a single PCM reply (%j)', async (audio_data) => {
+      const fetchImpl = vi.fn(async () => Response.json({ audio_format: 'pcm', audio_data }));
+      await expect(provider(fetchImpl).synthesize('Hi', GEORGE)).rejects.toMatchObject({ kind: 'unknown', message: /PCM/ });
+    });
+
+    it('preserves complete PCM16 samples across wrapped Base64 replies', async () => {
+      const fetchImpl = vi.fn()
+        .mockResolvedValueOnce(Response.json({ audio_format: 'pcm', audio_data: 'AQ\nI=' }))
+        .mockResolvedValueOnce(reply([], new Uint8Array([3, 4]), 'pcm'));
+      const { audio } = await provider(fetchImpl).synthesize('x'.repeat(2000) + 'y', GEORGE);
+      expect(new Uint8Array(await audio.slice(44).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4]));
+    });
+
     it('refuses a piece that did not come back as PCM instead of joining bytes of two kinds', async () => {
       const text = 'x '.repeat(1100);
       const fetchImpl = vi.fn(async () => reply([], MP3, 'mp3'));

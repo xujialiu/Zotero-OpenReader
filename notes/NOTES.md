@@ -1112,3 +1112,4 @@ then) and is in the git history before that day.
 - Which voice lists can rule out a favorite (issue #676)
 - A speed change can stop the only audio source (issue #677)
 - A table reference beside a PDF image (issue #679)
+- Two Speechify replies can form a false sample (issue #680)
