@@ -101,6 +101,43 @@ it('excludes confirmed PDF footnotes from both speech and boundary pauses', () =
 const prose = 'One two three four five six seven eight nine.';
 const noPauses = { sentence: { enabled: false, ms: 0 }, paragraph: { enabled: false, ms: 0 } };
 
+it('keeps document and section estimates unchanged when unread words have decomposed accents (#681)', async () => {
+  const clock = new VirtualClock(), fetch = new FakeFetch();
+  const session = new EngineSession({ clock, audio: new FakeAudio(clock), fetch: fetch.fetch, pauses: () => noPauses, emit() {} });
+  const sentence = 'Cet été, Élise prépare déjà son voyage à vélo.';
+  const segments = Array.from({ length: 13 }, (_, i) => Object.freeze({ text: i < 3 ? sentence : sentence.normalize('NFD') }));
+  session.bind({ voice: voice(), segments, backwardStopIndex: 0, forwardStopIndex: null });
+  session.setPaused(true);
+  fetch.answer = segment => ({ audio: { name: segment.text, duration: 4 } });
+  for (let i = 0; i < 3; i++) await session.store!.get(i);
+  const estimate = session.remainingTime({ title: 'Introduction', end: 12 });
+  session.end();
+  expect(estimate.seconds).toBeCloseTo(52);
+  expect(estimate.sectionSeconds).toBeCloseTo(48);
+  expect(fetch.requests).toHaveLength(3);
+});
+
+it.each([
+  ['e\u0301te\u0301', 1],
+  ['مَدْرَسَةٌ', 1],
+  ['हिन्दी', 1],
+  ["L’e\u0301te\u0301, c'est 5 mg. \u0301", 4],
+] as const)('counts the words in %s without splitting at combining marks (#681)', (text, words) => {
+  const time = new RemainingTime([{ text: prose }, { text: prose }, { text: prose }, { text }]);
+  for (let i = 0; i < 3; i++) time.record(i, 4);
+  expect(time.seconds(3, 4, 1, noPauses)).toBeCloseTo(words * 4 / 9);
+});
+
+it('requires eight words for calibration even when a short title contains many marks (#681)', () => {
+  const sentence = { text: 'L’été arrive dans les trois semaines qui viennent.'.normalize('NFD') };
+  const time = new RemainingTime([sentence, sentence, { text: 'مَدْرَسَةٌ جَمِيلَةٌ' }, sentence, { text: prose }]);
+  for (let i = 0; i < 3; i++) time.record(i, 3);
+  expect(time.seconds(0, 3, 1, noPauses)).toBe(9);
+  expect(time.seconds(0, 5, 1, noPauses)).toBeNull();
+  time.record(3, 2);
+  expect(time.calibration).toMatchObject({ samples: 3, audioSeconds: 8, ready: true });
+});
+
 it('yields to timers while indexing a book, records audio in arrival order and does not request it', async () => {
   const clock = new VirtualClock();
   const audio = new FakeAudio(clock);
