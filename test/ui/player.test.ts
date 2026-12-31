@@ -202,14 +202,15 @@ async function retainedPlayer() {
   });
   const update = vi.fn(() => true);
   const exportCommand = vi.fn();
-  const player = createPluginPlayer({ ...deps, ...controller, update, exportCommand });
+  const renderLayout = vi.fn(deps.renderLayout);
+  const player = createPluginPlayer({ ...deps, ...controller, update, exportCommand, renderLayout });
   const start = createReadingStart({
     readers: () => [reader], ownsCatalog: () => true, choice: () => ({ id: 'system::sam', lang: 'en-US' }),
     catalog: () => null, report() {}, error: deps.error, refuseFailedStart: player.refuseFailedStart,
   });
   start.attach(reader);
   return {
-    reader, doc, head, manager, engine, player, labels, getAudio, close, update, exportCommand,
+    reader, doc, head, manager, engine, player, labels, getAudio, close, update, exportCommand, renderLayout,
     error: deps.error, notice: deps.notice,
     dispose() { player.dispose(); start.dispose(); manager.deactivate(); engine.dispose(); },
   };
@@ -218,6 +219,49 @@ async function retainedPlayer() {
 describe('the Player, the only player (#134)', () => {
   beforeEach(() => { vi.useFakeTimers(); });
   afterEach(() => { vi.useRealTimers(); });
+
+  describe.each(['top', 'A', 'B'])('toolbar close in Layout %s (#683)', layout => {
+    it.each(['none', 'layout', 'reader'])('keeps controls until Reading stops, failure = %s', async failure => {
+      const f = await retainedPlayer();
+      try {
+        f.renderLayout.mockReturnValue(true);
+        f.player.attach(f.reader);
+        f.player.setLayout(layout);
+        const button = toggleOf(f.doc), frame = frameOf(f.doc);
+        button.click();
+        await vi.advanceTimersByTimeAsync(300);
+        expect(frame.getAttribute('data-layout')).toBe(layout);
+        expect(f.engine.session(f.reader)?.isPlaying).toBe(true);
+
+        const error = new Error('Close failed in ' + failure);
+        const fail = () => { throw error; };
+        if (failure === 'layout') f.renderLayout.mockImplementationOnce(fail);
+        if (failure === 'reader') f.close.mockImplementationOnce(fail);
+        button.click();
+        await vi.advanceTimersByTimeAsync(500);
+        expect(f.close).toHaveBeenCalledExactlyOnceWith(false);
+        if (failure !== 'none') expect(f.error).toHaveBeenCalledExactlyOnceWith(error);
+        if (failure === 'reader') {
+          expect(f.notice).toHaveBeenCalledExactlyOnceWith(f.reader, error.message);
+          expect(f.player.isOpen(f.reader)).toBe(true);
+          expect(frame.hidden).toBe(false);
+          expect(button.getAttribute('aria-expanded')).toBe('true');
+          const command = f.exportCommand.mock.lastCall![1];
+          command('play');
+          await vi.advanceTimersByTimeAsync(0);
+          expect(f.manager.paused).toBe(true);
+          button.click();
+          await vi.advanceTimersByTimeAsync(500);
+          expect(f.close).toHaveBeenCalledTimes(2);
+        }
+        expect(frame.hidden).toBe(true);
+        expect(button.getAttribute('aria-expanded')).toBe('false');
+        expect(f.manager.active).toBe(false);
+        expect(f.engine.bound(f.reader)).toBe(false);
+        expect(f.getAudio).toHaveBeenCalledOnce();
+      } finally { f.dispose(); }
+    });
+  });
 
   it('stops speech from the toolbar even when the next snapshot throws (#655)', async () => {
     const f = await retainedPlayer();
