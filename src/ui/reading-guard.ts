@@ -199,16 +199,17 @@ export function askPaneQuestion(
 }
 
 /**
- * Whether the change must wait. Nothing affected: no, at once. Affected
- * tabs that cannot all be closed from here: the user is told where, and
- * yes. Otherwise the question — Cancel is yes; Close and continue closes
- * the player in exactly the tabs it listed, and is no unless the same
- * change still affects a tab (one that would not close, or one that began
- * reading while the question was up), which the user is then told about.
- * The deps are optional so a row that a test builds without them still
- * runs — no check, no guard.
+ * Return true if the change must wait. When any affected Player lacks a
+ * close action, name the affected tabs and refuse. Cancel also refuses.
+ * After confirmation the caller can still refuse if a prerequisite
+ * changed while the question was open. Otherwise close exactly the
+ * listed Players and refuse if any tabs are still affected.
  */
-export async function refuseWhileReading(deps: Partial<ReadingGuardDeps>, changes: FlatSettings): Promise<boolean> {
+export async function refuseWhileReading(
+  deps: Partial<ReadingGuardDeps>,
+  changes: FlatSettings,
+  blockedBeforeClose?: () => boolean,
+): Promise<boolean> {
   const affected = (): AffectedTab[] =>
     deps.affectedPlayers?.(changes) ??
     deps.affectedTabs?.(changes).map((title) => ({ title })) ??
@@ -221,6 +222,7 @@ export async function refuseWhileReading(deps: Partial<ReadingGuardDeps>, change
     return true;
   }
   if (!(await deps.askToClose(closeTabsMessage(titles)))) return true;
+  if (blockedBeforeClose?.()) return true;
   for (const tab of tabs) {
     try {
       tab.close?.();

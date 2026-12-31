@@ -257,3 +257,18 @@ it('avoids closing a Player for a switch blocked by the default (#400)', async (
   expect(reading).toEqual(['Book']);
   expect(t.warn).toHaveBeenCalledWith(unmarkedDefaultMessage('Alice'));
 });
+
+it('keeps Book open if the default loses its favorite mark while confirmation is pending (#686)', async () => {
+  const reading = ['Book'];
+  let unmarked: string | null = null;
+  const t = setup({
+    reading, unmarkedDefault: () => unmarked,
+    askToClose: async () => { unmarked = 'Alice'; return true; },
+  });
+  await t.box(FAVORITES.id).click();
+  expect(t.warn).toHaveBeenCalledOnce();
+  expect(t.warn).toHaveBeenCalledWith(unmarkedDefaultMessage('Alice'));
+  expect(t.value(FAVORITES.pref)).toBeUndefined();
+  expect(t.box(FAVORITES.id).checked).toBe(false);
+  expect(reading).toEqual(['Book']);
+});

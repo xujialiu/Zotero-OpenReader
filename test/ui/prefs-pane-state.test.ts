@@ -7,6 +7,9 @@ import { createRemoteInterface } from '../../src/read-aloud/remote-interface';
 import { audioIdentity, DEFAULTS, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type ZoteroTier } from '../../src/core/settings';
 import { applyBackup, BACKUP_FILENAME, BACKUP_FORMAT, flattenSettings } from '../../src/core/settings-backup';
 import { createZoteroRefusals } from '../../src/read-aloud/zotero-refusals';
+import { createPlayerController } from '../../src/read-aloud/player-controller';
+import { createPlayerStop } from '../../src/read-aloud/player-stop';
+import { createReadingImpact } from '../../src/read-aloud/settings-impact';
 import { createSettingsSyncTransport, type SettingsSyncApplied } from '../../src/core/settings-sync-transport';
 import { serializeSharedSettings, SYNCABLE_KEYS, type SyncState } from '../../src/core/settings-sync';
 import { onPaneLoad, runConnectionCheck, type PaneHooks } from '../../src/ui/prefs-pane';
@@ -58,7 +61,7 @@ afterEach(async () => {
 });
 
 /** Real pane wiring, with synchronous Zotero pref notifications and no external network. */
-function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
+function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}, body?: Element) {
   const store = new Map(Object.entries(flattenSettings(DEFAULTS)).map(([key, value]) => [PREF_PREFIX + key, value as unknown]));
   for (const id of SWITCH_IDS) store.set(`${PREF_PREFIX}${id}.enabled`, false);
   for (const [key, value] of Object.entries(initial)) store.set(PREF_PREFIX + key, value);
@@ -137,7 +140,15 @@ function pane(initial: Record<string, unknown> = {}, hooks: PaneHooks = {}) {
   const played: string[] = [];
   const win = Object.assign(new Element(), { AbortController });
   const doc = {
+    body,
     createElementNS: (_ns: string, tag: string) => {
+      if (tag === 'dialog' && body) {
+        const dialog = new Element();
+        return Object.assign(dialog, {
+          showModal() {}, close() { void dialog.fire('close'); },
+          remove() { body.children = body.children.filter(child => child !== dialog); },
+        });
+      }
       if (tag !== 'audio') return new Element();
       return Object.assign(new Element(), {
         src: '', pause() {}, async play() { played.push(atob(this.src.split(',')[1])); },
@@ -1544,6 +1555,78 @@ describe('OpenRouter preview eligibility across a settings restore (#653)', () =
     expect(beforeListing).toEqual(play ? ['preview'] : []);
     expect(posts).toBe(1);
   });
+});
+
+it.each([
+  { action: 'keeps Book open when the Player unmarks the default', edit: 'default', cancel: false, enabled: false },
+  { action: 'cancels silently after unmarking the default', edit: 'default', cancel: true, enabled: false },
+  { action: 'accepts an unrelated favorite edit', edit: 'other', cancel: false, enabled: true },
+  { action: 'accepts the default marked again', edit: 'restore', cancel: false, enabled: true },
+])('Only favorites $action during confirmation (#686)', async ({ edit, cancel, enabled }) => {
+  const voices = ['af_bella', 'af_nicole', 'af_sarah'];
+  const allVoices = voices.map(name => ({
+    id: 'local::' + name, label: name, tier: 'local', language: 'en-US', segmentGranularity: 'sentence', sentenceDelay: 0,
+  }));
+  const [current, home, other] = allVoices;
+  const manager = { active: true, paused: true, selectedVoiceID: current.id, allVoices };
+  const readAloudState = { popupOpen: true };
+  const reader = { title: 'Book', _internalReader: {
+    _readAloudManager: manager, _state: { readAloudState },
+    toggleReadAloudPopup(open: boolean) { manager.active = readAloudState.popupOpen = open; },
+  } };
+  const readers = () => [reader];
+  const stop = createPlayerStop({ readers });
+  const impact = createReadingImpact({
+    readers, title: r => r.title, pending: () => [], values: () => flattenSettings(loadSettings(p.prefs)),
+    listings: () => ({ published: allVoices, sources: { local: 'ready' } }),
+  });
+  const body = new Element();
+  const choice = JSON.stringify({ id: home.id, lang: 'en' });
+  const p = pane({
+    'local.enabled': true, 'local.baseURL': 'https://kokoro.invalid',
+    'readAloud.defaultVoice': choice, 'readAloud.favoriteVoices': JSON.stringify([home.id, other.id]),
+    'readAloud.favoritesOnly': false,
+  }, {
+    ...providerHooks(async () => Response.json({ voices })),
+    affectedTabs: impact.affectedTabs,
+    affectedPlayers: changes => impact.affectedSessions(changes).map(s => ({
+      title: s.title, close: () => stop.close(s.reader as typeof reader),
+    })),
+  }, body);
+  const player = createPlayerController({
+    prefs: p.prefs, affectedTabs: impact.affectedTabs, anyReading: () => manager.active,
+    message: key => key, labels: () => ({}), clone: (_, value) => value,
+    start: vi.fn(), close: vi.fn(), togglePaused: vi.fn(), rememberSpeed: vi.fn(),
+    follow: vi.fn(), manual: vi.fn(), navigate: vi.fn(), followMode: () => 'A',
+  });
+  await settlePane();
+  const message = () => body.children[0].children[2].children[1].children.map(node => node.textContent).join('\n');
+  const buttons = () => body.children[0].children[3].children;
+  const box = p.elements.get('ztts-favorites-only')!;
+  box.checked = true;
+  const pending = box.fire();
+  expect(message()).toContain('Book');
+  expect(buttons().map(button => button.textContent)).toEqual(['Close and continue', 'Cancel']);
+  await player.command(reader, 'favorite', edit === 'other' ? other.id : home.id);
+  if (edit === 'restore') await player.command(reader, 'favorite', home.id);
+  expect(stop.open().map(r => r.title)).toEqual(['Book']);
+  expect(manager.active).toBe(true);
+  expect(p.prefs.get(PREF_PREFIX + 'readAloud.favoritesOnly')).toBe(false);
+  await buttons()[cancel ? 1 : 0].fire('click');
+  await pending;
+  const marked = edit === 'other' ? [home.id] : edit === 'restore' ? [other.id, home.id] : [other.id];
+  expect(p.prefs.get(PREF_PREFIX + 'readAloud.favoriteVoices')).toBe(JSON.stringify(marked));
+  expect(p.prefs.get(PREF_PREFIX + 'readAloud.defaultVoice')).toBe(choice);
+  expect(p.prefs.get(PREF_PREFIX + 'readAloud.favoritesOnly')).toBe(enabled);
+  expect(box.checked).toBe(enabled);
+  if (!enabled && !cancel) {
+    expect(message()).toContain('af_nicole is the default voice but not a favorite');
+    await buttons()[0].fire('click');
+  }
+  expect(body.children).toHaveLength(0);
+  expect(p.errors).toEqual([]);
+  expect(stop.open().map(r => r.title)).toEqual(enabled ? [] : ['Book']);
+  expect(manager).toMatchObject({ active: !enabled, paused: true, selectedVoiceID: current.id });
 });
 
 for (const id of ['compatible', 'mimo'] as const) {
