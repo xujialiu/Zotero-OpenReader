@@ -46,16 +46,30 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
   const exported = (fn: (...args: any[]) => any, target: any) => deps.exportFunction ? deps.exportFunction(fn, target) : fn;
   let disposed = false;
 
-  function shadow(r: Pick<Owned, 'undo'>, object: any, name: string, make: (original: any) => (...args: any[]) => any) {
-    if (typeof object[name] !== 'function') return;
+  function shadow(r: Pick<Owned, 'undo'>, object: any, name: string, make: (original: any) => (...args: any[]) => any, source = object) {
+    if (typeof source[name] !== 'function') return;
     const descriptor = Object.getOwnPropertyDescriptor(object, name);
-    const wrapper = exported(make(object[name]), object);
+    const wrapper = exported(make(source[name]), object);
     object[name] = wrapper;
     r.undo.push(() => {
-      if (dead(object) || object[name] !== wrapper) return;
+      // Gecko can read back a different wrapper for the same exported
+      // function. A later replacement still belongs to its installer.
+      if (dead(object) || waive(object[name]) !== waive(wrapper)) return;
       if (descriptor) Object.defineProperty(object, name, descriptor);
       else delete object[name];
     });
+  }
+
+  // A tab left open by beta2 can still have Follow's instance methods.
+  // Its setState captured the previous Highlight, which would remap an
+  // already repaired selector (#669). Only bypass the paired shadows in
+  // that case. Keep the original descriptors for teardown.
+  function helperMethods(helper: any, view: any) {
+    const proto = Object.getPrototypeOf(helper);
+    if (typeof proto?.setState === 'function' && typeof proto.setPositionLocked === 'function'
+      && Object.hasOwn(helper, 'setState') && Object.hasOwn(helper, 'setPositionLocked')
+      && Object.hasOwn(view, 'navigate') && Object.hasOwn(view, 'destroy')) return proto;
+    return helper;
   }
 
   function disengage(source: Owned, reason: string) {
@@ -448,6 +462,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
         try { deps.attachHighlight?.(reader); } catch (e) { deps.error(e); }
       }
       const helper = waive(view._readAloud);
+      const methods = helperMethods(helper, view);
       const state = waive(helper.state);
       const kind: DOMViewKind = readingMode ? 'reading-mode' : ['scrolled', 'paginated'].includes(view.flowMode) ? 'epub' : 'snapshot';
       const r: Owned = { kind, reader, view, helper, progress: createFollowProgress(deps), get intent() { return intents.get(reader, view); },
@@ -463,7 +478,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
           if (locked && r.intent.automatic) { r.force = true; r.reason = 'explicit'; }
           else if (!locked && !r.navigating) disengage(r, 'navigation');
           return Reflect.apply(original, this, [locked]);
-        });
+        }, methods);
         shadow(r, helper, 'setState', original => function(this: any, rawState: any) {
           const state = waive(rawState);
           const previous = waive(helper.state);
@@ -499,7 +514,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
           // Mount/navigate before native spotlight rendering, as Zotero does.
           attempt(r, state);
           return Reflect.apply(original, this, [rawState]);
-        });
+        }, methods);
         shadow(r, view, 'navigate', original => function(this: any, ...args: any[]) {
           if (!waive(args[1])?.skipHistory) return navigateManually(r, original, this, args);
           return Reflect.apply(original, this, args);

@@ -168,6 +168,50 @@ describe('EPUB auto-scroll', () => {
     expect(Object.getOwnPropertyDescriptor(f.helper, 'positionLocked')?.get).toBeUndefined();
     expect(f.deps.error).not.toHaveBeenCalled();
   });
+  it('recognizes exported Follow methods through Xrays and leaves later replacements alone (#669)', () => {
+    const f = fixture();
+    const reader = Object.assign(f.reader._internalReader, { _pushReadAloudToViews: vi.fn() });
+    const push = Object.getOwnPropertyDescriptor(reader, '_pushReadAloudToViews');
+    const original = f.helper.setState;
+    const exports = new Map<unknown, unknown>();
+    const follow = createDOMFollow({
+      ...f.deps,
+      exportFunction(fn) {
+        const wrapped = new Proxy(fn, {});
+        exports.set(wrapped, fn);
+        return wrapped;
+      },
+      waiveXrays: value => exports.get(value) ?? value,
+    });
+    follow.attach(f.reader);
+    // Reading a property back through the waived object returns the
+    // underlying function, distinct from exportFunction's return value.
+    for (const [target, name] of [[f.helper, 'setState'], [reader, '_pushReadAloudToViews'], [f.view, 'destroy']] as const) {
+      const hook = Object.getOwnPropertyDescriptor(target, name)!.value;
+      expect(exports.has(hook)).toBe(true);
+      Object.defineProperty(target, name, { value: exports.get(hook) });
+    }
+    const replacement = vi.fn();
+    f.helper.setPositionLocked = replacement;
+    follow.dispose();
+    expect(f.helper.setState).toBe(original);
+    expect(Object.hasOwn(f.helper, 'setState')).toBe(false);
+    expect(Object.hasOwn(f.view, 'destroy')).toBe(false);
+    expect(Object.getOwnPropertyDescriptor(reader, '_pushReadAloudToViews')).toEqual(push);
+    expect(f.helper.setPositionLocked).toBe(replacement);
+    expect(f.deps.error).not.toHaveBeenCalled();
+  });
+  it('keeps an existing setState override without the legacy Follow hooks (#669)', () => {
+    const f = fixture();
+    const override = vi.fn(f.helper.setState);
+    f.helper.setState = override;
+    f.module.attach(f.reader);
+    f.push(f.range('visible', 700, 750));
+    expect(override).toHaveBeenCalledOnce();
+    f.module.dispose();
+    expect(f.helper.setState).toBe(override);
+    expect(f.deps.error).not.toHaveBeenCalled();
+  });
   it('does not turn a visible paginated sentence in outside mode', () => {
     const f = fixture(); f.view.flowMode = 'paginated'; f.module.attach(f.reader);
     f.push(f.range('a', 900, 950));

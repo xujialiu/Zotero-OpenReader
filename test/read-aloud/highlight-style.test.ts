@@ -1623,6 +1623,8 @@ function positionsView(toDisplayedRange: (sel: any) => unknown, timestamp: Recor
   class DOMView {
     _spotlights = new Map<string, unknown>();
     _readAloud: any;
+    navigate() {}
+    destroy() {}
     setSpotlight(key: string, sel: unknown) {
       if (sel) this._spotlights.set(key, sel);
       else this._spotlights.delete(key);
@@ -1645,6 +1647,7 @@ function positionsView(toDisplayedRange: (sel: any) => unknown, timestamp: Recor
       return state.activeSegment?.selector ?? null;
     }
     _positionToSelector(position: unknown) { return position; }
+    setPositionLocked(_locked: boolean) {}
     setState(state: any) {
       this.state = state;
       if (!state.popupOpen || !state.activeSegment) return null;
@@ -1676,6 +1679,54 @@ const wholeOf = (text: string) => ({ start: 0, end: WHOLE_SEGMENT_END_SECONDS, c
 
 describe('EPUB Highlight and Follow across inline elements (#537)', () => {
   const cfi = (path: string) => ({ type: 'FragmentSelector', conformsTo: 'cfi', value: `epubcfi(/6/2!/4/2${path})` });
+
+  it('keeps a repaired sentence around the word on a tab inherited from beta2 (#669)', () => {
+    // Read <a/><a/>this <em>one</em>.  The end is source /7, view /5.
+    // Mapping /5 a second time lands in "this " at /3.
+    const p = paragraph(['Read ', { span: [] }, { span: [] }, 'this ', { span: ['one'] }, '.']);
+    const [first, middle, word, end] = p.texts;
+    const segment = { text: 'Read this one.', selector: cfi(',/1:0,/7:1') };
+    const active = cfi('/6/1,:0,:3');
+    const r = positionsView(sel => {
+      if (sel.value === segment.selector.value) return p.range(first, 0, first, 0);
+      if (sel.value === cfi(',/1:0,/5:1').value) return p.range(first, 0, end, 1);
+      if (sel.value === cfi(',/1:0,/3:1').value) return p.range(first, 0, middle, 1);
+      if (sel.value === active.value) return p.range(word, 0, word, 3);
+      return null;
+    }, { ...REAL_TIMESTAMP, charStart: 10, charEnd: 13 });
+    const helper = r.view._readAloud;
+    Object.assign(r.view, { flowMode: 'scrolled', iframeDocument: {}, iframeWindow: {} });
+    const internal = Object.assign(r.reader._internalReader, { _pushReadAloudToViews() { r.read(segment, active); } });
+    const attach = (highlight: typeof r.highlight) => {
+      const follow = createDOMFollow({ error: r.error, attachHighlight: highlight.attach });
+      follow.attach(r.reader);
+      return follow;
+    };
+    const old = attach(r.highlight);
+    internal._pushReadAloudToViews();
+    expect(r.drawn(HEAD)).toBe('Read this ');
+    helper.setState({ active: false, popupOpen: false });
+    expect(r.drawn(HEAD)).toBeUndefined();
+    // Keep the own methods that beta2's raw identity check failed to remove.
+    const inherited = [helper, r.view, internal].map(obj => {
+      const methods = Object.entries(Object.getOwnPropertyDescriptors(obj))
+        .filter(([, d]) => typeof d.value === 'function');
+      return () => Object.defineProperties(obj, Object.fromEntries(methods));
+    });
+    old.dispose();
+    r.highlight.dispose();
+    for (const restore of inherited) restore();
+    const current = createHighlightStyling({ style: () => STYLE, error: r.error, cloneIntoReader: r.cloneIntoReader });
+    const follow = attach(current);
+    internal._pushReadAloudToViews();
+    expect(r.primary()).toEqual({ text: 'one', color: WORD });
+    expect(r.drawn(HEAD)).toBe('Read this ');
+    expect(r.drawn(TAIL)).toBe('.');
+    expect(helper._resolveSegmentSelector(helper.state)).toEqual(cfi(',/1:0,/5:1'));
+    follow.dispose();
+    current.dispose();
+    expect(r.error).not.toHaveBeenCalled();
+  });
 
   it.each(['point', 'whole sentence', 'wrong text'])('checks the missing end of a collapsed EPUB range for %s (#668)', kind => {
     const p = paragraph([{ span: ['A'] }, '.']);

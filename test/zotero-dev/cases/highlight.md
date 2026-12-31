@@ -222,6 +222,38 @@ Only import this generated attachment. No external speech is needed.
    by ear remains a human judgment. Point and cross-node fallbacks are
    covered in [the local tests](../../read-aloud/highlight-style.test.ts).
 
+### 3.5.6 — Keep an EPUB open during a plugin upgrade (#669)
+
+Run [baseline 0](../baseline.md) on a disposable profile with the
+previous XPI, WebDAV off and volume zero. Allow only the silent timed
+loopback Voice. Use a local copy of the supplied EPUB. Keep its path,
+target text and screenshots outside the kit. Choose a sentence that
+starts in the first text node and ends after adjacent empty anchors
+and emphasis. In the reported case the source ends at /9:47, the view
+needs /7:47 and a second conversion to /5:47 loses the sentence.
+
+1. Enable Word and Sentence with distinct colors and use scrolled
+   flow with automatic Follow. Play through the target sentence.
+   Record the source and displayed end steps, the word and sentence
+   coverage counts, and a frame at the chosen word. Expect
+   `diagnostics.highlight()` to show a patched view, a real timing
+   and both sentence pieces at this interior word. The three ranges
+   together must spell the full sentence once. Check the rendered
+   colors and that Follow brings the target into view.
+2. Close only the Player. Keep the reader, tab and view. Install the
+   candidate over the previous XPI, confirm identity and startup,
+   and recheck isolation before replay. Require the same ranges and
+   colors. On the reported passage all 27 words must retain the
+   sentence. At offsets 138–142 the three range lengths are 137, 4
+   and 35 after trimming the individual pieces.
+3. Repeat the upgrade with the candidate as both versions. Check the
+   same tab and view again. Confirm that the outgoing Follow hook
+   no longer handles the word. Reopening the tab invalidates the run.
+4. Restore the flow, settings and request guards, remove the disposable
+   attachment and stop the loopback server. Run [cleanup 7](../cleanup.md).
+   Local tests cover wrapper identity, original property descriptors
+   and later replacements. Synchronization by ear is outside this check.
+
 ## Voice fixture setup (#530)
 
 Run [baseline 0](../baseline.md) in an empty, signed-out, offline READY
