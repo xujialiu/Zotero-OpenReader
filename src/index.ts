@@ -65,6 +65,8 @@ import { createDOMFollow } from './read-aloud/dom-follow';
 import { forEachReader, liveReaderValue, readerGone } from './read-aloud/reader-access';
 import { createResumeGuard } from './read-aloud/resume-guard';
 import { createSelectionStart } from './read-aloud/selection-start';
+import { buildBatchedSegments } from './read-aloud/batched-segmentation';
+import { createLazySourcePositions } from './read-aloud/lazy-source-positions';
 import { createSegmentPreparation } from './read-aloud/segment-preparation';
 import { createSentenceInView, type SentenceInView, type SentenceInViewDeps } from './read-aloud/sentence-in-view';
 import { createSkippedLines, type SkippedLines } from './read-aloud/skipped-lines';
@@ -1326,6 +1328,7 @@ function hookTabClose(reader: any): void {
       tabCloseHooks.delete(tab);
       try { voicePick?.detach(reader); voiceNotices?.clear(reader); } catch (error) { Zotero.logError(error); }
       try { engine?.detach(reader); liveVoiceList?.detach(reader); } catch (error) { Zotero.logError(error); }
+      try { segmentPreparation?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { readingStart?.detach(reader); followResumeGuard?.detach(reader); } catch (error) { Zotero.logError(error); }
       trace(`tab.onClose fired ${String(tabID)}`);
       stopPositionListener(reader);
@@ -1413,6 +1416,7 @@ function hookPositionCapture(reader: any): void {
       stopPositionListener(reader);
       try { voicePick?.detach(reader); voiceNotices?.clear(reader); } catch (error) { Zotero.logError(error); }
       try { engine?.detach(reader); liveVoiceList?.detach(reader); } catch (error) { Zotero.logError(error); }
+      try { segmentPreparation?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { readingStart?.detach(reader); followResumeGuard?.detach(reader); } catch (error) { Zotero.logError(error); }
       trace(`reader.uninit fired item ${String(reader?.itemID)}`);
       try {
@@ -2749,9 +2753,28 @@ function startSelectionStart(): void {
   eachReader((reader) => selectionStart?.attach(reader));
 }
 
-function startSegmentPreparation(): void {
-  segmentPreparation?.dispose();
+function startSegmentPreparation(): void | Promise<void> {
+  const previous = segmentPreparation?.dispose();
+  segmentPreparation = null;
+  if (previous) return previous.then(installSegmentPreparation);
+  installSegmentPreparation();
+}
+
+function installSegmentPreparation(): void {
+  if (stopping) return;
   segmentPreparation = createSegmentPreparation({
+    buildBatchedSegments,
+    lazy: createLazySourcePositions(),
+    failed: reader => {
+      const doc = toastDoc(reader);
+      if (doc) showToast(doc, t('ztts-playback-failed'), undefined, ANNOUNCEMENT_TOAST_MS);
+    },
+    clone: (value, target) => Components.utils.cloneInto(value, target),
+    readerPromise: (reader, executor) => new reader._iframeWindow.Promise(executor),
+    pdfChoices: () => ({
+      markers: prefs.get(PREF_PREFIX + 'readAloud.skipPdfFootnoteMarkers') === true,
+      notes: prefs.get(PREF_PREFIX + 'readAloud.skipPdfFootnotes') === true,
+    }),
     skipEpubTables: () => prefs.get(PREF_PREFIX + 'readAloud.skipEpubTables') === true,
     skipEpubFigures: () => prefs.get(PREF_PREFIX + 'readAloud.skipEpubFigures') === true,
     skipPdfTables: () => prefs.get(PREF_PREFIX + 'readAloud.skipPdfTables') === true,
@@ -3546,6 +3569,8 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
 
 async function shutdown(reason?: number): Promise<void> {
   stopping = true;
+  // No controller exists yet for the Engine to pause during an update.
+  segmentPreparation?.cancelPending();
   // A Disable may overtake startup at any await (#520). Let the current
   // step release its resources before teardown, even if it rejects. A
   // stalled open must not keep Zotero waiting for the database forever.
@@ -3580,6 +3605,13 @@ async function shutdown(reason?: number): Promise<void> {
   stopVoicePick();
   // A reading pauses at its segment; the successor takes it from there (issue #133)
   stopEngine(reason);
+  // Only an application quit discards the reader realm (plugins.js
+  // 72–80, 122–125). Wait for a retained list alongside the final pushes.
+  const quitting = reason === (typeof APP_SHUTDOWN === 'number' ? APP_SHUTDOWN : 2);
+  let positions: void | Promise<void> = undefined;
+  try { positions = segmentPreparation?.dispose(quitting); }
+  catch (error) { Zotero.logError(error); }
+  segmentPreparation = null;
   if (handBack) stopReadAloudMemory();
   stopLiveVoiceList();
   voiceNotices?.dispose();
@@ -3603,6 +3635,7 @@ async function shutdown(reason?: number): Promise<void> {
   // throws is logged, and the rest of the teardown still runs after all
   // three have ended.
   const pushes = await Promise.allSettled([
+    ...(positions ? [positions] : []),
     stopSettingsAutoUpload(),
     // The settings sync's last push, bounded, then its observers come off (#68)
     stopSettingsSync(),
@@ -3617,9 +3650,6 @@ async function shutdown(reason?: number): Promise<void> {
   stopHighlightLevels();
   stopSkippedLines();
   stopHtmlDocuments();
-  // The filtered reading list lookup wraps the selection-boundary correction.
-  segmentPreparation?.dispose();
-  segmentPreparation = null;
   selectionStart?.dispose();
   selectionStart = null;
   stopSpeechBackend();

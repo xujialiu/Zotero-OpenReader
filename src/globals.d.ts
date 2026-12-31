@@ -15,6 +15,7 @@ declare const Localization: any;
 // The bootstrap reason constants, copied into the sandbox scope by Zotero's
 // plugins.js (`for (let name in REASONS) scope[name] = ...`). Only the ones
 // shutdown() actually compares against are declared here.
+declare const APP_SHUTDOWN: number;
 declare const ADDON_DISABLE: number;
 declare const ADDON_UNINSTALL: number;
 

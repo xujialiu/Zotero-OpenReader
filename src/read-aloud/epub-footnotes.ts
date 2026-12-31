@@ -1,3 +1,4 @@
+import { finishSteps } from './startup-work';
 import { createEpubSourcePaths } from './epub-source-paths';
 import { rawBoundaries } from './long-segments';
 import type { FootnoteOmissions, SpeechSegment } from '../core/text-cleaning';
@@ -74,6 +75,10 @@ function referencedNote(target: Element): Element | null {
 
 /** Read author-supplied labels from the parsed book, including chapters that are off screen. */
 export function epubNotePaths(book: Book | undefined): NotePaths {
+  return finishSteps(epubNotePathsSteps(book));
+}
+
+export function* epubNotePathsSteps(book: Book | undefined) {
   const paths: NotePaths = { markers: new Set(), notes: new Set(), citations: new Set() };
   if (!book?.spine?.spineItems) return paths;
   const { register, pathOf } = createEpubSourcePaths();
@@ -81,12 +86,14 @@ export function epubNotePaths(book: Book | undefined): NotePaths {
   const links: Array<{ el: Element; target: Element; explicit: boolean }> = [];
 
   for (let i = 0; i < book.spine.spineItems.length; i++) {
+    yield;
     const section = book.spine.spineItems[i];
     const doc = section.document;
     if (!doc?.documentElement || !section.cfiBase) continue;
     register(doc.documentElement, section.cfiBase);
     const items = doc.querySelectorAll('a[href], [role], [*|type]');
     for (let j = 0; j < items.length; j++) {
+      yield;
       const el = items[j];
       const kinds = semantics(el);
       if (kinds.some(kind => noteTypes.has(kind))) noteElements.add(el);
@@ -113,10 +120,12 @@ export function epubNotePaths(book: Book | undefined): NotePaths {
     }
   }
   for (const el of noteElements) {
+    yield;
     const path = pathOf(el);
     if (path) paths.notes.add(path);
   }
   for (const { el, target, explicit } of links) {
+    yield;
     let ancestor: Element | null = target;
     while (ancestor && !noteElements.has(ancestor)) ancestor = ancestor.parentElement;
     if (!explicit && !ancestor) continue;
@@ -166,9 +175,10 @@ function noteAncestor(content: ArrayLike<Block>, ref: ArrayLike<number>): boolea
   return false;
 }
 
-function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths, choices: EpubNoteChoices): Span[] {
+function* chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths, choices: EpubNoteChoices) {
   const spans: Span[] = [];
   for (let i = 0; i < chain.mappings.length; i++) {
+    yield;
     const m = chain.mappings[i];
     if (choices.notes && noteAncestor(content, m.blockRef)) {
       spans.push({ start: m.absStart, end: m.absEnd, kind: 'notes' });
@@ -180,6 +190,7 @@ function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths, c
     // A merged SDT node carries one length and relative CFI per source text node.
     let from = 0;
     for (const line of selectors.split('\n')) {
+      yield;
       const space = line.indexOf(' ');
       const length = space < 0 ? m.node.text.length : Number(line.slice(0, space));
       const to = from + length;
@@ -197,16 +208,22 @@ function chainSpans(chain: Chain, content: ArrayLike<Block>, paths: NotePaths, c
 /** Keep the native Segment and its source registration. Omit complete note bodies from navigation. */
 export function inspectEpubSegments(collection: Collection, content: ArrayLike<Block>, paths: NotePaths, choices: EpubNoteChoices,
   copy: (value: FootnoteOmissions) => FootnoteOmissions, omitted = new Set<SpeechSegment>()) {
+  return finishSteps(inspectEpubSegmentsSteps(collection, content, paths, choices, copy, omitted));
+}
+
+export function* inspectEpubSegmentsSteps(collection: Collection, content: ArrayLike<Block>, paths: NotePaths, choices: EpubNoteChoices,
+  copy: (value: FootnoteOmissions) => FootnoteOmissions, omitted = new Set<SpeechSegment>()) {
   let marked = 0;
   const chains = new WeakMap<Chain, Span[]>();
   for (let i = 0; i < collection.segments.length; i++) {
+    yield;
     const segment = collection.segments[i];
     if (omitted.has(segment)) continue; // The table switch already removed the entire Segment.
     const source = collection._sources?.get(segment);
     if (!source) continue;
     let spans = chains.get(source.chain);
     if (!spans) {
-      spans = chainSpans(source.chain, content, paths, choices);
+      spans = yield* chainSpans(source.chain, content, paths, choices);
       chains.set(source.chain, spans);
     }
     // Find the first relevant span even if this late sentence shares a very long paragraph.

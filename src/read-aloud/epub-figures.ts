@@ -1,3 +1,4 @@
+import { finishSteps } from './startup-work';
 import { createEpubSourcePaths } from './epub-source-paths';
 import { rawBoundaries } from './long-segments';
 import type { SpeechSegment } from '../core/text-cleaning';
@@ -55,6 +56,10 @@ const candidateSelector = ['img', 'svg', 'image', ...referenceAttributes.map(nam
 
 /** Index source ownership without consulting mounted pages or rewritten image labels. */
 export function epubFigurePaths(book?: SourceBook): Set<string> {
+  return finishSteps(epubFigurePathsSteps(book));
+}
+
+export function* epubFigurePathsSteps(book?: SourceBook) {
   const result = new Set<string>();
   const sections = book?.spine?.spineItems;
   const references = new Map<Element, number>();
@@ -98,6 +103,7 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
   }
 
   for (let i = 0; i < (sections?.length ?? 0); i++) {
+    yield;
     const { document: doc, cfiBase, canonical } = sections![i];
     if (!doc?.documentElement || !cfiBase) { complete = false; continue; }
     register(doc.documentElement, cfiBase);
@@ -105,14 +111,16 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
     if (path) documents.set(path, documents.has(path) ? null : doc);
   }
   for (let i = 0; i < (sections?.length ?? 0); i++) {
+    yield;
     const { document: doc, cfiBase, canonical } = sections![i];
     if (!doc?.documentElement || !cfiBase) continue;
     const candidates = doc.querySelectorAll?.(candidateSelector)
       ?? doc.getElementsByTagName('*');
-    for (let j = 0; j < candidates.length; j++) inspect(candidates[j], canonical);
+    for (let j = 0; j < candidates.length; j++) { yield; inspect(candidates[j], canonical); }
   }
 
   for (const el of owners) {
+    yield;
     // Mixed table/illustration wrappers have no reliable caption owner.
     if (isGroup(el) && (el.getElementsByTagName('table').length || el.getElementsByTagName('pre').length
       || el.getElementsByTagName('code').length || el.querySelector?.('[role="table"]'))) continue;
@@ -122,6 +130,7 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
   if (!complete) return result;
   const referenced = (el: Element) => references.has(el) || unresolved.has(el.getAttribute('id') ?? '');
   for (const owner of owners) {
+    yield;
     if (!result.has(pathOf(owner) ?? '')) continue;
     for (const attr of ['aria-describedby', 'aria-labelledby', 'longdesc']) {
       const value = owner.getAttribute(attr)?.trim();
@@ -135,6 +144,7 @@ export function epubFigurePaths(book?: SourceBook): Set<string> {
         const descendants = target.getElementsByTagName('*');
         let safe = true;
         for (let i = 0; i < descendants.length; i++) {
+          yield;
           if (referenced(descendants[i])) safe = false;
         }
         for (let p: Element | null = target; p; p = p.parentElement) {
@@ -210,10 +220,11 @@ function samePoint(a: ArrayLike<number>, b: ArrayLike<number>): boolean {
   return true;
 }
 
-function sourceRanges(chain: Chain, paths: Set<string>, content: ArrayLike<Block>) {
+function* sourceRanges(chain: Chain, paths: Set<string>, content: ArrayLike<Block>) {
   const ranges: number[][] = [];
   let mappedEnd = 0;
   for (let i = 0; i < chain.mappings.length; i++) {
+    yield;
     const m = chain.mappings[i];
     let children: ArrayLike<Block> | undefined = content;
     let block: Block | undefined;
@@ -294,18 +305,24 @@ function splitMixed(collection: Collection, segment: Segment, source: Source, ra
 
 export function inspectEpubFigures(collection: Collection, content: ArrayLike<Block>, paths: Set<string>,
   omitted: Set<{ text: string }>, mapper?: Mapper) {
+  return finishSteps(inspectEpubFiguresSteps(collection, content, paths, omitted, mapper));
+}
+
+export function* inspectEpubFiguresSteps(collection: Collection, content: ArrayLike<Block>, paths: Set<string>,
+  omitted: Set<{ text: string }>, mapper?: Mapper) {
   let skipped = 0, mixed = 0;
   if (!paths.size) return { skipped, mixed };
   const chains = new WeakMap<Chain, number[][]>();
   const expanded: Segment[] = [];
   for (let i = 0; i < collection.segments.length; i++) {
+    yield;
     const segment = collection.segments[i];
     expanded.push(segment);
     const source = !omitted.has(segment) && collection._sources?.get(segment);
     if (!source) continue;
     const { chain, rawStart, rawEnd } = source;
     let ranges = chains.get(chain);
-    if (!ranges) { ranges = sourceRanges(chain, paths, content); chains.set(chain, ranges); }
+    if (!ranges) { ranges = yield* sourceRanges(chain, paths, content); chains.set(chain, ranges); }
     if (!ranges.length) continue;
     let lo = 0, hi = ranges.length;
     while (lo < hi) {
@@ -335,7 +352,7 @@ export function inspectEpubFigures(collection: Collection, content: ArrayLike<Bl
     mixed++;
   }
   if (mixed) {
-    for (let i = 0; i < expanded.length; i++) collection.segments[i] = expanded[i];
+    for (let i = 0; i < expanded.length; i++) { yield; collection.segments[i] = expanded[i]; }
   }
   return { skipped, mixed };
 }

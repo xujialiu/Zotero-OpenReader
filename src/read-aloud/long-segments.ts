@@ -1,3 +1,4 @@
+import { finishSteps } from './startup-work';
 import type { SpeechSegment } from '../core/text-cleaning';
 import { splitText } from '../core/providers/split-text';
 import { isInvisibleSegment } from './invisible-text';
@@ -85,13 +86,19 @@ function divide(collection: Collection, original: Segment, mapper: Mapper): Segm
 /** Called after native source materialization, before selection/position lookup and setSegments. */
 export function divideLongSegments(collection: Collection | undefined, list: Segment[], mapper: Mapper | undefined,
   omitted?: Set<SpeechSegment>): void {
+  finishSteps(divideLongSegmentsSteps(collection, list, mapper, omitted));
+}
+
+export function* divideLongSegmentsSteps(collection: Collection | undefined, list: Segment[], mapper: Mapper | undefined,
+  omitted?: Set<SpeechSegment>) {
   if (!collection || collection.segments !== list || !mapper || typeof collection.addSegment !== 'function') return;
-  const expanded: Segment[] = [];
+  let expanded: Segment[] | undefined;
   for (let i = 0; i < list.length; i++) {
+    yield;
     const original = list[i];
     const pieces = !omitted?.has(original) && original.text.length > LONG_SEGMENT ? divide(collection, original, mapper) : null;
     if (!pieces) {
-      expanded.push(original);
+      expanded?.push(original);
       continue;
     }
     // A mixed sentence can contain a long inline note occupying a whole piece.
@@ -107,8 +114,14 @@ export function divideLongSegments(collection: Collection | undefined, list: Seg
         if (onlyNote) omitted.add(piece);
       }
     }
-    expanded.push(...pieces);
+    if (!expanded) {
+      expanded = [];
+      for (let j = 0; j < i; j++) { yield; expanded.push(list[j]); }
+    }
+    for (const piece of pieces) expanded.push(piece);
   }
-  if (expanded.length === list.length) return;
-  for (let i = 0; i < expanded.length; i++) list[i] = expanded[i];
+  if (!expanded) return;
+  for (let i = 0; i < expanded.length; i++) { yield; list[i] = expanded[i]; }
+  list.length = expanded.length;
+  return true;
 }

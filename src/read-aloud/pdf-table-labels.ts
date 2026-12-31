@@ -1,3 +1,4 @@
+import { finishSteps } from './startup-work';
 import { blockText, pageRectsOf, type BlockLike } from './skipped-lines';
 
 interface TextNode {
@@ -154,12 +155,19 @@ function tableNote(block: PdfBlock | undefined, table: PdfBlock, repeated?: stri
 /** Keys are native source blocks. A note value restricts omission to a
  * Segment containing that whole note, so a partial or joined note stays. */
 export function pdfTableLabels(blocks?: ArrayLike<PdfBlock>): Map<BlockLike, string | null> {
+  return finishSteps(pdfTableLabelsSteps(blocks)).labels;
+}
+
+export function* pdfTableLabelsSteps(blocks?: ArrayLike<PdfBlock>) {
   const labels = new Map<BlockLike, string | null>();
-  if (!blocks) return labels;
+  let hasTable = false;
+  if (!blocks) return { labels, hasTable };
   const numbered = new Map<PdfBlock, NumberedTable>();
   for (let i = 0; i < blocks.length; i++) {
+    yield;
     const table = blocks[i];
     if (table?.type !== 'table') continue;
+    hasTable = true;
     const before = blocks[i - 1], after = blocks[i + 1];
     for (const [neighbor, above] of [[before, true], [after, false]] as const) {
       const label = captionLabel(neighbor);
@@ -182,5 +190,5 @@ export function pdfTableLabels(blocks?: ArrayLike<PdfBlock>): Map<BlockLike, str
     const note = tableNote(after, table, repeated?.line);
     if (note) labels.set(after, note);
   }
-  return labels;
+  return { labels, hasTable };
 }

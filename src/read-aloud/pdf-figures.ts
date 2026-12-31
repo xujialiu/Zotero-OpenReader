@@ -1,5 +1,6 @@
 import { hasPanelLabels, type PdfLabelBlock } from './pdf-panel-labels';
-import { pdfTableLabels } from './pdf-table-labels';
+import { finishSteps } from './startup-work';
+import { pdfTableLabelsSteps } from './pdf-table-labels';
 
 interface Block extends PdfLabelBlock {
   type?: string;
@@ -125,9 +126,10 @@ function panelGroup(content: ArrayLike<Block>, pages: ArrayLike<Page> | undefine
   }
 }
 
-function addPanelFigures<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined, figures: Set<T>) {
+function* addPanelFigures<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined, figures: Set<T>) {
   const groups = new Map<number, PanelGroup[]>();
   for (let i = 0; i < content.length; i++) {
+    yield;
     if (content[i].type !== 'caption' || !content[i].backRefs?.length) continue;
     const group = panelGroup(content, pages, i);
     if (!group) continue;
@@ -142,10 +144,12 @@ function addPanelFigures<T extends Block>(content: ArrayLike<T>, pages: ArrayLik
   // elsewhere in the list. Inspect every native rectangle on candidate pages.
   const ambiguous = new Set<PanelGroup>();
   for (let i = 0; i < content.length; i++) {
+    yield;
     const ranges = content[i].anchor?.pageRects;
     for (let j = 0; j < (ranges?.length ?? 0); j++) {
       const r = ranges![j];
       for (const group of groups.get(r[0]) ?? []) {
+        yield;
         if (i >= group.start && i <= group.end) continue;
         const box = group.bounds;
         if (r[1] < box[3] && box[1] < r[3] && r[2] < box[4] && box[2] < r[4]) ambiguous.add(group);
@@ -153,15 +157,17 @@ function addPanelFigures<T extends Block>(content: ArrayLike<T>, pages: ArrayLik
     }
   }
   for (const list of groups.values()) for (const group of list) {
+    yield;
     if (!ambiguous.has(group)) for (let i = group.start; i <= group.end; i++) figures.add(content[i]);
   }
 }
 
 /** Processor 14 clears auxiliary flow on raster text pages. Keep those blocks,
  * degraded pages and page-sized images even if their OCR text has short lines. */
-function imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined): Set<T> {
+function* imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined, labels?: { has(block: T): boolean }) {
   const figures = new Set<T>();
   for (let i = 0; i < content.length; i++) {
+    yield;
     const b = content[i];
     if (b.type !== 'image' || b.flowClass !== 'auxiliary') continue;
     const r = rect(b);
@@ -175,9 +181,10 @@ function imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayL
   if (!figures.size) return figures;
   // A linked continuation can border an image above its repeated heading.
   // It still belongs to the table even when table skipping is off.
-  const tableLabels = pdfTableLabels(content);
+  const tableLabels = labels ?? (yield* pdfTableLabelsSteps(content)).labels;
   const captions = new Set<T>();
   for (let i = 0; i < content.length; i++) {
+    yield;
     const b = content[i];
     if (b.flowClass !== 'auxiliary' || (b.type !== 'caption' && b.type !== 'paragraph') || tableLabels.has(b)) continue;
     const text = label(b);
@@ -195,8 +202,9 @@ function imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayL
       (other?.type === 'table' || other?.type === 'image') && nearby(b, other, 24));
     if (owners.length === 1 && figures.has(owners[0])) captions.add(b);
   }
-  for (const caption of captions) figures.add(caption);
+  for (const caption of captions) { yield; figures.add(caption); }
   for (let i = 1; i < content.length; i++) {
+    yield;
     const b = content[i], previous = content[i - 1], next = content[i + 1];
     if (b.type !== 'paragraph' || b.flowClass !== 'auxiliary' || b.backRefs?.length || tableLabels.has(b) || !figures.has(previous)
       || (previous.type !== 'image' && !captions.has(previous)) || !nearby(previous, b, 14)) continue;
@@ -208,7 +216,12 @@ function imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayL
 }
 
 export function pdfFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined): Set<T> {
-  const figures = imageFigureBlocks(content, pages);
-  addPanelFigures(content, pages, figures);
+  return finishSteps(pdfFigureBlocksSteps(content, pages));
+}
+
+export function* pdfFigureBlocksSteps<T extends Block>(content: ArrayLike<T>, pages: ArrayLike<Page> | undefined,
+  labels?: { has(block: T): boolean }) {
+  const figures = yield* imageFigureBlocks(content, pages, labels);
+  yield* addPanelFigures(content, pages, figures);
   return figures;
 }
