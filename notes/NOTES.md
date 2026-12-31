@@ -1110,3 +1110,4 @@ then) and is in the git history before that day.
 - A WebDAV redirect can omit Content-Type (issue #675)
 - A full WebDAV range can arrive one byte short (issue #678)
 - Which voice lists can rule out a favorite (issue #676)
+- A speed change can stop the only audio source (issue #677)

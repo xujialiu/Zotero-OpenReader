@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EngineSession } from '../../../src/core/engine/session';
 import { FakeAudio, FakeFetch, VirtualClock, EventLog, segments, voice, type FakeClip } from './harness';
 
@@ -21,6 +21,31 @@ function fixture(texts: string[], requests = 2) {
   return { clock, audio, fetch, events, s, open, pick, hold(i: number) { checking = i; },
     omit(i: number) { omitted.add(i); s.footnotesChanged(new Set([i])); }, release() { checking = -1; resolve(); } };
 }
+
+it.each(['first start', 'device recovery', 'resume after a PDF update'])('reports one output failure on %s (#677)', async reason => {
+  const f = fixture(['First sentence.', 'Next.']);
+  if (reason !== 'first start') {
+    f.open();
+    await f.clock.advance(100);
+  }
+  vi.spyOn(f.audio, 'start').mockImplementationOnce(() => { throw new Error('Output unavailable'); });
+  if (reason === 'first start') f.open();
+  else if (reason === 'device recovery') {
+    f.audio.stall();
+    f.s.deviceChanged();
+  } else {
+    f.s.setPaused(true);
+    f.omit(0);
+    f.s.setPaused(false);
+  }
+  await f.clock.advance(1000);
+  expect(f.events.of('Error')).toEqual(['First sentence.']);
+  expect(f.s).toMatchObject({ waitsForPlay: true, error: 'unknown', isPlaying: false });
+  expect(f.audio.current).toBeUndefined();
+  if (reason === 'first start') expect(f.fetch.texts()).toEqual(['First sentence.']);
+  f.s.end();
+  expect(f.clock.pending).toBe(0);
+});
 
 it('starts a one-sentence replay in the chosen Voice (#379)', async () => {
   const f = fixture(['Only.']);

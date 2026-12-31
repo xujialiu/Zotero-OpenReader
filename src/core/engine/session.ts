@@ -594,10 +594,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.speed = speed;
     if (this.ended) return;
     if (this.isPlaying && this.clip) {
-      const offset = this.currentPlaybackTime();
-      const timings = this.timings;
-      this.stopSource();
-      this.playClip(this.clip, offset, this.speed, timings);
+      this.playClip(this.clip, this.currentPlaybackTime(), this.speed, this.timings);
     }
   }
 
@@ -1128,9 +1125,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       if (generation !== this.generation || this.position !== index) return;
       this.setBuffering(false);
       this.segmentStart(segment, index);
-      this.halted = true;
-      this.deps.emit('Error', segment);
-      this.showFailed();
+      this.haltOnError(segment);
     };
     if (!handoff && this.failed.has(index)) {
       handleError();
@@ -1152,15 +1147,9 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       this.landed = false;
       this.segmentStart(segment, index);
       const offset = this.resumeOffset(index, clip);
-      try {
-        this.playClip(clip, offset, this.speed, store.timings.get(index) ?? null);
-      } catch (e) {
-        this.deps.log?.(e);
-        this.failPlayback(index, 'unknown');
-        handleError();
-        return;
+      if (this.playClip(clip, offset, this.speed, store.timings.get(index) ?? null)) {
+        this.prefetchFrom(index + 1);
       }
-      this.prefetchFrom(index + 1);
     };
     if (handoff) {
       // A switch is pending: the old voice reads only the audio it already has (issue #163)
@@ -1237,6 +1226,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   private failPlayback(index: number, code: string): void {
     this.error = code;
     this.failed.add(index);
+  }
+
+  private haltOnError(segment: EngineSegment | null): void {
+    this.halted = true;
+    this.deps.emit('Error', segment);
+    this.showFailed();
   }
 
   /** `_handleSegmentStart` (reader.js 39480-39483). */
@@ -1447,8 +1442,22 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
 
   // ---- Playing a clip -------------------------------------------------------
 
+  /** A speed change and other restarts bypass the foreground fetch. They need the same error and Retry (#677). */
+  private playClip(clip: Clip, offset: number, rate: number, timings: ArrayLike<WordTiming> | null): boolean {
+    try {
+      this.startSource(clip, offset, rate, timings);
+      return true;
+    } catch (e) {
+      this.deps.log?.(e);
+      this.stopSource();
+      this.failPlayback(this.position, 'unknown');
+      this.haltOnError(this.currentSegment);
+      return false;
+    }
+  }
+
   /** `_playAudioBuffer` (reader.js 40019-40050). */
-  private playClip(clip: Clip, offset: number, rate: number, timings: ArrayLike<WordTiming> | null): void {
+  private startSource(clip: Clip, offset: number, rate: number, timings: ArrayLike<WordTiming> | null): void {
     this.stopSource();
     this.clip = clip;
     this.playbackOffset = offset;
