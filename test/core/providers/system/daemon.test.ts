@@ -273,17 +273,22 @@ describe('createDaemon', () => {
     expect(t.daemon.state().running).toBe(false);
   });
 
-  it('kills a helper stop() overtook during its handshake', async () => {
+  it.each(['header', 'body'])('kills the helper immediately while reading the handshake %s (#688)', async stage => {
     const t = setup();
-    const a = rejects(t.daemon.send({ op: 'ping' }), /shutting down/);
-    await until(() => expect(t.spawn).toHaveBeenCalledTimes(1));
+    const read = vi.spyOn(t.fake.process, 'read');
+    if (stage === 'body') t.fake.raw([JSON.stringify(HELLO).length, 0, 0, 0]);
+    const pending = t.daemon.send({ op: 'ping' });
+    await until(() => expect(read).toHaveBeenCalledTimes(stage === 'header' ? 1 : 2));
+    expect(t.daemon.state().running).toBe(false);
 
     t.daemon.stop();
-    t.fake.reply(HELLO);
-    await a;
+    const killedAtStop = t.fake.killed();
+    t.fake.die();
+    await expect(pending).rejects.toThrow(/shutting down/);
+    expect(killedAtStop).toBe(1);
     expect(t.fake.killed()).toBe(1);
     expect(t.fake.written).toEqual([]);
-    expect(t.daemon.state().running).toBe(false);
+    expect(t.daemon.state()).toMatchObject({ running: false, queued: 0, lastError: null });
   });
 
   it('still serves a request sent after stop(), with a helper of its own', async () => {
@@ -338,6 +343,39 @@ describe('refreshing the installed Windows voices (#241)', () => {
     const daemon = createDaemon({ spawn, timeoutMs: 1000 });
     return { first, fresh, spawn, daemon, list: () => listSystemVoiceRecords({ backend: daemon, tempFile: async () => '', readFile: async () => new Uint8Array(), removeFile: async () => {} }) };
   }
+
+  it.each(['ready message', 'pipe error'])('drains a stopped startup before its late %s and protects the replacement (#688)', async late => {
+    vi.useFakeTimers();
+    const first = fakeProcess();
+    // The termination request returns before the pipe closes.
+    const kill = vi.spyOn(first.process, 'kill').mockImplementation(() => {});
+    const read = vi.spyOn(first.process, 'read');
+    const t = changingVoices(first);
+    try {
+      const old = Promise.allSettled([t.daemon.send({ op: 'voices' }), t.daemon.send({ op: 'ping' })]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(read.mock.calls).toEqual([[4]]);
+      t.daemon.reset();
+      t.daemon.stop();
+      await expect(t.list()).resolves.toEqual([david, andrew]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(t.daemon.state()).toMatchObject({ queued: 0, starts: 2 });
+      for (const result of await old) {
+        expect(result).toMatchObject({ status: 'rejected', reason: { message: expect.stringMatching(/shutting down/) } });
+      }
+      expect(vi.getTimerCount()).toBe(0);
+
+      if (late === 'ready message') first.reply(HELLO);
+      else first.die();
+      await vi.advanceTimersByTimeAsync(1001);
+      expect(kill).toHaveBeenCalledTimes(1);
+      expect(first.written).toEqual([]);
+      expect(t.fresh.killed()).toBe(0);
+      expect(t.daemon.state()).toMatchObject({ running: true, lastError: null });
+      await expect(t.list()).resolves.toEqual([david, andrew]);
+      expect(t.spawn).toHaveBeenCalledTimes(2);
+    } finally { first.die(); t.daemon.stop(); vi.useRealTimers(); }
+  });
 
   it('Test connection replaces an old process snapshot and reports the newly installed voice', async () => {
     const t = changingVoices();

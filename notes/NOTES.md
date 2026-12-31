@@ -1122,3 +1122,4 @@ then) and is in the git history before that day.
 
 - An untimed symbol can move the first timed number to the second quantity (issue #685)
 - A favorite can change while the Reading guard waits (issue #686)
+- A Windows speech helper has a handle before it is ready (issue #688)
