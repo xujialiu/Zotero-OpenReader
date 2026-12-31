@@ -320,15 +320,20 @@ export function createPluginPlayer(deps: {
       event.stopPropagation();
       const entry = entries.get(doc)!;
       if (refuseFailedStart(reader)) return;
-      if (!entry.open) {
-        const state = deps.snapshot(reader);
-        if (!state.active && offerSettings(reader)) return;
-        entry.expanded = state.expandOnOpen;
+      if (entry.open) {
+        // The reader closes synchronously. A repaint can throw, and a
+        // refused close must leave the controls available for another try.
+        void act(doc, 'close');
+        hideStopped(doc);
+        return;
       }
-      entry.open = !entry.open;
-      entry.openedAt = entry.open ? Date.now() : 0;
+      const state = deps.snapshot(reader);
+      if (!state.active && offerSettings(reader)) return;
+      entry.expanded = state.expandOnOpen;
+      entry.open = true;
+      entry.openedAt = Date.now();
       paint(doc);
-      void act(doc, entry.open ? 'open' : 'close');
+      void act(doc, 'open');
     };
     const initial = deps.snapshot(reader);
     entries.set(doc, { frame, style, button, open: false, reader, nativeOpened: initial.opened, playback: playbackState(initial), failed: null, refused: false, lastSnapshot: '', actionError: null, openedAt: 0, moved: false, remaining: false, expanded: initial.expandOnOpen, menuInset: 0, listener, resize, connect, cleanup: () => {
@@ -362,6 +367,18 @@ export function createPluginPlayer(deps: {
       if (!live(doc)) { detach(doc); continue; }
       try { paint(doc); } catch (error) { deps.error(error); }
     }
+  }
+  // The toolbar can show the Player before a Position pull opens the
+  // native popup. Closing then changes neither native flag (#507).
+  function hideStopped(doc: Document): boolean {
+    const entry = entries.get(doc);
+    if (!entry || !live(doc) || isPlayerOpen(entry.reader)) return false;
+    entry.nativeOpened = false;
+    if (!entry.open) return false;
+    entry.open = false;
+    entry.openedAt = 0;
+    try { paint(doc); return true; }
+    catch (error) { deps.error(error); return false; }
   }
   async function act(doc: Document, action: string, value?: unknown): Promise<void> {
     const entry = entries.get(doc);
@@ -491,19 +508,10 @@ export function createPluginPlayer(deps: {
     visibleReaders(): unknown[] {
       return [...entries].filter(([doc, entry]) => entry.open && live(doc)).map(([, entry]) => entry.reader);
     },
-    // The toolbar can show the Player before the Position pull opens the
-    // native popup. Stop may therefore leave both native flags unchanged
-    // (#507). Keep the controls if a native close failed and audio is live.
     closeStopped(): unknown[] {
       const closed: unknown[] = [];
       for (const [doc, entry] of entries) {
-        if (!live(doc) || isPlayerOpen(entry.reader)) continue;
-        entry.nativeOpened = false;
-        if (!entry.open) continue;
-        entry.open = false;
-        entry.openedAt = 0;
-        try { paint(doc); closed.push(entry.reader); }
-        catch (error) { deps.error(error); }
+        if (hideStopped(doc)) closed.push(entry.reader);
       }
       return closed;
     },

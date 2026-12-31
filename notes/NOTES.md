@@ -1114,3 +1114,4 @@ then) and is in the git history before that day.
 - A table reference beside a PDF image (issue #679)
 - Two Speechify replies can form a false sample (issue #680)
 - How combining marks affect estimated reading time (issue #681)
+- A toolbar close can fail before or inside the reader (issue #683)
