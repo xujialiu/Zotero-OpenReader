@@ -208,6 +208,40 @@ export interface WebDAVDeps {
 interface Reply {
   response: Response;
   abort: () => void;
+  redirectedPage: boolean;
+}
+
+/** A sign-in page at another name cannot confirm a write or a missing file.
+ * A DAV alias can change the parent path while keeping the resource name. */
+function redirectedPage(target: string, response: Response): boolean {
+  if (!response.redirected) return false;
+  const type = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
+  if (type !== 'text/html' && type !== 'application/xhtml+xml') return false;
+  const name = (address: string) => collectionPath(new URL(address)).split('/').at(-1);
+  return !response.url || name(target) !== name(response.url);
+}
+
+function unexpectedPage(response: Response): WebDAVError {
+  return new WebDAVError('http', 'The WebDAV request was redirected to a web page. Check the folder address and login details.', response.status);
+}
+
+/** File reads request the whole resource. The range describes encoded
+ * bytes, so compare its endpoints with its total, not the decoded text. */
+function completeRange(range: string | null): boolean {
+  if (range === null) return true;
+  const bytes = /^bytes\s+0+-(\d+)\/(\d+)$/i.exec(range.trim());
+  if (!bytes) return false;
+  const total = Number(bytes[2]);
+  return Number.isSafeInteger(total) && Number(bytes[1]) === total - 1;
+}
+
+function jsonObject(text: string): boolean {
+  try {
+    const value: unknown = JSON.parse(text);
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+  } catch {
+    return false;
+  }
 }
 
 /** The chunks of a reply laid end to end in one array of `size` bytes. */
@@ -265,7 +299,15 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
     if (response.status === 401 || response.status === 403) {
       throw new WebDAVError('auth', `The server rejected the username or password (HTTP ${response.status}).`, response.status);
     }
-    return { response, abort };
+    const page = redirectedPage(target, response);
+    // A GET can still supply a JSON file mislabeled as HTML. Check it
+    // after the bounded read. Reject redirected errors before MKCOL.
+    if (page && !(method === 'GET' && response.status === 200)) {
+      abort();
+      response.body?.cancel().catch(() => {});
+      throw unexpectedPage(response);
+    }
+    return { response, abort, redirectedPage: page };
   }
 
   const failed = (what: string, response: Response) => new WebDAVError('http', `${what} failed: HTTP ${response.status}.`, response.status);
@@ -354,7 +396,7 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
         if (!made.ok && made.status !== 405) throw failed(`Creating the folder ${url}`, made);
         response = await put();
       }
-      if (!response.ok) throw failed('Upload', response);
+      if (![200, 201, 204].includes(response.status)) throw failed('Upload', response);
     },
 
     async download(name) {
@@ -362,8 +404,16 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
       const reply = await request('GET', target);
       const { response } = reply;
       if (response.status === 404) throw new WebDAVError('not-found', `No backup on the server yet (${target} not found).`, 404);
-      if (!response.ok) throw failed('Download', response);
-      return readText(reply);
+      // An incomplete read must never enter the damaged-file repair path.
+      if (response.status !== 200 || !completeRange(response.headers.get('Content-Range'))) {
+        reply.abort();
+        response.body?.cancel().catch(() => {});
+        if (response.status !== 200) throw failed('Download', response);
+        throw new WebDAVError('http', 'The server did not return the complete file.', response.status);
+      }
+      const text = await readText(reply);
+      if (reply.redirectedPage && !jsonObject(text)) throw unexpectedPage(response);
+      return text;
     },
 
     async list() {

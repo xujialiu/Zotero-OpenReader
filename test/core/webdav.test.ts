@@ -631,3 +631,46 @@ describe('closing the connection', () => {
     }
   });
 });
+
+describe('WebDAV file responses (#674)', () => {
+  function page(path: string, code: number, text = '<html>Sign in</html>') {
+    const response = new Response(text, { status: code, headers: { 'Content-Type': 'Application/XHTML+XML; charset=utf-8' } });
+    return Object.defineProperties(response, {
+      redirected: { value: true }, url: { value: 'https://dav.example.com/' + path },
+    });
+  }
+
+  it('refuses an unrelated 404 before checking, listing or creating the folder', async () => {
+    const send = vi.fn(async () => page('login', 404));
+    const dav = client(send);
+    await expect(dav.check({ create: true })).rejects.toMatchObject({ kind: 'http', status: 404 });
+    await expect(dav.list()).rejects.toMatchObject({ kind: 'http', status: 404 });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry a write after a redirect to an unrelated page', async () => {
+    const send = vi.fn().mockResolvedValueOnce(status(409)).mockResolvedValueOnce(page('login', 200)).mockResolvedValue(status(201));
+    await expect(client(send).upload('f', '{}')).rejects.toMatchObject({ kind: 'http' });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks the final PUT after creating a folder', async () => {
+    const send = vi.fn().mockResolvedValueOnce(status(409)).mockResolvedValueOnce(status(201)).mockResolvedValueOnce(status(202));
+    await expect(client(send).upload('f', '{}')).rejects.toMatchObject({ kind: 'http', status: 202 });
+  });
+
+  it('preserves aliases, mislabeled JSON and complete damaged files', async () => {
+    await expect(client(async () => page('alias/f.json?key=1', 404)).download('f.json')).rejects.toMatchObject({ kind: 'not-found' });
+    await expect(client(async () => page('alias/f.json', 200)).upload('f.json', '{}')).resolves.toBeUndefined();
+    await expect(client(async () => page('download', 200, '{"a":1}')).download('f')).resolves.toBe('{"a":1}');
+    await expect(client(async () => new Response('<html>', { headers: { 'Content-Type': 'text/html' } })).download('f')).resolves.toBe('<html>');
+    await expect(client(async () => new Response('字', { headers: { 'Content-Range': 'bytes 0-2/3' } })).download('f')).resolves.toBe('字');
+  });
+
+  it.each(['bytes 1-2/3', 'bytes 0-1/*', 'bytes */3', 'bytes 0-12/3', 'invalid'])(
+    'refuses an incomplete or inconsistent range %s even with valid JSON', async range => {
+      const dav = client(async () => new Response('{}', { headers: { 'Content-Range': range } }));
+      await expect(dav.download('f')).rejects.toMatchObject({ kind: 'http' });
+    },
+  );
+});

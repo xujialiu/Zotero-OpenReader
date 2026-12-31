@@ -2,8 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import { createWebDAVClient } from '../../src/core/webdav';
 import { createPositionTransport } from '../../src/read-aloud/position-transport';
 import { createSharedTransport } from '../../src/read-aloud/xujialiu-positions-transport';
-import { serializePositions } from '../../src/read-aloud/position-file';
-import { entryOf, serializeSharedPositions } from '../../src/read-aloud/xujialiu-positions-file';
+import { POSITIONS_FILENAMES, serializePositions } from '../../src/read-aloud/position-file';
+import { entryOf, serializeSharedPositions, SHARED_POSITIONS_FILENAMES } from '../../src/read-aloud/xujialiu-positions-file';
 
 function hold() {
   let release!: () => void;
@@ -124,4 +124,74 @@ it('never starts a GET if Disable interrupted EPUB backfill', async () => {
   h.release();
   await done;
   expect(h.events).toEqual([]);
+});
+
+describe.each([true, false])('WebDAV Position file migration (shared = %s, #674)', shared => {
+  const [current, legacy] = shared ? SHARED_POSITIONS_FILENAMES : POSITIONS_FILENAMES;
+  const file = (...times: number[]) => shared
+    ? serializeSharedPositions(times.map(at => entryOf({
+      ...epub, id: 'sha256:' + String(at).repeat(64), format: 'openreader-pdf-v1',
+      locator: 'pdf:page:2', stamp: { at, device: 'Phone' },
+    })))
+    : serializePositions(times.map(ts => ({ ...desktop, key: 'BOOK000' + ts, ts })));
+
+  const cases = [current, legacy].flatMap(name =>
+    ['HTML 404', 'HTML 200', 'range', '206', '202', '204', '207'].map(reply => [name, reply]));
+  cases.push(...['HTML 404', 'HTML 200', '202', '207'].map(reply => ['PUT', reply]));
+
+  it.each(cases)('preserves both names and retries after %s returns %s', async (operation, reply) => {
+    const files = new Map<string, string>([[current, file(1)], [legacy, file(2)]]);
+    const calls: string[] = [];
+    let interrupted = true;
+    const markMigrated = vi.fn();
+    const dav = createWebDAVClient({ url: 'https://fixture.invalid/dav/', username: '', password: '' }, {
+      fetch: async (url, init) => {
+        const name = new URL(String(url)).pathname.split('/').at(-1)!;
+        const method = init!.method!;
+        const action = method === 'GET' ? name : method;
+        calls.push(action);
+        const text = files.get(name)!;
+        if (interrupted && operation === action) {
+          if (reply.startsWith('HTML')) {
+            const page = new Response('<html>Sign in</html>', {
+              status: Number(reply.slice(5)), headers: { 'Content-Type': 'text/html; charset=utf-8' },
+            });
+            return Object.defineProperties(page, {
+              redirected: { value: true }, url: { value: 'https://fixture.invalid/login' },
+            });
+          }
+          if (reply === 'range') return new Response(text.slice(0, -1), {
+            headers: { 'Content-Range': `bytes 0-${text.length - 2}/${text.length}` },
+          });
+          return new Response(reply === '206' ? text.slice(0, -1) : null, { status: Number(reply) });
+        }
+        if (method === 'GET') return new Response(text);
+        if (method === 'PUT') files.set(name, String(init!.body));
+        return new Response(null, { status: 201 });
+      },
+    });
+    const adopt = vi.fn(() => true);
+    const deps = {
+      client: () => ({ ...dav, hasMigrated: () => false, markMigrated }),
+      enabled: () => true, local: () => [], adopt, now: () => 100, error() {}, debug() {},
+    };
+    const transport = shared ? createSharedTransport(deps) : createPositionTransport({
+      ...deps, libraryExists: () => true, itemExists: () => true, syncedLibraries: () => [1], deletedAt: () => null,
+    });
+
+    await transport.flush('startup');
+    expect(transport.stats()).toMatchObject({ lastOutcome: 'error', uploaded: false });
+    expect(calls).toEqual(operation === 'PUT' ? [current, legacy, 'PUT'] : [current, legacy]);
+    if (operation !== 'PUT') expect(adopt).not.toHaveBeenCalled();
+    expect(markMigrated).not.toHaveBeenCalled();
+    expect(files.get(current)).toBe(file(1));
+
+    interrupted = false;
+    calls.length = 0;
+    files.set(legacy, file(2, 3));
+    await transport.flush('resume');
+    expect(calls).toEqual([current, legacy, 'PUT']);
+    expect(files.get(current)).toBe(file(1, 2, 3));
+    expect(markMigrated).toHaveBeenCalledOnce();
+  });
 });
