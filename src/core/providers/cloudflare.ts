@@ -307,15 +307,20 @@ export function createCloudflareProvider(cfg: CloudflareConfig, deps: Cloudflare
       const what = 'Cloudflare model list';
       const response = await request('/models/search?task=Text-to-Speech&per_page=100', { headers: headers(), signal: options?.signal }, what);
       if (!response.ok) throw await refusal(response, what);
-      let reply: unknown;
+      let reply: { success?: unknown; result?: unknown };
       try {
         reply = await response.json();
       } catch {
         throw new SynthesisError('unknown', `${what}: the reply was not JSON`);
       }
-      const result = (reply as { result?: unknown } | null)?.result;
+      if (reply?.success === false) throw new SynthesisError('unknown', `${what}: the service reported a failure`);
+      const result = reply?.result;
       if (!Array.isArray(result)) throw new SynthesisError('unknown', `${what}: the reply was not a model list`);
-      const listed = new Set(result.map((model) => (model as { name?: unknown } | null)?.name).filter((name): name is string => typeof name === 'string'));
+      const listed = new Set<string>();
+      for (const model of result) {
+        if (typeof model?.name === 'string' && model.name.trim()) listed.add(model.name);
+      }
+      if (result.length && !listed.size) throw new SynthesisError('decode-failed', `${what}: no usable model names`);
       return cloudflareVoices(CLOUDFLARE_MODELS.filter((model) => listed.has(model.id)));
     },
 

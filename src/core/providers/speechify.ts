@@ -103,7 +103,7 @@ export type SpeechifyVoice = { id?: unknown; display_name?: unknown; gender?: un
  */
 export function speechifyVoices(list: readonly SpeechifyVoice[]): VoiceInfo[] {
   const entries = list.flatMap((voice) => {
-    const id = str(voice.id);
+    const id = str(voice?.id);
     if (!id) return [];
     const gender = str(voice.gender);
     return [{ id, locale: str(voice.locale) || MULTILINGUAL, name: str(voice.display_name) || id, gender: gender === 'male' || gender === 'female' ? gender : '' }];
@@ -372,6 +372,7 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
       requireKey();
       const what = 'Speechify voice list';
       const raw: SpeechifyVoice[] = [];
+      const seen = new Set<string>();
       let cursor = '';
       for (let pages = 0; pages < MAX_PAGES; pages++) {
         const path = `/v1/voices?limit=${PAGE_SIZE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
@@ -380,11 +381,17 @@ export function createSpeechifyProvider(cfg: SpeechifyConfig, deps: SpeechifyDep
         const list = reply?.voices;
         if (!Array.isArray(list)) throw new SynthesisError('unknown', `${what}: the reply was not a voice list`);
         raw.push(...(list as SpeechifyVoice[]));
-        const next = reply.has_more ? str(reply.next_cursor) : '';
-        if (!next) break;
-        cursor = next;
+        if (!reply.has_more) {
+          const voices = speechifyVoices(raw);
+          if (raw.length && !voices.length) throw new SynthesisError('decode-failed', `${what}: no usable voice IDs`);
+          return voices;
+        }
+        // A partial list cannot establish that a saved favorite is gone.
+        cursor = str(reply.next_cursor);
+        if (!cursor || seen.has(cursor)) throw new SynthesisError('decode-failed', `${what}: missing or repeated cursor`);
+        seen.add(cursor);
       }
-      return speechifyVoices(raw);
+      throw new SynthesisError('decode-failed', `${what}: still incomplete after ${MAX_PAGES} pages`);
     },
 
     /** Two letters on the voice's own route, discarded: proves the account can spend and the model answers. */

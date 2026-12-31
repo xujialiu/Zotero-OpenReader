@@ -1109,3 +1109,4 @@ then) and is in the git history before that day.
 - Which WebDAV replies can finish a Position merge (issue #674)
 - A WebDAV redirect can omit Content-Type (issue #675)
 - A full WebDAV range can arrive one byte short (issue #678)
+- Which voice lists can rule out a favorite (issue #676)
