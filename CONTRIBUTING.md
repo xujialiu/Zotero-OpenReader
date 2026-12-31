@@ -139,7 +139,11 @@ the pull request, as clause 6 asks.
 - A feature, a bug fix or any larger change starts with an issue, so that the
   problem is agreed before a solution is written. A typo or a one-line fix can
   come straight as a pull request.
+- Use Node 22 and run `npm install` to set up the project.
 - `npm run build` writes `build/Zotero-OpenReader.xpi`, which Zotero installs
-  from **Tools → Plugins → ⚙ → Install Plugin From File…**. The README's
-  [Development](README.md#development) section has the other commands.
+  from **Tools → Plugins → ⚙ → Install Plugin From File…**.
 - `npm test` and `npm run typecheck` pass before a pull request is opened.
+
+See the [engineering notes](notes/NOTES.md) for details of Zotero integration.
+The project uses [introfini/mcp-server-zotero-dev](https://github.com/introfini/mcp-server-zotero-dev)
+to test the plugin in Zotero.
