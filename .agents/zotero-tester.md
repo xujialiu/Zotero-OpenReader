@@ -25,6 +25,10 @@ carried here. A main session doing live research follows the same rules.
 
 ## Select the instance
 
+By default, test only the highest supported Zotero version installed
+for testing. Use another version only when the user requests it or a
+compatibility check requires it.
+
 For a live plugin test, obtain the `perpare-zotero` READY record from the
 main session before connecting. Run `node scripts/test-zotero.mjs call
 "$session" zotero_ping` from the repo root. Use that same helper for every
@@ -37,8 +41,8 @@ release the instance to the main session for disposal.
 
 For an existing installation on macOS, read
 [Zotero targets](../docs/agents/zotero-mac.md) before connecting.
-Use the dedicated Zotero 11 installation by default. The user's everyday
-Zotero requires an explicit request targeting that installation. Match
+Choose among the dedicated `Zotero <version>.app` installations. The
+user's everyday `Zotero.app` requires an explicit request targeting it. Match
 the ping to the intended version, port, profile and data directory. Pass
 the selected port on every call, including cleanup.
 

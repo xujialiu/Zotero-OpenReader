@@ -2,8 +2,12 @@
 
 ## Choose the target
 
-**Use the dedicated Zotero 11 app for development and research.** The
-user reads in `Zotero.app`. Only connect to that app or use its profile
+**By default, run only the highest supported version of the installed
+`Zotero <version>.app` test apps.** With Zotero 10 and 11 installed,
+run only Zotero 11. Use another version only when a compatibility
+check requires it or the user requests it.
+
+The user reads in `Zotero.app`. Only connect to that app or use its profile
 when the user explicitly names it as the target. A link to an item or
 a file in `~/Zotero` identifies the document. Use a copy for live work
 in the test library. If port 6101 is unavailable, start the dedicated
@@ -14,8 +18,8 @@ each use. Ports identify profiles.
 
 | Target | Open with | MCP `port` | HTTP | Data directory |
 | --- | --- | --- | --- | --- |
-| Development (11.0) | `open "/Applications/Zotero 11.app"` | `6101` | `23120` | `~/zotero-dev-instances/zotero11/data` |
-| Personal (11.0.1, explicit request only) | `open "/Applications/Zotero.app"` | `6100` | `23119` | `~/Zotero` |
+| Dedicated 11 | `open "/Applications/Zotero 11.app"` | `6101` | `23120` | `~/zotero-dev-instances/zotero11/data` |
+| Personal (explicit request only) | `open "/Applications/Zotero.app"` | `6100` | `23119` | `~/Zotero` |
 
 Use the Zotero 11 launcher above. It supplies
 `-profile` for `~/zotero-dev-instances/zotero11/profile`. Opening the inner
@@ -42,8 +46,8 @@ older version. Launch checks passed on 10.0.12 and 9.0.6.
 
 ## Source inspection and disposable tests
 
-Zotero-OpenReader supports only Zotero 10 and 11. Use the dedicated
-11 binary by default for source inspection and disposable tests. Pass
+Use the [selected test version](#choose-the-target) for source
+inspection, offline replays and disposable tests. Pass
 the selected executable to `scripts/test-zotero.mjs start` with the
 disposable fixtures. Use the recorded session command and assigned port
 throughout.
