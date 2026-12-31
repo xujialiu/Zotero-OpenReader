@@ -60,6 +60,11 @@ for (const name of runtimeFiles) {
     if (!zip.getEntry(folder)) zip.addFile(folder, Buffer.alloc(0), '', statSync(join(addonDir, folder)));
   }
   zip.addLocalFile(join(addonDir, name), folder);
+  // addLocalFile also accepts directories and empty files. Neither can supply a required resource.
+  const entry = zip.getEntry(name);
+  if (!entry || entry.isDirectory || entry.getData().length === 0) {
+    throw new Error(`Expected a nonempty file for addon/${name}`);
+  }
 }
 zip.writeZip(join(buildDir, 'Zotero-OpenReader.xpi'));
 

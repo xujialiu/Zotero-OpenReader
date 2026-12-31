@@ -1115,3 +1115,4 @@ then) and is in the git history before that day.
 - Two Speechify replies can form a false sample (issue #680)
 - How combining marks affect estimated reading time (issue #681)
 - A toolbar close can fail before or inside the reader (issue #683)
+- A required XPI entry can be a directory (issue #684)
