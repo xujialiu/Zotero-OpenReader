@@ -5,7 +5,9 @@ import type { EngineSegment } from './types';
 /** Text weight for audio calibration, never a standalone duration or word timing. */
 function textSeconds(text: string): number {
   const cjk = text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) ?? [];
-  const words = text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, ' ').match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu) ?? [];
+  // Combining marks can continue a word but cannot start one on their own.
+  const words = text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, ' ')
+    .match(/[\p{L}\p{N}](?:[\p{L}\p{N}\p{M}]|['’][\p{L}\p{N}])*/gu) ?? [];
   return cjk.length / 5 + words.length / 3;
 }
 
