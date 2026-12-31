@@ -1,6 +1,7 @@
 import type { FootnoteOmissions, SpeechSegment } from '../core/text-cleaning';
 import type { NoteChoices } from './epub-footnotes';
 import { atDestination, atGlyph, overlaps, readPdfNotePage, type Glyph, type PdfPageEvidence, type Rect } from './pdf-note-page';
+import { positionIndex } from './source-position-index';
 
 interface Position { pageIndex: number; rects: ArrayLike<Rect>; nextPageRects?: ArrayLike<Rect> }
 interface Segment extends SpeechSegment {
@@ -46,7 +47,8 @@ export function createPdfFootnotes(options: Options) {
   const { collection, content, mapper, choices, pdf } = options;
   const pages = new Map<number, PdfPageEvidence>();
   const pending = new Map<number, Promise<void>>();
-  const segmentsByPage = new Map<number, number[]>();
+  let segmentsByPage: Map<number, number[]> | undefined;
+  const lookup = positionIndex(collection.segments);
   const omit = new Set<number>();
   const revisions = new Map<number, number>();
   const applied = new Map<number, FootnoteOmissions>();
@@ -60,21 +62,36 @@ export function createPdfFootnotes(options: Options) {
   // including repeated sentences with identical text.
   interface DividedSegment { pieces: number[]; pages: Set<number> }
   const groups = new Map<number, DividedSegment>();
-  let group: DividedSegment | undefined;
-  for (let i = 0; i < collection.segments.length; i++) {
-    const segment = collection.segments[i];
-    if (segment.openReaderOffset === undefined) group = undefined;
-    else {
-      if (!segment.openReaderOffset || !group) group = { pieces: [], pages: new Set() };
-      group.pieces.push(i);
-      groups.set(i, group);
+  function groupOf(i: number): DividedSegment | undefined {
+    const list = collection.segments;
+    if (list[i].openReaderOffset === undefined) return;
+    const known = groups.get(i);
+    if (known) return known;
+    let start = i;
+    while (start > 0 && list[start].openReaderOffset && list[start - 1].openReaderOffset !== undefined) start--;
+    const group: DividedSegment = { pieces: [], pages: new Set() };
+    for (let j = start; j < list.length && (j === start || list[j].openReaderOffset); j++) {
+      group.pieces.push(j);
+      groups.set(j, group);
+      for (const p of pagesOf(list[j])) group.pages.add(p);
     }
-    for (const p of pagesOf(segment)) {
-      group?.pages.add(p);
-      let entries = segmentsByPage.get(p);
-      if (!entries) segmentsByPage.set(p, entries = []);
-      entries.push(i);
+    return group;
+  }
+
+  function candidates(page: number): number[] {
+    if (lookup?.pdf) return lookup.page(page);
+    // A pre-existing native list can be adopted on plugin upgrade.
+    if (!segmentsByPage) {
+      segmentsByPage = new Map();
+      for (let i = 0; i < collection.segments.length; i++) {
+        for (const p of pagesOf(collection.segments[i])) {
+          let entries = segmentsByPage.get(p);
+          if (!entries) segmentsByPage.set(p, entries = []);
+          entries.push(i);
+        }
+      }
     }
+    return segmentsByPage.get(page) ?? [];
   }
 
   function charRect(segment: Segment, at: number, page: number, length = 1): Rect | null {
@@ -87,12 +104,12 @@ export function createPdfFootnotes(options: Options) {
   // A named link can end just above an untagged note. Require a single
   // auxiliary paragraph or caption, its own leading raised printed label, and an
   // exact landing there. A page number or a matching footer is insufficient.
-  function linkedBlocks(page: number): Set<any> {
+  function linkedBlocks(page: number, indices: number[]): Set<any> {
     const blocks = new Set<any>();
     for (const { link } of incoming.get(page) ?? []) {
       if (!link.namedFootnote) continue;
       const candidates = new Set<any>();
-      for (const i of segmentsByPage.get(page) ?? []) {
+      for (const i of indices) {
         const seg = collection.segments[i], block = blockFor(content, seg);
         const start = seg.position?.start;
         if (!block || !['paragraph', 'caption'].includes(block.type) || block.flowClass !== 'auxiliary' || block.previousPart || block.nextPart
@@ -100,6 +117,7 @@ export function createPdfFootnotes(options: Options) {
           || !start || start[start.length - 2] !== 0 || start[start.length - 1] !== 0) continue;
         const label = block.content?.[0];
         if (!label?.style?.sup || label.text?.normalize('NFKC') !== link.label || !seg.text.startsWith(label.text)) continue;
+        if (!pagesOf(seg).includes(page)) continue;
         for (let at = 0; at < label.text.length; at++) {
           const rect = charRect(seg, at, page);
           if (rect && atDestination(rect, link.target!)) {
@@ -130,8 +148,9 @@ export function createPdfFootnotes(options: Options) {
     if (!data) return;
     const markers = choices.markers ? markersFor(data) : [];
     const notes = choices.notes ? data.tagged : [];
-    const blocks = choices.notes ? linkedBlocks(page) : new Set();
-    const indices = segmentsByPage.get(page) ?? [];
+    if (!choices.notes && !markers.length) return;
+    const indices = candidates(page);
+    const blocks = choices.notes ? linkedBlocks(page, indices) : new Set();
     const typed = new Set<number>();
     if (choices.notes) for (const index of indices) {
       if (blockFor(content, collection.segments[index], true)?.type === 'note') typed.add(index);
@@ -140,12 +159,15 @@ export function createPdfFootnotes(options: Options) {
     const results = new Map<number, FootnoteOmissions>();
     local.set(page, results);
     const affected = new Set<number[]>();
-    for (const index of segmentsByPage.get(page) ?? []) {
-      const seg = collection.segments[index], pos = seg.sourcePosition!;
+    for (const index of indices) {
+      const seg = collection.segments[index];
+      const whole = typed.has(index) || blocks.has(blockFor(content, seg));
+      if (!whole && !markers.length && !notes.length) continue;
+      const pos = seg.sourcePosition;
+      if (!pos || !(pos.pageIndex === page || (pos.pageIndex + 1 === page && pos.nextPageRects?.length))) continue;
       const rects = Array.from(pos.pageIndex === page ? pos.rects : pos.nextPageRects ?? []);
       const nearby = (gs: Glyph[]) => gs.filter(g => rects.some(r => overlaps(r, g.rect)));
       const mark = nearby(markers), note = nearby(notes);
-      const whole = typed.has(index) || blocks.has(blockFor(content, seg));
       if (!whole && !mark.length && !note.length) continue;
       const offsets: FootnoteOmissions = { markers: [], notes: [] };
       const base = seg.openReaderOffset ?? 0;
@@ -172,7 +194,7 @@ export function createPdfFootnotes(options: Options) {
       }
       if (!offsets.markers.length && !offsets.notes.length) continue;
       results.set(index, offsets);
-      affected.add(groups.get(index)?.pieces ?? [index]);
+      affected.add(groupOf(index)?.pieces ?? [index]);
     }
     for (const members of affected) {
       const combined: FootnoteOmissions = { markers: [], notes: [] };
@@ -259,7 +281,7 @@ export function createPdfFootnotes(options: Options) {
       if (!alive() || (!choices.markers && !choices.notes)) return;
       // A local omission revises every piece. Check the original Segment's
       // pages before submitting any piece, including on a Jump into its middle.
-      const divided = groups.get(index);
+      const divided = groupOf(index);
       const relevant = divided ? [...divided.pages] : pagesOf(collection.segments[index]);
       if (foreground && relevant.length) cursor = (relevant[relevant.length - 1] + 1) % pdf.numPages;
       const missing = relevant.filter(p => !pages.has(p) && p >= 0 && p < pdf.numPages);

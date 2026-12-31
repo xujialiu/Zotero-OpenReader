@@ -1,6 +1,7 @@
 /** Correct selection starts (#105, #662) and recover saved PDF points (#431). */
 import { createProtoPatches, type ProtoPatchDeps } from './proto-patches';
 import { pdfCenter, type PdfCapture } from './read-aloud-position';
+import { pdfCandidates } from './source-position-index';
 import type { SDTPosition } from './sdt-anchor';
 import { ownerOf } from './system-voices';
 
@@ -114,7 +115,7 @@ export function createSelectionStart(deps: ProtoPatchDeps & {
     if (rect?.length !== 4 || rect[0] !== rect[2] || rect[1] !== rect[3]) return null;
     const x = rect[0], y = rect[1];
     let found: number | null = null;
-    for (let i = 0; i < segments.length; i++) {
+    for (const i of pdfCandidates(segments, target.pageIndex)) {
       const source = segments[i].sourcePosition;
       if (source?.pageIndex !== target.pageIndex) continue;
       const first = pdfCenter(source)?.rects[0];
