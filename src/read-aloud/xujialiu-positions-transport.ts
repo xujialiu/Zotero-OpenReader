@@ -6,6 +6,7 @@ import {
   parseSharedPositions,
   serializeSharedPositions,
   SHARED_POSITIONS_FILENAMES,
+  SHARED_POSITIONS_FORMAT,
   SharedPositionsFileError,
   type SharedEntry,
   type SharedItem,
@@ -151,7 +152,7 @@ export function createSharedTransport(deps: SharedTransportDeps): SharedTranspor
         await prepared;
         if (!current()) return;
       }
-      const file = await openPositionFile(deps.client(current), SHARED_POSITIONS_FILENAMES);
+      const file = await openPositionFile(deps.client(current), SHARED_POSITIONS_FILENAMES, SHARED_POSITIONS_FORMAT);
       if (!current()) return;
       const entries: SharedEntry[] = [];
       let droppedNow = 0;

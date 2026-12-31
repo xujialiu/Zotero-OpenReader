@@ -22,13 +22,14 @@ import {
   SERVER_PAIRS,
   serializeSharedSettings,
   SHARED_SETTINGS_FILENAME,
+  SHARED_SETTINGS_FORMAT,
   SharedSettingsError,
   type MergePlan,
   type SharedItem,
   type SyncState,
 } from './settings-sync';
 import { createSingleFlight } from './single-flight';
-import { checkWebDAVUploadSize, WebDAVError } from './webdav';
+import { checkWebDAVUploadSize, type WebDAVClient, WebDAVError } from './webdav';
 
 /**
  * Carries the settings both ways over the user's WebDAV folder (#68): the
@@ -70,10 +71,7 @@ export const SETTINGS_SYNC_DEBOUNCE_MS = 10_000;
 /** A failed sync retries at most once per window, and says so once per window. */
 export const SETTINGS_SYNC_RETRY_MS = 60_000;
 
-export interface SettingsSyncClient {
-  download(name: string): Promise<string>;
-  upload(name: string, text: string): Promise<void>;
-}
+export type SettingsSyncClient = Pick<WebDAVClient, 'download' | 'upload'>;
 
 export interface SyncProviderCheck {
   isCurrent(): boolean;
@@ -426,7 +424,7 @@ export function createSettingsSyncTransport(deps: SettingsSyncDeps): SettingsSyn
       const client = deps.client(current);
       let remoteText: string | null = null;
       try {
-        remoteText = await client.download(SHARED_SETTINGS_FILENAME);
+        remoteText = await client.download(SHARED_SETTINGS_FILENAME, SHARED_SETTINGS_FORMAT);
       } catch (e) {
         // No file yet is the ordinary first run, not a failure
         if (!(e instanceof WebDAVError) || e.kind !== 'not-found') throw e;

@@ -183,8 +183,9 @@ export interface WebDAVClient {
   check(options?: { create?: boolean }): Promise<void>;
   /** Writes a file, creating the folder when the server says it is missing. */
   upload(name: string, text: string): Promise<void>;
-  /** Reads a file; `not-found` when the server has none. */
-  download(name: string): Promise<string>;
+  /** Reads a file or throws `not-found` on a confirmed miss. Sync callers
+   * supply the format to distinguish a renamed download from a JSON error. */
+  download(name: string, expectedFormat?: string): Promise<string>;
   /** The folder's files with their last-modified dates; `not-found` when the folder itself is missing. */
   list(): Promise<WebDAVFile[]>;
 }
@@ -208,21 +209,19 @@ export interface WebDAVDeps {
 interface Reply {
   response: Response;
   abort: () => void;
-  redirectedPage: boolean;
+  differentName: boolean;
 }
 
-/** A sign-in page at another name cannot confirm a write or a missing file.
- * A DAV alias can change the parent path while keeping the resource name. */
-function redirectedPage(target: string, response: Response): boolean {
+/** A DAV alias can change the parent path while keeping the resource name.
+ * An unrelated response can have any Content-Type or none at all (#675). */
+function redirectedToDifferentName(target: string, response: Response): boolean {
   if (!response.redirected) return false;
-  const type = response.headers.get('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
-  if (type !== 'text/html' && type !== 'application/xhtml+xml') return false;
   const name = (address: string) => collectionPath(new URL(address)).split('/').at(-1);
   return !response.url || name(target) !== name(response.url);
 }
 
-function unexpectedPage(response: Response): WebDAVError {
-  return new WebDAVError('http', 'The WebDAV request was redirected to a web page. Check the folder address and login details.', response.status);
+function unexpectedRedirect(response: Response): WebDAVError {
+  return new WebDAVError('http', 'The WebDAV request was redirected to a different resource. Check the folder address and login details.', response.status);
 }
 
 /** File reads request the whole resource. The range describes encoded
@@ -235,10 +234,11 @@ function completeRange(range: string | null): boolean {
   return Number.isSafeInteger(total) && Number(bytes[1]) === total - 1;
 }
 
-function jsonObject(text: string): boolean {
+function expectedFile(text: string, format?: string): boolean {
   try {
     const value: unknown = JSON.parse(text);
-    return value !== null && typeof value === 'object' && !Array.isArray(value);
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) return false;
+    return format === undefined || ('format' in value && value.format === format);
   } catch {
     return false;
   }
@@ -299,15 +299,16 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
     if (response.status === 401 || response.status === 403) {
       throw new WebDAVError('auth', `The server rejected the username or password (HTTP ${response.status}).`, response.status);
     }
-    const page = redirectedPage(target, response);
-    // A GET can still supply a JSON file mislabeled as HTML. Check it
-    // after the bounded read. Reject redirected errors before MKCOL.
-    if (page && !(method === 'GET' && response.status === 200)) {
+    const differentName = redirectedToDifferentName(target, response);
+    // A successful read can still identify the file or DAV collection by
+    // its contents. A status alone cannot authorize MKCOL or confirm a PUT.
+    const canVerifyBody = (method === 'GET' && response.status === 200) || (method === 'PROPFIND' && response.ok);
+    if (differentName && !canVerifyBody) {
       abort();
       response.body?.cancel().catch(() => {});
-      throw unexpectedPage(response);
+      throw unexpectedRedirect(response);
     }
-    return { response, abort, redirectedPage: page };
+    return { response, abort, differentName };
   }
 
   const failed = (what: string, response: Response) => new WebDAVError('http', `${what} failed: HTTP ${response.status}.`, response.status);
@@ -399,7 +400,7 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
       if (![200, 201, 204].includes(response.status)) throw failed('Upload', response);
     },
 
-    async download(name) {
+    async download(name, expectedFormat) {
       const target = webDAVResourceURL(url, name);
       const reply = await request('GET', target);
       const { response } = reply;
@@ -412,7 +413,7 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
         throw new WebDAVError('http', 'The server did not return the complete file.', response.status);
       }
       const text = await readText(reply);
-      if (reply.redirectedPage && !jsonObject(text)) throw unexpectedPage(response);
+      if (reply.differentName && !expectedFile(text, expectedFormat)) throw unexpectedRedirect(response);
       return text;
     },
 

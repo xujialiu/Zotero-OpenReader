@@ -28,7 +28,7 @@ export function withPositionFilenameMigration(
     }
   }
   return {
-    download: (name) => client.download(name),
+    download: (name, format) => client.download(name, format),
     upload: (name, text) => client.upload(name, text),
     hasMigrated: (name) => migratedFolders(name).includes(folder),
     markMigrated: (name) => {
@@ -38,9 +38,9 @@ export function withPositionFilenameMigration(
   };
 }
 
-async function downloadCopy(client: PositionsClient, name: string): Promise<PositionFileCopy> {
+async function downloadCopy(client: PositionsClient, name: string, format: string): Promise<PositionFileCopy> {
   try {
-    return { text: await client.download(name) };
+    return { text: await client.download(name, format) };
   } catch (error) {
     if (error instanceof WebDAVError && error.kind === 'not-found') return { text: null };
     throw error;
@@ -48,11 +48,13 @@ async function downloadCopy(client: PositionsClient, name: string): Promise<Posi
 }
 
 /** Read the legacy name until the merged positions are safely under the current name. */
-export async function openPositionFile(client: PositionsClient, [name, legacyName]: readonly [string, string]) {
+export async function openPositionFile(
+  client: PositionsClient, [name, legacyName]: readonly [string, string], format: string,
+) {
   const migrating = !client.hasMigrated(legacyName);
   const [current, legacy] = await Promise.all([
-    downloadCopy(client, name),
-    migrating ? downloadCopy(client, legacyName) : null,
+    downloadCopy(client, name, format),
+    migrating ? downloadCopy(client, legacyName, format) : null,
   ]);
   return {
     copies: legacy ? [current, legacy] : [current],

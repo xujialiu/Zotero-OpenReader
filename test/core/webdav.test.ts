@@ -633,12 +633,50 @@ describe('closing the connection', () => {
 });
 
 describe('WebDAV file responses (#674)', () => {
-  function page(path: string, code: number, text = '<html>Sign in</html>') {
-    const response = new Response(text, { status: code, headers: { 'Content-Type': 'Application/XHTML+XML; charset=utf-8' } });
+  function redirected(path: string, response: Response) {
     return Object.defineProperties(response, {
       redirected: { value: true }, url: { value: 'https://dav.example.com/' + path },
     });
   }
+
+  function page(path: string, code: number, text = '<html>Sign in</html>') {
+    return redirected(path, new Response(text, { status: code, headers: { 'Content-Type': 'Application/XHTML+XML; charset=utf-8' } }));
+  }
+
+  it.each(['', 'text/plain', 'application/json', 'application/xml', 'application/octet-stream', 'text/html'])(
+    'checks which resource returned 404 regardless of Content-Type "%s" (#675)', async type => {
+      const miss = () => new Response(null, { status: 404, headers: type ? { 'Content-Type': type } : {} });
+      const send = vi.fn(async () => redirected('login', miss()));
+      const dav = client(send);
+      await expect(dav.download('f.json')).rejects.toMatchObject({ kind: 'http', status: 404 });
+      await expect(dav.check({ create: true })).rejects.toMatchObject({ kind: 'http', status: 404 });
+      await expect(dav.list()).rejects.toMatchObject({ kind: 'http', status: 404 });
+      expect(send).toHaveBeenCalledTimes(3);
+      await expect(client(miss).download('f.json')).rejects.toMatchObject({ kind: 'not-found' });
+      await expect(client(async () => redirected('alias/f%2Ejson?q=1', miss())).download('f.json'))
+        .rejects.toMatchObject({ kind: 'not-found' });
+    });
+
+  it('validates the DAV collection at the final address of a successful folder redirect (#675)', async () => {
+    const xml = folderXML.replace('/zotero-tts/', '/actual/');
+    const send = async () => redirected('actual/', new Response(xml, { status: 207 }));
+    await expect(client(send).check({ create: true })).resolves.toBeUndefined();
+    await expect(client(send).list()).resolves.toEqual([]);
+  });
+
+  it.each([201, 405])('stops before a second PUT when MKCOL %s came from another resource (#675)', async code => {
+    const send = vi.fn().mockResolvedValueOnce(status(409)).mockResolvedValueOnce(redirected('login', status(code)))
+      .mockResolvedValue(status(204));
+    await expect(client(send).upload('f.json', '{}')).rejects.toMatchObject({ kind: 'http', status: code });
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('checks the final name on PUT after creating the folder (#675)', async () => {
+    const retry = (path: string) => client(vi.fn().mockResolvedValueOnce(status(404))
+      .mockResolvedValueOnce(status(201)).mockResolvedValueOnce(redirected(path, status(204)))).upload('f.json', '{}');
+    await expect(retry('login')).rejects.toMatchObject({ kind: 'http', status: 204 });
+    await expect(retry('alias/f.json')).resolves.toBeUndefined();
+  });
 
   it('refuses an unrelated 404 before checking, listing or creating the folder', async () => {
     const send = vi.fn(async () => page('login', 404));

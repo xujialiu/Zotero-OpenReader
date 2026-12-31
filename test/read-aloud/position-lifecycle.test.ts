@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createWebDAVClient } from '../../src/core/webdav';
+import { withPositionFilenameMigration } from '../../src/read-aloud/position-file-copies';
 import { createPositionTransport } from '../../src/read-aloud/position-transport';
 import { createSharedTransport } from '../../src/read-aloud/xujialiu-positions-transport';
 import { POSITIONS_FILENAMES, serializePositions } from '../../src/read-aloud/position-file';
@@ -17,6 +18,12 @@ const epub = {
 };
 const settle = () => new Promise(resolve => setTimeout(resolve, 0));
 
+function redirected(response: Response) {
+  return Object.defineProperties(response, {
+    redirected: { value: true }, url: { value: 'https://fixture.invalid/login' },
+  });
+}
+
 function harness(shared: boolean) {
   const events: string[] = [];
   const gate = hold();
@@ -29,6 +36,7 @@ function harness(shared: boolean) {
         const method = init!.method!;
         events.push(method);
         if (flags.wait === method) await gate.promise;
+        if (flags.fail === 'redirect') return redirected(new Response(null, { status: 404 }));
         if (flags.fail === method) return new Response(null, { status: 500 });
         if (method === 'GET') return new Response(remote);
         return new Response(null, { status: flags.fail === 'missing' && method === 'PUT' ? 409 : 201 });
@@ -62,6 +70,22 @@ describe.each([true, false])('Position transport lifecycle (shared = %s)', share
     expect(h.adopt).not.toHaveBeenCalled();
     expect(h.events).toEqual(['GET']);
     await h.transport.flush('resume');
+    expect(h.adopt).toHaveBeenCalledOnce();
+  });
+
+  it('ignores a late redirected miss after the new activation has synced (#675)', async () => {
+    const h = harness(shared);
+    h.flags.wait = 'GET';
+    const old = h.transport.flush('startup');
+    await settle();
+    h.transport.invalidate();
+    h.flags.wait = '';
+    await h.transport.flush('switch-on');
+    h.flags.fail = 'redirect';
+    h.release();
+    await old;
+    expect(h.transport.stats()).toMatchObject({ lastOutcome: 'ok', lastTrigger: 'switch-on' });
+    expect(h.events).toEqual(['GET', 'GET', 'PUT']);
     expect(h.adopt).toHaveBeenCalledOnce();
   });
 
@@ -126,7 +150,51 @@ it('never starts a GET if Disable interrupted EPUB backfill', async () => {
   expect(h.events).toEqual([]);
 });
 
-describe.each([true, false])('WebDAV Position file migration (shared = %s, #674)', shared => {
+it.each(SHARED_POSITIONS_FILENAMES)('keeps the EPUB under %s until it can merge the local PDF (#675)', async name => {
+  const [current, legacy] = SHARED_POSITIONS_FILENAMES;
+  const pdf = { ...epub, id: 'sha256:' + 'b'.repeat(64), format: 'openreader-pdf-v1', locator: 'pdf:page:2' };
+  const original = serializeSharedPositions([entryOf(epub)]);
+  const files = new Map<string, string>([[name, original]]);
+  const prefs = new Map<string, unknown>();
+  const calls: string[] = [];
+  let interrupted = true;
+  const dav = createWebDAVClient({ url: 'https://fixture.invalid/dav/', username: '', password: '' }, {
+    fetch: async (url, init) => {
+      const key = new URL(String(url)).pathname.split('/').at(-1)!;
+      const method = init!.method!;
+      calls.push(method === 'GET' ? key : method);
+      if (method === 'GET') {
+        if (!files.has(key)) return new Response(null, { status: 404 });
+        if (interrupted) return redirected(new Response(null, { status: 404 }));
+        const file = new Response(files.get(key), { headers: { 'Content-Type': 'text/html' } });
+        return key === current ? file : redirected(file);
+      }
+      if (method === 'PUT') files.set(key, String(init!.body));
+      return new Response(null, { status: 201 });
+    },
+  });
+  const client = withPositionFilenameMigration(dav, '', prefs);
+  const adopt = vi.fn(() => false);
+  const transport = createSharedTransport({
+    client: () => client, enabled: () => true, local: () => [pdf], adopt, now: () => 100, error() {}, debug() {},
+  });
+
+  await transport.flush('startup');
+  expect(calls).toEqual([current, legacy]);
+  expect(files.get(name)).toBe(original);
+  expect(client.hasMigrated(legacy)).toBe(false);
+  expect(transport.stats().lastOutcome).toBe('error');
+  expect(adopt).not.toHaveBeenCalled();
+
+  interrupted = false;
+  calls.length = 0;
+  await transport.flush('resume');
+  expect(calls).toEqual([current, legacy, 'PUT']);
+  expect(files.get(current)).toBe(serializeSharedPositions([entryOf(epub), entryOf(pdf)]));
+  expect(client.hasMigrated(legacy)).toBe(true);
+});
+
+describe.each([true, false])('WebDAV Position file migration (shared = %s, #674, #675)', shared => {
   const [current, legacy] = shared ? SHARED_POSITIONS_FILENAMES : POSITIONS_FILENAMES;
   const file = (...times: number[]) => shared
     ? serializeSharedPositions(times.map(at => entryOf({
@@ -135,15 +203,20 @@ describe.each([true, false])('WebDAV Position file migration (shared = %s, #674)
     })))
     : serializePositions(times.map(ts => ({ ...desktop, key: 'BOOK000' + ts, ts })));
 
-  const cases = [current, legacy].flatMap(name =>
-    ['HTML 404', 'HTML 200', 'range', '206', '202', '204', '207'].map(reply => [name, reply]));
-  cases.push(...['HTML 404', 'HTML 200', '202', '207'].map(reply => ['PUT', reply]));
+  const reads = [
+    'HTML 404', 'HTML 200', 'redirect 404', 'redirect 200', 'JSON error', 'wrong format',
+    'range', '206', '202', '204', '207',
+  ];
+  const writes = [
+    'HTML 404', 'HTML 200', 'redirect 404', 'redirect 409', 'redirect 200', 'redirect 201', 'redirect 204', '202', '207',
+  ];
+  const cases = [current, legacy].flatMap(name => reads.map(reply => [name, reply]));
+  cases.push(...writes.map(reply => ['PUT', reply]));
 
   it.each(cases)('preserves both names and retries after %s returns %s', async (operation, reply) => {
     const files = new Map<string, string>([[current, file(1)], [legacy, file(2)]]);
     const calls: string[] = [];
     let interrupted = true;
-    const markMigrated = vi.fn();
     const dav = createWebDAVClient({ url: 'https://fixture.invalid/dav/', username: '', password: '' }, {
       fetch: async (url, init) => {
         const name = new URL(String(url)).pathname.split('/').at(-1)!;
@@ -153,12 +226,15 @@ describe.each([true, false])('WebDAV Position file migration (shared = %s, #674)
         const text = files.get(name)!;
         if (interrupted && operation === action) {
           if (reply.startsWith('HTML')) {
-            const page = new Response('<html>Sign in</html>', {
+            return redirected(new Response('<html>Sign in</html>', {
               status: Number(reply.slice(5)), headers: { 'Content-Type': 'text/html; charset=utf-8' },
-            });
-            return Object.defineProperties(page, {
-              redirected: { value: true }, url: { value: 'https://fixture.invalid/login' },
-            });
+            }));
+          }
+          if (reply.startsWith('redirect')) return redirected(new Response(null, { status: Number(reply.slice(9)) }));
+          if (reply === 'JSON error') return redirected(Response.json({ error: 'Sign in' }));
+          if (reply === 'wrong format') {
+            const other = shared ? serializePositions([desktop]) : serializeSharedPositions([entryOf(epub)]);
+            return redirected(new Response(other));
           }
           if (reply === 'range') return new Response(text.slice(0, -1), {
             headers: { 'Content-Range': `bytes 0-${text.length - 2}/${text.length}` },
@@ -170,9 +246,11 @@ describe.each([true, false])('WebDAV Position file migration (shared = %s, #674)
         return new Response(null, { status: 201 });
       },
     });
+    const client = withPositionFilenameMigration(dav, '', new Map());
+    const markMigrated = vi.spyOn(client, 'markMigrated');
     const adopt = vi.fn(() => true);
     const deps = {
-      client: () => ({ ...dav, hasMigrated: () => false, markMigrated }),
+      client: () => client,
       enabled: () => true, local: () => [], adopt, now: () => 100, error() {}, debug() {},
     };
     const transport = shared ? createSharedTransport(deps) : createPositionTransport({
@@ -185,6 +263,7 @@ describe.each([true, false])('WebDAV Position file migration (shared = %s, #674)
     if (operation !== 'PUT') expect(adopt).not.toHaveBeenCalled();
     expect(markMigrated).not.toHaveBeenCalled();
     expect(files.get(current)).toBe(file(1));
+    expect(files.get(legacy)).toBe(file(2));
 
     interrupted = false;
     calls.length = 0;

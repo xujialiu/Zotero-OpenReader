@@ -468,6 +468,27 @@ describe('createSettingsSyncTransport', () => {
     expect(h.transport.stats().held).toEqual({});
   });
 
+  it.each([404, 200])('keeps shared settings after a redirected HTTP %s error (#675)', async status => {
+    const methods: string[] = [];
+    const h = harness({ values: { 'readAloud.volume': 25 }, over: {
+      client: isCurrent => createWebDAVClient({ url: 'https://fixture.invalid/', username: '', password: '' }, {
+        isCurrent,
+        fetch: async (_, init) => {
+          methods.push(init!.method!);
+          if (init!.method === 'PUT') return new Response(null, { status: 201 });
+          const error = status === 404 ? new Response(null, { status }) : Response.json({ error: 'Sign in' });
+          return Object.defineProperties(error, {
+            redirected: { value: true }, url: { value: 'https://fixture.invalid/login' },
+          });
+        },
+      }),
+    } });
+    await h.transport.flush('startup');
+    expect(methods).toEqual(['GET']);
+    expect(h.transport.stats().lastOutcome).toBe('error');
+    expect(h.writes).toEqual([]);
+  });
+
   it('expires the sync client before MKCOL on a late 409 (#406)', async () => {
     let release!: (reply: Response) => void;
     const methods: string[] = [];

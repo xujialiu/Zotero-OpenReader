@@ -1,6 +1,8 @@
 import { positionRuns } from './position-runs';
 import { openPositionFile, type PositionsClient } from './position-file-copies';
-import { mergePositions, parsePositions, POSITIONS_FILENAMES, PositionsFileError, serializePositions } from './position-file';
+import {
+  mergePositions, parsePositions, POSITIONS_FILENAMES, POSITIONS_FORMAT, PositionsFileError, serializePositions,
+} from './position-file';
 import type { PositionEntry } from './read-aloud-position';
 
 /**
@@ -205,7 +207,7 @@ export function createPositionTransport(deps: PositionTransportDeps): PositionTr
     let adopted = 0;
     let remapped = 0;
     try {
-      const file = await openPositionFile(deps.client(current), POSITIONS_FILENAMES);
+      const file = await openPositionFile(deps.client(current), POSITIONS_FILENAMES, POSITIONS_FORMAT);
       if (!current()) return;
       const entries: PositionEntry[] = [];
       for (const copy of file.copies) {
