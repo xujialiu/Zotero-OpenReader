@@ -239,6 +239,27 @@ describe('PDF table inside a continuing sentence (#417)', () => {
 });
 
 describe('PDF table labels (#409)', () => {
+  it.each(['Tbl. 2', 'Table 2'])('keeps a linked %s sentence beside an image at start and Jump (#679)', label => {
+    const blocks = detached();
+    blocks.splice(3, 4,
+      { type: 'caption', flowClass: 'auxiliary', anchor: { pageRects: [[1, 74, 704, 300, 714]] },
+        content: [{ text: 'Figure 3. Response.' }] },
+      { type: 'image', flowClass: 'auxiliary', anchor: { pageRects: [[1, 74, 575, 300, 695]] },
+        content: [{ text: 'Chart' }] },
+      { type: 'caption', flowClass: 'auxiliary', anchor: { pageRects: [[1, 74, 555, 300, 565]] },
+        content: [{ text: label, refs: [[1]] }, { text: ' compares both groups.' }] });
+    blocks[1].backRefs = [[5, 0]];
+    for (const tables of [false, true]) for (const figures of [false, true]) {
+      const f = fromBlocks(blocks, tables, figures);
+      f.start(5);
+      expect(f.list[f.manager.start]).toBe(f.original[5]);
+      expect(f.list[f.locate(5)]).toBe(f.original[5]);
+      expect(f.list[f.locate(3)]).toBe(f.original[figures ? 5 : 3]);
+      for (const i of [1, 2]) expect(f.list.includes(f.original[i])).toBe(!tables);
+      for (const i of [3, 4]) expect(f.list.includes(f.original[i])).toBe(!figures);
+    }
+  });
+
   it.each(['Tbl. 2 continued', '表２（续）', 'Table 2 continued'])(
     'keeps “%s” with the table when a Figure immediately precedes it', text => {
       const blocks = detached().slice(0, 8);

@@ -34,6 +34,9 @@ function label(block: Block): string {
 }
 
 const figureNumber = /^(?:fig(?:ure)?\.?|[图圖])\s*([0-9一二三四五六七八九十]+(?:[.．]\d+)*)[a-z]?/iu;
+// A reference such as “Tbl. 2 shows…” can have the caption role even
+// when there is no nearby table to establish a PDF table label.
+const tableNumber = /^(?:(?:tables?|tbls?|tab)\.?\s*\(?(?:[a-z]\.?)?\d|表\s*(?:[a-z]?\d|[一二三四五六七八九十]))/iu;
 
 /** Only a link on the leading label identifies a referring sentence. A
  * genuine title can itself cite another Figure later in its text. */
@@ -195,7 +198,7 @@ function* imageFigureBlocks<T extends Block>(content: ArrayLike<T>, pages: Array
     if (b.type === 'paragraph' && !/^[.:：．、]/u.test(rest)) continue;
     if (/^(?:(?:shows?|illustrates?|depicts?)\b|所示|显示|顯示)/iu.test(rest)) continue;
     if (/^(?:as\s+(?:shown\s+in\s+)?fig(?:ure)?\.?\s*\d|(?:如|见|見)[图圖])/iu.test(text)) continue;
-    if (!text || /^(?:tab(?:le)?\.?\s*\d|表\s*[\d一二三四五六七八九十]|listing\b|algorithm\b)/iu.test(text)) continue;
+    if (!text || tableNumber.test(text.normalize('NFKC')) || /^(?:listing|algorithm)\b/iu.test(text)) continue;
     // A generic caption can sit above or below its picture. Competing
     // adjacent objects give no unique owner.
     const owners = [content[i - 1], content[i + 1]].filter(other =>

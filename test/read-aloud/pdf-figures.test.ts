@@ -36,6 +36,21 @@ it('continues to recognize an unnumbered native caption', () => {
   expect(besideImage('paragraph', 'Treatment response')).toBe(false);
 });
 
+describe('table references beside a PDF image (#679)', () => {
+  it.each([
+    'Tbl. 2 shows why.', 'Tbl 2 shows why.', 'TBL. 2.1 shows why.',
+    'Tables 2 and 3 agree.', 'Tbls. 2 and 3 agree.', 'Table (2) shows why.',
+    'Table S1 shows why.', 'Table A.2 shows why.', '表２显示两组的差异。', '表 S1 显示两组的差异。',
+    'Table 2 shows why.', 'Tab. 2 shows why.',
+  ])('retains “%s” without a link', text => {
+    expect(besideImage('caption', text)).toBe(false);
+  });
+
+  it.each(['Table tennis players', 'Figure 3. Comparison with Tbl. 2'])('still omits the caption “%s”', text => {
+    expect(besideImage('caption', text)).toBe(true);
+  });
+});
+
 describe('a native caption beside a different Figure', () => {
   function omitted(nodes: { text: string; refs?: number[][] }[]) {
     const block = (type: string, y: number) => ({ type, flowClass: 'auxiliary', anchor: { pageRects: [[0, 50, y, 360, y + 10]] } });

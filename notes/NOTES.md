@@ -1108,3 +1108,4 @@ then) and is in the git history before that day.
 - A file restore can outlive a server restore (issue #673)
 - Which WebDAV replies can finish a Position merge (issue #674)
 - A WebDAV redirect can omit Content-Type (issue #675)
+- A table reference beside a PDF image (issue #679)
