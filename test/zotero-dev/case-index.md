@@ -74,6 +74,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 
 ## Reading
 
+- [Starting and reopening a long book (issue #666)](cases/long-book-start.md)
 - [Estimated remaining document, section and selection reading time (issue #148)](cases/remaining-time.md)
 
 - [The Engine: every voice on the plugin's own engine (issue #133)](cases/engine.md)

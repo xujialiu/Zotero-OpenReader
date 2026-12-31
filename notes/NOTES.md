@@ -1094,3 +1094,4 @@ then) and is in the git history before that day.
 ### [2026-12-31](NOTES_2026-12-31.md)
 
 - What blocks the window before the first Segment (issues #665, #666)
+- What the reader keeps after Stop (issue #666)
