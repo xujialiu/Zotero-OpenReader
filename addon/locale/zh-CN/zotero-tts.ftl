@@ -430,6 +430,7 @@ ztts-no-voices = 没有语音。请在上方启用一个服务商。
 ztts-no-providers-on = 没有打开任何服务商：请在上方启用一个。
 ztts-listing-failed = 列出语音失败：{ $problems }
 ztts-plugin-voices-problem = 插件的语音：{ $detail }
+ztts-system-list-partial = 未能列出部分系统语音。已列出的语音仍可使用。
 ztts-fish-list-limited = Fish Audio 的平台列表上限为 1,000 个语音；可从 Fish Audio discovery 获取 Model IDs 来添加其他语音。
 ztts-fish-list-stale = Fish Audio 的语音列表可能已过时：{ $detail }
 ztts-fish-list-stale-no-detail = Fish Audio 的语音列表可能已过时。

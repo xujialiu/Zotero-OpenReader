@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { createSystemProvider, listSystemVoiceRecords, platformName, systemUnavailableReason } from '../../../../src/core/providers/system';
 import type { SpeechBackend } from '../../../../src/core/providers/system/backend';
 import type { SystemRequestBody, SystemResponse } from '../../../../src/core/providers/system/protocol';
+import { collectCatalog } from '../../../../src/read-aloud/catalog';
+import { createRemoteInterface } from '../../../../src/read-aloud/remote-interface';
+import type { VoiceCatalogSnapshot } from '../../../../src/read-aloud/voice-catalog';
+import { listBrowserVoices } from '../../../../src/ui/voice-browser-rows';
 
 const NEVER_ABORTS = { aborted: false, addEventListener() {}, removeEventListener() {} } as unknown as AbortSignal;
 
@@ -275,6 +279,65 @@ describe('createSystemProvider', () => {
       await expect(t.provider.checkConnection!()).rejects.toThrow(/no helper on this platform/);
       expect(t.provider.checkSynthesis).toBeUndefined();
     });
+  });
+});
+
+describe('partial Windows voice lists (#687)', () => {
+  it.each([
+    { api: 'Windows.Media', missing: VOICES[0], available: VOICES[1] },
+    { api: 'System.Speech', missing: VOICES[1], available: VOICES[0] },
+  ])('keeps Only favorites in effect when $api fails', async ({ api, missing, available }) => {
+    const favorite = 'system::' + missing.id;
+    const other = 'system::' + available.id;
+    let favorites: string[] | null = [favorite];
+    let reply = { voices: [available], notes: [api + ': enumeration failed'] };
+    const { provider } = setup({ answer: () => reply });
+    const getProvider = () => provider;
+    const remote = createRemoteInterface({
+      getProvider,
+      cacheVersion: () => '',
+      catalogProviders: () => ['system'],
+      getFavoriteVoices: () => favorites,
+      listCatalog: onListed => collectCatalog(['system'], getProvider, undefined, { onListed }),
+    });
+    async function discover() {
+      let result!: VoiceCatalogSnapshot;
+      await remote.discoverVoices(snapshot => { result = snapshot; });
+      return {
+        state: result.sources.system,
+        unresolved: result.unresolvedFavorites,
+        offered: result.offered.map(v => v.id),
+        published: result.published.map(v => v.id),
+      };
+    }
+
+    expect(await discover()).toEqual({ state: 'failed', unresolved: ['system'], offered: [], published: [other] });
+    favorites = [other];
+    expect((await discover()).offered).toEqual([other]);
+    favorites = null;
+    expect((await discover()).offered).toEqual([other]);
+
+    // The same rows without a failure confirm absence and allow the fallback.
+    favorites = [favorite];
+    reply = { voices: [available], notes: [] };
+    expect(await discover()).toMatchObject({ state: 'ready', offered: [other] });
+    reply = { voices: VOICES, notes: [] };
+    expect((await discover()).offered).toEqual([favorite]);
+  });
+
+  it('keeps the available System voices and names the correct Provider for each warning', async () => {
+    const { provider } = setup({ answer: () => ({ voices: [VOICES[0]], notes: ['System.Speech: enumeration failed'] }) });
+    const { voices, problems } = await listBrowserVoices({
+      listCatalog: async () => [
+        ...await collectCatalog(['system'], () => provider),
+        { provider: 'fish', voices: [], notices: [{ kind: 'stale', detail: 'offline' }] },
+      ],
+    });
+    expect(voices.map(v => v.id)).toEqual([VOICES[0].id]);
+    expect(problems).toEqual([
+      'Some System voices could not be listed. You can still use the voices shown.',
+      'Fish Audio’s voice list may be out of date: offline',
+    ]);
   });
 });
 

@@ -92,21 +92,26 @@ export function systemUnavailableReason(state: { stopped: boolean; platformReaso
  * ids (read-aloud/system-voice-choices.ts).
  */
 export async function listSystemVoiceRecords(deps: SystemProviderDeps): Promise<SystemVoiceRecord[]> {
+  return (await listInstalledVoices(deps)).records;
+}
+
+async function listInstalledVoices(deps: SystemProviderDeps) {
   const backend = backendOf(deps);
   const response = await backend.send({ op: 'voices' });
   const records = readVoiceRecords(response.voices);
+  const notes = Array.isArray(response.notes) ? response.notes.filter((n) => typeof n === 'string') : [];
   if (!records.length) {
-    const notes = Array.isArray(response.notes) ? response.notes.filter((n) => typeof n === 'string') : [];
     throw new SynthesisError('unknown', `${platformName(backend)} reported no installed voices${notes.length ? `: ${notes.join('; ')}` : ''}`);
   }
-  // One API failing while the other answers is not fatal — half the voices
-  // is better than none — but it is why a familiar voice went missing
-  for (const note of response.notes ?? []) deps.debug?.(`system voices: ${note}`);
-  return records;
+  // Either Windows API can fail independently. Keep the other API's voices,
+  // but a partial list cannot establish that a favorite is gone (#687).
+  for (const note of notes) deps.debug?.(`system voices: ${note}`);
+  return { records, partial: notes.length > 0 };
 }
 
 export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
   const backend = (): SpeechBackend => backendOf(deps);
+  let partialList = false;
 
   /** The synthesis, without the timestamp arithmetic; the temp file is gone by the time it returns either way. */
   async function speak(text: string, voice: string, signal?: AbortSignal, shouldSubmit?: () => boolean) {
@@ -164,8 +169,11 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
     capabilities: { wordTimestamps: deps.backend?.wordTimestamps ?? true },
 
     async listVoices(): Promise<VoiceInfo[]> {
-      return (await listSystemVoiceRecords(deps)).map(toVoiceInfo);
+      const { records, partial } = await listInstalledVoices(deps);
+      partialList = partial;
+      return records.map(toVoiceInfo);
     },
+    voiceListNotices: () => partialList ? [{ kind: 'stale' }] : [],
 
     async synthesize(text: string, o: SynthesisOptions): Promise<SynthesisResult> {
       const { audio, ms, words, timingNote } = await speak(text, o.voice, o.signal, o.shouldSubmit);
