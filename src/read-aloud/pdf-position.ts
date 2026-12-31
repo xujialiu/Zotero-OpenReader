@@ -69,10 +69,6 @@ export function resolvePdfPosition(item: Pick<SharedCapture, 'anchor' | 'locator
         const page = first.pageAt(start - from);
         if (page !== locator.page && !(locator.blockStart && page !== null && page > locator.page
           && first.openingPage === locator.page)) return false;
-        for (const { at, segment } of spans) {
-          if (end <= at) break;
-          if (segment.omitted?.(Math.max(0, start - at), Math.min(segment.text.length, end - at))) return false;
-        }
         return true;
       },
     });
@@ -80,9 +76,18 @@ export function resolvePdfPosition(item: Pick<SharedCapture, 'anchor' | 'locator
     const order = best ? compareMatches(match, best) : -1;
     if (order < 0) {
       best = match;
+      // Filtering before ranking would silently award a repeated
+      // quotation to the surviving copy when the intended one is skipped.
       winner = index;
+      for (const { at, segment } of spans) {
+        if (match.end <= at) break;
+        if (segment.omitted?.(Math.max(0, match.start - at), Math.min(segment.text.length, match.end - at))) {
+          winner = -1;
+          break;
+        }
+      }
       tied = match.ambiguous;
     } else if (order === 0) tied = true;
   }
-  return best && !tied ? winner : null;
+  return best && !tied && winner >= 0 ? winner : null;
 }

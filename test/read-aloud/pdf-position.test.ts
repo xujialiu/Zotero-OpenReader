@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { pdfDocumentId } from '../../src/core/document-id/pdf';
 import { capturePdfPosition, resolvePdfPosition, type PdfSegment } from '../../src/read-aloud/pdf-position';
+import { pdfSegment, pdfStartIndex } from '../../src/read-aloud/pdf-position-reader';
+import { createPositionSync } from '../../src/read-aloud/position-sync';
 import { createDocumentPositions } from '../../src/read-aloud/document-positions';
 import { entryOf, parseSharedPositions, serializeSharedPositions } from '../../src/read-aloud/xujialiu-positions-file';
 
@@ -18,6 +20,20 @@ const resolve = (segments: (PdfSegment | null)[], exact: string, locator = 'pdf:
   resolvePdfPosition({ locator, anchor: anchor(exact, prefix, suffix) }, segments.keys(), i => segments[i] ?? null);
 
 describe('PDF Positions shared with OpenReader (#670)', () => {
+  it('keeps a shared-only Position through a reload with the previous reader paused', () => {
+    const manager = { active: true, paused: true, activeSegment: {} };
+    const shared = remote('pdf:page:2');
+    const reader = {};
+    const sync = createPositionSync({
+      initial: [], readers: () => [reader], attachmentOf: () => ({ lib: 1, key: 'PDF' }),
+      managerOf: () => manager, savedPositionOf: () => ({ pageIndex: 1, rects: [[0, 0, 1, 1]] }),
+      sharedItemOf: () => shared, sharedCaptureOf: () => capturePdfPosition(segment('Earlier.', 1)),
+      save() {}, retryWrites() {}, now: () => 300, error(e) { throw e; }, setTimeout() {}, clearTimeout() {},
+    });
+    sync.sample();
+    expect(sync.list()).toEqual([]);
+  });
+
   it('names the original PDF bytes independently of chunk boundaries', async () => {
     const bytes = readFileSync('test/fixtures/fixture-a.pdf');
     const hash = createHash('sha256');
@@ -97,5 +113,62 @@ describe('PDF Positions shared with OpenReader (#670)', () => {
     both.pageAt = at => at < 13 ? 2 : 3;
     expect(resolve([both], 'Echo.', 'pdf:page:3')).toBe(0);
     expect(resolve([both], 'Echo.', 'pdf:page:4')).toBeNull();
+  });
+});
+
+describe('PDF source projection (#670)', () => {
+  const mapped = (text: string, pageIndex = 2) => ({ text, sourcePosition: { pageIndex, rects: [[1, 1, 5, 6]] } });
+  function native(segments: ReturnType<typeof mapped>[]) {
+    return { segments, _sources: new Map(segments.map(s => [s, { chain: { text: s.text }, rawStart: 0, rawEnd: s.text.length }])) };
+  }
+
+  it('maps the precise occurrence and the capture through the native glyph span of a cross-page Segment', () => {
+    const row = { ...mapped('Start. Echo. Later. Echo.'), sourcePosition: {
+      ...mapped('').sourcePosition, nextPageRects: [[0, 1, 2, 3]],
+    } };
+    const both = { ...native([row]), getWordTextSpans: (_s: unknown, from: number) => from };
+    const mapper = { textNodeSpansToSourcePosition: (from: number) => mapped('', from < 12 ? 2 : 3).sourcePosition };
+    expect(pdfStartIndex(remote('pdf:page:3', 'Echo.'), both, mapper)).toBe(0);
+    expect(pdfStartIndex(remote('pdf:page:4', 'Echo.'), both, mapper)).toBeNull();
+    const s = pdfSegment(both, mapper, row)!;
+    expect(capturePdfPosition(s)?.locator).toBe('pdf:page:2');
+    expect(s.pageAt(20)).toBe(3);
+  });
+
+  it('never matches through or inside a skipped source after filtering', () => {
+    const rows = [mapped('Go'), mapped('A table.'), mapped('home.')];
+    const collection = native(rows);
+    const filter = { original: rows, before: [0, 1, 1, 2], published: true, finish() {} };
+    collection.segments = [rows[0], rows[2]];
+    expect(pdfStartIndex(remote('pdf:page:2'), collection, {}, filter)).toBeNull();
+    expect(pdfStartIndex(remote('pdf:page:2', 'A table.'), collection, {}, filter)).toBeNull();
+    expect(pdfStartIndex(remote('pdf:page:2', 'home.'), collection, {}, filter)).toBe(2);
+    Object.assign(rows[2], { openReaderFootnotes: { notes: [0, 1, 2, 3, 4] } });
+    expect(pdfStartIndex(remote('pdf:page:2', 'home.'), collection, {}, filter)).toBeNull();
+  });
+
+  it('refuses a repeated quotation when the other occurrence was filtered out', () => {
+    const rows = [mapped('Echo.'), mapped('Echo.')];
+    const collection = native(rows);
+    collection.segments = [rows[1]];
+    const filter = { original: rows, before: [0, 0, 1], published: true, finish() {} };
+    expect(pdfStartIndex(remote('pdf:page:2', 'Echo.'), collection, {}, filter)).toBeNull();
+  });
+
+  it('does not redirect a stronger skipped occurrence to a weaker match on the same page', () => {
+    const skipped = { ...segment('Echo.', 2, 'London. '), omitted: () => true };
+    const kept = segment('Echo.', 2, 'Paris. ');
+    expect(resolve([skipped, kept], 'Echo.', 'pdf:page:2', 'London. ')).toBeNull();
+    expect(resolve([skipped, kept], 'Echo.', 'pdf:page:2', 'Paris. ')).toBe(1);
+  });
+
+  it('uses the raw chain offsets even when the same sentence occurs twice and whitespace collapsed', () => {
+    const row = mapped('Go home.');
+    const text = 'Go home. Then.   Go  home.  Next.';
+    const collection = native([row]);
+    collection._sources.set(row, { chain: { text }, rawStart: 14, rawEnd: text.indexOf('Next.') });
+    expect(capturePdfPosition(pdfSegment(collection, {}, row)!)).toMatchObject({
+      locator: 'pdf:page:2', anchor: anchor('Go home.', 'Go home. Then.   ', '  Next.'),
+    });
   });
 });

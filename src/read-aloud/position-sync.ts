@@ -74,7 +74,7 @@ export interface PositionSyncDeps {
   readers(): unknown[];
   /** The reader's attachment (`Zotero.Items.get(reader.itemID)`), or null when it has none. */
   attachmentOf(reader: unknown): Attachment | null;
-  /** An old window can keep reading an EPUB after its file was replaced. */
+  /** An old window can keep reading a document after its file was replaced. */
   isCurrentReader?(reader: unknown, lib: number, key: string): boolean;
   deferCapture?: DocumentPositions['deferCapture'];
   /** `reader._internalReader._readAloudManager`. `active` means the session is open; paused leaves it true. */
@@ -85,9 +85,9 @@ export interface PositionSyncDeps {
   pdfCaptureOf?(reader: unknown): PdfCapture | null;
   /**
    * The shared half of the sentence just recorded — the active segment's
-   * block locator and text anchor, read off the reader and copied
-   * (docs/spec/SYNC-FORMAT.md 6.4, 6.5; sdt-anchor.ts) — or null when the
-   * reader has no active segment or is not an EPUB. Optional: without it
+   * locator and text anchor, read off the reader and copied
+   * (docs/spec/SYNC-FORMAT.md 6.4, 6.5, 6.10) — or null when the
+   * reader has no mapped Segment or supported format. Without it
    * nothing is captured for the Positions File.
    */
   sharedCaptureOf?(reader: unknown): SharedCapture | null;
@@ -303,9 +303,12 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
       resumed.delete(reader);
     }
     if (!changed && !beganSpeaking) return seen;
-    // Merely discovering a paused duplicate is not new reading. Its first
-    // observation can seed an empty store, never replace an existing entry.
-    if (first && !speaking && !openedPaused && !wasPreparing && heldEntry(attachment.lib, attachment.key)) return seen;
+    // An upgrade can discover a paused reader with just the phone item
+    // saved. Replaying that sentence is not a new desktop observation.
+    if (first && !speaking && !openedPaused && !wasPreparing) {
+      if (heldEntry(attachment.lib, attachment.key)) return seen;
+      if (guard(() => deps.sharedItemOf?.(attachment) || deps.checking?.(attachment.lib, attachment.key), false)) return seen;
+    }
     seen.text = text;
     return seen;
   }

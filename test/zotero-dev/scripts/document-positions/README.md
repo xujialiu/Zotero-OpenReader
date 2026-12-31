@@ -4,6 +4,8 @@
 
 | Script | What it checks | What it expects (measured) | Params | Last |
 | --- | --- | --- | --- | --- |
+| Shared positions-gate, 670-base, shared positions-silence, 670-open, shared positions-controls, 670-capture, 670-resume twice | 22 / #670 in order, .js steps, fresh empty offline READY, no server or stub port | Fixture A ID, 17 Segments, native point and shared quote at 0, paused 6 then idle 13, unchanged phone items | issue 670 | 2026-12-31 1.18.5-beta 79ea0dbe Zotero 11.0.1 PASS |
+| Shared positions-teardown, 670-audit, runner reset | 22 cleanup even on failure. If authorized, reinstall and repeat gate before audit. | Four empty tables, named prefs and flags restored including four host settings, no requests outside simulation | issue 670 | Same run. Initial gate found storage and fulltext enabled and backups 2. Saved and suspended in 670-base. PASS after authorized identical reinstall cleared one cached tombstone and one shared item. Runner had reset, so the second audit used the restored prefs and empty tables with the known cached tombstone as its pre-install baseline. |
 | `overlap.js` (11 uses `link11.js`, shared `window11.js`, `overlap11.js`, shared `close-window11.js`), shared stop, `linked-close.js` | 21 after shared offline setup issue 598, fresh prepare.py directory only | A1 and B4 survive A8 and close, original linked bytes restored, copy gone, four tables empty. Reinstall and audit. | inputs, finish true | 2026-12-29 beta4 Zotero 10.0.11 PASS after waiving mapper, beta5 Zotero 11.0 PASS with separate main windows, beta6 Zotero 10.0.11 PASS (A8 and close preserved B4), results in [#598](https://github.com/xujialiu/Zotero-OpenReader/issues/598#issuecomment-8174332801) |
 | `01-import-and-open.js` | The run's EPUB imported and opened, polled to `_readAloudManager` | ready in 1,900 ms; leaves `state.fixture` | `fixturePath`, `fixtureTitle` | 2026-12-03 |
 | `02-document-id.js` | The id the plugin named the fixture with, and its log line | `document id for 1/<key>: 3898 bytes read, 2 ms`; `documents.items` 1 | `expectedDocumentId` | beta5 |
@@ -65,7 +67,6 @@
 | `_shared/positions-teardown.js`, reinstall, `_shared/positions-gate.js`, `_shared/positions-audit.js` | Close, restore linked bytes, erase only the fixture and keyed rows, reload and compare | Idle, four tables exact, all named prefs and flags restored, no hooks, errors from the plugin or remote calls, minimized | Runner state | 2026-12-27 |
 
 ## Before you start
-
 - For 19–20 use empty offline READY with outbound traffic blocked.
   Simulate both files and 15-second silent WAVs in memory. Only script
   38 carries over. Run `python3 test/fixtures/reader-regressions/prepare.py`
@@ -107,7 +108,6 @@
   [settings-backup/99-final-restore-all-targeted.js](../settings-backup/99-final-restore-all-targeted.js).
 
 ## Limits
-
 - The OS blocked three native catalog GETs from `defaultVoice()`.
   After cleanup, the beta8 rerun used the signed-out reader's
   scoped voice and a moving clock. Two idle catalog waits expired.

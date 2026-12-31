@@ -67,8 +67,12 @@ export function pdfStartIndex(item: Pick<SharedCapture, 'anchor' | 'locator'>, c
   }
   const cached = new Map<number, PdfSegment | null>();
   return resolvePdfPosition(item, candidates, i => {
-    if (i >= list.length || (filter && filter.before[i] === filter.before[i + 1])) return null;
-    if (!cached.has(i)) cached.set(i, pdfSegment(collection, mapper, list[i]));
+    if (i >= list.length) return null;
+    if (!cached.has(i)) {
+      const segment = pdfSegment(collection, mapper, list[i]);
+      if (segment && filter && filter.before[i] === filter.before[i + 1]) segment.omitted = () => true;
+      cached.set(i, segment);
+    }
     return cached.get(i)!;
   });
 }

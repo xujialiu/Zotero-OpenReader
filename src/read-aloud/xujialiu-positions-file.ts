@@ -136,8 +136,8 @@ export function entryOf(item: SharedItem): SharedEntry {
 /**
  * The item's six fields validated (spec 6.2), or null when any of them is not
  * what the spec says or the format is not one this build implements. The
- * locator is not held to the grammar of 6.4, which binds a writer: a reader
- * resolves what it can and lets the anchor decide (issue #139).
+ * EPUB locator grammar binds the writer only (issue #139). A PDF locator
+ * must establish a physical page in a supported dialect (spec 6.10).
  */
 export function usableItem(id: string, fields: SharedFields): SharedItem | null {
   if (!DOCUMENT_ID_PATTERN.test(id)) return null;

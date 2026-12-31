@@ -212,8 +212,7 @@ implements and every field validates: `id` matches the pattern,
 strings, `stamp.at` is a finite integer and `stamp.device` a non-empty string.
 PDF items also require the checks in 6.10. Anything else is carried through
 and never adopted. An EPUB locator outside the grammar of 6.4 is usable,
-because a reader verifies
-every locator by its anchor (6.5).
+because a reader verifies every locator by its anchor (6.5).
 
 ### 6.3 The Document Id, for `epub`
 
@@ -419,8 +418,9 @@ An OpenReader Block can continue onto a later page, so its opening
 page can precede the quotation. Require evidence of that continuation.
 The last number in a Block Locator has no meaning as a Zotero offset.
 A tie, an omitted passage or incomplete text leaves the Position
-unresolved. Report the miss and preserve the local place. Never guess
-a different occurrence or advance to the next paragraph.
+unresolved. Check for competing occurrences before excluding a skipped
+passage. Report the miss and preserve the local place. Never guess a
+different occurrence or advance to the next paragraph.
 
 On Play, begin at the start of the local Segment or Utterance containing
 the first matched character. A few words may repeat. The comparison and

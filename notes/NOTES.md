@@ -1101,3 +1101,4 @@ then) and is in the git history before that day.
 - A collapsed EPUB range can lose either endpoint (issue #668)
 - An EPUB tab can retain two generations of Follow (issue #669)
 - A PDF point and a shared quotation (issue #670)
+- Which occurrence survives a PDF omission (issue #670)

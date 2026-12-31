@@ -1347,7 +1347,7 @@ describe('the positions sync across a group library numbered per computer, and t
     'extensions.zotero.zotero-tts.webdav.syncPositions': true,
   };
 
-  it.each(['idle', 'paused', 'missing', 'legacy', 'ambiguous', 'empty', 'selection'])('shares a PDF through the actual Play wiring: %s (#670)', async mode => {
+  it.each(['idle', 'paused', 'missing', 'legacy', 'ambiguous', 'empty', 'fallback', 'selection', 'unchanged'])('shares a PDF through the actual Play wiring: %s (#670)', async mode => {
     vi.useFakeTimers();
     const files = new Map<string, string>();
     serve(files);
@@ -1367,7 +1367,7 @@ describe('the positions sync across a group library numbered per computer, and t
       getWordTextSpans: (s: unknown) => s,
     };
     const played: number[] = [];
-    const paused = ['paused', 'missing', 'ambiguous'].includes(mode);
+    const paused = ['paused', 'missing', 'ambiguous', 'unchanged'].includes(mode);
     class Manager {
       active = false;
       paused = true;
@@ -1408,7 +1408,7 @@ describe('the positions sync across a group library numbered per computer, and t
     }
     const internal = new Internal();
     const reader = readerInstance({ _item: item, _type: 'pdf', _iframeWindow: frame, _internalReader: internal });
-    if (mode === 'legacy') files.set(desktop, serializePositions([{ lib: 1, key: KEY, ts: 50, pos: source(0) }]));
+    if (mode === 'legacy' || mode === 'fallback') files.set(desktop, serializePositions([{ lib: 1, key: KEY, ts: 50, pos: source(0) }]));
     const { diagnostics } = await start([reader], { prefs: syncOn, read: async () => bytes, zotero: {
       Items: stub({ get: () => item, getIDFromLibraryAndKey: () => item.id }),
       Libraries: stub({ exists: () => true, userLibraryID: 1, getAll: () => [{ libraryID: 1, libraryType: 'user' }] }),
@@ -1423,8 +1423,9 @@ describe('the positions sync across a group library numbered per computer, and t
       expect(JSON.parse(files.get(shared)!).items[0].locator).toBe('pdf:page:1');
     }
     const phone = JSON.stringify({ format: 'xujialiu-positions', version: 1, items: [{
-      id, format: 'openreader-pdf-v1', publicationId: null, locator: 'pdf:1:2:987',
-      anchor: { exact: mode === 'missing' || mode === 'empty' ? 'Absent.' : 'Go home.', prefix: '', suffix: '' },
+      id, format: 'openreader-pdf-v1', publicationId: null, locator: mode === 'unchanged' ? 'pdf:page:1' : 'pdf:1:2:987',
+      anchor: { exact: ['missing', 'empty', 'fallback'].includes(mode) ? 'Absent.' : mode === 'unchanged' ? 'First.' : 'Go home.',
+        prefix: '', suffix: '' },
       stamp: { at: Date.now() + 10000, device: 'Phone' },
     }] });
     if (mode !== 'legacy') files.set(shared, phone);
