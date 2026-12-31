@@ -1122,3 +1122,4 @@ then) and is in the git history before that day.
 
 - An untimed symbol can move the first timed number to the second quantity (issue #685)
 - A favorite can change while the Reading guard waits (issue #686)
+- When one Windows speech API cannot list voices (issue #687)

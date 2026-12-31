@@ -350,8 +350,9 @@ export function defaultVoiceLine(choice: VoiceChoice | null, home: BrowserVoice 
 
 const describeError = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-/** A catalog notice is part of the listing result, so the browser and diagnostics explain the same limited or stale Fish list. */
-function describeListNotice(notice: VoiceListNotice): string {
+/** The browser and diagnostics explain the same partial or stale listing. */
+function describeListNotice(provider: ProviderId, notice: VoiceListNotice): string {
+  if (provider === 'system') return t('ztts-system-list-partial');
   if (notice.kind === 'limited') return t('ztts-fish-list-limited');
   const detail = notice.detail?.trim();
   return detail ? t('ztts-fish-list-stale', { detail }) : t('ztts-fish-list-stale-no-detail');
@@ -425,8 +426,7 @@ export async function listBrowserVoices(
       const provider = providerTierLabel(entry.provider, { localEngine: engineOf(entry) });
       problems.push(t(entry.failure.reason === 'key' ? 'ztts-player-voice-list-key' : 'ztts-player-voice-list-unreachable', { provider }));
     }
-    const notices = (entry as CatalogEntry & { notices?: VoiceListNotice[] }).notices ?? [];
-    for (const notice of notices) problems.push(describeListNotice(notice));
+    for (const notice of entry.notices ?? []) problems.push(describeListNotice(entry.provider, notice));
   }
   // The pane's columns are the enabled providers and Zotero's tiers whose
   // switch is on; a provider that listed while the settings do not name it

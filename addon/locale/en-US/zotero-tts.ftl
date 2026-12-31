@@ -474,6 +474,7 @@ ztts-no-voices = No voices. Enable a provider above.
 ztts-no-providers-on = No provider is on: enable one above.
 ztts-listing-failed = Listing voices failed: { $problems }
 ztts-plugin-voices-problem = the plugin’s voices: { $detail }
+ztts-system-list-partial = Some System voices could not be listed. You can still use the voices shown.
 ztts-fish-list-limited = Fish Audio limits its platform list to 1,000 voices; use Model IDs from Fish Audio discovery to add others.
 ztts-fish-list-stale = Fish Audio’s voice list may be out of date: { $detail }
 ztts-fish-list-stale-no-detail = Fish Audio’s voice list may be out of date.
