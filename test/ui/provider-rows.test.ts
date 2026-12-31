@@ -200,7 +200,7 @@ describe('initProviderRows', () => {
     const options = { protectedProvider: 'azure', prefs: { [enabledPref('azure')]: true, [enabledPref('local')]: true }, check: () => pending.promise };
     const t = setup(options);
     const job = t.rows.verifyEnabled();
-    expect(t.check).not.toHaveBeenCalledWith('azure');
+    expect(t.check.mock.calls.map(([id]) => id)).not.toContain('azure');
     options.protectedProvider = 'local';
     pending.resolve(REFUSED);
     const report = await job;
@@ -236,7 +236,7 @@ describe('initProviderRows', () => {
     const azure = t.of('azure');
     const clicked = azure.toggle.fire('command');
     await settled();
-    expect(t.check).toHaveBeenCalledWith('azure');
+    expect(t.check).toHaveBeenCalledWith('azure', expect.objectContaining({ isCurrent: expect.any(Function) }));
     // While the check runs: no pref yet, both buttons held, the line says so
     expect(azure.enabled()).toBeUndefined();
     expect(azure.label()).toBe('Checking…');
@@ -281,7 +281,7 @@ describe('initProviderRows', () => {
     await t.of('mimo').toggle.fire('command');
     expect(askToClose).not.toHaveBeenCalled();
     expect(t.warn).not.toHaveBeenCalled();
-    expect(t.check).toHaveBeenCalledWith('mimo');
+    expect(t.check).toHaveBeenCalledWith('mimo', expect.objectContaining({ isCurrent: expect.any(Function) }));
     expect(t.of('mimo').enabled()).toBe(true);
     expect(t.of('mimo').label()).toBe('Disable');
     expect(t.of('mimo').result()).toBe('Connected. 3 voices available.');
@@ -774,7 +774,7 @@ describe('restore verification across Settings windows (#459)', () => {
       await row.toggle.fire('command');
       expect(row.enabled()).toBe(false);
       await row.toggle.fire('command');
-      expect(second.check).toHaveBeenCalledExactlyOnceWith('openrouter');
+      expect(second.check.mock.calls.map(([id]) => id)).toEqual(['openrouter']);
     } else if (edit === 'replace and restore key') {
       sharedPrefs.set(key, 'other');
       sharedPrefs.set(key, 'fixture');

@@ -411,7 +411,7 @@ export async function runConnectionCheck(prefs: PrefsBackend, id: SwitchId, deps
     // own retries. Check permission at the fetch boundary too (#597).
     const provider = createProvider(id, settings, check && !check.signal ? {
       ...deps, fetch: (url, init) => {
-        if (!check.isCurrent()) throw new SynthesisError('network', 'Settings sync check canceled');
+        if (!check.isCurrent()) throw new SynthesisError('network', 'Connection check canceled');
         return deps.fetch(url, init);
       },
     } : deps);
@@ -790,9 +790,9 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
 
   // Restore checks can outlive this pane. A change of server or account
   // invalidates suggestions even if the original values return (#612).
-  const checkProvider = async (id: SwitchId) => {
+  const checkProvider = async (id: SwitchId, check: SyncProviderCheck) => {
     const revision = id === 'compatible' ? ++suggestionsRevision : null;
-    const outcome = await runConnectionCheck(prefs, id, providerDeps());
+    const outcome = await runConnectionCheck(prefs, id, providerDeps(), check);
     if (revision === suggestionsRevision && outcome.models && !paneClosed && doc.defaultView && !doc.defaultView.closed) {
       showCompatibleSuggestions(doc, outcome.modelOptions ?? outcome.models.map(id => ({ id })));
     }
@@ -814,6 +814,8 @@ export function onPaneLoad(doc: Document, hooks: PaneHooks = {}): void {
     },
     onExternalSwitch: refreshExternalSwitch,
     check: checkProvider,
+    // A restore may still own the check after this window closes.
+    newAbortController: () => (providerDeps().newAbortController ?? newPaneAbortController)(),
     loadFishModels: force => fishModelList(providerDeps().fetch, force),
     loadModels: async id => {
       const deps = providerDeps();

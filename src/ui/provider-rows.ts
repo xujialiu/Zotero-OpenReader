@@ -2,6 +2,7 @@ import type { ListedModel } from '../core/providers/model-list';
 import { sentences, t } from '../core/l10n';
 import type { FishModelList } from '../core/providers/fish';
 import { DEFAULTS, isZoteroSwitch, loadSettings, PREF_PREFIX, SWITCH_IDS, type PrefsBackend, type SwitchId } from '../core/settings';
+import type { SyncProviderCheck } from '../core/settings-sync-transport';
 import { providerNaming } from '../read-aloud/catalog';
 import { switchLabel } from '../read-aloud/voice-catalog';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
@@ -51,7 +52,8 @@ export interface CheckOutcome {
 export interface ProviderRowsDeps extends ReadingGuardDeps {
   prefs: PrefsBackend;
   /** The provider's connection check as Test connection runs it, on the prefs as they are; bounded, never hanging. */
-  check(id: SwitchId): Promise<CheckOutcome>;
+  check(id: SwitchId, check: SyncProviderCheck): Promise<CheckOutcome>;
+  newAbortController?(): AbortController | null;
   /** A provider went on or off, or one that is on was checked again: the voice browser lists again. */
   onVoicesChanged(): void;
   /**
@@ -104,7 +106,13 @@ export function initProviderRows(
   const pref = (id: SwitchId) => `${PREF_PREFIX}${id}.enabled`;
   const enabled = (id: SwitchId) => deps.prefs.get(pref(id)) === true;
   // A restore can take ownership of a matching probe without repeating a billed request.
-  const busy = new Map<SwitchId, { current(): boolean; result: Promise<CheckOutcome> }>();
+  const busy = new Map<SwitchId, {
+    check: SyncProviderCheck;
+    controller?: AbortController | null;
+    result: Promise<CheckOutcome>;
+    restoring: boolean;
+    invalidate(): void;
+  }>();
   const writing = new Set<SwitchId>();
   const stops: Array<() => void> = [];
   let disposed = false;
@@ -181,9 +189,9 @@ export function initProviderRows(
     }
   }
 
-  async function probe(id: SwitchId): Promise<CheckOutcome> {
+  async function probe(id: SwitchId, check: SyncProviderCheck): Promise<CheckOutcome> {
     try {
-      return await deps.check(id);
+      return await deps.check(id, check);
     } catch (e) {
       return { ok: false, message: t('ztts-connection-failed', { detail: e instanceof Error ? e.message : String(e) }) };
     }
@@ -193,15 +201,21 @@ export function initProviderRows(
   // settings in its continuation, immediately before writing (#214, #332).
   function run(id: SwitchId, progress: string, restoring = false) {
     const previous = busy.get(id);
+    const reuse = previous?.check.isCurrent() ? previous : null;
+    const controller = reuse ? reuse.controller : deps.newAbortController?.();
     const snapshot = () => JSON.stringify(loadSettings(deps.prefs)[id]);
     const checked = snapshot();
     const reason = blocked(id);
     // A restore may outlive its pane. A newer Disable and Enable can
     // leave the same snapshot, so watch this section until commit (#459).
     let edited = false;
+    const invalidate = () => {
+      edited = true;
+      controller?.abort();
+    };
     const watch = deps.watch;
     const observers = restoring && watch
-      ? Object.keys(DEFAULTS[id]).map(field => watch(`zotero-tts.${id}.${field}`, () => { edited = true; }))
+      ? Object.keys(DEFAULTS[id]).map(field => watch(`zotero-tts.${id}.${field}`, invalidate))
       : [];
     let accountChanged = false;
     if (isZoteroSwitch(id) && deps.watchAccount) {
@@ -209,10 +223,13 @@ export function initProviderRows(
     }
     const sequence = ++checkSequence;
     const settingsCurrent = () => (latestVerification.get(id) ?? 0) <= sequence && !edited && snapshot() === checked;
-    const current = () => settingsCurrent() && !accountChanged && blocked(id) === reason;
-    const reuse = previous?.current() ? previous.result : null;
+    const current = () => (restoring || !disposed) && settingsCurrent() && !accountChanged && blocked(id) === reason;
     if (restoring) latestVerification.set(id, sequence);
-    const job = { current, result: reuse ?? probe(id) };
+    // A matching restore takes over the in-flight request, including the
+    // permission to submit speech after the list arrives (#332, #682).
+    const check = reuse?.check ?? { isCurrent: current, signal: controller?.signal };
+    if (reuse) check.isCurrent = current;
+    const job = { check, controller, restoring, invalidate, result: reuse?.result ?? probe(id, check) };
     busy.set(id, job);
     paint(id);
     if (!disposed) say(id, progress);
@@ -357,7 +374,9 @@ export function initProviderRows(
       : Object.keys(DEFAULTS[id]).filter(field => field !== 'enabled' && !(id === 'local' && field === 'voice'));
     for (const field of inputs) {
       const unwatch = deps.watch?.(`zotero-tts.${id}.${field}`, () => {
-        if (disposed || busy.has(id)) return;
+        if (disposed) return;
+        const job = busy.get(id);
+        if (job) { job.invalidate(); return; }
         say(id, blocked(id) ?? '');
         if (id === 'compatible') paint(id);
       });
@@ -365,7 +384,9 @@ export function initProviderRows(
     }
     const stop = deps.watch?.(`zotero-tts.${id}.enabled`, () => {
       if (disposed || writing.has(id)) return;
-      if (!busy.has(id)) say(id, '');
+      const job = busy.get(id);
+      if (job) job.invalidate();
+      else say(id, '');
       paint(id);
       deps.onExternalSwitch?.(id);
     });
@@ -447,6 +468,7 @@ export function initProviderRows(
   function dispose(): void {
     if (disposed) return;
     disposed = true;
+    for (const job of busy.values()) if (!job.restoring) job.invalidate();
     for (const stop of stops.splice(0)) stop();
     fishVoiceSources.dispose();
     routerFishSources.dispose();
