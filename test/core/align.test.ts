@@ -75,6 +75,48 @@ describe('alignWordsToText', () => {
     ]);
   });
 
+  it('keeps the first quantity on its own times when the Provider leaves ≈ untimed (#685)', () => {
+    expect(alignWords(spoken(['5', 'mg', '5', 'mg']), '≈5mg, 5 mg.')).toEqual({
+      paired: 4, bridged: 0, dropped: 0,
+      timestamps: [
+        { start: 0, end: 0.1, charStart: 1, charEnd: 2 },
+        { start: 0.1, end: 0.2, charStart: 2, charEnd: 4 },
+        { start: 0.2, end: 0.3, charStart: 6, charEnd: 7 },
+        { start: 0.3, end: 0.4, charStart: 8, charEnd: 10 },
+      ],
+    });
+  });
+
+  it.each([
+    ['≈5g 5', 1, 4],
+    ['5g 5≈', 0, 3],
+    ['🌡5g ± 5', 2, 7],
+  ] as const)('keeps both numbers in %s without timing the omitted symbols', (text, first, last) => {
+    const words = ['5', 'g', '5'].map((text, start) => ({ text, start, end: start + 0.5 }));
+    expect(alignWordsToText(words, text)).toEqual([
+      { start: 0, end: 0.5, charStart: first, charEnd: first + 1 },
+      { start: 1, end: 1.5, charStart: first + 1, charEnd: first + 2 },
+      { start: 2, end: 2.5, charStart: last, charEnd: last + 1 },
+    ]);
+  });
+
+  it('keeps a timed symbol alongside an untimed one and splits both adjacent units', () => {
+    const text = '≈5g ± 5g';
+    const words = ['5', 'g', '±', '5', 'g'];
+    expect(slices(text, alignWordsToText(spoken(words), text))).toEqual(words);
+  });
+
+  it('requires complete word coverage even beside an untimed symbol', () => {
+    expect(alignWordsToText(spoken(['5', 'g']), '≈5gx')).toEqual([]);
+    expect(alignWordsToText(spoken(['5', 'g']), '≈5g daily')).toEqual([]);
+    expect(alignWordsToText(spoken(['5', 'g']), '≈5g ㎎')).toEqual([]);
+    expect(alignWordsToText(spoken(['5', 'g', 'extra']), '≈5g')).toEqual([]);
+    expect(alignWordsToText(spoken(['about', 'five', 'grams', 'daily']), '≈5g daily')).toEqual([
+      { start: 0, end: 0.3, charStart: 0, charEnd: 3 },
+      { start: 0.3, end: 0.4, charStart: 4, charEnd: 9 },
+    ]);
+  });
+
   it.each([
     ['It’s 5mg.', ['It', "'s", '5', 'mg'], ['It', '’s', '5', 'mg']],
     ['İ5MG.', ['i\u0307', '5', 'mg'], ['İ', '5', 'MG']],

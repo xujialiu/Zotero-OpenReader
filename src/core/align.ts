@@ -197,22 +197,31 @@ type SpokenToken = { word: string; token: Token };
 
 /**
  * A Provider may time the two parts of a single token separately (5 + mg).
- * Accept those boundaries only when the folded pieces cover every source
- * token in order. Gaps between tokens already exclude spaces and punctuation.
- * A partial or rewritten reply keeps the whole-token alignment of #86.
+ * Accept those boundaries only when the folded pieces cover every word in
+ * order. A standalone symbol may have no timing, even when the Provider
+ * times both parts of a quantity (#685). Missing or rewritten words still
+ * use the whole-token alignment of #86.
  */
 function splitExactTokens(text: string, parts: SpokenToken[]): Token[] {
   const source = tokenize(text);
-  if (parts.length <= source.length) return source;
+  if (parts.length <= source.length && !SYMBOL.test(text)) return source;
   const split: Token[] = [];
+  let next = 0;
   for (const token of source) {
-    if (token.key === parts[split.length]?.token.key) {
+    if (token.key === parts[next]?.token.key) {
+      next++;
+      split.push(token);
+      continue;
+    }
+    // Keep an untimed symbol as a gap. Check the folded key so units
+    // such as ㎎ (mg) still require their own matching text.
+    if (/^\p{S}$/u.test(token.key)) {
       split.push(token);
       continue;
     }
     let start = token.start;
     while (start < token.end) {
-      const part = parts[split.length];
+      const part = parts[next++];
       if (!part) return source;
       // Inside a token keep a leading apostrophe with its timed suffix (it + 's).
       let from = part.token.start;
@@ -236,7 +245,7 @@ function splitExactTokens(text: string, parts: SpokenToken[]): Token[] {
       start = end;
     }
   }
-  return split.length === parts.length ? split : source;
+  return next === parts.length ? split : source;
 }
 
 export function alignWords(words: TimedWord[], sourceText: string): AlignReport {

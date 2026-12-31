@@ -1114,3 +1114,7 @@ then) and is in the git history before that day.
 - A table reference beside a PDF image (issue #679)
 - Two Speechify replies can form a false sample (issue #680)
 - How combining marks affect estimated reading time (issue #681)
+
+### [2027-01-01](NOTES_2027-01-01.md)
+
+- An untimed symbol can move the first timed number to the second quantity (issue #685)
