@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:0be3668336a5 -->
+<!-- translated-from: README.md sha256:ac307d8c8aab -->
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader 图标"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
@@ -74,7 +74,7 @@ Zotero-OpenReader 为 Zotero 10 和 11 增加了语音和播放器。第一个�
 | **Kokoro-FastAPI** | 一台跑在本机或局域网里的服务器 · [教程](tutorials/kokoro-fastapi.zh.md) | 免费；CPU 也能跑，有 GPU 更快 | 逐词 |
 | **Fish Speech** | 一台跑在 24 GB 显卡上的 [fish-speech](https://github.com/fishaudio/fish-speech) 服务器，语音由你自己的录音克隆而来 · [教程](tutorials/fish-speech-server.zh.md) | 免费 | 逐句 |
 | **Xiaomi MiMo** | 一个 platform.xiaomimimo.com 的 API 密钥 | 限时免费 | 逐句 |
-| **OpenRouter** | 一个 [OpenRouter API 密钥](https://openrouter.ai/settings/keys) | 按所选模型计费 | 逐句 |
+| **OpenRouter** | 一个 [OpenRouter API 密钥](https://openrouter.ai/settings/keys) | 按所选模型计费 | 模型提供词级时间戳时逐词高亮，否则逐句高亮 |
 | **OpenAI Compatible** | 任何说 OpenAI 接口的服务器地址，服务器若要密钥再加一个：自建的 [Chatterbox](tutorials/chatterbox-tts-server.zh.md)、托管服务、OpenAI 的代理 | 服务器自己的价钱；自建的服务器不花钱 | 逐句 |
 | **系统语音** | 普通 Windows/macOS 语音无需配置；讲述人自然语音需要桥接工具 | 系统自带语音免费、离线 | Windows 逐词，macOS 逐句 |
 | **Zotero 标准/高级** | 登录 Zotero 账户（编辑 → 设置 → 账户）；**Zotero Read Aloud** 这一节里每档各有一个开关，一开始都是开着的 | Zotero 自己的额度，在 zotero.org 购买 | 逐词 |
@@ -107,6 +107,8 @@ Zotero-OpenReader 为 Zotero 10 和 11 增加了语音和播放器。第一个�
 选择**全部模型**，不同文档便能使用不同模型；选择单一模型，播放器就只提供该模型的声音。原来使用其他模型的文档会保留已存选择，等你重选后再朗读。在播放器里选择 **OpenRouter** 和语言，再选择声音。使用**全部模型**时可以展开模型，也可以搜索模型名或声音名。点击**价格**可打开模型的官方页面。每篇文档分别记住所选的模型和声音，语速用播放器的速度控件调整。
 
 指定一个模型时，声音列只显示音色名。选择**全部模型**时也显示模型名，方便区分同名音色。
+
+开启**单词**后，只要所选语音提供词级时间戳，OpenReader 就会高亮正在朗读的词。**Fish Audio: S3 Pro (free)** 支持英文逐词高亮、中文逐字高亮。某句没有可用的时间戳时，会高亮整句。
 
 指定一个 Fish Audio 模型后，**模型**下方会出现**语音（Model IDs）**、**语音来源**两行。只需 OpenRouter 密钥。默认勾选**官方语音**。勾选**手动语音**后可以粘贴 Fish Audio 的公开音色 ID 或音色页面链接，多个用空格或逗号分隔。
 
@@ -333,7 +335,7 @@ Zotero-OpenReader 为 Zotero 10 和 11 增加了语音和播放器。第一个�
 <summary><b>常见问题</b></summary>
 
 - **「Cannot reach Kokoro at http://localhost:8880. Is the server running?」**（或 *Cannot reach Fish Speech at …*）：服务器没起来，或者监听在别的地址——这一行写的就是它试过的地址；`docker ps` 应该能列出服务器；见它的教程。
-- **语音在读，但没有逐词高亮**。把*设置 → 常规 → 朗读 → 高亮当前*设成**单词**，并且用一个会报词级时间戳的语音：Kokoro、Speechify、Fish Audio 或名字里不带 *MAI-Voice-2* 的 Azure 语音（那些按句高亮）。
+- **语音在读，但没有逐词高亮**。在*设置 → OpenReader → 高亮*中开启**单词**。选择提供词级时间戳的语音，例如 OpenRouter 上的 **Fish Audio: S3 Pro (free)**、直连 Fish Audio 的语音、Kokoro、Speechify 或名称中不含 *MAI-Voice-2* 的 Azure 语音。
 - **用名字里带 *Dragon Latest* 的 Azure 语音时，逐词高亮会在大约十秒后跳到本段最后一个词**，并停在那里，直到下一段开始。这是语音本身的问题，不是插件的：Azure 的其他语音——*Dragon HD Flash*、Multilingual、普通的那些——每个词都跟得上。
 - **用 OpenAI 兼容服务器时，读到一半冒出「发生一个未知错误。」** 服务器在某一段上失败了；查它的日志。
 - **Zotero 更新之后插件的语音不见了**。一次更新可能让它们消失，直到插件跟上；Zotero 自己的语音照常。请带上 Zotero 版本号开一个 [issue](https://github.com/xujialiu/Zotero-OpenReader/issues)。

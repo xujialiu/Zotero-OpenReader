@@ -1097,3 +1097,4 @@ then) and is in the git history before that day.
 - What the reader keeps after Stop (issue #666)
 - First PDF load can delay input before Segmentation (issue #666)
 - Concurrent PDF loads see complete repairs (issue #666)
+- OpenRouter returns English words and Chinese characters for S3 Pro (free) (issue #667)

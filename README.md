@@ -94,7 +94,7 @@ The **s3-pro-free** model can take much longer to generate speech.
 | **Kokoro-FastAPI** | A server on your machine or LAN · [tutorial](tutorials/kokoro-fastapi.md) | Free; CPU works, a GPU is faster | word |
 | **Fish Speech** | A [fish-speech](https://github.com/fishaudio/fish-speech) server on a 24 GB GPU, with voices cloned from your own recordings · [tutorial](tutorials/fish-speech-server.md) | Free | sentence |
 | **Xiaomi MiMo** | An API key from platform.xiaomimimo.com | Free for a limited time | sentence |
-| **OpenRouter** | One [OpenRouter API key](https://openrouter.ai/settings/keys) | Each Model has its own price | sentence |
+| **OpenRouter** | One [OpenRouter API key](https://openrouter.ai/settings/keys) | Each Model has its own price | word when the Model supplies word timings, otherwise sentence |
 | **OpenAI Compatible** | The address of any server that speaks OpenAI's API, and a key if it wants one: a self-hosted [Chatterbox](tutorials/chatterbox-tts-server.md), a hosted service, a proxy of OpenAI | The server's own price; self-hosted servers are free | sentence |
 | **System voices** | Nothing for standard Windows/macOS voices; Narrator Natural voices need a bridge | Free/offline for built-in voices | word on Windows, sentence on macOS |
 | **Zotero Standard / Premium** | A Zotero account signed in under Edit → Settings → Account; a switch each in the **Zotero Read Aloud** section, both on to begin with | Zotero's own credits, bought on zotero.org | word |
@@ -182,6 +182,11 @@ uses the Player's speed control.
 
 With one Model selected, the voice column shows only the voice name.
 **All models** also shows which Model speaks each voice.
+
+With **Word** on, OpenReader highlights each word as you hear it when
+the selected voice provides word timings. **Fish Audio: S3 Pro (free)**
+can highlight English by word and Chinese by character. If a sentence
+comes back without usable timings, the whole sentence stays highlighted.
 
 Select a specific Fish Audio Model to see **Voices (Model IDs)** and
 **Voice sources** below the Model menu. You need only your OpenRouter
@@ -788,10 +793,10 @@ password.
   (or *Cannot reach Fish Speech at …*): the server is down or listening at
   another address — the line names the one it tried; `docker ps` should
   list the server; see its tutorial.
-- **Voices play but nothing is highlighted word by word.** Set *Settings →
-  General → Read Aloud → Highlight current* to **Word**, and use a voice
-  that reports word timings: Kokoro, Speechify, Fish Audio, or an Azure voice without
-  *MAI-Voice-2* in its name (those highlight by sentence).
+- **Voices play but nothing is highlighted word by word.** Turn on **Word**
+  in *Settings → OpenReader → Highlight*. Choose a voice with word timings,
+  such as **Fish Audio: S3 Pro (free)** on OpenRouter, a direct Fish Audio
+  voice, Kokoro, Speechify or an Azure voice without *MAI-Voice-2* in its name.
 - **With an Azure voice named *Dragon Latest*, the word highlight jumps
   to the paragraph's last word about ten seconds in** and stays there
   until the next paragraph. It is the voice, not the plugin: Azure's other
