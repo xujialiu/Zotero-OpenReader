@@ -24,7 +24,7 @@ describe('build', () => {
     expect(names).toContain('content/replacements-worker.js');
   });
 
-  it('ships only the runtime files and refuses a missing resource', () => {
+  it('ships only the runtime files and refuses missing, empty or directory inputs', () => {
     const fixture = mkdtempSync(join(tmpdir(), 'openreader-build-'));
     try {
       const addon = join(fixture, 'addon');
@@ -43,9 +43,10 @@ describe('build', () => {
       }
       symlinkSync(join(root, 'node_modules'), join(fixture, 'node_modules'), 'junction');
       const run = () => execFileSync(process.execPath, ['scripts/build.mjs'], { cwd: fixture, stdio: 'pipe' });
+      const archive = join(fixture, 'build', 'Zotero-OpenReader.xpi');
       const build = () => {
         run();
-        const zip = new AdmZip(join(fixture, 'build', 'Zotero-OpenReader.xpi'));
+        const zip = new AdmZip(archive);
         const names = zip.getEntries().filter(e => !e.isDirectory).map(e => e.entryName).sort();
         expect(names).toEqual([...files, 'content/zotero-tts.js', 'content/replacements-worker.js'].sort());
         for (const name of names) {
@@ -58,8 +59,20 @@ describe('build', () => {
         writeFileSync(join(addon, name), 'local only');
       }
       build();
-      rmSync(join(addon, 'content/player.html'));
-      expect(run).toThrow(/player\.html/);
+
+      const expectFailure = (resource: RegExp) => {
+        expect.soft(run).toThrow(resource);
+        expect.soft(existsSync(archive)).toBe(false);
+      };
+      writeFileSync(join(addon, 'bootstrap.js'), '');
+      expectFailure(/bootstrap\.js/);
+      cpSync(join(root, 'addon/bootstrap.js'), join(addon, 'bootstrap.js'));
+
+      const player = join(addon, 'content/player.html');
+      rmSync(player);
+      expectFailure(/player\.html/);
+      mkdirSync(player);
+      expectFailure(/player\.html/);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
