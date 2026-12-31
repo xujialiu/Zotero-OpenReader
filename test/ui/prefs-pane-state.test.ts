@@ -1,3 +1,4 @@
+import { probeWav } from '../core/providers/system/probe-wav';
 import { refusedSpeech } from '../core/providers/refused-speech';
 import { deferredAzure } from '../core/providers/deferred-azure';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -290,7 +291,7 @@ describe('a checked System list reaches open Players (#241)', () => {
             platform: 'win', wordTimestamps: true, reset, stop: () => {}, state: () => ({}),
             send: async () => ({ id: 1, ok: true, voices: success ? [{ id: 'sapi5/David', name: 'David', desc: 'David', lang: 'en-US' }] : [], ms: 1000, words: [{ t: 10, c: 0, n: 4 }] }),
           },
-          tempFile: async () => 'probe.wav', readFile: async () => new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]), removeFile: async () => {},
+          tempFile: async () => 'probe.wav', readFile: probeWav, removeFile: async () => {},
         },
       }),
     });
@@ -356,7 +357,7 @@ it('preserves the native System voice and speed through Enable and Disable (#324
           platform: 'mac', wordTimestamps: false, reset() {}, stop() {}, state: () => ({}),
           send: async () => ({ id: 1, ok: true, voices: [{ id: 'osx/test', name: 'Test', desc: 'Test', lang: 'en-US' }] }),
         },
-        tempFile: async () => 'stub', readFile: async () => new Uint8Array([1, 2, 3]), removeFile: async () => {},
+        tempFile: async () => 'stub', readFile: probeWav, removeFile: async () => {},
       },
     }),
   });

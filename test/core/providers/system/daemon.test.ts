@@ -1,3 +1,4 @@
+import { probeWav } from './probe-wav';
 import { describe, expect, it, vi } from 'vitest';
 import { createDaemon, MAX_STARTS, type DaemonProcess } from '../../../../src/core/providers/system/daemon';
 import { listSystemVoiceRecords } from '../../../../src/core/providers/system';
@@ -346,7 +347,7 @@ describe('refreshing the installed Windows voices (#241)', () => {
       fetch: async () => { throw new Error('No network request is needed'); },
       getWebSocket: () => { throw new Error('No WebSocket is needed'); },
       newRequestId: () => 'unused',
-      system: { backend: t.daemon, tempFile: async () => 'probe.wav', readFile: async () => new Uint8Array([82, 73, 70, 70, 1, 2, 3, 4]), removeFile: async () => {} },
+      system: { backend: t.daemon, tempFile: async () => 'probe.wav', readFile: probeWav, removeFile: async () => {} },
     });
     expect(result.ok).toBe(true);
     expect(result.message).toContain('2 voices available');
@@ -379,7 +380,7 @@ describe('refreshing the installed Windows voices (#241)', () => {
       await attempt;
       const result = await runConnectionCheck({ get: () => undefined, set: () => {} }, 'system', {
         fetch: vi.fn(), getWebSocket: vi.fn(), newRequestId: () => '',
-        system: { backend: daemon, tempFile: async () => 'probe.wav', readFile: async () => new Uint8Array([1]), removeFile: async () => {} },
+        system: { backend: daemon, tempFile: async () => 'probe.wav', readFile: probeWav, removeFile: async () => {} },
       });
       expect(result.ok).toBe(true);
       release();

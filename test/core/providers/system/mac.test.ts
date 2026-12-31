@@ -1,3 +1,4 @@
+import { probeWav } from './probe-wav';
 import { describe, expect, it, vi } from 'vitest';
 import { runConnectionCheck } from '../../../../src/ui/prefs-pane';
 import { SynthesisError } from '../../../../src/core/providers/errors';
@@ -286,7 +287,7 @@ it('retires a stalled launch and kills its late handle without replacing the fre
     await first;
     const result = await runConnectionCheck({ get: () => undefined, set: () => {} }, 'system', {
       fetch: vi.fn(), getWebSocket: vi.fn(), newRequestId: () => '',
-      system: { backend, tempFile: async () => 'probe.wav', readFile: async () => new Uint8Array([1]), removeFile: async () => {} },
+      system: { backend, tempFile: async () => 'probe.wav', readFile: probeWav, removeFile: async () => {} },
     });
     expect(result.ok).toBe(true);
     let fail!: (reason: Error) => void;

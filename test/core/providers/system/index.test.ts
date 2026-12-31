@@ -1,3 +1,4 @@
+import { probeWav } from './probe-wav';
 import { describe, expect, it, vi } from 'vitest';
 import { createSystemProvider, listSystemVoiceRecords, platformName, systemUnavailableReason } from '../../../../src/core/providers/system';
 import type { SpeechBackend } from '../../../../src/core/providers/system/backend';
@@ -75,7 +76,7 @@ function setup(
       files.push(`C:\\tmp\\zotero-tts-abc-${files.length}.wav`);
       return files[files.length - 1];
     },
-    readFile: async () => options.bytes ?? new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4]),
+    readFile: async () => options.bytes ?? probeWav(),
     removeFile: async (path) => {
       removed.push(path);
     },
@@ -116,7 +117,7 @@ describe('createSystemProvider', () => {
     const result = await t.provider.synthesize(TEXT, { voice: 'onecore/MSTTS_V110_enUS_MarkM', signal: NEVER_ABORTS });
     expect(t.sent).toEqual([{ op: 'speak', voice: 'onecore/MSTTS_V110_enUS_MarkM', text: TEXT, file: t.files[0] }]);
     expect(result.audio.type).toBe('audio/wav');
-    expect(result.audio.size).toBe(8);
+    expect(result.audio.size).toBe((await probeWav()).length);
     expect(t.removed).toEqual(t.files);
   });
 
@@ -135,7 +136,7 @@ describe('createSystemProvider', () => {
     expect(result.timestamps).toBeUndefined();
     expect(result.note).toMatch(/2 word marks that do not fit 4559 ms/);
     // The audio is still delivered; only the word highlight is given up
-    expect(result.audio.size).toBe(8);
+    expect(result.audio.size).toBe((await probeWav()).length);
   });
 
   it('says so plainly when the engine reported no marks at all', async () => {
@@ -148,7 +149,7 @@ describe('createSystemProvider', () => {
     const timingNote = 'the SAPI voice audio format could not be verified; using sentence highlighting';
     const t = setup({ answer: () => ({ ms: 1000, words: [], timingNote }) });
     const result = await t.provider.synthesize(TEXT, { voice: 'sapi5/X', signal: NEVER_ABORTS });
-    expect(result.audio.size).toBe(8);
+    expect(result.audio.size).toBe((await probeWav()).length);
     expect(result.timestamps).toBeUndefined();
     expect(result.note).toBe(timingNote);
     await expect(t.provider.checkWordTimestamps!('sapi5/X')).resolves.toEqual({ ok: false, detail: timingNote });
@@ -235,7 +236,7 @@ describe('createSystemProvider', () => {
       const t = mac();
       const result = await t.provider.synthesize(TEXT, { voice: SAMANTHA, signal: NEVER_ABORTS });
       expect(t.sent).toEqual([{ op: 'speak', voice: SAMANTHA, text: TEXT, file: t.files[0] }]);
-      expect(result.audio.size).toBe(8);
+      expect(result.audio.size).toBe((await probeWav()).length);
       expect(result.timestamps).toBeUndefined();
       expect(result.note).toBe('macOS voices come without word timings');
       expect(t.removed).toEqual(t.files);

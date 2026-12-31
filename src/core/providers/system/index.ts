@@ -135,11 +135,12 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
       // (core/wav.ts) — goes on as empty audio, which the remote interface
       // plays as a short pause (issue #42); the bytes themselves would fail
       // Zotero's decode, and a decode failure is a silent stop
-      if (wavDataLength(bytes) === 0) {
+      const sampleBytes = wavDataLength(bytes);
+      if (sampleBytes === 0) {
         deps.debug?.(`system: the engine wrote no samples for ${text.length} chars`);
-        return { audio: new Blob([], { type: 'audio/wav' }), ms, words, timingNote };
+        return { audio: new Blob([], { type: 'audio/wav' }), sampleBytes, ms, words, timingNote };
       }
-      return { audio: new Blob([bytes as BlobPart], { type: 'audio/wav' }), ms, words, timingNote };
+      return { audio: new Blob([bytes as BlobPart], { type: 'audio/wav' }), sampleBytes, ms, words, timingNote };
     } finally {
       // Best effort: a file that was never written has nothing to remove,
       // and a temp file left behind must never be the thing that fails a
@@ -154,7 +155,7 @@ export function createSystemProvider(deps: SystemProviderDeps): TTSProvider {
 
   async function probe(voice: string, signal?: AbortSignal) {
     const result = await speak(PROBE_TEXT, voice, signal);
-    if (!result.audio.size) {
+    if (!result.sampleBytes) {
       throw new SynthesisError('decode-failed', `The ${platformName(backend())} speech helper returned no samples for the speech check`);
     }
     return result;
