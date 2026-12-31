@@ -44,3 +44,15 @@ Use a dedicated copy of fixture-a.pdf via open.js with pdf-notes. The notes.js s
 Cleanup 7 passed after the authorized second beta4 reinstall. Database counts stayed [0,0,0,0]. Memory deletions went from 3 to 0 and shared documents from 1 to 0. All 42 preferences and flags matched after exact.js. Four manifest version warnings, no plugin exceptions or dead objects.
 
 2026-12-31, Zotero 10.0.12 on macOS, 1.18.3-beta4, [#666](https://github.com/xujialiu/Zotero-OpenReader/issues/666). All listed steps passed, including notes.js on 10 only. Controlled gaps 45/47/33 ms. PDF notes checked two pages with three mapper calls confined to block 0. Including initial SDT load gave a maximum 255 ms gap. With the 193 ms load separate, the gap was 39 ms and first request/playback 1313/1391 ms. Actual scrolling EPUB request/playback 59/114 ms. Cleanup cleared memory counts 3/1 to 0/0 with all tables empty and 41 prefs exact. Four manifest warnings and a host PlacesDBUtils load error, no plugin exception or dead object.
+
+### Supplemental PDF comparison on an empty instance
+
+| Script after shared baseline and offline setup | Check | Expected | params.args |
+| --- | --- | --- | --- |
+| open.js, notes.js twice, repairs.js | Fresh default reader | Both captured true, identical SDT, moving clock, reader closed | pdf-notes then pdf 12500 4 cold then pdf 12500 4 prepared then close |
+| repairs.js, open.js, notes.js twice, repairs.js | Disable before attaching another reader | Both captured false, then close and restore values and flags | off then pdf-off then pdf 12500 4 cold off then pdf 12500 4 prepared off then close |
+| open.js, notes.js twice, repairs.js | Repeat default on another fresh reader | Both captured true again | pdf-repeat then pdf 12500 4 cold then pdf 12500 4 prepared then close |
+
+Run this sequence separately from the full pass. Follow the same cleanup. The two settings are readAloud.restoreSkippedLines and readAloud.joinSplitSentences. Check diagnostics.skippedLines for captured flags and a new repair timestamp. The forwarding probe returns the original promise. Each trial substitutes a fresh structure. In prepared mode the first loads entry and loadPulse precede the startup timer. The play field measures a positive Engine clock with synthetic silence, not audible output.
+
+2026-12-31, Zotero 11.0.1, beta4, [#666](https://github.com/xujialiu/Zotero-OpenReader/issues/666). Supplemental baseline, item 2, 3.26 and 7 passed with the revised notes.js and repairs.js. Each of six trials checked two pages and made three mapper calls confined to block 0. Cold first beats with both repairs on/off/on were 204/33/165 ms. Separate prepared loads delayed a 5 ms timer to 228/6/167 ms. This implicates combined first-use scans, without separating their costs. All 42 preferences and flags matched after cleanup.

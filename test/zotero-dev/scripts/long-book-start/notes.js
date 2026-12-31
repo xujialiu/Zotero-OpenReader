@@ -37,6 +37,19 @@ function book(n,fmt,sentences=4) {
  s.set(pref,true);s.set(voiceKey,JSON.stringify({manual:true,ts:Date.now(),voice:s.voice}));
  w.restore();await s.select(r);await s.pause(500);
  check(s.safe()&&s.get(pref)&&(await s.wrap(r).saved()).voice.id===s.voice.id,'guard');
+ const repair=async()=> (await s.diag('skippedLines'))[Zotero.Reader._readers.indexOf(r)];
+ const prior=await repair(),expected=args[4]!=='off';
+ o.settings=['readAloud.restoreSkippedLines','readAloud.joinSplitSentences'].map(key=>s.read(key));
+ check(prior.patched&&prior.enabled===expected&&prior.joinEnabled===expected&&o.settings.every(x=>x.value===expected),'captured repair choices');
+ o.loads=[];
+ const loadSDT=ir._loadSDT;
+ put(ir,'_loadSDT',function(){
+   const start=now(),row={at:begin===undefined?null:Math.round(start-begin)};
+   o.loads.push(row);
+   const promise=Cu.waiveXrays(Reflect.apply(loadSDT,ir,[]));
+   promise.then(Cu.exportFunction(value=>{row.ms=Math.round(now()-start);row.same=Cu.waiveXrays(value)===doc},ir));
+   return promise;
+ });
  put(ir,'_sdt',doc);
  put(mapper,'textNodeSpansToSourcePosition',function(input){
  const spans=Cu.waiveXrays(input);
@@ -46,15 +59,18 @@ function book(n,fmt,sentences=4) {
  });
  const posts=s.posts.length;
  s.answer=async(url,opt)=>{if(opt.method==='POST'&&!first)first=now();return original(url,opt)};
- if(mode==="prepared"){const load=now();await ir._loadSDT();o.initialLoad=Math.round(now()-load);check(ir._sdt===doc,"SDT identity")}
+ if(mode==="prepared"){const load=now(),pulse=s.pause(5).then(()=>Math.round(now()-load));await ir._loadSDT();o.initialLoad=Math.round(now()-load);o.loadPulse=await pulse;check(ir._sdt===doc,"SDT identity")}
  await s.pause(700);win.document.notifyUserGestureActivation();
- begin=last=now();timer=w.setInterval(()=>{beats++;tick()},5);
+ begin=last=now();timer=w.setInterval(()=>{beats++;tick();o.firstBeat??=Math.round(last-begin)},5);
  ir.startReadAloudAtPosition(clone({start:[0,0,1],end:[0,0,2]}));
  o.returnMs=Math.round(now()-begin);
  const e=await s.wait(async()=>{const a=await s.engine();return a?.session?.playing&&a.session.playbackTime>0&&a},12000,12);
  tick();w.clearInterval(timer);
  Object.assign(o,{request:Math.round(first-begin),play:Math.round(last-begin),gap:Math.ceil(gap),beats,maps,maxBlock,notes:e.session.pdfFootnotes,controller:e.controller,index:e.session.currentIndex,clock:e.session.playbackTime,audio:e.audio.state,input:s.posts[posts]?.[3],voice:m.selectedVoiceID});
  o.prep=await diag();
+ const after=await repair();
+ o.repairs=[after.enabled,after.joinEnabled,after.at>prior.at,after.restored.length,after.joined.length];
+ check(o.loads.length&&o.loads.every(x=>x.same)&&after.at>prior.at&&after.enabled===expected&&after.joinEnabled===expected,'repair activation');
  await s.pause(510);o.end=(await s.engine()).session.playbackTime;
  check(s.safe()&&ir._sdt===doc&&e.controller.ours&&e.controller.live&&o.voice===s.voice.id&&o.index===0&&o.input===doc.structure.content[0].content[0].text.split('. ')[0]+'.'&&o.audio==='running'&&o.end>o.clock,'playback');
  check(o.notes?.checked>0&&!o.notes.failed&&o.maps>0&&o.maps<100&&maxBlock>=0&&maxBlock<20,'geometry');
