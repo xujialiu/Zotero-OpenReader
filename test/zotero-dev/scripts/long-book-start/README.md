@@ -6,6 +6,8 @@
 | cold.js | Controlled request through view update, then late start | 96,000, index 0 then 95,968 | pdf 6000 16 |
 | cold.js | Two PDF panes, notes on then off | 50,000, index 0 then 49,992, page 2499 in both, fresh list after change | pdf 12500 4 split |
 | open.js, cold.js | EPUB and controlled starts | 401 original blocks, 50,000 synthetic Segments, index 0 then 49,992 | epub then epub 12500 4 |
+| open.js, notes.js | Separate PDF with actual Engine binding and note checks | 50,000 Segments, positive checked count, no failures, local first sentence, mapping near block 0 | pdf-notes then pdf 12500 4 prepared |
+| open.js | Return to the original EPUB | Same reader ready | epub |
 | play.js | Stop before publication | Pending with yields, one cancellation and no speech | stop |
 | play.js | Start fresh at paragraph 2, Skip, estimate | Index 3 to 4, matching block and Highlight, moving clock, ready | real |
 | open.js, play.js | Close separate pending tab | No publication or late speech, reader gone | epub-close then close |
@@ -25,6 +27,10 @@
 - The controlled receiver captures publication instead of starting speech. It uses the installed mapper, real reader registry, real view state and a five-millisecond interval through the last update. Require one publication, batched then cache, lazy, no fallback or pending work, two mappings at each start, matching word and paragraph spans and memoization. Split testing supplies screen coordinates for a page outside the fixture PDF and suppresses button display. Investigate gaps above 100 ms.
 - Real audio checks restore the host for initialization and geometry. Times run from the reader's start command to intercepted POST and first observed positive Engine clock. No listening judgment. A paused replacement may have no current audio clip. Compare Position and active Segment.
 
+### PDF note binding
+
+Use a dedicated copy of fixture-a.pdf via open.js with pdf-notes. The notes.js step substitutes synthetic SDT and uses the installed mapper, native start at block zero and unmodified manager.setSegments. It forwards and counts mapper calls and records the highest mapped block through first playback. Check controller ownership, pdfFootnotes.checked, the first intercepted sentence, clock movement and restored state. Leave the disposable Document voice for voices.js. To include initial SDT loading in the heartbeat, omit prepared. Compare with prepared on the same reader before returning to the EPUB. The independent timer includes its final interval.
+
 ## Cleanup sequence
 
 1. Keep the offline guards installed. Run _shared/stop.js, voices.js, then plugin-player/541-close.js with finish true. The shared close step erases the imported items and deletes only their fixture rows by library, key and Document ID. Require all four table counts zero.
@@ -33,6 +39,8 @@
 
 ## Runs
 
-2026-12-31, Zotero 11.0.1 on macOS, 1.18.3-beta4, [#666](https://github.com/xujialiu/Zotero-OpenReader/issues/666). All local kit scripts above ran in this pass. Items 1–5 and 3.26 passed. A preliminary split rebuild gap of 103 ms did not recur. An earlier import preceded the empty DB helper, so that fixture was erased and the empty baseline rechecked. Document voices created on import were removed with their fixtures. A second long EPUB labeled epub-live supplied the final stop, cold playback and paused upgrade measurements. Zotero 10 was outside this assignment.
+2026-12-31, Zotero 11.0.1 on macOS, 1.18.3-beta4, [#666](https://github.com/xujialiu/Zotero-OpenReader/issues/666). All local kit scripts except notes.js ran in this pass. The controlled notes preference change did not exercise real Engine binding. Items 1–5 and 3.26 passed. A preliminary split rebuild gap of 103 ms did not recur. An earlier import preceded the empty DB helper, so that fixture was erased and the empty baseline rechecked. Document voices created on import were removed with their fixtures. A second long EPUB labeled epub-live supplied the final stop, cold playback and paused upgrade measurements. Zotero 10 was outside this assignment.
 
 Cleanup 7 passed after the authorized second beta4 reinstall. Database counts stayed [0,0,0,0]. Memory deletions went from 3 to 0 and shared documents from 1 to 0. All 42 preferences and flags matched after exact.js. Four manifest version warnings, no plugin exceptions or dead objects.
+
+2026-12-31, Zotero 10.0.12 on macOS, 1.18.3-beta4, [#666](https://github.com/xujialiu/Zotero-OpenReader/issues/666). All listed steps passed, including notes.js on 10 only. Controlled gaps 45/47/33 ms. PDF notes checked two pages with three mapper calls confined to block 0. Including initial SDT load gave a maximum 255 ms gap. With the 193 ms load separate, the gap was 39 ms and first request/playback 1313/1391 ms. Actual scrolling EPUB request/playback 59/114 ms. Cleanup cleared memory counts 3/1 to 0/0 with all tables empty and 41 prefs exact. Four manifest warnings and a host PlacesDBUtils load error, no plugin exception or dead object.
