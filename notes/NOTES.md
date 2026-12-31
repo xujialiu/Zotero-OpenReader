@@ -1090,3 +1090,7 @@ then) and is in the git history before that day.
 - A selected EPUB sentence can map two sentences back (issue #662)
 - A short EPUB text node can leave a word boundary on its parent (issue #663)
 - A changed Highlight can precede speech (issue #664)
+
+### [2026-12-31](NOTES_2026-12-31.md)
+
+- What blocks the window before the first Segment (issues #665, #666)
