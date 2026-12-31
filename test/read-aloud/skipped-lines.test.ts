@@ -467,3 +467,227 @@ it('keeps both repair settings for the lifetime of the open reader (#382)', asyn
   await b.internal._loadSDT();
   expect(fresh[16].flowClass).toBe('body');
 });
+
+describe('cooperative PDF repairs (#666)', () => {
+  function book() {
+    const content = manuscript();
+    // One existing chain, then a join that supplies the missing evidence
+    // for a second restore. Keep the two lines distinct across pages.
+    content.push(
+      block({ texts: [TAIL_15], pageRects: [[3, 90, 60, 520, 71]] }),
+      block({ flowClass: 'excluded', texts: ['another line of prose continues the preceding sentence,'], pageRects: [[4, 90, 706, 520, 717]] }),
+      block({ texts: [LINE_17], pageRects: [[4, 90, 685, 520, 696]] }),
+    );
+    for (let i = 0; i < 12_500; i++) content.push(block({ texts: ['A complete paragraph.'] }));
+    return content;
+  }
+
+  it('lets a timer run inside the scan and keeps overlapping loads waiting for both restores', async () => {
+    const content = book();
+    const last = vi.fn(() => 'Final paragraph.');
+    content.at(-1)!.content = [{ get text() { return last(); } }];
+    const { reader, internal } = fakeReader({ content });
+    class ReaderPromise extends Promise<unknown> {}
+    let enabled = true;
+    const d = deps({
+      enabled: () => enabled, joinEnabled: () => enabled,
+      readerPromise: (_reader, executor) => new ReaderPromise(executor),
+    });
+    const repair = createSkippedLines(d);
+    repair.attach(reader);
+    enabled = false;
+    const results: unknown[] = [];
+    const load = () => {
+      const promise = internal._loadSDT();
+      expect(promise).toBeInstanceOf(ReaderPromise);
+      return promise.then(sdt => {
+        results.push(sdt);
+        expect(content[15].nextPart).toEqual([16]);
+        expect(content[17].previousPart).toEqual([16]);
+        expect(content[19].nextPart).toEqual([20]);
+        expect(content[20]).toMatchObject({ previousPart: [19], nextPart: [21], flowClass: 'body' });
+        expect(content[21].previousPart).toEqual([20]);
+      });
+    };
+    const first = load(), second = load();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(results).toHaveLength(0);
+    expect(last).not.toHaveBeenCalled();
+    expect(content[15].nextPart).toEqual([17]);
+    await Promise.all([first, second, load()]);
+    const visits = last.mock.calls.length;
+    await load();
+    expect(last).toHaveBeenCalledTimes(visits);
+    expect(results).toHaveLength(4);
+    expect(results.every(value => value === internal._sdt)).toBe(true);
+    expect(d.errors).toEqual([]);
+    expect(d.lines).toHaveLength(4);
+    expect(repair.inspect(reader)).toMatchObject({ restored: [{ index: 16 }, { index: 20 }], joined: [{ after: 19, before: 21 }] });
+  });
+
+  it('coalesces by structure while returning each original load result', async () => {
+    const structure = { content: book() };
+    class Reader {
+      _sdt?: { structure: typeof structure };
+      async _loadSDT() { return this._sdt = { structure }; }
+    }
+    const internal = new Reader();
+    const d = deps();
+    const repair = createSkippedLines(d);
+    repair.attach({ _internalReader: internal });
+    const first = internal._loadSDT(), a = internal._sdt;
+    const second = internal._loadSDT(), b = internal._sdt;
+    expect(a).not.toBe(b);
+    expect(await first).toBe(a);
+    expect(structure.content[16].flowClass).toBe('body');
+    expect(await second).toBe(b);
+    expect(d.lines).toHaveLength(2);
+  });
+
+  it('does not read geometry for an unlinked book of complete sentences', async () => {
+    const geometry = vi.fn(() => [[0, 1, 2, 3, 4]]);
+    const content = Array.from({ length: 12_500 }, () => ({
+      ...block({ texts: ['A complete sentence.'] }), get pageRects() { return geometry(); },
+    }));
+    const { reader, internal } = fakeReader({ content });
+    const repair = createSkippedLines(deps({ joinEnabled: () => true }));
+    repair.attach(reader);
+    let returned = false;
+    const loading = internal._loadSDT().then(() => { returned = true; });
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(returned).toBe(false);
+    await loading;
+    expect(geometry).not.toHaveBeenCalled();
+  });
+
+  it.each(['dispose', 'detach', 'close', 'reload'])('settles both callers without publishing staged links on %s', async action => {
+    const content = book();
+    const { reader, internal } = fakeReader({ content });
+    let dead = false;
+    const d = deps({ joinEnabled: () => true, isDead: value => dead && value === internal });
+    const repair = createSkippedLines(d);
+    repair.attach(reader);
+    // The first body block's type is checked in the join scan, after
+    // the first restore is staged. Closing here must discard that restore.
+    let scheduled = false;
+    Object.defineProperty(content[0], 'type', { get() {
+      if (!scheduled) setTimeout(() => {
+        if (action === 'dispose') repair.dispose();
+        if (action === 'detach') repair.detach(reader);
+        if (action === 'close') dead = true;
+        if (action === 'reload') internal._sdt = null;
+      }, 0);
+      scheduled = true;
+      return 'paragraph';
+    } });
+    const loading = [internal._loadSDT(), internal._loadSDT()];
+    const sdt = internal._sdt;
+    for (const result of await Promise.all(loading)) expect(result).toBe(sdt);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    expect(scheduled).toBe(true);
+    expect(content[16].flowClass).toBe('excluded');
+    expect(content[15].nextPart).toEqual([17]);
+    expect(content[19].nextPart).toBeUndefined();
+    expect(d.errors).toEqual([]);
+    expect(d.lines).toHaveLength(1);
+  });
+
+  it('shares a failed repair, keeps every original link and retries on another load', async () => {
+    const content = book();
+    const { reader, internal } = fakeReader({ content });
+    const error = new Error('cannot clone a ref');
+    let attempts = 0;
+    const d = deps({ joinEnabled: () => true, cloneInto: (_reader, ref) => {
+      if (++attempts === 6) throw error;
+      return ref;
+    } });
+    const repair = createSkippedLines(d);
+    repair.attach(reader);
+    const results = await Promise.all([internal._loadSDT(), internal._loadSDT()]);
+    expect(results.every(value => value === internal._sdt)).toBe(true);
+    expect(d.errors).toEqual([error]);
+    expect(content[15].nextPart).toEqual([17]);
+    expect(content[16].flowClass).toBe('excluded');
+    expect(content[19].nextPart).toBeUndefined();
+    await internal._loadSDT();
+    expect(content[16].flowClass).toBe('body');
+    expect(content[20].flowClass).toBe('body');
+  });
+
+  it('rolls back writes when a reader block refuses a link', async () => {
+    const content = manuscript();
+    const original = structuredClone(content);
+    Object.freeze(content[17]);
+    const { reader, internal } = fakeReader({ content });
+    const d = deps();
+    const repair = createSkippedLines(d);
+    repair.attach(reader);
+    expect(await internal._loadSDT()).toBe(internal._sdt);
+    expect(content).toStrictEqual(original);
+    expect(d.errors).toHaveLength(1);
+    expect(repair.inspect(reader)).toMatchObject({ at: null, restored: [] });
+  });
+
+  it('checks elapsed time inside a single paragraph with many text nodes', async () => {
+    let now = 0, visited = 0;
+    const nodes = Array.from({ length: 512 }, () => ({ get text() {
+      if (++visited === 1) now += 12;
+      return 'Text. ';
+    } }));
+    const content = [block({ content: nodes }), block({ texts: ['Another sentence.'] })];
+    const { reader, internal } = fakeReader({ content });
+    const repair = createSkippedLines(deps({ enabled: () => false, joinEnabled: () => true }));
+    repair.attach(reader);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const loading = internal._loadSDT();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(visited).toBeGreaterThan(0);
+      expect(visited).toBeLessThan(nodes.length);
+      await loading;
+      expect(visited).toBe(nodes.length);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('keeps large repair logs cooperative after publishing every link', async () => {
+    const content = Array.from({ length: 32 }, (_, i) =>
+      block({ texts: ['a continuous passage'], pageRects: [[i, 40, 60, 520, 75]] }));
+    const { reader, internal } = fakeReader({ content });
+    let now = 0, logged = 0;
+    const repair = createSkippedLines(deps({
+      joinEnabled: () => true,
+      debug(message) {
+        if (message.startsWith('paragraph parts') && ++logged === 1) now += 12;
+      },
+    }));
+    repair.attach(reader);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    try {
+      const loading = internal._loadSDT();
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(logged).toBe(1);
+      expect(content.at(-1)?.previousPart).toEqual([30]);
+      await loading;
+      expect(logged).toBe(31);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('does not repair a late resolution after disposal or mask a late rejection', async () => {
+    const content = manuscript();
+    const good = fakeReader({ content });
+    const bad = fakeReader(null, { fail: true });
+    const repair = createSkippedLines(deps());
+    repair.attach(good.reader);
+    repair.attach(bad.reader);
+    const load = good.internal._loadSDT();
+    const failed = bad.internal._loadSDT();
+    repair.dispose();
+    await expect(failed).rejects.toThrow('no pack');
+    expect(await load).toBe(good.internal._sdt);
+    expect(content[16].flowClass).toBe('excluded');
+  });
+});

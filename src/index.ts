@@ -1329,6 +1329,7 @@ function hookTabClose(reader: any): void {
       try { voicePick?.detach(reader); voiceNotices?.clear(reader); } catch (error) { Zotero.logError(error); }
       try { engine?.detach(reader); liveVoiceList?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { segmentPreparation?.detach(reader); } catch (error) { Zotero.logError(error); }
+      try { skippedLines?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { readingStart?.detach(reader); followResumeGuard?.detach(reader); } catch (error) { Zotero.logError(error); }
       trace(`tab.onClose fired ${String(tabID)}`);
       stopPositionListener(reader);
@@ -1417,6 +1418,7 @@ function hookPositionCapture(reader: any): void {
       try { voicePick?.detach(reader); voiceNotices?.clear(reader); } catch (error) { Zotero.logError(error); }
       try { engine?.detach(reader); liveVoiceList?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { segmentPreparation?.detach(reader); } catch (error) { Zotero.logError(error); }
+      try { skippedLines?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { readingStart?.detach(reader); followResumeGuard?.detach(reader); } catch (error) { Zotero.logError(error); }
       trace(`reader.uninit fired item ${String(reader?.itemID)}`);
       try {
@@ -3612,6 +3614,9 @@ async function shutdown(reason?: number): Promise<void> {
   try { positions = segmentPreparation?.dispose(quitting); }
   catch (error) { Zotero.logError(error); }
   segmentPreparation = null;
+  // Pending starts are cancelled. Release their _loadSDT waits before
+  // the close hooks go away and the final database and sync waits begin.
+  stopSkippedLines();
   if (handBack) stopReadAloudMemory();
   stopLiveVoiceList();
   voiceNotices?.dispose();
@@ -3648,7 +3653,6 @@ async function shutdown(reason?: number): Promise<void> {
   stopSentenceInView();
   stopHighlightStyling();
   stopHighlightLevels();
-  stopSkippedLines();
   stopHtmlDocuments();
   selectionStart?.dispose();
   selectionStart = null;

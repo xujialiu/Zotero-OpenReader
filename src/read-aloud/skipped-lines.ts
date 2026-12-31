@@ -22,7 +22,7 @@
  * This module shadows `_loadSDT` on the reader-realm Reader's prototype
  * per tab (proto-patches.ts; `_loadSDT` is reader.js:84023, the one place
  * the structure is materialized for Read Aloud and Reading Mode alike) and,
- * when the structure resolves, walks its top-level blocks once: a block
+ * when the structure resolves, scans its top-level blocks in batches. A block
  * that fails the `excluded` label by the five tests of `findSkippedLines`
  * is linked back into the chain that jumps over it and given the `body`
  * flow. Zotero's own code does the rest — the chain text, the sentence
@@ -44,7 +44,9 @@
  */
 
 import { createProtoPatches, type AnyFn } from './proto-patches';
-import { findSplitParagraphs, joinParagraphParts } from './paragraph-parts';
+import { joinSteps, splitParagraphSteps } from './paragraph-parts';
+import { readerGone } from './reader-access';
+import { cancelled, finishSteps, workBudget } from './startup-work';
 
 /** A block of the structure pack as this module reads it; refs are index paths, `[15]` for a top-level block. */
 export interface BlockLike {
@@ -100,23 +102,38 @@ export function blockText(block: BlockLike | null | undefined): string {
 
 /** Zotero's own notion (reader.js `isLeafBlock`): a block whose content is text nodes, or empty. */
 export function isLeafBlock(block: BlockLike | null | undefined): boolean {
-  if (!block || typeof block !== 'object') return false;
+  return finishSteps(leafTextSteps(block)) !== null;
+}
+
+/** Check the leaf and collect its text in one walk across the reader boundary. */
+export function* leafTextSteps(block: BlockLike | null | undefined): Generator<void, string | null> {
+  if (!block || typeof block !== 'object') return null;
   const nodes = block.content as ArrayLike<{ text?: unknown } | null> | undefined;
-  if (!nodes || typeof nodes.length !== 'number') return true;
-  for (let i = 0; i < nodes.length; i++) {
+  if (!nodes || typeof nodes.length !== 'number') return '';
+  let text = '';
+  for (let i = 0, length = nodes.length; i < length; i++) {
+    if (i && i % 64 === 0) yield;
     const node = nodes[i];
-    if (node && typeof node.text !== 'string') return false;
+    if (!node) continue;
+    const t = node.text;
+    if (typeof t !== 'string') return null;
+    text += t;
   }
-  return true;
+  return text;
 }
 
 /** The block's page rects, each `[pageIndex, x0, y0, x1, y1]` of finite numbers; null when there are none. */
 export function pageRectsOf(block: BlockLike | null | undefined): number[][] | null {
+  return finishSteps(pageRectSteps(block));
+}
+
+export function* pageRectSteps(block: BlockLike | null | undefined): Generator<void, number[][] | null> {
   const raw = (block?.pageRects ?? block?.anchor?.pageRects) as ArrayLike<ArrayLike<unknown>> | undefined;
   const length = raw && typeof raw.length === 'number' ? raw.length : 0;
   if (!length) return null;
   const rects: number[][] = [];
   for (let i = 0; i < length; i++) {
+    if (i && i % 64 === 0) yield;
     const r = raw![i];
     if (!r || typeof r.length !== 'number' || r.length < 5) return null;
     const rect: number[] = [];
@@ -195,18 +212,41 @@ interface Seen {
  * Only a PDF's structure is walked; an EPUB's or a snapshot's is left alone.
  */
 export function findSkippedLines(content: ArrayLike<BlockLike> | null | undefined, metadata?: StructureMetadata | null): SkippedLine[] {
+  return finishSteps(skippedLineSteps(content, metadata));
+}
+
+function* skippedLineSteps(content: ArrayLike<BlockLike> | null | undefined, metadata?: StructureMetadata | null): Generator<void, SkippedLine[]> {
   const type = metadata?.processor?.type;
   if (type !== undefined && type !== null && type !== 'pdf') return [];
   const length = content && typeof content.length === 'number' ? content.length : 0;
   if (!length) return [];
 
+  // Without a link over an excluded paragraph there is nothing to
+  // restore. Only then is it worth normalizing every possible running
+  // head (including body blocks on other pages) and reading its rects.
+  let landingIndex = 0;
+  let candidate = false;
+  for (let i = 0; i < length; i++) {
+    yield;
+    const block = content![i];
+    if (block?.flowClass === 'excluded') {
+      if (i < landingIndex && block.type === 'paragraph') { candidate = true; break; }
+      continue;
+    }
+    const b = topIndex(block?.nextPart);
+    if (b !== null && b < length && b > landingIndex) landingIndex = b;
+  }
+  if (!candidate) return [];
+
   const seen: Seen[] = [];
   const pagesByKey = new Map<string, Set<number>>();
   for (let i = 0; i < length; i++) {
+    yield;
     const block = content![i];
-    const leaf = isLeafBlock(block);
-    const text = leaf ? blockText(block) : '';
-    const rects = block && typeof block === 'object' ? pageRectsOf(block) : null;
+    const value = yield* leafTextSteps(block);
+    const leaf = value !== null;
+    const text = value ?? '';
+    const rects = leaf ? yield* pageRectSteps(block) : null;
     const page = rects ? rects[0][0] : null;
     seen.push({ block, leaf, excluded: !!block && block.flowClass === 'excluded', text, rects, page });
     if (leaf && text.trim() && page !== null) {
@@ -219,6 +259,7 @@ export function findSkippedLines(content: ArrayLike<BlockLike> | null | undefine
 
   const found: SkippedLine[] = [];
   for (let a = 0; a < length; a++) {
+    yield;
     const A = seen[a];
     if (!A.leaf || A.excluded) continue;
     const b = topIndex(A.block.nextPart);
@@ -228,6 +269,7 @@ export function findSkippedLines(content: ArrayLike<BlockLike> | null | undefine
     const landing = B.rects[0];
     const run: SkippedLine[] = [];
     for (let x = a + 1; x < b; x++) {
+      yield;
       const X = seen[x];
       // 1. a single short line the classifier itself calls a paragraph
       if (!X.excluded || !X.leaf || X.block.type !== 'paragraph' || !X.rects || X.rects.length !== 1) continue;
@@ -250,7 +292,12 @@ export function findSkippedLines(content: ArrayLike<BlockLike> | null | undefine
     const last = run[run.length - 1].text;
     const fromA = endsMidSentence(A.text) && startsWith(first, /^[\p{Ll}\p{Nd}]/u);
     const intoB = !endsMidSentence(A.text) && endsMidSentence(last) && startsWith(B.text, /^\p{Ll}/u);
-    if (fromA || intoB) found.push(...run);
+    if (fromA || intoB) {
+      for (const line of run) {
+        yield;
+        found.push(line);
+      }
+    }
   }
   return found;
 }
@@ -263,25 +310,27 @@ export function findSkippedLines(content: ArrayLike<BlockLike> | null | undefine
  * waived structure. Returns how many lines were put back.
  */
 export function restoreSkippedLines(content: ArrayLike<BlockLike>, lines: SkippedLine[], makeRef: (ref: number[]) => unknown): number {
-  let count = 0;
+  return finishSteps(restoreSteps(i => content[i], lines, makeRef));
+}
+
+function* restoreSteps(edit: (index: number) => BlockLike, lines: SkippedLine[], makeRef: (ref: number[]) => unknown) {
   let i = 0;
   while (i < lines.length) {
     const { after, before } = lines[i];
-    const run: SkippedLine[] = [];
-    while (i < lines.length && lines[i].after === after && lines[i].before === before) run.push(lines[i++]);
     let previous = after;
-    for (const line of run) {
-      const block = content[line.index];
-      content[previous].nextPart = makeRef([line.index]);
+    while (i < lines.length && lines[i].after === after && lines[i].before === before) {
+      yield;
+      const line = lines[i++];
+      const block = edit(line.index);
+      edit(previous).nextPart = makeRef([line.index]);
       block.previousPart = makeRef([previous]);
       block.flowClass = 'body';
       previous = line.index;
-      count += 1;
     }
-    content[previous].nextPart = makeRef([before]);
-    content[before].previousPart = makeRef([previous]);
+    edit(previous).nextPart = makeRef([before]);
+    edit(before).previousPart = makeRef([previous]);
   }
-  return count;
+  return i;
 }
 
 export interface SkippedLinesDeps {
@@ -308,6 +357,8 @@ export interface SkippedLinesDeps {
 export interface SkippedLines {
   /** Shadow `_loadSDT` on this reader's internal reader; true once it is. */
   attach(reader: any): boolean;
+  /** Settle loads before the tab's realm disappears. */
+  detach(reader: object): void;
   /** For diagnostics.skippedLines(): the patch, the two switches, whether the structure is loaded, every line put back and every paragraph joined. */
   inspect(reader: any): Record<string, unknown>;
   patchCounts(): { total: number; live: number };
@@ -330,74 +381,217 @@ function ownerOf(obj: unknown, name: string): any {
   return null;
 }
 
+type Settings = { enabled: boolean | null; joinEnabled: boolean | null };
+type Field = 'previousPart' | 'nextPart' | 'flowClass';
+interface Change {
+  block: BlockLike;
+  key: Field;
+  value: unknown;
+  original: unknown;
+  present: boolean;
+}
+
+/** Only the final writes are synchronous. Keep block identities for the
+ * mapper and roll back even those writes if a reader property rejects one. */
+function publish(changes: Change[]) {
+  let written = 0;
+  try {
+    for (const { block, key, value } of changes) {
+      block[key] = value;
+      written++;
+    }
+  } catch (error) {
+    while (written) {
+      const { block, key, original, present } = changes[--written];
+      if (present) block[key] = original;
+      else delete block[key];
+    }
+    throw error;
+  }
+}
+
+interface RepairPlan {
+  record: Repair;
+  changes: Change[];
+  messages: string[];
+  makeRef(ref: number[]): unknown;
+}
+
+/** The reader caches the structure before our promise resolves. Keep
+ * intermediate links private even to code reading that cache directly. */
+function* planRepairs(content: ArrayLike<BlockLike>, metadata: StructureMetadata | null, settings: Settings, plan: RepairPlan) {
+  const { record, changes, messages, makeRef } = plan;
+  const type = metadata?.processor?.type;
+  if (!content || (type != null && type !== 'pdf')) return;
+  const drafts: BlockLike[] = [];
+  const edited = new Map<number, BlockLike>();
+  // Most books need no writes. Copy the index only on the first repair
+  // and give just the affected blocks a private copy of the fields we use.
+  function* prepareEdits() {
+    if (drafts.length) return;
+    for (let i = 0, length = content.length; i < length; i++) {
+      yield;
+      drafts.push(content[i]);
+    }
+  }
+  function edit(i: number) {
+    const existing = edited.get(i);
+    if (existing) return existing;
+    const { type, flowClass, previousPart, nextPart, anchor, pageRects, content: nodes } = drafts[i];
+    const draft = { type, flowClass, previousPart, nextPart, anchor, pageRects, content: nodes };
+    edited.set(i, draft);
+    drafts[i] = draft;
+    return draft;
+  }
+  const localRef = (ref: number[]) => ref;
+  function* restore() {
+    const lines = yield* skippedLineSteps(drafts.length ? drafts : content);
+    if (!lines.length) return;
+    yield* prepareEdits();
+    yield* restoreSteps(edit, lines, localRef);
+    for (const line of lines) {
+      yield;
+      record.restored.push({ index: line.index, after: line.after, before: line.before, page: line.page, chars: line.text.length, head: line.text.slice(0, 60) });
+      messages.push(`skipped line restored on page ${line.page + 1}: "${line.text}" (${line.text.length} chars) between blocks ${line.after} and ${line.before}`);
+    }
+  }
+  if (settings.enabled) yield* restore();
+  if (settings.joinEnabled) {
+    const joins = yield* splitParagraphSteps(drafts.length ? drafts : content);
+    if (joins.length) {
+      yield* prepareEdits();
+      yield* joinSteps(edit, joins, localRef);
+      // A join across an excluded line can supply new chain evidence (#382).
+      let jumped = false;
+      for (const join of joins) {
+        yield;
+        if (join.before > join.after + 1) { jumped = true; break; }
+      }
+      if (settings.enabled && jumped) yield* restore();
+      for (const join of joins) {
+        yield;
+        const tail = join.textA.trim().slice(-30);
+        const headText = join.textB.trim().slice(0, 30);
+        record.joined.push({ after: join.after, before: join.before, page: join.page, chars: join.textA.length + join.textB.length, head: `${tail} | ${headText}` });
+        messages.push(`paragraph parts joined on page ${join.page + 1}: "…${tail}" + "${headText}…" (blocks ${join.after} and ${join.before})`);
+      }
+    }
+  }
+  // Clone only the final links, before writing anything into the reader.
+  for (const [index, draft] of edited) {
+    yield;
+    const block = content[index];
+    for (const key of ['previousPart', 'nextPart', 'flowClass'] as const) {
+      const original = block[key];
+      if (draft[key] === original) continue;
+      const value = key === 'flowClass' ? draft[key] : makeRef(draft[key] as number[]);
+      changes.push({ block, key, value, original, present: Object.prototype.hasOwnProperty.call(block, key) });
+    }
+  }
+}
+
 export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
   const patches = createProtoPatches({ exportFunction: deps.exportFunction, isDead: deps.isDead, error: deps.error });
-  const choices = new WeakMap<object, { enabled: boolean | null; joinEnabled: boolean | null }>();
+  const choices = new WeakMap<object, Settings>();
+  const pending = new Map<object, { reader: object; waiting: Array<() => void> }>();
+  const detached = new WeakSet<object>();
+  let disposed = false;
   const repaired = new WeakSet<object>();
   const repairs = new WeakMap<object, Repair>();
   const waive = (value: unknown): any => (deps.waiveXrays ? deps.waiveXrays(value) : value);
   const exportTo = (reader: unknown, fn: AnyFn): AnyFn => (deps.exportTo ? deps.exportTo(reader, fn) : fn);
 
-  /** The walk, on the structure `_loadSDT` resolved; every throw is the plugin's to log, never Zotero's load to break. */
-  function repair(reader: any, sdt: unknown): void {
+  function settle(structure: object) {
+    const scan = pending.get(structure);
+    if (!scan) return;
+    pending.delete(structure);
+    for (const done of scan.waiting) done();
+  }
+
+  function live(reader: any, internal: any) {
+    return !disposed && !detached.has(reader) && !readerGone(reader, deps.isDead ?? (() => false))
+      && reader._internalReader === internal && !reader._iframeWindow?.closed;
+  }
+
+  async function repair(reader: any, internal: any, structure: any, settings: Settings) {
     try {
-      const structure = waive(waive(sdt)?.structure);
-      if (!structure || repaired.has(structure)) return;
-      const settings = choices.get(reader._internalReader);
-      if (!settings) return;
       const record: Repair = { at: Date.now(), restored: [], joined: [] };
-      const makeRef = (ref: number[]) => (deps.cloneInto ? deps.cloneInto(reader, ref) : ref);
-      function restore() {
-        const content = waive(structure.content);
-        const lines = findSkippedLines(content, waive(structure.metadata) ?? null);
-        if (lines.length) {
-          restoreSkippedLines(content, lines, makeRef);
-          for (const line of lines) {
-            record.restored.push({ index: line.index, after: line.after, before: line.before, page: line.page, chars: line.text.length, head: line.text.slice(0, 60) });
-            deps.debug?.(`skipped line restored on page ${line.page + 1}: "${line.text}" (${line.text.length} chars) between blocks ${line.after} and ${line.before}`);
-          }
-        }
+      if (!settings.enabled && !settings.joinEnabled) {
+        repaired.add(structure);
+        repairs.set(reader, record);
+        return;
       }
-      if (settings.enabled) restore();
-      // After the restore, so a line put back is in its chain before the paragraphs are judged (issue #104)
-      if (settings.joinEnabled) {
-        const content = waive(structure.content);
-        const joins = findSplitParagraphs(content, waive(structure.metadata) ?? null);
-        if (joins.length) {
-          joinParagraphParts(content, joins, makeRef);
-          // A join across an excluded line can itself supply the missing
-          // chain evidence. Include it before Segmentation sees this object.
-          if (settings.enabled && joins.some(join => join.before > join.after + 1)) restore();
-          for (const join of joins) {
-            const tail = join.textA.trim().slice(-30);
-            const headText = join.textB.trim().slice(0, 30);
-            record.joined.push({ after: join.after, before: join.before, page: join.page, chars: join.textA.length + join.textB.length, head: `${tail} | ${headText}` });
-            deps.debug?.(`paragraph parts joined on page ${join.page + 1}: "…${tail}" + "${headText}…" (blocks ${join.after} and ${join.before})`);
-          }
-        }
+      const content = waive(structure.content);
+      const alive = () => live(reader, internal) && waive(waive(internal._sdt)?.structure) === structure
+        && waive(structure.content) === content;
+      if (!alive()) return;
+      const budget = workBudget(alive, { batches: 0, yields: 0, longestBatchMs: 0 });
+      const plan: RepairPlan = {
+        record, changes: [], messages: [],
+        makeRef: ref => deps.cloneInto ? deps.cloneInto(reader, ref) : ref,
+      };
+      for (const _ of planRepairs(content, waive(structure.metadata), settings, plan)) {
+        const wait = budget.checkpoint();
+        if (wait) await wait;
       }
+      if (!alive()) return;
+      publish(plan.changes);
       repaired.add(structure);
       repairs.set(reader, record);
-    } catch (e) {
-      deps.error(e);
+      for (const message of plan.messages) {
+        deps.debug?.(message);
+        const wait = budget.checkpoint();
+        if (wait) await wait;
+      }
+    } catch (error) {
+      if (error !== cancelled) deps.error(error);
+    } finally {
+      if (pending.get(structure)?.reader === reader) settle(structure);
     }
   }
 
-  /** The original's promise, with the walk between its resolution and Zotero's, as a promise of the reader's window. */
-  function follow(reader: any, loading: any): unknown {
+  /** Each caller keeps its own reader promise and the exact SDT it loaded.
+   * Register the shared scan before the first step, including on reentry. */
+  function loaded(reader: any, internal: any, sdt: unknown, done: () => void) {
+    try {
+      if (!sdt || !live(reader, internal)) return done();
+      const structure = waive(waive(sdt).structure);
+      const settings = choices.get(internal);
+      if (!structure || !settings) return done();
+      const scan = pending.get(structure);
+      if (scan) {
+        scan.waiting.push(done);
+        return;
+      }
+      if (repaired.has(structure)) return done();
+      pending.set(structure, { reader, waiting: [done] });
+      void repair(reader, internal, structure, settings);
+    } catch (error) {
+      deps.error(error);
+      done();
+    }
+  }
+
+  /** Only the original load may reject. The reader must be able to call
+   * both continuations, and neither hands a sandbox promise back to it. */
+  function follow(reader: any, internal: any, loading: any): unknown {
     const executor = (resolve: (value: unknown) => void, reject: (reason: unknown) => void) => {
-      waive(loading).then(
+      const finish = (callback: (value: unknown) => void, value: unknown) => {
+        try { callback(value); } catch (error) { if (live(reader, internal)) deps.error(error); }
+      };
+      const promise = waive(loading);
+      Reflect.apply(promise.then, promise, [
         exportTo(reader, (sdt: unknown) => {
-          if (sdt) repair(reader, sdt);
-          resolve(sdt);
+          loaded(reader, internal, sdt, () => finish(resolve, sdt));
         }),
-        exportTo(reader, (e: unknown) => reject(e)),
-      );
+        exportTo(reader, (e: unknown) => finish(reject, e)),
+      ]);
     };
     return deps.readerPromise ? deps.readerPromise(reader, exportTo(reader, executor)) : new Promise(executor);
   }
 
   function attach(reader: any): boolean {
+    if (disposed || detached.has(reader)) return false;
     const internal = reader?._internalReader;
     if (!internal || typeof internal !== 'object') return false;
     if (choices.has(internal)) return true;
@@ -406,7 +600,7 @@ export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
       if (!proto) return false;
       patches.shadow(proto, '_loadSDT', (original) =>
         function (this: any) {
-          return follow(reader, Reflect.apply(original, this, []));
+          return follow(reader, internal, Reflect.apply(original, this, []));
         },
       );
       choices.set(internal, { enabled: safeEnabled(), joinEnabled: safeJoinEnabled() });
@@ -458,8 +652,18 @@ export function createSkippedLines(deps: SkippedLinesDeps): SkippedLines {
 
   return {
     attach,
+    detach(reader) {
+      detached.add(reader);
+      for (const [structure, scan] of pending) {
+        if (scan.reader === reader) settle(structure);
+      }
+    },
     inspect,
     patchCounts: () => patches.counts(),
-    dispose: () => patches.restoreAll(),
+    dispose() {
+      disposed = true;
+      for (const structure of pending.keys()) settle(structure);
+      patches.restoreAll();
+    },
   };
 }

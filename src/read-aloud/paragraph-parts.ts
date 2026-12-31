@@ -20,7 +20,8 @@
  * worker would have written: `A.nextPart = [B]`, `B.previousPart = [A]`.
  */
 
-import { COLUMN_TOLERANCE_PT, blockText, endsMidSentence, isLeafBlock, pageRectsOf, type BlockLike, type StructureMetadata } from './skipped-lines';
+import { COLUMN_TOLERANCE_PT, endsMidSentence, leafTextSteps, pageRectSteps, type BlockLike, type StructureMetadata } from './skipped-lines';
+import { finishSteps } from './startup-work';
 
 /** Two blocks to join: the top-level indices, the page the first ends on, and both texts. */
 export interface ParagraphJoin {
@@ -59,13 +60,14 @@ interface Edges {
 }
 
 /** The edges of a block on one page: its first page for a landing block, its last page for a leaving one. */
-function edgesOn(rects: number[][], last: boolean): Edges {
+function* edgesOn(rects: number[][], last: boolean): Generator<void, Edges> {
   const page = rects[last ? rects.length - 1 : 0][0];
   let x0 = Infinity;
   let x1 = -Infinity;
   let top = -Infinity;
   let bottom = Infinity;
   for (let i = 0; i < rects.length; i++) {
+    if (i && i % 64 === 0) yield;
     const r = rects[i];
     if (r[0] !== page) continue;
     x0 = Math.min(x0, r[1]);
@@ -104,29 +106,38 @@ function follows(a: Edges, b: Edges): boolean {
  * callback.
  */
 export function findSplitParagraphs(content: ArrayLike<BlockLike> | null | undefined, metadata?: StructureMetadata | null): ParagraphJoin[] {
+  return finishSteps(splitParagraphSteps(content, metadata));
+}
+
+export function* splitParagraphSteps(content: ArrayLike<BlockLike> | null | undefined, metadata?: StructureMetadata | null): Generator<void, ParagraphJoin[]> {
   const type = metadata?.processor?.type;
   if (type !== undefined && type !== null && type !== 'pdf') return [];
   const length = content && typeof content.length === 'number' ? content.length : 0;
   const found: ParagraphJoin[] = [];
   for (let a = 0; a < length; a++) {
+    yield;
     const A = content![a];
-    if (!A || typeof A !== 'object' || A.type !== 'paragraph' || A.flowClass === 'excluded' || !isLeafBlock(A) || hasRef(A.nextPart)) continue;
+    if (!A || typeof A !== 'object' || A.type !== 'paragraph' || A.flowClass === 'excluded' || hasRef(A.nextPart)) continue;
+    const textA = yield* leafTextSteps(A);
+    if (!textA || !endsMidSentence(textA)) continue;
     // 1. the next block that is not excluded
     let b = a + 1;
-    while (b < length && content![b] && typeof content![b] === 'object' && content![b].flowClass === 'excluded') b++;
+    while (b < length && content![b]?.flowClass === 'excluded') {
+      yield;
+      b++;
+    }
     if (b >= length) break;
     const B = content![b];
-    if (!B || typeof B !== 'object' || B.type !== 'paragraph' || !isLeafBlock(B) || hasRef(B.previousPart)) continue;
-    // 2. and 3. the texts
-    const textA = blockText(A);
-    const textB = blockText(B);
-    if (!endsMidSentence(textA) || !CONTINUES.test(textB.trim())) continue;
+    if (!B || typeof B !== 'object' || B.type !== 'paragraph' || hasRef(B.previousPart)) continue;
+    const textB = yield* leafTextSteps(B);
+    if (!textB || !CONTINUES.test(textB.trim())) continue;
     // 4. the geometry
-    const rectsA = pageRectsOf(A);
-    const rectsB = pageRectsOf(B);
+    const rectsA = yield* pageRectSteps(A);
+    const rectsB = yield* pageRectSteps(B);
     if (!rectsA || !rectsB) continue;
-    const edgesA = edgesOn(rectsA, true);
-    if (!follows(edgesA, edgesOn(rectsB, false))) continue;
+    const edgesA = yield* edgesOn(rectsA, true);
+    const edgesB = yield* edgesOn(rectsB, false);
+    if (!follows(edgesA, edgesB)) continue;
     found.push({ after: a, before: b, page: edgesA.page, textA, textB });
   }
   return found;
@@ -140,11 +151,16 @@ export function findSplitParagraphs(content: ArrayLike<BlockLike> | null | undef
  * Returns how many joins were written.
  */
 export function joinParagraphParts(content: ArrayLike<BlockLike>, joins: ParagraphJoin[], makeRef: (ref: number[]) => unknown): number {
+  return finishSteps(joinSteps(i => content[i], joins, makeRef));
+}
+
+export function* joinSteps(edit: (index: number) => BlockLike, joins: ParagraphJoin[], makeRef: (ref: number[]) => unknown) {
   let count = 0;
   for (let i = 0; i < joins.length; i++) {
+    yield;
     const { after, before } = joins[i];
-    const A = content[after];
-    const B = content[before];
+    const A = edit(after);
+    const B = edit(before);
     if (!A || !B || hasRef(A.nextPart) || hasRef(B.previousPart)) continue;
     A.nextPart = makeRef([before]);
     B.previousPart = makeRef([after]);

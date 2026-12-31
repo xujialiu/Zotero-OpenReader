@@ -378,6 +378,108 @@ function deferredStep() {
   return { promise, resolve };
 }
 
+describe('PDF repair lifetime (#666)', () => {
+  it.each(['tab', 'uninit', 'both', 'upgrade', 'upgrade during analysis'])('releases loads before the reader or plugin disappears on %s', async close => {
+    const first = { type: 'paragraph', content: [{ text: 'an unfinished' }], pageRects: [[0, 50, 80, 500, 95]] };
+    const next = { type: 'paragraph', content: [{ text: 'sentence.' }], pageRects: [[0, 50, 60, 500, 75]] };
+    const content = [first, next, ...Array(10_000).fill({ type: 'heading' })];
+    const sdt = { structure: { content } };
+    const late = deferredStep(), failed = new Error('analysis failed');
+    const publish = vi.fn(), native = vi.fn(), closeDatabase = vi.fn();
+    class Manager {
+      active = false;
+      lang = 'en';
+      segmentGranularity = 'sentence';
+      deactivate() { this.active = false; }
+      setSegments() { publish(); }
+      clearSegments() {}
+    }
+    class Reader {
+      _type = 'pdf';
+      _readAloudManager = new Manager();
+      _sdt = sdt;
+      delay = false;
+      fail = false;
+      async _loadSDT() {
+        const fail = this.fail;
+        if (this.delay) await late.promise;
+        if (fail) throw failed;
+        return this._sdt;
+      }
+      async _requestReadAloudSegments() { native(); }
+      _materializeSourcePositions() {}
+      _captureReadAloudStart() {}
+      _findReadAloudStartIndex() { return 0; }
+      _findFirstVisibleSegmentIndex() { return 0; }
+    }
+    const internal = new Reader();
+    const onClose = vi.fn(), uninit = vi.fn();
+    const tab = { id: 'pdf', onClose };
+    const reader = readerInstance({
+      tabID: tab.id, _type: 'pdf', uninit, _internalReader: internal,
+      _window: Object.assign(new EventTarget(), { Zotero_Tabs: { _tabs: [tab] } }),
+      _iframeWindow: Object.assign(new EventTarget(), { Promise }),
+    });
+    const store = deferredStep();
+    const { diagnostics, errors } = await start([reader], { zotero: {
+      DBConnection: class {
+        async valueQueryAsync() { return SCHEMA_VERSION; }
+        async queryAsync() { return []; }
+        async closeDatabase() { closeDatabase(); await store.promise; }
+      },
+    } });
+    let shutdown: Promise<void> | undefined;
+    try {
+      expect(JSON.parse(diagnostics.skippedLines())[0]).toMatchObject({ patched: true, enabled: true, joinEnabled: true });
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const resolved = vi.fn(), finished = vi.fn();
+      const loads = [internal._loadSDT().then(resolved), internal._loadSDT().then(resolved)];
+      internal._readAloudManager.active = true;
+      internal.delay = close === 'upgrade during analysis';
+      const reading = internal._requestReadAloudSegments().then(finished);
+      internal.delay = true;
+      const answer = internal._loadSDT();
+      internal.fail = true;
+      const rejection = internal._loadSDT().catch(error => error);
+      await flush();
+      expect(resolved).not.toHaveBeenCalled();
+      expect(finished).not.toHaveBeenCalled();
+      if (close === 'tab' || close === 'both') tab.onClose();
+      if (close === 'uninit' || close === 'both') reader.uninit();
+      if (close.startsWith('upgrade')) shutdown = running.shutdown(ADDON_UPGRADE);
+      await flush();
+      // The next scan timer has not run and the store is still held.
+      if (shutdown) {
+        expect(closeDatabase).toHaveBeenCalledOnce();
+        expect(internal._readAloudManager.active).toBe(false);
+      }
+      expect(resolved).toHaveBeenCalledTimes(2);
+      expect(finished).toHaveBeenCalledOnce();
+      expect(resolved.mock.calls.every(([value]) => value === sdt)).toBe(true);
+      expect(onClose).toHaveBeenCalledTimes(close === 'tab' || close === 'both' ? 1 : 0);
+      expect(uninit).toHaveBeenCalledTimes(close === 'uninit' || close === 'both' ? 1 : 0);
+      store.resolve();
+      await shutdown;
+      late.resolve();
+      await vi.advanceTimersByTimeAsync(10);
+      await Promise.all([...loads, reading]);
+      expect(await answer).toBe(sdt);
+      expect(await rejection).toBe(failed);
+      expect(first).not.toHaveProperty('nextPart');
+      expect(next).not.toHaveProperty('previousPart');
+      if (shutdown) expect(internal._readAloudManager.active).toBe(false);
+      expect(publish).not.toHaveBeenCalled();
+      expect(native).not.toHaveBeenCalled();
+      expect(errors).toEqual([]);
+    } finally {
+      late.resolve();
+      store.resolve();
+      vi.useRealTimers();
+      if (shutdown) { await shutdown; running = null; }
+    }
+  });
+});
+
 describe('Settings pane registration (#521)', () => {
   it.each(['success', 'rejection', 'disable'])('waits for the host registration: %s', async mode => {
     const held = deferredStep();

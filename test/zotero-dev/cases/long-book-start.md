@@ -42,6 +42,18 @@ real EPUB block and its Highlight. Change a skip choice between
 starts and verify a fresh list. With PDF note checks enabled, verify
 that binding the list leaves distant geometry deferred.
 
+On a separate PDF reader, time a fresh 50,000-Segment structure
+through the real Engine with both PDF repairs enabled. Include
+the first load in the heartbeat. Compare with the first load timed
+separately on fresh data. Confirm the captured choices and repair
+timestamp in `diagnostics.skippedLines()`. The first load should let
+a timer run before its scan ends. Check the first submitted sentence,
+positive audio clock and successful page checks. Mapper calls through
+first playback should remain near the start. Confirm a known skipped
+line and split paragraph are still repaired on an input with those
+defects. Two callers loading the same structure must see the same
+completed links. Restore any synthetic structure and hooks.
+
 ### 3. Stop and a fresh start
 
 Stop during a yielded preparation. Expect no publication or speech
