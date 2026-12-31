@@ -1111,3 +1111,4 @@ then) and is in the git history before that day.
 - A full WebDAV range can arrive one byte short (issue #678)
 - Which voice lists can rule out a favorite (issue #676)
 - A speed change can stop the only audio source (issue #677)
+- A table reference beside a PDF image (issue #679)
