@@ -1121,3 +1121,4 @@ then) and is in the git history before that day.
 ### [2027-01-01](NOTES_2027-01-01.md)
 
 - An untimed symbol can move the first timed number to the second quantity (issue #685)
+- A missing word can put the first time on the last number (issue #689)
