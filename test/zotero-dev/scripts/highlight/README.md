@@ -1,5 +1,11 @@
 | Script in order | Check | Expected | Params |
 | --- | --- | --- | --- |
+| hl-baseline.js, hl-stage.js | #669 empty signed-out READY, silent stub | Four empty tables, isolated, local, zero rejects | issue=669, stubPort, mode=local |
+| upgrade-open.js | Import once and pin identity | Same selected tab, idle, safe | input (absolute scratch EPUB) |
+| upgrade-frame.js | 3.5.6 at 1×, rebind after each install | Same view, real, visible, 27/27 red words and green sentences, one Follow frame | phase, prefix, start, end, n, lengths, followLine |
+| upgrade-prepare.js | After phases 0 and 1 only | Player closed, fetch restored, same view | — |
+| upgrade-cleanup.js | After phase 2 or interruption | Original flow, no ranges, four empty tables, HTTP and fetch restored | — |
+| upgrade-audit.js | After stopping stub, settle sync stamp | No pref differences, idle, minimized | — |
 | practice-open.js | #663 only, staged READY | Signed out, empty, local only, muted, selected idle reader | stubPort |
 | practice-frame.js | Scrolled 3.5.5 at 0.5× | Native /11 P 2–10, real 3–11, fifth text 4–12 red between green pieces, joined, no overlap | tmpDir (runner) |
 | practice-close.js | Restore flow and erase fixture | Inactive, no ranges, four empty tables | — |
@@ -20,6 +26,20 @@
 | _shared/flw-audit.js | Restore named prefs and user flags, memory last, errors and state | No differences, rows, hooks, tabs, alerts or dead objects, minimized | none |
 
 ## Before you start
+
+For #669 use the session helper and shared run.one throughout. Ping, list,
+check startup, both hashes, folder off and mute. Minimize before baseline.
+Stock storage and backup defaults are allowed on this signed-out profile.
+Use the silent stub below. Keep input and prefix private. Pass start=138,
+end=142, n=27 and lengths=[137,4,35]. Run frame for phases 0, 1 and 2.
+After each prepare, list/install/list the candidate, verify startup,
+isolation and both hashes before frame. Never reopen the tab.
+Use the line of Follow setState's Reflect.apply in the installed bundle
+(15824 then 15830 here). Check delegated for one such frame, including
+prior builds, and /9:47 to /7:47. Compare tmpDir/upgrade-{phase}.png.
+Read errors and clear only this case's state and params after audit.
+A first probe missed attempt() one line earlier. Check both call sites.
+An in-memory deletion can remain until disposal. Do not install a third time.
 
 For #663 only, use a fresh disposable profile prepared with
 `hl-baseline.js` (the #515 guard), `hl-stage.js` in local mode,
@@ -85,27 +105,8 @@ no import or playback. All 44 prefs and flags matched. Delays stay in VM.
 
 [Case](../../cases/highlight.md) · [Checklist index](../../README.md) · [All scripts](../README.md)
 
-The issue #114 slice of this case — item 3.5's `style` field now carrying
-all six `zotero-tts.highlight.*` prefs, and item 5.5's Sentence-switch
-timing rule ("a paused session keeps its sentence until it resumes") — was
-verified together with
-[highlight-levels.md](../../cases/highlight-levels.md), whose kit already
-had fixture A open, playing, on a real-word-timing voice. That script is
-`08-sentence-switch.js` in
-[`../highlight-levels/`](../highlight-levels/README.md); this folder holds
-no script of its own for it. The rest of this case (`patched`,
-`sentenceSlot`, `activeWordTimestamp`, the screenshot, the attach-on-open
-behavior of 3.5; the color-live and Restore-default-colors behavior of 5.5
-beyond the Sentence switch) was outside this run's brief and is not
-claimed here — see the case file's own history for when those last ran.
-
-## Where each part was verified
-
-| Item | What `08-sentence-switch.js` shows |
-| --- | --- |
-| 3.5's `style` | `before.style` — all six keys (`wordColor`, `wordAlpha`, `sentenceColor`, `sentenceAlpha`, `sentence`, `word`), read through `diagnostics.highlight()[reader].style`, which is `loadSettings(prefs).highlight` itself, not the narrower `HighlightStyle` TypeScript shape (that type only names `sentence`; `word` is carried at runtime because the settings object has it) |
-| 3.5's `sentenceSlot: "ours"`, `activeWordTimestamp: "real"` | `before.view.sentenceSlot` and (via the same reader's `wordTiming` in `highlightLevels()`, cross-checked in `06-word-switch.js`) `"real"` |
-| 5.5's Sentence-switch timing | `rightAfterFlip` (same script as the flip: `style.sentence` already `false`, but `sentenceSlot` still `"ours"` — unmoved) vs. `afterPush` (350 ms later, still playing: `sentenceSlot: "empty"`, slot `null`) — the exact "next state push" gap the case describes |
+For #114, see the [Highlight levels kit](../highlight-levels/README.md).
+Its 08-sentence-switch.js checked six style fields and the next state push.
 
 ## Limits
 
@@ -140,3 +141,8 @@ claimed here — see the case file's own history for when those last ran.
 2026-12-29 beta5 Zotero 11.0, #575 repeat.js PASS. Real timestamps and first/second DBAs nodes at 1–5, placed lines at 1285.65 and 1313.68. Results in [#575](https://github.com/xujialiu/Zotero-OpenReader/issues/575#issuecomment-8174211888).
 
 2026-12-30, 1.18.3-beta2 on Zotero 10.0.11. [#663 evidence](https://github.com/xujialiu/Zotero-OpenReader/issues/663#issuecomment-8209373676). Item 3.5.5 PASS, all four practice scripts.
+
+2026-12-31, Zotero 11.0.1, 1.18.4-beta2 → beta3 → beta3.
+[#669 verification](https://github.com/xujialiu/Zotero-OpenReader/issues/669#issuecomment-8250039440).
+3.5.6 PASS, baseline, stage and all five upgrade scripts. One memory
+tombstone until disposal, zero disk rows.

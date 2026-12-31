@@ -8,7 +8,7 @@
   const origin='http://127.0.0.1:'+params.stubPort,voice='af_bella',local=params.mode!=='compatible'
   const box=Cu.getGlobalForObject(Zotero.ZoteroTTS.startup)
   if(!s.unbind){
-   const old=box.fetch,w=Zotero.getMainWindow()
+   const w=Zotero.getMainWindow()
    if(w.AbortController)controller=new w.AbortController()
    const guard=async(input,init={})=>{
     const url=String(input),method=init.method||'GET'
@@ -19,6 +19,8 @@
     return Zotero.getMainWindow().fetch(url,{method,redirect:'error',credentials:'omit',
      ...(list&&controller?{signal:controller.signal}:{}),...(say?{body:String(init.body),headers:{'Content-Type':'application/json'}}:{})})
    }
+   const bind=box=>{
+   const old=box.fetch
    box.fetch=guard
    s.bound=()=>box.fetch===guard
    s.unbind=()=>{
@@ -28,6 +30,9 @@
     s.restored.push('fetch')
     s.unbind=null
    }
+   }
+   bind(box)
+   if(s.issue===669)s.rebind=()=>{check(!s.unbind&&s.same()&&s.gates(),'rebind');bind(Cu.getGlobalForObject(Zotero.ZoteroTTS.startup))}
    removeGuard=s.unbind
   }
   check(s.bound(),'guard')

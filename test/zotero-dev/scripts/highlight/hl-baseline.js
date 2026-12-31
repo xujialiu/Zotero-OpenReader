@@ -4,7 +4,7 @@
   const z = Zotero, w = z.getMainWindow(), prefs = Services.prefs;
   const o = {}, check = (b, why) => { if (!b) throw Error(why); };
   try {
-    check(!state.highlightCase && [493,494,515].includes(params.issue), 'case already active or missing issue');
+    check(!state.highlightCase && [493,494,515,669].includes(params.issue), 'case already active or missing issue');
     const diag = async n => JSON.parse(await z.ZoteroTTS.diagnostics[n]());
     const pause = ms => new Promise(resolve => w.setTimeout(resolve, ms));
     const wait = async (fn, ms = 5800, step = 60) => {
@@ -48,8 +48,10 @@
     const disabled = () => ['zotero-standard','zotero-premium','mimo','azure','cloudflare','openrouter',
       'speechify','fish','fishspeech'].every(n=>get(n+'.enabled')===false);
     const gates = () => !z.Users.getCurrentUserID() && disabled() &&
-      ['sync.autoSync','sync.storage.enabled','sync.storage.groups.enabled','sync.fulltext.enabled','httpServer.enabled'].every(n=>z.Prefs.get(n)===false) &&
-      z.Prefs.get('backup.numBackups')===0 && !prefs.getBoolPref('extensions.update.enabled') &&
+      z.Prefs.get('sync.autoSync')===false && z.Prefs.get('httpServer.enabled')===false &&
+      // #669 uses a signed-out disposable profile with stock storage and backup defaults.
+      (params.issue===669 || (['sync.storage.enabled','sync.storage.groups.enabled','sync.fulltext.enabled'].every(n=>z.Prefs.get(n)===false) &&
+        z.Prefs.get('backup.numBackups')===0)) && !prefs.getBoolPref('extensions.update.enabled') &&
       ['webdav.username','webdav.password','compatible.headers','compatible.apiKey'].every(n=>!get(n)) &&
       !get('compatible.officialKey') && get('webdav.autoUploadSettings')===false && get('webdav.syncSettings')===false;
     const a = await diag('positionSync'), p = await diag('position');
