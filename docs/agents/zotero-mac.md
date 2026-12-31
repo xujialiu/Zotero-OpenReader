@@ -2,47 +2,40 @@
 
 ## Choose the target
 
-**By default, run only the highest supported version of the installed
-`Zotero <version>.app` test apps.** With Zotero 10 and 11 installed,
-run only Zotero 11. Use another version only when a compatibility
-check requires it or the user requests it.
+**Test on Zotero 11 by default.** Use Zotero 10 when a compatibility
+check requires it or the user requests it. Each has its own launcher,
+profile, library and MCP Bridge for Zotero.
 
 The user reads in `Zotero.app`. Only connect to that app or use its profile
 when the user explicitly names it as the target. A link to an item or
 a file in `~/Zotero` identifies the document. Use a copy for live work
-in the test library. If port 6101 is unavailable, start the dedicated
-launcher and retry there. Never fall back to 6100.
+in the test library. **Never fall back to port 6100.**
 
-The two installations update independently. Verify the version before
-each use. Ports identify profiles.
+## Connect to a persistent instance
 
 | Target | Open with | MCP `port` | HTTP | Data directory |
 | --- | --- | --- | --- | --- |
-| Dedicated 11 | `open "/Applications/Zotero 11.app"` | `6101` | `23120` | `~/zotero-dev-instances/zotero11/data` |
+| Test 11 (default) | `open "/Applications/Zotero 11.app"` | `6101` | `23120` | `~/zotero-dev-instances/zotero11/data` |
+| Test 10 | `open "/Applications/Zotero 10.app"` | `6102` | Off (`23121` reserved) | `~/zotero-dev-instances/zotero10/data` |
 | Personal (explicit request only) | `open "/Applications/Zotero.app"` | `6100` | `23119` | `~/Zotero` |
 
-Use the Zotero 11 launcher above. It supplies
-`-profile` for `~/zotero-dev-instances/zotero11/profile`. Opening the inner
-app directly can select the default library. The default profile is the
-one marked in `~/Library/Application Support/Zotero/profiles.ini`.
-`zotero_instance_list` reports the configured paths and ports even when
-Zotero is closed.
+Use the numbered launchers above. Opening an inner app directly can
+select the personal library. Both launchers pass `-profile` and
+`-no-remote`. Each test instance keeps `profile/` next to `data/`.
+The Zotero 10 launcher also passes `-datadir`.
+`zotero_instance_list` reports configured paths and ports even when
+Zotero is closed. The personal profile is the default in
+`~/Library/Application Support/Zotero/profiles.ini`.
 
-1. Call `zotero_ping` with the selected port, e.g. `{"port":6101}` for
-   dedicated 11. Match the version, RDP port, profile and data directory.
-   Stop on a mismatch and report what answered.
-2. Pass that same `port` on **every** instance call, including installs and
-   cleanup. Omitting it targets the default even after a ping on 6101.
-
-## Isolated older versions (issue #666)
-
-Use the separately signed launchers `/Applications/Zotero 10.app` and
-`/Applications/Zotero 9.app` for the persistent copies. They pass
-`-profile`, `-no-remote` and `-datadir` with separate `profile/` and `data/`
-directories under `~/zotero-dev-instances/zotero10/` and
-`~/zotero-dev-instances/zotero9/`, respectively. Neither profile has a
-bridge, HTTP server or sync. Never open a personal library with either
-older version. Launch checks passed on 10.0.12 and 9.0.6.
+1. Call `zotero_ping` with `{"port":6101}` for 11 or `{"port":6102}` for
+   10. If the test app is closed, start its launcher and retry on the
+   same port. If the bridge answers without a Zotero window, reopen that
+   test instance's main window and retry.
+2. Match the version, RDP port, profile and data directory to the target.
+   Stop on a mismatch and report what answered. The apps can update
+   independently.
+3. Pass the same `port` on **every** instance call, including installs and
+   cleanup. A ping does not change the default for subsequent calls.
 
 ## Source inspection and disposable tests
 
@@ -52,27 +45,33 @@ the selected executable to `scripts/test-zotero.mjs start` with the
 disposable fixtures. Use the recorded session command and assigned port
 throughout.
 
-- 10: `$HOME/Library/Application Support/Zotero 10/Zotero.app/Contents/MacOS/zotero`
-- Dedicated 11: `$HOME/Library/Application Support/Zotero 11/Zotero.app/Contents/MacOS/zotero`
-- Personal 11 (explicit request only): `/Applications/Zotero.app/Contents/MacOS/zotero`
+- `$HOME/Library/Application Support/Zotero 11/Zotero.app/Contents/MacOS/zotero`
+- `$HOME/Library/Application Support/Zotero 10/Zotero.app/Contents/MacOS/zotero`
 
-Quote paths in the shell. For source inspection, the 9 bundle is
-`~/Library/Application Support/Zotero 9/Zotero.app`. In each bundle,
-check `Contents/Resources/app/application.ini` for the version and read
-source from `Contents/Resources/app/omni.ja`.
+Quote paths in the shell. Check `Contents/Resources/app/application.ini`
+in the selected bundle for the version and read source from
+`Contents/Resources/app/omni.ja`.
 
-Automatic app updates are off in the persistent 9 and 10 profiles.
+Automatic app updates are off in the persistent Zotero 10 profile.
 The script sets `app.update.auto=false` before each fresh profile's first
 launch. Update prompts and manual updates remain possible.
 
 ## Check the MCP configuration
 
-The `zotero-dev` entry runs `npx -y @introfini/mcp-server-zotero-dev@1.4.0`
-with `ZOTERO_RDP_PORT=6100` and `ZOTERO_RDP_PORTS=6100,6101`. Each persistent
-profile has its own MCP Bridge for Zotero. Use a bridge whose XPI
-declares support for `11.*` (1.0.8 does). If `zotero_ping` lacks the `port`
-argument, check the client's entry and reconnect in a new session. Confirm
-that the tool lists both ports before targeting dedicated 11.
+The `zotero-dev` entry runs `npx -y @introfini/mcp-server-zotero-dev@1.4.0`.
+Set `ZOTERO_RDP_PORT=6101` and `ZOTERO_RDP_PORTS=6101,6102,6100`. Set
+`ZOTERO_PROFILE_PATH` and `ZOTERO_DATA_DIR` to the absolute paths of
+`profile/` and `data/` under `~/zotero-dev-instances/zotero11/` so the
+server defaults to the test library.
+
+Each test profile has `extensions/mcp-rdp@zotero.org.xpi` and sets
+`extensions.mcp-rdp.port` in `user.js`. Bridge 1.0.8 works on both
+versions. If a newly installed bridge does not answer, check that
+*MCP Bridge for Zotero* is enabled in Tools → Plugins in the test app.
+
+After a configuration change, reconnect the client and check that
+`zotero_ping` offers both test ports and defaults to `6101`. Older
+sessions may still default to the personal app.
 
 - Shared MCP configuration lives in `~/.config/mcp/mcp.json`.
 - Under `~/Library/Application Support/`, Orca uses

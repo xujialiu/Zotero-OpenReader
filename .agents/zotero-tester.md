@@ -41,12 +41,14 @@ release the instance to the main session for disposal.
 
 For an existing installation on macOS, read
 [Zotero targets](../docs/agents/zotero-mac.md) before connecting.
-Choose among the dedicated `Zotero <version>.app` installations. The
-user's everyday `Zotero.app` requires an explicit request targeting it. Match
-the ping to the intended version, port, profile and data directory. Pass
-the selected port on every call, including cleanup.
+Use `Zotero 11.app` by default and `Zotero 10.app` for compatibility checks
+or on request. Both have dedicated zotero-dev bridges. Never fall back to
+the user's everyday `Zotero.app` if a test instance is unavailable. Use
+the personal app or its profile only when the user explicitly targets it.
+Match the ping to the intended version, port, profile and data directory.
+Pass the selected port on every call, including cleanup.
 
-For a personal installation, bridge access is
+For an existing installation, bridge access is
 `mcp__zotero-dev__*` in Claude Code (ToolSearch if
 deferred), `mcp__zotero_dev__*` in pi children via their `mcp:zotero-dev`
 allowlist. A pi main session reaches bridge tools through `codemode`.

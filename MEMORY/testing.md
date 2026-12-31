@@ -32,9 +32,11 @@ compatibility check requires it. Include the selected installation and
 version in the brief.
 
 On the development Mac, read [Zotero targets](../docs/agents/zotero-mac.md)
-before selecting a binary, opening a profile or configuring MCP. Choose
-among the dedicated `Zotero <version>.app` installations. The user's
-everyday `Zotero.app` requires an explicit request targeting it.
+before selecting a binary, opening a profile or configuring MCP. Use
+`Zotero 11.app` by default and `Zotero 10.app` for compatibility checks
+or on request. Both have dedicated zotero-dev bridges. Never fall back to
+the user's everyday `Zotero.app` if a test instance is unavailable. Use
+the personal app or its profile only when the user explicitly targets it.
 
 For live plugin tests, the main session gives `perpare-zotero` the case,
 starting XPI and required setup. Forward its READY record with the
