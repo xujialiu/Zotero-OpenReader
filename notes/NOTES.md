@@ -1105,3 +1105,4 @@ then) and is in the git history before that day.
 - Check PDF playback after activation (issue #670)
 - How a failed restore can publish an unchecked Enable (issue #671)
 - A PDF word across two Segments (issue #672)
+- A file restore can outlive a server restore (issue #673)
