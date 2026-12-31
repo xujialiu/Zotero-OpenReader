@@ -1095,3 +1095,4 @@ then) and is in the git history before that day.
 
 - What blocks the window before the first Segment (issues #665, #666)
 - What the reader keeps after Stop (issue #666)
+- First PDF load can delay input before Segmentation (issue #666)

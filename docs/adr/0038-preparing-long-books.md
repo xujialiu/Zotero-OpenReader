@@ -30,6 +30,11 @@ parts together and restore absolute source paths when merging batches.
 Long, plain paragraphs can use overlapping excerpts. Where a safe
 boundary is unclear, the entire paragraph runs in one native call.
 
+Batch the initial PDF scans for skipped lines and split paragraphs too.
+Even with cached Document analysis, [the first load](../../notes/NOTES_2026-12-31.md)
+can block input before Segmentation begins. Keep both repairs enabled
+by default, in that order, once per structure.
+
 Yield during preparation, including filtering and indexing. Stop, tab
 closure and shutdown cancel pending batched work. Coalesce overlapping
 requests and recheck the reader, source, voice and settings before
