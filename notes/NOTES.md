@@ -1124,3 +1124,4 @@ then) and is in the git history before that day.
 - A favorite can change while the Reading guard waits (issue #686)
 - When one Windows speech API cannot list voices (issue #687)
 - System speech checks need a WAV data chunk (issue #690)
+- A Windows speech helper has a handle before it is ready (issue #688)

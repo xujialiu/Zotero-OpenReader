@@ -78,6 +78,8 @@ const message = (e: unknown): string => (e instanceof Error ? e.message : String
 
 export function createDaemon(deps: DaemonDeps): Daemon {
   let process: DaemonProcess | null = null;
+  /** The serial queue has at most one current launch. Its handle is not ready for requests yet. */
+  let cancelStart: (() => void) | undefined;
   /** The tail of the serial queue: every send chains onto it, so one request is in flight at a time. */
   let queue: Promise<unknown> = Promise.resolve();
   let queued = 0;
@@ -97,17 +99,21 @@ export function createDaemon(deps: DaemonDeps): Daemon {
 
   const stopped = () => new SynthesisError('unknown', 'The Windows speech helper was stopped: the plugin is shutting down');
 
+  function kill(proc: DaemonProcess): void {
+    try {
+      proc.kill();
+    } catch (e) {
+      deps.log?.(e);
+    }
+  }
+
   /** Drops the process without waiting for it; the next request starts a fresh one. */
   function discard(why: string): void {
     if (!process) return;
     const dying = process;
     process = null;
     deps.debug?.(`speech daemon stopped: ${why}`);
-    try {
-      dying.kill();
-    } catch (e) {
-      deps.log?.(e);
-    }
+    kill(dying);
   }
 
   async function readFrame(proc: DaemonProcess): Promise<SystemResponse> {
@@ -125,16 +131,23 @@ export function createDaemon(deps: DaemonDeps): Daemon {
     starts += 1;
     let starting: DaemonProcess | undefined;
     let expired = false;
+    // Stop can reach the handle during the handshake. End the wait even
+    // if the pipe takes longer to close than the plugin does (#688).
+    const canceled = new Promise<never>((_, reject) => {
+      cancelStart = () => {
+        reject(stopped());
+        if (starting) kill(starting);
+      };
+    });
     // A timeout can release the queue before Subprocess returns a handle.
     // Only this launch can ever publish or dispose of that handle (#441).
     const launch = async () => {
       const proc = await deps.spawn();
-      if (expired) {
-        proc.kill();
+      if (expired || mine !== generation) {
+        kill(proc);
         throw stopped();
       }
       starting = proc;
-      if (mine !== generation) throw stopped();
       // System.Speech is ready only after the unprompted handshake.
       const hello = await readFrame(proc);
       if (!hello.ready) throw new Error(`the helper's first message was not its handshake: ${JSON.stringify(hello)}`);
@@ -143,18 +156,20 @@ export function createDaemon(deps: DaemonDeps): Daemon {
     let started: DaemonProcess;
     try {
       started = await withTimeout(
-        launch(),
+        Promise.race([launch(), canceled]),
         deps.timeoutMs,
         () => new SynthesisError('network', `The Windows speech helper did not start within ${Math.round(deps.timeoutMs / 1000)} s`),
         () => { expired = true; },
       );
       if (mine !== generation) throw stopped();
     } catch (e) {
-      try { starting?.kill(); } catch (error) { deps.log?.(error); }
       if (mine !== generation) throw stopped();
+      if (starting) kill(starting);
       lastError = message(e);
       const reason = starting ? 'The Windows speech helper failed to start' : 'Cannot start the Windows speech helper';
       throw e instanceof SynthesisError ? e : new SynthesisError('local-server-down', `${reason}: ${lastError}`);
+    } finally {
+      if (mine === generation) cancelStart = undefined;
     }
     process = started;
     deps.debug?.(`speech daemon started (attempt ${starts})`);
@@ -225,6 +240,9 @@ export function createDaemon(deps: DaemonDeps): Daemon {
     send,
     stop: () => {
       generation += 1;
+      const cancel = cancelStart;
+      cancelStart = undefined;
+      cancel?.();
       discard('the plugin is shutting down');
       queue = Promise.resolve();
     },
