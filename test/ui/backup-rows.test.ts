@@ -50,7 +50,8 @@ function setup(
   } = {},
 ) {
   const els = new Map(IDS.map((id) => [id, new FakeElement()]));
-  const doc = { getElementById: (id: string) => els.get(id) ?? null };
+  const win = new FakeElement();
+  const doc = { defaultView: win, getElementById: (id: string) => els.get(id) ?? null };
   const prefs = fakePrefs(options.prefs);
   const written: Array<{ path: string; text: string }> = [];
   const deps = {
@@ -86,6 +87,7 @@ function setup(
   } satisfies BackupRowsDeps;
   initBackupRows(doc, deps);
   return {
+    win,
     prefs,
     deps,
     written,
@@ -149,6 +151,69 @@ describe('Restore settings', () => {
   });
 
   const volumeFile = (volume: number) => JSON.stringify({ format: BACKUP_FORMAT, settings: { 'readAloud.volume': volume } });
+
+  it.each(['read', 'read error', 'verification', 'canceled', 'disabled'])(
+    'keeps the Backup line current across file and server restores: %s (#673)', async stage => {
+      const volume = PREF_PREFIX + 'readAloud.volume';
+      let release!: () => void;
+      const held = new Promise<void>(resolve => { release = resolve; });
+      const verify = vi.fn(async () => { await held; return 'File verdict.'; });
+      const t = setup({ prefs: { [PREF_PREFIX + 'webdav.enabled']: stage !== 'disabled', [volume]: 50 }, verify });
+      const reading = stage.startsWith('read');
+      t.deps.readFile.mockImplementation(async () => {
+        if (reading) await held;
+        if (stage === 'read error') throw Error('Old read failed');
+        return volumeFile(65);
+      });
+      const button = new FakeElement();
+      initWebDAVRows({ getElementById: id => id === WEBDAV_IDS.download ? button : t.el(id) }, {
+        prefs: t.prefs, confirm: () => stage !== 'canceled', machineId: { get: () => 'desktop', set: v => v },
+        createClient: () => ({
+          url: 'https://dav.invalid/', check: async () => {}, upload: async () => {},
+          list: async () => [{ name: BACKUP_FILENAME, lastModified: null }], download: async () => volumeFile(75),
+        }),
+      });
+      const first = t.el('ztts-restore').fire('command');
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(t.deps.readFile).toHaveBeenCalledOnce();
+      expect(verify).toHaveBeenCalledTimes(reading ? 0 : 1);
+      await button.fire('command');
+      const latest = t.message();
+      release();
+      await first;
+      expect(t.deps.confirm).toHaveBeenCalledTimes(reading ? 0 : 1);
+      if (stage === 'disabled') {
+        expect(t.message()).toContain('File verdict.');
+      } else {
+        if (stage === 'canceled') expect(latest).toBe('');
+        else expect(latest).toContain(BACKUP_FILENAME);
+        expect(t.message()).toBe(latest);
+      }
+      expect(t.prefs.get(volume)).toBe(stage === 'canceled' || stage === 'disabled' ? 65 : 75);
+    },
+  );
+
+  it.each(['closed', 'reopened'])('drops a pending file read when Settings is %s (#673)', async stage => {
+    const volume = PREF_PREFIX + 'readAloud.volume';
+    const t = setup({ prefs: { [volume]: 50 } });
+    let finish!: (text: string) => void;
+    t.deps.readFile.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const first = t.el('ztts-restore').fire('command');
+    await Promise.resolve();
+    expect(t.deps.readFile).toHaveBeenCalledOnce();
+    await t.win.fire('unload');
+    if (stage === 'reopened') {
+      const next = setup({ file: volumeFile(75) });
+      next.deps.prefs = t.prefs;
+      await next.el('ztts-restore').fire('command');
+      expect(next.message()).toContain('Restored');
+    }
+    finish(volumeFile(65));
+    await first;
+    expect(t.deps.confirm).not.toHaveBeenCalled();
+    expect(t.deps.onRestored).not.toHaveBeenCalled();
+    expect(t.prefs.get(volume)).toBe(stage === 'reopened' ? 75 : 50);
+  });
 
   it.each(['second.json', null])('keeps a late verification from replacing a newer restore result (%s, #600)', async second => {
     let finish!: (value: string) => void;

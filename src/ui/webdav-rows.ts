@@ -2,7 +2,7 @@ import { sentences, t } from '../core/l10n';
 import { loadSettings, WEBDAV_ENABLED_PREF, type PrefsBackend, type Settings } from '../core/settings';
 import { applyBackup, createBackup, machineSettingsFilename, parseBackup, serializeBackup, SETTINGS_FILE_PATTERN, webDAVRestoreRevision } from '../core/settings-backup';
 import { isPlainHttpURL, webDAVResourceURL, type WebDAVClient, type WebDAVConfig, type WebDAVFile } from '../core/webdav';
-import { checkingProviders, verifyRestoredProviders, type BackupRowsDeps } from './backup-rows';
+import { beginSettingsRestore, checkingProviders, verifyRestoredProviders, type BackupRowsDeps } from './backup-rows';
 import { refuseWhileReading, type ReadingGuardDeps } from './reading-guard';
 import { isSecretField, setSecretLocked } from './secret-rows';
 
@@ -269,12 +269,13 @@ export function initWebDAVRows(doc: RowsDocument, deps: WebDAVRowsDeps): WebDAVR
     action: (client: WebDAVClient, current: () => boolean) => Promise<string>,
   ) => {
     doc.getElementById(id)?.addEventListener('command', async () => {
-      if (retired() || busy || checking) return;
+      if (retired() || closed || busy || checking) return;
       // The server copy's buttons are greyed while the folder is off, so only a command sent past one lands here
       if (!enabled()) return;
       busy = true;
       const revision = disabledRevision;
-      const current = () => !retired() && revision === disabledRevision && (!closed || id === WEBDAV_IDS.upload);
+      const latest = id === WEBDAV_IDS.download ? beginSettingsRestore() : () => true;
+      const current = () => !retired() && revision === disabledRevision && (!closed || id === WEBDAV_IDS.upload) && latest();
       try {
         message(progress());
         const folder = loadSettings(deps.prefs).webdav;

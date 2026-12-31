@@ -73,6 +73,7 @@ interface ElementLike {
 }
 
 interface RowsDocument {
+  defaultView?: { addEventListener(type: 'unload', fn: () => void, options: { once: true }): void } | null;
   getElementById(id: string): ElementLike | null;
 }
 
@@ -93,6 +94,14 @@ export async function verifyRestoredProviders(deps: Pick<BackupRowsDeps, 'verify
   } catch (e) {
     return t('ztts-providers-uncheckable', { detail: describe(e) });
   }
+}
+
+// Both restore commands replace the same settings across windows (#673).
+// Retire pending reads and messages, but let checks of applied settings finish.
+let restoreRevision = 0;
+export function beginSettingsRestore(): () => boolean {
+  const revision = ++restoreRevision;
+  return () => revision === restoreRevision;
 }
 
 export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
@@ -117,10 +126,12 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
     }
   });
 
-  let restoreRevision = 0;
+  let closed = false;
+  doc.defaultView?.addEventListener('unload', () => { closed = true; }, { once: true });
   doc.getElementById('ztts-restore')?.addEventListener('command', async () => {
-    const revision = ++restoreRevision;
-    const current = () => revision === restoreRevision;
+    if (closed) return;
+    const latest = beginSettingsRestore();
+    const current = () => !closed && latest();
     try {
       const path = await deps.pickOpenPath();
       if (!current()) return;
@@ -132,7 +143,9 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
       if (!current()) return;
       const parsed = parseBackup(text);
       const count = Object.keys(parsed.settings).length;
-      if (deps.confirm && !deps.confirm(t('ztts-restore-confirm', { count, path }))) {
+      const confirmed = !deps.confirm || deps.confirm(t('ztts-restore-confirm', { count, path }));
+      if (!current()) return;
+      if (!confirmed) {
         message('');
         return;
       }
@@ -153,8 +166,6 @@ export function initBackupRows(doc: RowsDocument, deps: BackupRowsDeps): void {
         return;
       }
       message(sentences(restored, checkingProviders()));
-      // Already applied settings still need their checks. A newer file
-      // restore owns the result line even if this verdict arrives last.
       const verdict = await verifyRestoredProviders(deps, parsed);
       if (current()) message(sentences(restored, verdict));
     } catch (e) {
