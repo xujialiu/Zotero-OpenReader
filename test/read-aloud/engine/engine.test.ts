@@ -391,6 +391,52 @@ describe('the Engine behind Zotero 10.0.7’s manager', () => {
     expect(last.buffer.length).toBe(Math.round(t.sources()[0].buffer.length / 2));
   });
 
+  it('halts on a failed speed change and retries the interrupted sentence from decoded audio (#677)', async () => {
+    const t = await setup({ attachFirst: true, texts: ['First.', TEXTS[0]] });
+    const player = createPlayerController({
+      prefs: { get() {}, set() {} }, labels: () => ({}), clone: (_, value) => value, message: key => key,
+      start() {}, close() {}, togglePaused() {}, rememberSpeed() {}, follow() {}, navigate() {},
+      followMode: () => 'M', manual() {}, anyReading: () => t.manager.active,
+    });
+    t.open();
+    await t.clock.advance(400);
+    expect(t.manager.activeSegment).toBe(t.segments[1]);
+    const failure = new RangeError('Unable to allocate AudioBuffer');
+    vi.spyOn(t.context(), 'createBuffer').mockImplementationOnce(() => { throw failure; });
+    await player.command(t.reader, 'speed', 1.5);
+    expect(t.sources()[1].stoppedAt).toBeCloseTo(0.4);
+    await t.clock.advance(5000);
+    expect(player.snapshot(t.reader)).toMatchObject({ playing: false, error: 'ztts-player-playback-error', retry: 'playback' });
+    expect(t.manager.paused).toBe(true);
+    expect(t.manager.error).toBe('unknown');
+    expect(t.manager.activeSegment).toBe(t.segments[1]);
+    expect(t.engine.session(t.reader)).toMatchObject({ waitsForPlay: true, isPlaying: false });
+    expect(t.errors).toEqual([failure]);
+    expect(t.notices).toEqual(['failed']);
+    expect(t.sources().map(source => source.ended)).toEqual([true, true]);
+
+    await player.command(t.reader, 'retry', 'playback');
+    await t.clock.advance(100);
+    expect(player.snapshot(t.reader)).toMatchObject({ playing: true, error: null, speed: 1.5 });
+    expect(t.manager.activeSegment).toBe(t.segments[1]);
+    expect(t.notices).toEqual(['failed', 'idle']);
+    expect(t.sources()).toHaveLength(3);
+    expect(t.sources()[2].buffer.length).toBe(Math.round(t.sources()[1].buffer.length / 1.5));
+    expect(t.sources()[2].offset).toBe(0);
+    await player.command(t.reader, 'speed', 2);
+    expect(t.sources()[2].stoppedAt).toBe(t.sources()[3].at);
+    expect(t.sources()[3].offset).toBeCloseTo(0.075);
+    await t.clock.advance(1000);
+    expect(t.engine.session(t.reader)?.completed).toBe(true);
+    expect(t.source.getAudio).toHaveBeenCalledTimes(2);
+    expect(t.sources().map(source => source.ended)).toEqual([true, true, true, true]);
+    expect(t.clock.pending).toBe(0);
+    t.engine.dispose();
+    await t.clock.advance(0);
+    expect(t.context().state).toBe('closed');
+    expect(t.clock.pending).toBe(0);
+  });
+
   it('resumes a paused reading through Zotero 10.0.7’s Play, which asks the controller to clear failures first (issue #238)', async () => {
     const t = await setup();
     t.engine.attach(t.reader);
