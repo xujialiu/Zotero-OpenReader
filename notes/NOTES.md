@@ -1102,3 +1102,4 @@ then) and is in the git history before that day.
 - An EPUB tab can retain two generations of Follow (issue #669)
 - A PDF point and a shared quotation (issue #670)
 - Which occurrence survives a PDF omission (issue #670)
+- Check PDF playback after activation (issue #670)

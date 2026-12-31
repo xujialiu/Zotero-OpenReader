@@ -5,8 +5,9 @@
   try {
     if(s?.erased){
       const source=await IOUtils.readUTF8(PathUtils.join(params.root,'test','zotero-dev','scripts','_shared','positions-audit.js'));
+      const rows=(await s.diag('position')).database.rows;
       o=JSON.parse(await (0,eval)(source));
-      o.rows=(await s.diag('position')).database.rows;
+      o.rows=rows;
     }
   } finally {
     o.hostPrefs=state.restore670();

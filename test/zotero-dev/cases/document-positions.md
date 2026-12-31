@@ -428,12 +428,17 @@ the case.
    unique sentences and their indices for incoming Play checks.
 3. Simulate a newer phone item with a different sentence, a
    `pdf:1:P:99999` Locator and the fixture Id. Resume while paused.
-   Check the first active Segment, playing index and unchanged shared
-   item through immediate pause. Close the Player and repeat with the
-   third sentence and `pdf:sdt:P:99999` through idle Shift+Space.
+   Check the first active Segment and playing index. Sample again after
+   about half a second. Expect the clock to advance at the same index.
+   Pause and verify the shared item is unchanged. Close the Player.
+   Repeat with the third sentence and `pdf:sdt:P:99999` through idle
+   Shift+Space.
    The phone numbers must never become desktop indices.
 4. Close the fixture and restore the hook, files, preferences, user
-   flags and tables. Check [3.26](playback.md) and
-   [cleanup 7](../cleanup.md). The host tests cover ambiguity, failure,
+   flags and tables. With the simulated folder disabled and writes
+   drained, reinstall the same XPI to clear in-memory test data.
+   Verify the machine name preference after the last diagnostic call.
+   Check [3.26](playback.md) and [cleanup 7](../cleanup.md).
+   The host tests cover ambiguity, failure,
    selections and unmodified legacy points in `test/index.test.ts` and
    `test/read-aloud/pdf-position.test.ts`.

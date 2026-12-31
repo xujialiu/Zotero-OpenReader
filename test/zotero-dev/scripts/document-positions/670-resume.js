@@ -23,6 +23,10 @@
     if(idle) o.key=await s.press();
     else ir.toggleReadAloudPaused();
     o.first=await s.first();
+    const sampled=Date.now();
+    await s.pause(510);
+    o.second=await s.sample();
+    o.elapsedMs=Date.now()-sampled;
     s.freeze();
     if(w.windowState!==2)w.minimize();
     o.paused=live().paused;
@@ -33,7 +37,9 @@
     const db=await s.tables();
     o.db=s.matches(db.document_positions[0],a);
     o.unchanged=s.files[shared]===staged && !s.puts.slice(puts).some(([n,text])=>n===shared && text!==staged);
-    o.ok=o.paused && o.index===t.i && o.first.index===t.i && o.first.active===t.i &&
+    o.advanced=o.second.playing && o.second.voice && o.second.state==='running' &&
+      o.second.index===t.i && o.second.active===t.i && o.second.time>o.first.time;
+    o.ok=o.advanced && o.paused && o.index===t.i && o.first.index===t.i && o.first.active===t.i &&
       o.events[0]?.index===t.i && o.events[0].text===t.anchor.exact && o.db && o.unchanged &&
       o.stats.every(([count,,result],i)=>count>before[i][0] && result==='ok');
     if(!idle && o.ok)s.pausedVerified=true;

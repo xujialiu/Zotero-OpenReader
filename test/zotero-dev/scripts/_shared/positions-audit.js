@@ -24,7 +24,6 @@
     for (const n of last) restore(n);
     await pause(750);
     o.prefs=Object.keys(before).length;
-    o.different=Object.keys(before).filter(n=>JSON.stringify(read(n))!==JSON.stringify(before[n]));
     const pos=await diag('position'), a=await diag('positionSync');
     const db=await s.tables();
     o.exact=JSON.stringify(db)===JSON.stringify(s.base);o.counts=Object.values(db).map(x=>x.length);
@@ -42,6 +41,12 @@
     o.pluginLines=plugin.length;o.dead=log.filter(l=>/can't access dead object/i.test(l)).length;
     o.alerts=plugin.filter(l=>/error|failed|exception/i.test(l)).length;
     o.http=log.filter(l=>/HTTP (GET|POST|PUT|PROPFIND|MKCOL) https?:/i.test(l)).length;
+    // The diagnostics in quiet() can create a machine ID after the initial restore.
+    if(s.issue===670 && o.idle && !o.folder && !o.sync && !before['webdav.machineId'].user) {
+      restore('webdav.machineId');
+      await pause(1000);
+    }
+    o.different=Object.keys(before).filter(n=>JSON.stringify(read(n))!==JSON.stringify(before[n]));
     if(s.restoreHTTP) {s.restoreHTTP();s.restoreHTTP=null;}
     if(Zotero.Debug.storing!==s.debug) Zotero.Debug.setStore(s.debug);
     o.debug=Zotero.Debug.storing===s.debug;
