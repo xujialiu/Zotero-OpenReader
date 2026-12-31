@@ -25,7 +25,7 @@
  const after=await prep();o.cancelled=after?.cancelled-before.cancelled;o.posts=s.posts.length-posts;
  o.ok=!o.published&&!o.posts&&(mode==='close'?!s.reader():o.cancelled===1&&!after.pending&&!m.active&&!m.segments);
  }else{
- const e=await wait(async()=>{const a=await s.engine();return a?.session?.playing&&a.session.playbackTime>0&&a},6000,10);
+ const e=await wait(async()=>{const a=await s.engine();return a?.session?.playing&&a.session.playbackTime>0&&a.audio.state==='running'&&a},6000,10);
  o.request=Math.round(first-begin);o.play=Math.round(now()-begin);o.input=s.posts[posts]?.[3];o.index=e.session.currentIndex;
  o.voice=m.selectedVoiceID;o.audio=e.audio.state;o.start=e.session.playbackTime;
  await pause(510);const b=await s.engine();o.end=b.session.playbackTime;o.estimate=b.session.remainingTime;
