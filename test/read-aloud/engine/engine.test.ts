@@ -1114,3 +1114,84 @@ it('distinguishes continuous speech from a Skip or Jump in view snapshots (#664)
   await t.clock.advance(50);
   expect(run()).toBeGreaterThan(skipped);
 });
+
+it('shares bounded estimate work across Player and diagnostic calls, and cancels it on close', async () => {
+  const prose = 'One two three four five six seven eight nine ten eleven twelve.';
+  const count = 12000;
+  const t = await setup({ attachFirst: true, texts: Array(count).fill(prose) });
+  let positions = 0, texts = 0, mapped = 0;
+  const catalog = { outline: [{ title: 'First', ref: [0] }, { title: 'Next', ref: [count / 2] }] };
+  Object.assign(t.reader._internalReader, { _sdt: { structure: { catalog } } });
+  t.segments.forEach((segment, index) => Object.defineProperties(segment, {
+    text: { get() { texts++; return prose; } },
+    position: { get() { positions++; return { start: [index, 0, 0], end: [index, 0, prose.length] }; } },
+    sourcePosition: { enumerable: true, get() { mapped++; return null; } },
+  }));
+  t.open();
+  await t.clock.advance(0);
+  t.manager.pause();
+  const requests = t.source.getAudio.mock.calls.length;
+  texts = positions = 0;
+  const first = t.engine.inspect(t.reader).session!;
+  expect(first.remainingTime).toMatchObject({ status: 'estimating', seconds: null });
+  expect(first.readingSection).toBeNull();
+  const pending = t.clock.pending;
+  for (let i = 0; i < 20; i++) {
+    t.engine.inspect(t.reader);
+    t.engine.remainingTime(t.reader);
+  }
+  expect(t.clock.pending).toBe(pending);
+  expect(texts + positions).toBeLessThan(count / 2);
+  let progress = -1;
+  t.clock.setTimeout(() => { progress = texts + positions; }, 0);
+  await t.clock.advance(1000);
+  expect(progress).toBeGreaterThan(0);
+  expect(progress).toBeLessThan(count);
+  expect(t.engine.remainingTime(t.reader)).toMatchObject({ status: 'ready', sectionTitle: 'First' });
+  expect(t.engine.remainingTime(t.reader).sectionSeconds).toBeCloseTo(count / 2 * prose.length * 0.05);
+  expect(t.source.getAudio).toHaveBeenCalledTimes(requests);
+  expect(mapped).toBe(0);
+  const reads = positions + texts;
+  t.engine.inspect(t.reader);
+  expect(positions + texts).toBe(reads);
+
+  catalog.outline = [{ title: 'Superseded', ref: [0] }];
+  expect(t.engine.inspect(t.reader).session?.readingSection).toBeNull();
+  catalog.outline = [{ title: 'Replacement', ref: [0] }];
+  expect(t.engine.remainingTime(t.reader).sectionTitle).toBeUndefined();
+  await t.clock.advance(1000);
+  expect(t.engine.remainingTime(t.reader).sectionTitle).toBe('Replacement');
+
+  t.manager.setSegments(t.segments.slice(), 0, null);
+  t.engine.inspect(t.reader);
+  t.manager.deactivate();
+  await Promise.resolve();
+  const stopped = positions + texts;
+  await t.clock.advance(1000);
+  t.engine.inspect(t.reader);
+  await t.clock.advance(1000);
+  expect(positions + texts).toBe(stopped);
+  expect(t.errors).toEqual([]);
+  t.engine.dispose();
+});
+
+it('stops both estimate jobs when the reader window dies before its close hook', async () => {
+  let dead: unknown;
+  const t = await setup({ attachFirst: true, texts: Array(8000).fill('Text.'), isDead: value => value === dead });
+  Object.assign(t.reader._internalReader, { _sdt: { structure: { catalog: { outline: [{ title: 'First', ref: [0] }] } } } });
+  t.open();
+  await t.clock.advance(0);
+  t.manager.pause();
+  let reads = 0;
+  Object.defineProperties(t.segments[4000], {
+    text: { get() { reads++; return 'Text.'; } },
+    position: { get() { reads++; return { start: [4000, 0, 0] }; } },
+  });
+  t.segments.forEach((s, i) => { if (i !== 4000) Object.assign(s, { position: { start: [i, 0, 0] } }); });
+  t.engine.inspect(t.reader);
+  dead = t.window;
+  await t.clock.advance(1000);
+  expect(reads).toBe(0);
+  expect(t.errors).toEqual([]);
+  t.engine.dispose();
+});

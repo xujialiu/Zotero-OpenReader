@@ -98,6 +98,8 @@ export interface SegmentPageChecks {
 
 export interface SessionDeps<Clip extends EngineClip> {
   clock: EngineClock;
+  /** A window can disappear before the reader's close hook (#143). */
+  estimateAlive?(): boolean;
   audio: EngineAudio<Clip>;
   fetch(segment: EngineSegment, voice: EngineVoice, signal?: unknown, onRequest?: () => void, hooks?: SpeechRequest): Promise<FetchResult>;
   adoptPreparation?(signal: unknown): void;
@@ -270,6 +272,10 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     return this.segments?.[this.previewIndex] ?? null;
   }
 
+  get waitingIndex(): number | null {
+    return this.waitingSegment ? this.previewIndex : null;
+  }
+
   clipReadabilityChanged(store: ClipStore<Clip>, index: number): void {
     if (this.previewIndex === index && (store === this.store || (this.awaitingHandoff === index && store === this.handoff?.store))) {
       this.deps.waitingChanged?.();
@@ -368,6 +374,12 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
       // A jump, or the same sentences rebuilt, keeps a pending switch and what the old voice has (issue #163)
       this.store = kept.store;
       this.handoff = kept.handoff;
+      // A restart can replace the PDF page checks while keeping both voices.
+      for (const store of [kept.store, kept.handoff.store]) {
+        if (store.deps.omitted === this.notePages?.omitted) continue;
+        store.deps.omitted = this.notePages?.omitted;
+        store.cancelEstimate();
+      }
       if (request.segments !== this.segments) {
         kept.store.rebase(request.segments);
         kept.handoff.rebase(request.segments);
@@ -403,6 +415,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.prefetcher.release();
     this.store = new ClipStore<Clip>({
       segments: request.segments,
+      estimateAlive: this.deps.estimateAlive,
       omitted: this.notePages?.omitted,
       readabilityChanged: (store, index) => this.clipReadabilityChanged(store, index),
       voice: request.voice,
@@ -482,6 +495,8 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.clearTail();
     this.dropParked();
     if (options.park && this.handoff?.pending && this.store) {
+      this.store.cancelEstimate();
+      this.handoff.store.cancelEstimate();
       this.parked = { handoff: this.handoff, store: this.store };
       this.handoff = null;
       this.store = null;
@@ -839,6 +854,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
     this.handoff?.cancel();
     const handoff = new Handoff<Clip>(this, this.deps, options);
     this.handoff = handoff;
+    handoff.store.deps.estimateAlive = this.deps.estimateAlive;
     handoff.begin();
     return handoff;
   }
@@ -1742,6 +1758,10 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   indexOf(segment: unknown): number {
     const segments = this.segments;
     if (!segments || !segment) return -1;
+    // The manager asks for the active word on every update. A Jump can
+    // put that Segment at the end of a long reader list.
+    if (this.currentIndex !== null && segments[this.currentIndex] === segment) return this.currentIndex;
+    if (segments[this.position] === segment) return this.position;
     for (let i = 0; i < segments.length; i++) if (segments[i] === segment) return i;
     return -1;
   }

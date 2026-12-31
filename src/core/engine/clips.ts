@@ -19,7 +19,7 @@
  */
 
 import { mapTimestampsToDocument, type SpeechPiece, type SpeechText } from '../replacements';
-import { RemainingTime } from './remaining-time';
+import { RemainingTime, type Measurement } from './remaining-time';
 import { LruMap } from './lru';
 import { FetchTimer } from './prefetch';
 import type { EngineClip, EngineClock, EngineSegment, EngineVoice, FetchResult, SpeechRequest, WordTiming } from './types';
@@ -80,6 +80,7 @@ export class ClipError extends Error {
 
 export interface ClipStoreDeps<Clip extends EngineClip> {
   omitted?(index: number): boolean;
+  estimateAlive?(): boolean;
   segments: ArrayLike<EngineSegment>;
   voice: EngineVoice;
   clock: EngineClock;
@@ -134,15 +135,19 @@ export class ClipStore<Clip extends EngineClip> {
   requests = 0;
   /** Lookups of held audio (`held`), which ask no provider: for the diagnostics and the tests. */
   lookups = 0;
-  private readonly durations = new Map<number, number>();
+  private readonly durations = new Map<number, Measurement>();
   private timeModel: RemainingTime | null = null;
   get remainingTime(): RemainingTime {
-    if (!this.timeModel) {
-      this.timeModel = new RemainingTime(this.segments, this.deps.omitted);
-      for (const [index, duration] of this.durations) this.timeModel.record(index, duration, this.silent.has(index));
-    }
-    return this.timeModel;
+    return this.timeModel ??= new RemainingTime(this.segments, this.deps.omitted, {
+      clock: this.deps.clock, measurements: this.durations, alive: this.deps.estimateAlive,
+    });
   }
+
+  cancelEstimate(): void {
+    this.timeModel?.cancel();
+    this.timeModel = null;
+  }
+
   closed = false;
 
   constructor(readonly deps: ClipStoreDeps<Clip>) {}
@@ -324,7 +329,7 @@ export class ClipStore<Clip extends EngineClip> {
   /** The same sentences, rebuilt as new objects (session.ts `bind`, issue #163): the clips stay, by index. */
   rebase(segments: ArrayLike<EngineSegment>): void {
     this.deps.segments = segments;
-    this.timeModel = null;
+    this.cancelEstimate();
   }
 
   /**
@@ -403,7 +408,7 @@ export class ClipStore<Clip extends EngineClip> {
       this.durations.delete(index);
       this.epochs.set(index, (this.epochs.get(index) ?? 0) + 1);
     }
-    this.timeModel = null;
+    this.cancelEstimate();
   }
 
   clearEdits(): void {
@@ -524,9 +529,9 @@ export class ClipStore<Clip extends EngineClip> {
       if (from.silent.has(index)) this.silent.add(index);
       const speech = from.speech.get(index);
       if (speech !== undefined) this.speech.set(index, speech);
-      this.durations.set(index, clip.duration);
+      this.durations.set(index, { seconds: clip.duration, silent: this.silent.has(index) });
     }
-    this.timeModel = null;
+    this.cancelEstimate();
   }
 
   private joinDecode(index: number, decoding: Decoding<Clip>, speculative: boolean, pieces?: readonly SpeechPiece[]): void {
@@ -559,7 +564,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.preparingText.clear();
     this.silent.clear();
     this.durations.clear();
-    this.timeModel = null;
+    this.cancelEstimate();
   }
 
   private fetchAndDecode(index: number, segment: EngineSegment, request: ClipRequest<Clip>): Promise<Clip> {
@@ -653,7 +658,7 @@ export class ClipStore<Clip extends EngineClip> {
     this.prefetchAttempts.delete(index);
     this.failedSpeech.delete(index);
     this.keep(index, clip, decoding.timings, decoding.rawTimings);
-    this.durations.set(index, clip.duration);
+    this.durations.set(index, { seconds: clip.duration, silent: this.silent.has(index) });
     this.timeModel?.record(index, clip.duration, this.silent.has(index));
     const pieces = this.remapping.get(index);
     if (pieces) {

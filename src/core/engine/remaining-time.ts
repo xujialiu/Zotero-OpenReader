@@ -1,4 +1,5 @@
 import { computeGap, continuesSentence, retainedSegment, type PauseSettings } from './gap';
+import { prepareEstimate, type EstimateContext } from './estimate-preparation';
 import type { EngineSegment } from './types';
 
 /** Text weight for audio calibration, never a standalone duration or word timing. */
@@ -12,8 +13,19 @@ function textSeconds(text: string): number {
 class Sums {
   private readonly values: Float64Array;
   constructor(length: number) { this.values = new Float64Array(length + 1); }
+  // Seed one cell per measurement. Each completed cell contributes once
+  // to its parent. A live update stops at the first unbuilt parent.
+  private built = 0;
+  extend(): void {
+    const i = ++this.built;
+    const parent = i + (i & -i);
+    if (parent < this.values.length) this.values[parent] += this.values[i];
+  }
   add(index: number, value: number): void {
-    for (let i = index + 1; i < this.values.length; i += i & -i) this.values[i] += value;
+    for (let i = index + 1; i < this.values.length; i += i & -i) {
+      this.values[i] += value;
+      if (i > this.built) break;
+    }
   }
   private prefix(end: number): number {
     let sum = 0;
@@ -23,6 +35,8 @@ class Sums {
   range(from: number, to: number): number { return this.prefix(to) - this.prefix(from); }
 }
 
+export interface Measurement { seconds: number; silent: boolean }
+
 /** One voice over one segment list. Audio measurements outlive decoded clip eviction. */
 export class RemainingTime {
   private readonly base: Float64Array;
@@ -30,60 +44,104 @@ export class RemainingTime {
   private readonly paragraphs: Uint32Array;
   private readonly knownBase: Sums;
   private readonly knownSeconds: Sums;
-  private readonly durations = new Map<number, number>();
   private readonly knownCount: Sums;
+  private readonly known: Uint8Array;
   private readonly representative: Uint8Array;
   private readonly samples: { base: number; seconds: number }[] = [];
   private sampleCount = 0;
   private sampleSeconds = 0;
   private factor: number | null = null;
+  private readonly retainedBefore?: Uint32Array;
+  private pending: Map<number, Measurement> | null;
+  private ready = false;
+  private failure?: { error: unknown };
+  readonly cancel: () => void;
 
   get calibration() {
     return { samples: this.sampleCount, audioSeconds: this.sampleSeconds, factor: this.factor,
-      ready: this.sampleCount >= 3 && this.sampleSeconds >= 8 };
+      ready: this.ready && this.sampleCount >= 3 && this.sampleSeconds >= 8 };
   }
 
-  private readonly retainedBefore?: Uint32Array;
+  constructor(
+    segments: ArrayLike<EngineSegment>,
+    omitted?: (index: number) => boolean,
+    context?: EstimateContext & { measurements: Map<number, Measurement> },
+  ) {
+    const length = segments.length;
+    if (omitted) this.retainedBefore = new Uint32Array(length + 1);
+    this.base = new Float64Array(length + 1);
+    this.continuations = new Uint32Array(length + 1);
+    this.paragraphs = new Uint32Array(length + 1);
+    this.knownBase = new Sums(length);
+    this.knownSeconds = new Sums(length);
+    this.knownCount = new Sums(length);
+    this.known = new Uint8Array(length);
+    this.representative = new Uint8Array(length);
+    this.pending = context?.measurements ?? new Map();
+    this.cancel = prepareEstimate(context, length, this.prepare(segments, omitted),
+      () => { this.ready = true; }, error => { this.failure = { error }; });
+  }
 
-  constructor(segments: ArrayLike<EngineSegment>, omitted?: (index: number) => boolean) {
-    if (omitted) {
-      const retained: EngineSegment[] = [];
-      this.retainedBefore = new Uint32Array(segments.length + 1);
-      for (let i = 0; i < segments.length; i++) {
-        if (!omitted(i)) retained.push(retainedSegment(segments, i, omitted));
-        this.retainedBefore[i + 1] = retained.length;
+  private *prepare(segments: ArrayLike<EngineSegment>, omitted?: (index: number) => boolean) {
+    let opening: EngineSegment | undefined;
+    let retained = 0;
+    const length = segments.length;
+    for (let index = 0; index < length; index++) {
+      const segment = segments[index];
+      if (omitted?.(index)) {
+        if (segment.anchor === 'paragraphStart') opening = segment;
+        this.retainedBefore![index + 1] = retained;
+        yield;
+        continue;
       }
-      segments = retained;
-    }
-    this.base = new Float64Array(segments.length + 1);
-    this.continuations = new Uint32Array(segments.length + 1);
-    this.paragraphs = new Uint32Array(segments.length + 1);
-    this.knownBase = new Sums(segments.length);
-    this.knownSeconds = new Sums(segments.length);
-    this.knownCount = new Sums(segments.length);
-    this.representative = new Uint8Array(segments.length);
-    for (let i = 0; i < segments.length; i++) {
-      const text = segments[i].text;
+      // Only the nearest omitted opening can supply a paragraph pause.
+      // Check the same block as playback without walking back across a long note.
+      const next = opening ? retainedSegment([opening, segment], 1, i => i === 0) : segment;
+      opening = undefined;
+      const i = retained++;
+      if (this.retainedBefore) this.retainedBefore[index + 1] = retained;
+      const text = next.text;
       const weight = textSeconds(text);
       this.base[i + 1] = this.base[i] + weight;
       // Eight word equivalents, including CJK, with real letters rather than only numbers.
       this.representative[i] = weight >= 8 / 3 && /\p{L}/u.test(text) ? 1 : 0;
-      this.continuations[i + 1] = this.continuations[i] + (continuesSentence(segments[i]) ? 1 : 0);
-      this.paragraphs[i + 1] = this.paragraphs[i] + (segments[i].anchor === 'paragraphStart' ? 1 : 0);
+      this.continuations[i + 1] = this.continuations[i] + (continuesSentence(next) ? 1 : 0);
+      this.paragraphs[i + 1] = this.paragraphs[i] + (next.anchor === 'paragraphStart' ? 1 : 0);
+      yield;
+    }
+    // A Map iterator includes new decodes in arrival order, which matters
+    // for the rolling sample. Then finish the three Fenwick trees in O(n).
+    for (const [index, measurement] of this.pending!) {
+      this.include(index, measurement.seconds, measurement.silent);
+      yield;
+    }
+    this.pending = null;
+    for (let i = 0; i < retained; i++) {
+      this.knownBase.extend();
+      this.knownSeconds.extend();
+      this.knownCount.extend();
+      yield;
     }
   }
 
   record(index: number, seconds: number, silent = false): void {
+    if (this.pending) {
+      if (!this.pending.has(index)) this.pending.set(index, { seconds, silent });
+      return;
+    }
+    this.include(index, seconds, silent);
+  }
+
+  private include(index: number, seconds: number, silent: boolean): void {
+    if (!Number.isInteger(index) || index < 0 || index >= this.known.length || !Number.isFinite(seconds) || seconds < 0) return;
     const before = this.retainedBefore;
     if (before) {
       if (before[index] === before[index + 1]) return;
       index = before[index];
     }
-    if (!Number.isInteger(index) || index < 0 || index >= this.base.length - 1 || !Number.isFinite(seconds) || seconds < 0) return;
-    const prior = this.durations.get(index);
-    if (prior !== undefined) return;
+    if (this.known[index]) return;
     const base = this.base[index + 1] - this.base[index];
-    this.durations.set(index, seconds);
+    this.known[index] = 1;
     this.knownBase.add(index, base);
     this.knownSeconds.add(index, seconds);
     this.knownCount.add(index, 1);
@@ -110,6 +168,8 @@ export class RemainingTime {
 
   /** [from, to), with the current clip offset in original audio seconds. No leading/trailing gap. */
   seconds(from: number, to: number, speed: number, pauses: PauseSettings, offset = 0): number | null {
+    if (this.failure) throw this.failure.error;
+    if (!this.ready) return null;
     const before = this.retainedBefore;
     if (before) {
       if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to >= before.length || from >= to) return null;

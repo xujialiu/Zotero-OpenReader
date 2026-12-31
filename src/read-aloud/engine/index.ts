@@ -228,7 +228,6 @@ function usedUp(readerVoice: any): boolean {
 }
 
 export function createEngine(deps: EngineDeps): Engine {
-  const sectionFor = createReadingSections();
   const estimateErrors = new WeakSet<object>();
   const patches = createProtoPatches({ exportFunction: deps.exportFunction, isDead: deps.isDead, error: deps.error });
   const clock = deps.clock ?? defaultClock;
@@ -263,6 +262,8 @@ export function createEngine(deps: EngineDeps): Engine {
     return manager ? (tabs.get(manager) ?? null) : null;
   };
 
+  const sectionFor = createReadingSections(clock, reader => !disposed && alive(tabOfReader(reader)?.window));
+
   function createTab(reader: any, manager: any, window: any): Tab {
     let session: EngineSession<DecodedClip> | null = null;
     const audio = createAudioOutput({
@@ -288,6 +289,7 @@ export function createEngine(deps: EngineDeps): Engine {
     let refreshQueued = false;
     session = new EngineSession<DecodedClip>({
       clock,
+      estimateAlive: () => !disposed && alive(tab.window),
       audio,
       adoptPreparation: signal => deps.audioSource(reader)?.adoptPreparation?.(signal as AbortSignal),
       copyTimings: times => deps.cloneInto(times, tab.window),
@@ -441,6 +443,7 @@ export function createEngine(deps: EngineDeps): Engine {
     const id = tabVoice.id;
     const jump = tab.jump;
     tab.jump = false;
+    if (tab.session.segments !== segments) sectionFor.cancel(tab.reader);
     attachPdfNotes(tab, segments);
     const result = tab.session.bind({
       voice: tabVoice,
@@ -488,6 +491,7 @@ export function createEngine(deps: EngineDeps): Engine {
     tab.controller = null;
     microtask(() => {
       if (tab.controller !== null || tab.session.ended) return;
+      sectionFor.cancel(tab.reader);
       tab.pdfNotes?.dispose();
       tab.session.end({ park: true });
       tab.audio.close();
@@ -747,6 +751,7 @@ export function createEngine(deps: EngineDeps): Engine {
   }
 
   function silence(tab: Tab): void {
+    sectionFor.cancel(tab.reader);
     tab.pdfNotes?.dispose();
     tab.controller?.retire();
     tab.controller = null;
@@ -755,7 +760,12 @@ export function createEngine(deps: EngineDeps): Engine {
   }
 
   function prune(): void {
-    for (const tab of all) if (!alive(tab.manager) || !alive(tab.window)) all.delete(tab);
+    for (const tab of all) {
+      if (alive(tab.manager) && alive(tab.window)) continue;
+      sectionFor.cancel(tab.reader);
+      tab.session.store?.cancelEstimate();
+      all.delete(tab);
+    }
   }
 
   return {
@@ -831,14 +841,14 @@ export function createEngine(deps: EngineDeps): Engine {
               remainingCalibration: session.store?.remainingTime.calibration ?? null,
               // The section lookup alone, even before audio allows an estimate (issue #156).
               readingSection: read(() => {
-                const section = session.segments ? sectionFor(reader, session.segments, session.position) : undefined;
+                const section = !session.ended && session.segments ? sectionFor(reader, session.segments, session.position) : undefined;
                 return section ? { title: section.title, start: section.start, end: section.end } : null;
               }),
               listeningTime: session.listeningTime,
               voice: session.voice?.id ?? null,
               position: session.position,
               currentIndex: session.currentIndex,
-              waitingIndex: session.waitingSegment ? session.indexOf(session.waitingSegment) : null,
+              waitingIndex: session.waitingIndex,
               paused: session.paused,
               speed: session.speed,
               buffering: session.buffering,

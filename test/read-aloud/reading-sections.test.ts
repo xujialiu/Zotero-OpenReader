@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readingSections, sectionAt } from '../../src/read-aloud/reading-sections';
+import { VirtualClock } from '../core/engine/harness';
+import { createReadingSections, readingSections, sectionAt } from '../../src/read-aloud/reading-sections';
 const segments = [1, 3, 4, 7, 9].map(n => ({ text: 'Sentence', position: { start: [n, 0, 0], end: [n, 0, 8] } }));
 describe('reading sections', () => {
   it('ignores a reversed ref without text when checking the remaining section order (#401)', () => {
@@ -125,4 +126,29 @@ it('does not skip invalid nested boundaries or rely on reader array callbacks', 
   expect(readingSections({ 0: { title: 'Parent', ref: [3], children }, length: 1 }, segments)).toEqual([
     { title: 'Parent', start: 1, end: 2 }, { title: 'Child', start: 2, end: 5 },
   ]);
+});
+
+it('bounds even a dense outline by elapsed time and reads Segment positions linearly', async () => {
+  const clock = new VirtualClock();
+  let reads = 0;
+  // Each heading and position costs a millisecond on this slow reader.
+  clock.now = () => reads;
+  const count = 5000;
+  const outline = Array.from({ length: count }, (_, i) => ({ title: String(i), get ref() { reads++; return [i]; } }));
+  const reader = { _internalReader: { _sdt: { structure: { catalog: { outline } } } } };
+  const list = Array.from({ length: count }, (_, i) => ({
+    text: 'Sentence.',
+    get position() { reads++; return { start: [i, 0, 0], end: [i, 0, 9] }; },
+    get sourcePosition(): never { throw new Error('A section only needs the SDT position'); },
+  }));
+  const locate = createReadingSections(clock);
+  expect(locate(reader, list, 0)).toBeUndefined();
+  let first = 0;
+  clock.setTimeout(() => { first = reads; }, 0);
+  await clock.advance(0);
+  expect(first).toBeGreaterThan(0);
+  expect(first).toBeLessThan(100);
+  expect(reads).toBeLessThan(4 * count);
+  expect(locate(reader, list, count - 2)).toEqual({ title: String(count - 2), start: count - 2, end: count - 1 });
+  expect(clock.pending).toBe(0);
 });
