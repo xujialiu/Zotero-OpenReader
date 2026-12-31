@@ -47,11 +47,9 @@ export interface GuardedReadingSwitchesDeps extends ReadingGuardDeps {
   /** `Zotero.Prefs.registerObserver` on one pref, returning its unregister. Omitted, the boxes only follow `refresh()`. */
   watch?(observer: string, onChange: () => void): () => void;
   /**
-   * The default voice's name when it is not a favorite — the voice the
-   * player would not offer while only favorites are, so that Read Aloud
-   * would fall back instead of starting with it (issue #35) — else null.
-   * Asked before *Offer only favorite voices* goes on, after the reading
-   * guard; never for off, which narrows nothing.
+   * The name of an unmarked Global default voice, or null (#35).
+   * Check before asking, before closing any Player and before enabling
+   * the filter. Turning it off narrows nothing.
    */
   unmarkedDefault?(): string | null;
 }
@@ -101,7 +99,8 @@ export function initGuardedReadingSwitches(
     }
     // Don't offer to close Players for a change that cannot be applied.
     if (deps.askToClose && blocked()) return refuse();
-    if (await refuseWhileReading(deps, { [row.pref]: wanted }) || blocked()) return refuse();
+    if (await refuseWhileReading(deps, { [row.pref]: wanted }, blocked)) return refuse();
+    if (blocked()) return refuse();
     deps.prefs.set(key(row), wanted);
   }
 
