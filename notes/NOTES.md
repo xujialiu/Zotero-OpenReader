@@ -1125,3 +1125,4 @@ then) and is in the git history before that day.
 - When one Windows speech API cannot list voices (issue #687)
 - System speech checks need a WAV data chunk (issue #690)
 - A Windows speech helper has a handle before it is ready (issue #688)
+- A missing word can put the first time on the last number (issue #689)

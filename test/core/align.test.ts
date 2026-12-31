@@ -260,6 +260,65 @@ describe('alignWordsToText', () => {
   });
 });
 
+describe('whole-word alignment with missing timings (#689)', () => {
+  const align = (text: string, words: string[]) =>
+    alignWords(words.map((text, start) => ({ text, start, end: start + 0.5 })), text);
+
+  it('keeps only the final number at its own time when the first word is untimed', () => {
+    expect(align('x 5g 5', ['5', 'g', '5'])).toEqual({
+      paired: 1, bridged: 0, dropped: 2,
+      timestamps: [{ start: 2, end: 2.5, charStart: 5, charEnd: 6 }],
+    });
+    expect(align('x 5g 5 5', ['5', 'g', '5', '5']).timestamps).toEqual([
+      { start: 2, end: 2.5, charStart: 5, charEnd: 6 },
+      { start: 3, end: 3.5, charStart: 7, charEnd: 8 },
+    ]);
+  });
+
+  it('leaves an untimed last number alone, with or without another anchor', () => {
+    expect(align('5g 5', ['5', 'g'])).toEqual({ paired: 0, bridged: 0, dropped: 2, timestamps: [] });
+    expect(align('5g 5 end', ['5', 'g', 'end']).timestamps).toEqual([
+      { start: 2, end: 2.5, charStart: 5, charEnd: 8 },
+    ]);
+  });
+
+  it('does not mistake the g inside an omitted word for a second possible unit', () => {
+    expect(align('5g again 5', ['5', 'g', '5']).timestamps).toEqual([
+      { start: 2, end: 2.5, charStart: 9, charEnd: 10 },
+    ]);
+  });
+
+  it('retains independent anchors without bridging over an omitted word', () => {
+    expect(align('At x 5g 5 end', ['At', '5', 'g', '5', 'end']).timestamps).toEqual([
+      { start: 0, end: 0.5, charStart: 0, charEnd: 2 },
+      { start: 3, end: 3.5, charStart: 8, charEnd: 9 },
+      { start: 4, end: 4.5, charStart: 10, charEnd: 13 },
+    ]);
+    expect(align('5g 5 x', ['5', 'g', '5']).timestamps).toEqual([
+      { start: 0, end: 1.5, charStart: 0, charEnd: 2 },
+      { start: 2, end: 2.5, charStart: 3, charEnd: 4 },
+    ]);
+  });
+
+  it('keeps the ordinary whole-word fallback for ambiguous, partial, extra or rewritten words', () => {
+    const first = { start: 0, end: 0.5, charStart: 5, charEnd: 6 };
+    expect(align('x 5g 5', ['5']).timestamps).toEqual([first]);
+    expect(align('x 5g 5 5', ['5', 'g', '5']).timestamps).toEqual([
+      first, { start: 2, end: 2.5, charStart: 7, charEnd: 8 },
+    ]);
+    // The pieces can cover the middle token alone or the two outer ones.
+    expect(align('5g 5g5 5', ['5', 'g', '5']).timestamps).toEqual([
+      { start: 0, end: 0.5, charStart: 7, charEnd: 8 },
+    ]);
+    expect(align('x 5g 5', ['5', 'g', '5', 'extra']).timestamps).toEqual([first]);
+    expect(align('x 5gx 5', ['5', 'g', '5']).timestamps).toEqual([{ ...first, charStart: 6, charEnd: 7 }]);
+    expect(align('x 5g 5', ['five', 'grams', '5']).timestamps).toEqual([
+      { start: 0, end: 1.5, charStart: 0, charEnd: 4 },
+      { start: 2, end: 2.5, charStart: 5, charEnd: 6 },
+    ]);
+  });
+});
+
 describe('alignWords on a server that rewrites the text before speaking it (issue #86)', () => {
   // Zotero's segment 20 of the manuscript: two sentences, the apostrophe
   // U+2019, the × U+00D7 with no space after it, exactly as measured live

@@ -248,6 +248,47 @@ function splitExactTokens(text: string, parts: SpokenToken[]): Token[] {
   return next === parts.length ? split : source;
 }
 
+/**
+ * A missing word keeps 5g whole, so in "x 5g 5" the first of 5 / g / 5
+ * can pair with the last 5 (#689). Correct a conflicting pair only when
+ * all supplied pieces fit in exactly one order, omitting whole words.
+ * Keep a pair only for a whole token with its own time. Never split here.
+ */
+function correctOmittedWords(server: string[], source: string[], pairs: Map<number, number>) {
+  if (!pairs.size || pairs.size === server.length || server.includes('')) return;
+  const supplied = server.join('');
+  const whole = new Map<number, number>();
+  const unbridgedFrom = new Set<number>();
+  let afterPair = 0;
+  let offset = 0;
+  let next = 0;
+  let conflict = false;
+  for (let j = 0; j < source.length; j++) {
+    const key = source[j];
+    if (!key) return;
+    if (!supplied.startsWith(key, offset)) {
+      // Another alignment must either pull ahead or catch up by using a
+      // word we skipped. Reject the correction if that whole word could
+      // touch or cross our cursor, even if its boundaries might not fit.
+      if (supplied.slice(Math.max(0, offset - key.length), offset + key.length).includes(key)) return;
+      unbridgedFrom.add(afterPair);
+      continue;
+    }
+    const first = next;
+    const end = offset + key.length;
+    while (offset < end) {
+      if (pairs.has(next) && pairs.get(next) !== j) conflict = true;
+      offset += server[next++].length;
+    }
+    if (offset !== end) return; // A supplied piece crosses a word boundary.
+    if (next === first + 1) {
+      whole.set(first, j);
+      afterPair = j + 1;
+    }
+  }
+  if (conflict && unbridgedFrom.size && next === server.length) return { pairs: whole, unbridgedFrom };
+}
+
 export function alignWords(words: TimedWord[], sourceText: string): AlignReport {
   // The server's side, in order: every token of every word, carrying its
   // word's time (a word's tokens share it), and every word with no token —
@@ -271,10 +312,11 @@ export function alignWords(words: TimedWord[], sourceText: string): AlignReport 
     }
   });
   const source = splitExactTokens(sourceText, parts);
-  const pairs = pairTokens(
-    parts.map((part) => part.token.key),
-    source.map((t) => t.key),
-  );
+  const serverKeys = parts.map((part) => part.token.key);
+  const sourceKeys = source.map((t) => t.key);
+  const original = pairTokens(serverKeys, sourceKeys);
+  const correction = correctOmittedWords(serverKeys, sourceKeys, original);
+  const pairs = correction?.pairs ?? original;
 
   const report: AlignReport = { timestamps: [], paired: 0, bridged: 0, dropped: 0 };
   if (!pairs.size) {
@@ -291,7 +333,8 @@ export function alignWords(words: TimedWord[], sourceText: string): AlignReport 
   const bridge = (upTo: number) => {
     if (!run) return;
     const from = consumed + 1;
-    if (upTo > from) {
+    // A bridge must not light an omitted word along with a timed group.
+    if (upTo > from && !correction?.unbridgedFrom.has(from)) {
       out.push({ stamp: { start: run.start, end: run.end, charStart: source[from].start, charEnd: source[upTo - 1].end }, first: from, last: upTo - 1 });
       report.bridged += 1;
       for (const w of run.words) reached.add(w);
