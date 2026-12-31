@@ -2,13 +2,13 @@
 
 ## Choose the target
 
-Both installations update automatically. The default profile keeps port
-6100 even if Zotero 10 updates to 11. Verify the version before use.
+The default and dedicated 11 installations update independently. Verify
+the version before each use. Ports identify profiles, not versions.
 
 | Target | Open with | MCP `port` | HTTP | Data directory |
 | --- | --- | --- | --- | --- |
-| Default (Zotero 10) | `open "/Applications/Zotero.app"` | `6100` | `23119` | `~/Zotero` |
-| Zotero 11 | `open "/Applications/Zotero 11.app"` | `6101` | `23120` | `~/zotero-dev-instances/zotero11/data` |
+| Default (11.0.1) | `open "/Applications/Zotero.app"` | `6100` | `23119` | `~/Zotero` |
+| Dedicated 11 (11.0) | `open "/Applications/Zotero 11.app"` | `6101` | `23120` | `~/zotero-dev-instances/zotero11/data` |
 
 **Personal installations.** Use the Zotero 11 launcher above. It supplies
 `-profile` for `~/zotero-dev-instances/zotero11/profile`. Opening the inner
@@ -18,27 +18,48 @@ one marked in `~/Library/Application Support/Zotero/profiles.ini`.
 Zotero is closed.
 
 1. Call `zotero_ping` with the selected port, e.g. `{"port":6101}` for
-   Zotero 11. Match the version, RDP port, profile and data directory.
+   dedicated 11. Match the version, RDP port, profile and data directory.
    Stop on a mismatch and report what answered.
 2. Pass that same `port` on **every** instance call, including installs and
    cleanup. Omitting it targets the default even after a ping on 6101.
 
-**Source inspection and disposable tests.** The default bundle is
-`/Applications/Zotero.app`. For Zotero 11 use the bundle at
-`~/Library/Application Support/Zotero 11/Zotero.app`. Check
-`Contents/Resources/app/application.ini` for the version. Read source from
-`Contents/Resources/app/omni.ja` or pass `Contents/MacOS/zotero` to
-`scripts/test-zotero.mjs start`. Disposable runs use their own session
-command and assigned port throughout.
+## Isolated older versions (issue #666)
+
+Use the separately signed launchers `/Applications/Zotero 10.app` and
+`/Applications/Zotero 9.app` for the persistent copies. They pass
+`-profile`, `-no-remote` and `-datadir` with separate `profile/` and `data/`
+directories under `~/zotero-dev-instances/zotero10/` and
+`~/zotero-dev-instances/zotero9/`, respectively. Neither profile has a
+bridge, HTTP server or sync. Never open a personal library with either
+older version. Launch checks passed on 10.0.12 and 9.0.6.
+
+## Source inspection and disposable tests
+
+Zotero-OpenReader supports only Zotero 10 and 11. For #666, pass the
+selected executable to `scripts/test-zotero.mjs start` with the disposable
+fixtures. Use the recorded session command and assigned port throughout.
+
+- 10: `$HOME/Library/Application Support/Zotero 10/Zotero.app/Contents/MacOS/zotero`
+- Dedicated 11: `$HOME/Library/Application Support/Zotero 11/Zotero.app/Contents/MacOS/zotero`
+- Default 11: `/Applications/Zotero.app/Contents/MacOS/zotero`
+
+Quote paths in the shell. For source inspection, the 9 bundle is
+`~/Library/Application Support/Zotero 9/Zotero.app`. In each bundle,
+check `Contents/Resources/app/application.ini` for the version and read
+source from `Contents/Resources/app/omni.ja`.
+
+Automatic app updates are off in the persistent 9 and 10 profiles.
+The script sets `app.update.auto=false` before each fresh profile's first
+launch. Update prompts and manual updates remain possible.
 
 ## Check the MCP configuration
 
 The `zotero-dev` entry runs `npx -y @introfini/mcp-server-zotero-dev@1.4.0`
-with `ZOTERO_RDP_PORT=6100` and `ZOTERO_RDP_PORTS=6100,6101`. Each profile
-has its own MCP Bridge for Zotero. For Zotero 11 use a bridge whose XPI
+with `ZOTERO_RDP_PORT=6100` and `ZOTERO_RDP_PORTS=6100,6101`. Each personal
+profile has its own MCP Bridge for Zotero. Use a bridge whose XPI
 declares support for `11.*` (1.0.8 does). If `zotero_ping` lacks the `port`
 argument, check the client's entry and reconnect in a new session. Confirm
-that the tool lists both ports before targeting Zotero 11.
+that the tool lists both ports before targeting dedicated 11.
 
 - Shared MCP configuration lives in `~/.config/mcp/mcp.json`.
 - Under `~/Library/Application Support/`, Orca uses

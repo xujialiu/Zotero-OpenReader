@@ -5,6 +5,13 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, it } from 'vitest';
 
+// @ts-expect-error The standalone CLI has no TypeScript declarations.
+import { sessionPrefs } from '../scripts/test-zotero.mjs';
+
+it('disables automatic Zotero updates before the first disposable launch', () => {
+  expect(sessionPrefs('data', 12345)['app.update.auto']).toBe(false);
+});
+
 it.runIf(process.platform === 'win32')('keeps a live Windows session after its recorded launcher exits', async () => {
   const root = await mkdtemp(path.join(await realpath(tmpdir()), 'openreader-test-'));
   const bin = await mkdtemp(path.join(tmpdir(), 'test launcher '));

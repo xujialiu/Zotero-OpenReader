@@ -43,9 +43,10 @@ function mcpServer(packageDir) {
   };
 }
 
-function sessionPrefs(data, port) {
+export function sessionPrefs(data, port) {
   const prefix = 'extensions.zotero.zotero-tts.';
   return {
+    'app.update.auto': false,
     'extensions.zotero.useDataDir': true,
     'extensions.zotero.dataDir': data,
     'extensions.zotero.firstRun2': false,
@@ -291,5 +292,7 @@ async function main([action, dir, ...args]) {
   return withBridge(root, session, call => call(tool, params));
 }
 
-try { console.log(JSON.stringify(await main(process.argv.slice(2)), null, 2)); }
-catch (error) { console.error(error.message); process.exitCode = 1; }
+if (import.meta.main ?? (process.argv[1] === import.meta.filename)) {
+  try { console.log(JSON.stringify(await main(process.argv.slice(2)), null, 2)); }
+  catch (error) { console.error(error.message); process.exitCode = 1; }
+}
