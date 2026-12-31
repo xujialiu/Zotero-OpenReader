@@ -1,5 +1,6 @@
 import { prepareSegmentSpeech } from '../../src/core/text-cleaning';
 import { divideLongSegments } from '../../src/read-aloud/long-segments';
+import { pdfStartIndex } from '../../src/read-aloud/pdf-position-reader';
 import { describe, expect, it, vi } from 'vitest';
 import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
 import { EngineSession } from '../../src/core/engine/session';
@@ -55,6 +56,23 @@ it('retains the original EPUB marker coordinates on each playable piece', () => 
   expect(collection.segments.length).toBeGreaterThan(1);
   const prepared = collection.segments.map(piece => prepareSegmentSpeech(piece, [], {}).text);
   expect(prepared.join(' ')).toBe(raw.replace('1 ', ''));
+});
+
+it.each([
+  ['a Latin word in unspaced prose', '字'.repeat(239) + 'AI' + '文'.repeat(240)],
+  ['one token spanning three pieces', 'a'.repeat(481)],
+])('resumes a PDF Position across a cut inside %s (#672)', (_, text) => {
+  const collection = new Collection();
+  const mapper = { textNodeSpansToSourcePosition: () => ({ pageIndex: 2, rects: [[1, 2, 3, 4]] }) };
+  for (const raw of ['Earlier.', text]) {
+    collection.addSegment({ text: raw }, 0, raw.length, 'sentence');
+    collection.segments.at(-1)!.sourcePosition = mapper.textNodeSpansToSourcePosition();
+  }
+  const item = { locator: 'pdf:1:2:987', anchor: { exact: text, prefix: '', suffix: '' } };
+  expect(pdfStartIndex(item, collection, mapper)).toBe(1);
+  divideLongSegments(collection, collection.segments, mapper);
+  expect(collection.segments.map(s => s.text.length)).toEqual([8, 240, 240, 1]);
+  expect(pdfStartIndex(item, collection, mapper)).toBe(1);
 });
 
 describe('long Segments in the reader', () => {

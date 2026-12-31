@@ -162,6 +162,42 @@ describe('PDF source projection (#670)', () => {
     expect(resolve([skipped, kept], 'Echo.', 'pdf:page:2', 'Paris. ')).toBe(1);
   });
 
+  it('checks both sides of a split word before ranking repeated PDF quotations (#672)', () => {
+    const rows = [mapped('A'), mapped('I', 3)];
+    const collection = native(rows);
+    const item = remote('pdf:page:2', 'AI');
+    const chain = { text: 'AI' };
+    collection._sources.set(rows[0], { chain, rawStart: 0, rawEnd: 1 });
+    collection._sources.set(rows[1], { chain, rawStart: 1, rawEnd: 2 });
+    expect(pdfStartIndex(item, collection, {})).toBe(0);
+    expect(pdfStartIndex(remote('pdf:page:3', 'AI'), collection, {})).toBeNull();
+    const omitted = { original: rows, before: [0, 1, 1], published: true, finish() {} };
+    expect(pdfStartIndex(item, { ...collection, segments: [rows[0]] }, {}, omitted)).toBeNull();
+
+    const other = mapped('AI');
+    rows.push(other);
+    collection._sources.set(other, { chain: { text: 'AI' }, rawStart: 0, rawEnd: 2 });
+    expect(pdfStartIndex(item, collection, {})).toBeNull();
+    const filter = { original: rows, before: [0, 1, 1, 2], published: true, finish() {} };
+    collection.segments = [rows[0], other];
+    expect(pdfStartIndex(item, collection, {}, filter)).toBeNull();
+  });
+
+  it('keeps a real space or a different source chain between PDF words (#672)', () => {
+    const rows = [mapped('A'), mapped('I')];
+    const collection = native(rows);
+    const item = remote('pdf:page:2', 'AI');
+    const chain = { text: 'A I' };
+    collection._sources.set(rows[0], { chain, rawStart: 0, rawEnd: 2 });
+    collection._sources.set(rows[1], { chain, rawStart: 2, rawEnd: 3 });
+    expect(pdfStartIndex(item, collection, {})).toBeNull();
+    expect(pdfStartIndex(remote('pdf:page:2', 'A I'), collection, {})).toBe(0);
+
+    collection._sources.set(rows[0], { chain: { text: 'AI' }, rawStart: 0, rawEnd: 1 });
+    collection._sources.set(rows[1], { chain: { text: 'AI' }, rawStart: 1, rawEnd: 2 });
+    expect(pdfStartIndex(item, collection, {})).toBeNull();
+  });
+
   it('uses the raw chain offsets even when the same sentence occurs twice and whitespace collapsed', () => {
     const row = mapped('Go home.');
     const text = 'Go home. Then.   Go  home.  Next.';
