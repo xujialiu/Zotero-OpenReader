@@ -1099,3 +1099,4 @@ then) and is in the git history before that day.
 - Concurrent PDF loads see complete repairs (issue #666)
 - OpenRouter returns English words and Chinese characters for S3 Pro (free) (issue #667)
 - A collapsed EPUB range can lose either endpoint (issue #668)
+- An EPUB tab can retain two generations of Follow (issue #669)
