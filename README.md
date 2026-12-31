@@ -29,24 +29,25 @@
 
 [Upgrading from an older version?](tutorials/reading-guide.md#upgrading)
 
-## Start with OpenRouter
+## Start with Fish Audio S2.1 Pro
 
-For your first reading, try **Fish Audio on OpenRouter**. One OpenRouter
-key gives you both free models and word highlighting. You can skip the
-separate Fish Audio account.
+For your first reading, we recommend **S2.1 Pro** directly from
+**Fish Audio**. Choose an official voice and follow each word
+as you listen.
 
-1. [Create an OpenRouter API key](https://openrouter.ai/settings/keys).
-2. In **Settings → OpenReader → OpenRouter**, paste the key. Under **Model**,
-   choose [**Fish Audio: S3 Pro (free)**](https://openrouter.ai/fish-audio/s3-pro:free)
-   or [**Fish Audio: S2.1 Pro Free (free)**](https://openrouter.ai/fish-audio/s2.1-pro-free:free).
-   Leave **Official voices** on and click **Enable**.
-3. In **Voice browser**, choose **OpenRouter** and a language. Click **▶**
+1. [Create a Fish Audio API key](https://fish.audio/app/developers/api-keys/).
+2. Paste it into **Settings → OpenReader → Fish Audio**. Under **Model**,
+   choose **s2.1-pro-free (free)** if available. Leave **Official voices**
+   on and click **Enable**.
+3. In **Voice browser**, choose **Fish Audio** and a language. Click **▶**
    to listen to a sample, then click the voice name to make it your default.
 4. Open a paper or book and click the **red headphones** to listen.
    To start at a specific sentence, select it and press **Shift+Space**.
 
-Check the **(free)** label before you listen. Other models may charge
-for samples and reading. Online services receive the text they read.
+Check the **(free)** label before you listen. **s2.1-pro (paid)** charges
+for samples and reading. [Fish Audio setup and pricing](tutorials/fish-audio.md)
+
+Online services receive the text they read.
 For offline listening, enable **System voices** on Windows or macOS.
 
 ## What it adds
@@ -79,7 +80,8 @@ For offline listening, enable **System voices** on Windows or macOS.
 
 | If you want to… | Try |
 | --- | --- |
-| Listen with a free online voice | **OpenRouter** with either free Fish Audio model above |
+| Get started with word highlighting | [Fish Audio](tutorials/fish-audio.md) with **S2.1 Pro** |
+| Try different models with one account | [OpenRouter](https://openrouter.ai/settings/keys) |
 | Listen offline | **System voices** or [Kokoro-FastAPI](tutorials/kokoro-fastapi.md) |
 | Use your own voice recordings | [Fish Audio](tutorials/fish-audio.md) or [Fish Speech](tutorials/fish-speech-server.md) |
 | Use an account you already have | [Azure Speech](tutorials/azure-speech-free-tier.md), [Cloudflare Workers AI](tutorials/cloudflare-workers-ai.md), Speechify, Xiaomi MiMo or Zotero Standard / Premium |

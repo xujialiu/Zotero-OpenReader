@@ -12,37 +12,21 @@ player.
 
 ## The key
 
-1. Sign up at [fish.audio](https://fish.audio), click **Open App**, and
-   choose **Developer** at the top of the left sidebar.
-2. **API Keys** → **Create API Key** (or go straight to
-   [fish.audio/app/api-keys](https://fish.audio/app/api-keys/)): name it,
-   leave **Expiration** on **Never** — reading stops the day a key
-   expires — and click **Create**. Copy the key right away: the list
-   shows it masked afterwards.
-3. In Zotero, **Edit → Settings → OpenReader → Fish Audio**: paste it
-   into **API key**, click **Test connection**, then **Enable**.
+1. Sign in to [Fish Audio](https://fish.audio/app/developers/api-keys/)
+   and create an API key. Copy it while it is visible.
+2. In Zotero, go to **Settings → OpenReader → Fish Audio**. Paste the key
+   into **API key**, choose a model and click **Enable**.
 
 ## The model
 
-The **Model** dropdown starts with **All models**, which offers a separate
-voice choice for each published speech Model. The initial selection is
-the existing free Model. For rates, see Fish Audio's
-[pricing page](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits).
-Choose a Model while Fish Audio is enabled. Enable and Test connection
-validate the key. To hear the selected Model, preview a voice.
+For a first listen, look for **s2.1-pro-free (free)**. Fish Audio can
+change which model it offers for free. Check its
+[current pricing](https://docs.fish.audio/developer-guide/models-pricing/pricing-and-rate-limits)
+before you preview a voice. **s2.1-pro (paid)** uses API credit for
+both previews and reading.
 
-- **s2.1-pro-free** — free, and it needs no balance on the account. Its
-  terms, in Fish Audio's words: no cap on the amount of text, no
-  guarantee of speed, and the text you send may be kept to improve their
-  models. It was announced as a limited-time offer and has been extended
-  more than once — as of October 2026, through November 30, 2026; it may
-  end.
-- **s2.1-pro** — the same model, paid.
-- **drama-3** — Fish Audio's newest model, from October 2026, which gets
-  names and technical terms right more often; paid.
-- **s2-pro** — the model before S2.1 Pro; paid.
-- Newly published Models enter the same alphabetical groups as existing
-  ones, with confirmed free Models first.
+With **All models**, each document can use a different model and voice.
+**Enable** and **Test connection** check your key without generating speech.
 
 The paid models are billed to your **API credit**, the **Balance** under
 **Developer → API Billing**, filled with **Top Up**. It is separate from
@@ -50,12 +34,9 @@ the website's own plan and credits under **Creative → Billing**. With no
 API credit, previewing or reading with a paid Model can report
 *Insufficient API credit*. Top up or choose a free Model to read.
 
-**When a model stops.** Fish Audio answers a model it no longer offers
-with the paid S2.1 Pro, billed to your API credit, and says nothing; the
-plugin cannot tell either. So when the free model's free access ends, or
-Fish Audio retires the model you chose, check the dropdown — or keep no
-API credit while you read with the free model: then reading stops with
-*Insufficient API credit* instead.
+If your model disappears, check **Model** before listening again.
+Fish Audio [can use a paid model](https://docs.fish.audio/api-reference/endpoint/openapi-v1/text-to-speech-stream-with-timestamps)
+when it no longer recognizes a saved choice.
 
 ## Voices
 
@@ -70,8 +51,8 @@ start off. The three source switches work independently.
   without pasting their IDs: those on the **My Voices** tab of the
   website's **My Voices** page. A voice you only bookmarked or liked is
   not; add it by its Model ID.
-- **Manual voices.** Offers the voices entered in **Voices (Model IDs)**. Turning
-  this switch off hides them without erasing the saved IDs.
+- **Manual voices** shows the voices you enter in **Voices (Model IDs)**.
+  Turning it off hides those voices and keeps their IDs.
 - **Voices (Model IDs).** Fish Audio calls each voice's identifier its
   Model ID. Click **Model IDs** in the field label to open the
   [Fish Audio discovery page](https://fish.audio/app/discovery/). Open a
@@ -81,8 +62,8 @@ start off. The three source switches work independently.
   The **?** beside the field points to that page. Existing pasted voice
   links still work. To edit the field, **Disable** the cloud block first,
   then **Enable** it again.
-- **Changing a source.** **Disable** Fish Audio first to unlock its
-  source choices, then **Enable** it after making changes. If a player
+- To **change voice sources**, click **Disable** under Fish Audio.
+  Choose the sources you want, then click **Enable**. If a player
   is open, disabling asks to stop reading first. A duplicate voice
   appears only once and stays listed as long as an enabled source
   supplies it.
@@ -96,8 +77,8 @@ start off. The three source switches work independently.
   With all three sources off, no Fish Audio voices are available;
   **Test connection** still works. If a saved voice becomes unavailable,
   choose another voice before reading.
-- **Updating the list.** **Enable** and **Test connection** reload the
-  Fish Audio voice list. Repeated openings reuse the loaded list until
+- To **refresh the voice list**, click **Enable** or **Test connection**
+  under Fish Audio. Repeated openings reuse the loaded list until
   Zotero restarts. A failed list reload keeps the last successful voices
   with a warning; changing the API key does not reuse another account's
   list.

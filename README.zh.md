@@ -1,4 +1,4 @@
-<!-- translated-from: README.md sha256:503015f5a55c -->
+<!-- translated-from: README.md sha256:5553b5bb99d1 -->
 <p align="center"><img src="assets/icon.png" width="80" alt="Zotero-OpenReader 图标"></p>
 <h1 align="center">Zotero-OpenReader</h1>
 
@@ -26,16 +26,18 @@
 
 [从旧版升级前，请先看这里](tutorials/reading-guide.zh.md#从旧版升级)
 
-## 新手推荐用 OpenRouter
+## 新手推荐 Fish Audio S2.1 Pro
 
-第一次使用，推荐试试 **OpenRouter 上的 Fish Audio**。只需一个 OpenRouter 密钥，就能使用下面两款支持逐词高亮的免费模型，无需另外注册 Fish Audio。
+第一次使用，建议直接连接 **Fish Audio**，选择 **S2.1 Pro**。用官方语音朗读时，可以跟着逐词高亮看原文。
 
-1. [创建 OpenRouter API 密钥](https://openrouter.ai/settings/keys)。
-2. 在**设置 → OpenReader → OpenRouter** 中粘贴密钥。打开**模型**菜单，选择 [**Fish Audio: S3 Pro (免费)**](https://openrouter.ai/fish-audio/s3-pro:free) 或 [**Fish Audio: S2.1 Pro Free (免费)**](https://openrouter.ai/fish-audio/s2.1-pro-free:free)。保持**官方语音**勾选状态，点击**启用**。
-3. 在**语音浏览器**里选 **OpenRouter** 和语言。点击 **▶** 试听，喜欢哪个声音，就点击它的名字设为默认语音。
+1. [创建 Fish Audio API 密钥](https://fish.audio/app/developers/api-keys/)。
+2. 在**设置 → OpenReader → Fish Audio** 里粘贴密钥。如果**模型**菜单里有 **s2.1-pro-free (免费)**，就选这一项。勾选**官方语音**，点击**启用**。
+3. 在**语音浏览器**里选 **Fish Audio** 和语言。点击 **▶** 试听，喜欢哪个声音，就点击它的名字设为默认语音。
 4. 打开论文或电子书，点击**红色耳机**开始朗读。想从某句话开始听，选中它，按 **Shift+Space** 即可。
 
-试听前请认准 **(免费)** 标记，其他模型的试听和朗读可能收费。在线服务会收到要朗读的文字。想离线收听，可以在 Windows 或 macOS 上启用**系统语音**。
+试听前请认准 **(免费)** 标记。选择 **s2.1-pro (付费)** 时，试听和朗读都会收费。[查看 Fish Audio 设置和费用说明](tutorials/fish-audio.zh.md)
+
+在线服务会收到要朗读的文字。想离线收听，可以在 Windows 或 macOS 上启用**系统语音**。
 
 ## 朗读时能做什么
 
@@ -61,7 +63,8 @@
 
 | 想做什么 | 可以选 |
 | --- | --- |
-| 免费在线朗读 | **OpenRouter** 上的 S3 Pro 免费版或 S2.1 Pro 免费版 |
+| 第一次尝试逐词高亮 | [Fish Audio](tutorials/fish-audio.zh.md) 的 **S2.1 Pro** |
+| 用一个账号体验不同模型 | [OpenRouter](https://openrouter.ai/settings/keys) |
 | 离线收听 | **系统语音**或 [Kokoro-FastAPI](tutorials/kokoro-fastapi.zh.md) |
 | 用自己的录音创建声音 | [Fish Audio](tutorials/fish-audio.zh.md) 或 [Fish Speech](tutorials/fish-speech-server.zh.md) |
 | 使用已有账号 | [Azure Speech](tutorials/azure-speech-free-tier.zh.md)、[Cloudflare Workers AI](tutorials/cloudflare-workers-ai.zh.md)、Speechify、Xiaomi MiMo、Zotero 标准或高级 |

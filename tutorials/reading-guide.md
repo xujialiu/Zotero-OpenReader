@@ -2,7 +2,7 @@
 
 **English** · [简体中文](reading-guide.zh.md)
 
-[Install OpenReader and choose a free voice](../README.md) to get started.
+[Install OpenReader and set up Fish Audio](../README.md) to get started.
 Use this guide to change voices, follow a paper as you listen, or pick up
 on another device.
 
@@ -19,18 +19,18 @@ and click its name to make it the default for new documents.
 - **A voice is missing.** Check that the provider is enabled and the
   language is right. If you show only favorites, mark the voice with **♥**
   in Settings or turn off the filter.
-- **Choose a public Fish Audio voice.** In the OpenRouter section, choose
-  a Fish Audio model, turn on **Manual voices** and paste the public voice
-  link or ID. For your private voices, use [Fish Audio](fish-audio.md)
-  with a Fish Audio key.
+- **Add a Fish Audio voice.** If Fish Audio is on, click **Disable** first.
+  Turn on **Manual voices** to paste a public voice link or ID, or
+  **Your voices** to use voices you created. Click **Enable** when done.
+  [Fish Audio voice guide](fish-audio.md#voices)
 
 ## Switch models
 
-To compare S3 Pro and S2.1 Pro, choose **All models** under **Settings →
-OpenReader → OpenRouter** before starting. In the player, open the voice
-list, expand the model whose name ends in `:free` and choose a voice.
-Check the model name even when two voices have the same name. Choosing
-a paid voice can incur charges as soon as it starts preparing speech.
+To change the model for Fish Audio, go to **Settings → OpenReader →
+Fish Audio → Model**. To use different models for different documents,
+choose **All models** and pick a model and voice in each document's
+player. Check the model name even when two voices have the same name.
+Preparing speech with a paid model can incur charges.
 
 If you change **Model** in Settings while listening, OpenReader asks
 before closing the affected players.
