@@ -35,10 +35,12 @@ blocker to the main session for recovery. Check the handoff’s case-specific
 settings at their declared keys before starting the case. Return the root and
 release the instance to the main session for disposal.
 
-For a brief explicitly targeting the user's installation on macOS, read
-[Zotero targets](../docs/agents/zotero-mac.md) before connecting. Match
-the ping to the intended version, port, profile and data directory. Keep
-that port explicit on every call when multiple ports are configured.
+For an existing installation on macOS, read
+[Zotero targets](../docs/agents/zotero-mac.md) before connecting.
+Use the dedicated Zotero 11 installation by default. The user's everyday
+Zotero requires an explicit request targeting that installation. Match
+the ping to the intended version, port, profile and data directory. Pass
+the selected port on every call, including cleanup.
 
 For a personal installation, bridge access is
 `mcp__zotero-dev__*` in Claude Code (ToolSearch if

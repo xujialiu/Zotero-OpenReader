@@ -2,15 +2,22 @@
 
 ## Choose the target
 
-The default and dedicated 11 installations update independently. Verify
-the version before each use. Ports identify profiles, not versions.
+**Use the dedicated Zotero 11 app for development and research.** The
+user reads in `Zotero.app`. Only connect to that app or use its profile
+when the user explicitly names it as the target. A link to an item or
+a file in `~/Zotero` identifies the document. Use a copy for live work
+in the test library. If port 6101 is unavailable, start the dedicated
+launcher and retry there. Never fall back to 6100.
+
+The two installations update independently. Verify the version before
+each use. Ports identify profiles.
 
 | Target | Open with | MCP `port` | HTTP | Data directory |
 | --- | --- | --- | --- | --- |
-| Default (11.0.1) | `open "/Applications/Zotero.app"` | `6100` | `23119` | `~/Zotero` |
-| Dedicated 11 (11.0) | `open "/Applications/Zotero 11.app"` | `6101` | `23120` | `~/zotero-dev-instances/zotero11/data` |
+| Development (11.0) | `open "/Applications/Zotero 11.app"` | `6101` | `23120` | `~/zotero-dev-instances/zotero11/data` |
+| Personal (11.0.1, explicit request only) | `open "/Applications/Zotero.app"` | `6100` | `23119` | `~/Zotero` |
 
-**Personal installations.** Use the Zotero 11 launcher above. It supplies
+Use the Zotero 11 launcher above. It supplies
 `-profile` for `~/zotero-dev-instances/zotero11/profile`. Opening the inner
 app directly can select the default library. The default profile is the
 one marked in `~/Library/Application Support/Zotero/profiles.ini`.
@@ -35,13 +42,15 @@ older version. Launch checks passed on 10.0.12 and 9.0.6.
 
 ## Source inspection and disposable tests
 
-Zotero-OpenReader supports only Zotero 10 and 11. For #666, pass the
-selected executable to `scripts/test-zotero.mjs start` with the disposable
-fixtures. Use the recorded session command and assigned port throughout.
+Zotero-OpenReader supports only Zotero 10 and 11. Use the dedicated
+11 binary by default for source inspection and disposable tests. Pass
+the selected executable to `scripts/test-zotero.mjs start` with the
+disposable fixtures. Use the recorded session command and assigned port
+throughout.
 
 - 10: `$HOME/Library/Application Support/Zotero 10/Zotero.app/Contents/MacOS/zotero`
 - Dedicated 11: `$HOME/Library/Application Support/Zotero 11/Zotero.app/Contents/MacOS/zotero`
-- Default 11: `/Applications/Zotero.app/Contents/MacOS/zotero`
+- Personal 11 (explicit request only): `/Applications/Zotero.app/Contents/MacOS/zotero`
 
 Quote paths in the shell. For source inspection, the 9 bundle is
 `~/Library/Application Support/Zotero 9/Zotero.app`. In each bundle,
@@ -55,7 +64,7 @@ launch. Update prompts and manual updates remain possible.
 ## Check the MCP configuration
 
 The `zotero-dev` entry runs `npx -y @introfini/mcp-server-zotero-dev@1.4.0`
-with `ZOTERO_RDP_PORT=6100` and `ZOTERO_RDP_PORTS=6100,6101`. Each personal
+with `ZOTERO_RDP_PORT=6100` and `ZOTERO_RDP_PORTS=6100,6101`. Each persistent
 profile has its own MCP Bridge for Zotero. Use a bridge whose XPI
 declares support for `11.*` (1.0.8 does). If `zotero_ping` lacks the `port`
 argument, check the client's entry and reconnect in a new session. Confirm

@@ -27,8 +27,10 @@ a new beta version and handing off the XPI are steps for a live run.
 ## Select the test instance
 
 On the development Mac, read [Zotero targets](../docs/agents/zotero-mac.md)
-before selecting a binary, opening a personal profile or configuring MCP.
-Include the requested Zotero version in the brief.
+before selecting a binary, opening a profile or configuring MCP. Use
+the dedicated Zotero 11 installation by default. The user's everyday
+Zotero requires an explicit request targeting that installation. Include
+the selected installation and version in the brief.
 
 For live plugin tests, the main session gives `perpare-zotero` the case,
 starting XPI and required setup. Forward its READY record with the
