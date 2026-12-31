@@ -1677,6 +1677,53 @@ const wholeOf = (text: string) => ({ start: 0, end: WHOLE_SEGMENT_END_SECONDS, c
 describe('EPUB Highlight and Follow across inline elements (#537)', () => {
   const cfi = (path: string) => ({ type: 'FragmentSelector', conformsTo: 'cfi', value: `epubcfi(/6/2!/4/2${path})` });
 
+  it.each(['point', 'whole sentence', 'wrong text'])('checks the missing end of a collapsed EPUB range for %s (#668)', kind => {
+    const p = paragraph([{ span: ['A'] }, '.']);
+    const [letter, period] = p.texts;
+    const selector = cfi(',/2/1:0,/3:1');
+    const fixed = cfi(',/2/1:0,/1:1');
+    const text = kind === 'wrong text' ? 'A!' : 'A.';
+    const r = positionsView(sel => {
+      // EpubCFI.toRange sets the start and returns the range even when
+      // the last text step did not resolve. Both ends now point into A.
+      if (sel.value === selector.value) return p.range(letter, 0, letter, 0);
+      if (sel.value === cfi('/2/1,:0,:1').value) return p.range(letter, 0, letter, 1);
+      if (sel.value === cfi('/1,:0,:1').value) return p.range(period, 0, period, 1);
+      if (sel.value === fixed.value) return p.range(letter, 0, period, 1);
+      return null;
+    }, kind === 'point' ? { ...REAL_TIMESTAMP, charEnd: 1 } : wholeOf(text));
+    r.read({ text, selector }, kind === 'point' ? cfi('/2/1:0') : selector);
+    if (kind === 'point') {
+      expect(r.primary()).toEqual({ text: 'A', color: WORD });
+      expect(r.drawn(TAIL)).toBe('.');
+      expect(r.view._readAloud._resolveSegmentSelector(r.view._readAloud.state)).toEqual(fixed);
+    } else if (kind === 'whole sentence') {
+      expect(r.primary()).toEqual({ text, color: SENTENCE });
+    } else {
+      expect(r.primary().color).toBe('#00000000');
+      expect(r.drawn(HEAD)).toBeUndefined();
+    }
+    expect(r.error).not.toHaveBeenCalled();
+  });
+
+  it('recovers the start when a later text sibling collapses the range onto its end (#668)', () => {
+    const p = paragraph([{ span: [] }, 'See ', { span: ['it.'] }, 'other']);
+    const [first, last] = p.texts;
+    const selector = cfi(',/3:0,/4/1:3');
+    const r = positionsView(sel => {
+      // The view's /3 names "other", after the inline end. Range.setEnd
+      // moves both boundaries into the inline text.
+      if (sel.value === selector.value) return p.range(last, 3, last, 3);
+      if (sel.value === cfi('/1,:0,:1').value) return p.range(first, 0, first, 1);
+      if (sel.value === cfi('/4/1,:0,:1').value) return p.range(last, 0, last, 1);
+      if (sel.value === cfi(',/1:0,/4/1:3').value) return p.range(first, 0, last, 3);
+      return null;
+    }, wholeOf('See it.'));
+    r.read({ text: 'See it.', selector }, selector);
+    expect(r.primary()).toEqual({ text: 'See it.', color: SENTENCE });
+    expect(r.error).not.toHaveBeenCalled();
+  });
+
   it('keeps the whole sentence from emphasis through a linked number, including the final period', () => {
     const p = paragraph([{ span: ['Site'] }, ' here [', { span: ['33'] }, '].']);
     const [site, rest, , end] = p.texts;

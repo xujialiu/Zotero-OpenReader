@@ -1098,3 +1098,4 @@ then) and is in the git history before that day.
 - First PDF load can delay input before Segmentation (issue #666)
 - Concurrent PDF loads see complete repairs (issue #666)
 - OpenRouter returns English words and Chinese characters for S3 Pro (free) (issue #667)
+- A collapsed EPUB range can lose either endpoint (issue #668)

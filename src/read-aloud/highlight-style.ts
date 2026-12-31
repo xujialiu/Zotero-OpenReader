@@ -752,9 +752,13 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
       const start = endpoint.exec(cross[2]);
       const end = endpoint.exec(cross[3]);
       if (!start || !end) return showsText(range, text) ? selector : null;
-      const first = textStepMap(range?.startContainer) ?? textStepsForPath(view, cross[1] + start[1], mk);
+      // A missing end leaves both boundaries at the start. A start after
+      // the end collapses them onto the end instead. Neither boundary
+      // identifies its own parent reliably when the paths differ (#668).
+      const endpoints = range?.collapsed && start[1] !== end[1] ? null : range;
+      const first = textStepMap(endpoints?.startContainer) ?? textStepsForPath(view, cross[1] + start[1], mk);
       const last = start[1] === end[1] ? first
-        : textStepMap(range?.endContainer) ?? textStepsForPath(view, cross[1] + end[1], mk);
+        : textStepMap(endpoints?.endContainer) ?? textStepsForPath(view, cross[1] + end[1], mk);
       const a = first?.get(Number(start[2]));
       const b = last?.get(Number(end[2]));
       if (a && b && (a !== Number(start[2]) || b !== Number(end[2]))) {
