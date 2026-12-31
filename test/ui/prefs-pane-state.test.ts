@@ -1116,6 +1116,101 @@ for (const id of ['azure', 'cloudflare'] as const) {
   });
 }
 
+describe('speech requests from a pending connection check (#682)', () => {
+  for (const id of ['azure', 'cloudflare'] as const) {
+    for (const action of ['toggle', 'test'] as const) {
+      it.each(['unload', 'replace', 'undo', 'disable', 'volume', 'keep'])(id + ' ' + action + ' after %s', async change => {
+        const list = deferred();
+        let gets = 0, posts = 0;
+        const enabled = PREF_PREFIX + id + '.enabled';
+        const key = id === 'azure' ? 'azure.apiKey' : 'cloudflare.apiToken';
+        const p = pane({
+          [key]: 'fixture', 'cloudflare.accountId': 'account',
+          [id + '.enabled']: change === 'disable' && action === 'test',
+        }, providerHooks(async (input, init) => {
+          if (init?.method === 'POST') {
+            posts++;
+            return new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } });
+          }
+          const url = String(input);
+          if (url.endsWith('/voices/list') || url.includes('/models/search?')) {
+            gets++;
+            await list.promise;
+            return id === 'azure' ? Response.json([{ ShortName: 'en-US-AvaNeural', Locale: 'en-US' }])
+              : Response.json({ result: [{ name: '@cf/deepgram/aura-1' }] });
+          }
+          return Response.json({ data: [] });
+        }));
+        await settlePane();
+        const before = gets;
+        const pending = p.row(id)[action].fire();
+        await settlePane();
+        expect([gets - before, posts]).toEqual([1, 0]);
+        if (change === 'unload') await p.win.fire('unload');
+        if (change === 'replace' || change === 'undo') p.prefs.set(PREF_PREFIX + key, 'replacement');
+        if (change === 'undo') p.prefs.set(PREF_PREFIX + key, 'fixture');
+        if (change === 'disable') {
+          if (action === 'toggle') p.prefs.set(enabled, true);
+          p.prefs.set(enabled, false);
+        }
+        if (change === 'volume') p.prefs.set(PREF_PREFIX + 'readAloud.volume', 40);
+        list.resolve();
+        await pending;
+        const valid = change === 'keep' || change === 'volume';
+        expect(posts).toBe(valid ? 1 : 0);
+        expect(p.prefs.get(enabled)).toBe(valid && action === 'toggle');
+        if (change === 'unload') expect(p.observers.size).toBe(0);
+        else if (!valid) expect(p.row(id).result.textContent).toMatch(/settings changed/i);
+      });
+    }
+  }
+
+  it.each(['unload', 'replace', 'unload without controller', 'keep'])('Cloudflare retry after %s', async change => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const wire = refusedSpeech('cloudflare', 503);
+      const p = pane({ 'cloudflare.accountId': 'account', 'cloudflare.apiToken': 'fixture' }, providerHooks(wire.fetch));
+      if (change === 'unload without controller') Object.assign(p.win, { AbortController: undefined });
+      const pending = p.row('cloudflare').test.fire();
+      await settlePane();
+      expect(wire.posts).toHaveLength(1);
+      if (change.startsWith('unload')) await p.win.fire('unload');
+      if (change === 'replace') p.prefs.set(PREF_PREFIX + 'cloudflare.apiToken', 'replacement');
+      await vi.advanceTimersByTimeAsync(1000);
+      await pending;
+      expect(wire.posts).toHaveLength(change === 'keep' ? 2 : 1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(['passed', 'failed', 'superseded'])('finishes a shared Azure restore check after unload: %s', async outcome => {
+    const list = deferred();
+    let posts = 0;
+    const p = pane({ 'azure.enabled': true, 'azure.apiKey': 'fixture' }, providerHooks(async (input, init) => {
+      if (init?.method === 'POST') {
+        posts++;
+        return outcome === 'passed' ? new Response('audio', { headers: { 'Content-Type': 'audio/mpeg' } })
+          : new Response(null, { status: 401 });
+      }
+      if (!String(input).endsWith('/voices/list')) return Response.json({ data: [] });
+      await list.promise;
+      return Response.json([{ ShortName: 'en-US-AvaNeural', Locale: 'en-US' }]);
+    }));
+    const testing = p.row('azure').test.fire();
+    await settlePane();
+    restoreFile({ 'azure.enabled': true });
+    const restoring = p.elements.get('ztts-restore')!.fire();
+    await settlePane();
+    expect(p.row('azure').result.textContent).toBe('Checking…');
+    await p.win.fire('unload');
+    if (outcome === 'superseded') p.prefs.set(PREF_PREFIX + 'azure.apiKey', 'replacement');
+    list.resolve();
+    await Promise.all([testing, restoring]);
+    expect(posts).toBe(outcome === 'superseded' ? 0 : 1);
+    expect(p.prefs.get(PREF_PREFIX + 'azure.enabled')).toBe(outcome !== 'failed');
+    expect(p.observers.size).toBe(0);
+  });
+});
+
 it.each([true, false])('checks a connecting preview during another listing when Azure remains enabled = %s (#544)', async keep => {
   const wire = deferredAzure();
   const listing = deferred();
