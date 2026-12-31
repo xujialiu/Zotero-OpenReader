@@ -344,6 +344,7 @@ ztts-positions-status-last = 朗读位置已于 { $time } 同步；最近一次�
 ztts-positions-status-failed = 朗读位置同步于 { $time } 失败：{ $detail }
 # 其他设备到达的位置在本机这份文档里找不到时的提示（改从本机上次的句子继续）
 ztts-shared-position-unresolved = 在这份文档里没有找到其他设备到达的位置，将从这台电脑上次停下的句子继续。
+ztts-pdf-position-unresolved = 无法确定其他设备读到的段落，已保留这台电脑上的位置。
 ztts-sync-status-waiting = 设置同步：等待第一次同步。
 ztts-sync-status-none = 设置已于 { $time } 同步；这台电脑没有新内容。
 ztts-sync-status-applied = 设置已于 { $time } 同步：来自 { $from } 的 { $count } 项已在这里应用。

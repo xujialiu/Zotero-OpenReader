@@ -370,6 +370,7 @@ ztts-positions-status-last = Reading positions synced { $time }; the last one fr
 ztts-positions-status-failed = Reading positions sync failed { $time }: { $detail }
 # The toast when a place another device reached cannot be found in this copy of the document (resume falls back to this computer's own last sentence)
 ztts-shared-position-unresolved = The place reached on your other device was not found in this copy; resuming from this computer's last sentence.
+ztts-pdf-position-unresolved = Could not identify the passage from your other device. Your local place is unchanged.
 ztts-sync-status-waiting = Settings sync: waiting for the first sync.
 ztts-sync-status-none = Settings synced { $time }; nothing new for this computer.
 ztts-sync-status-applied = Settings synced { $time }: { $count } from { $from } applied here.

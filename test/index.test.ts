@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fakeAudio, FakeAudioContext as TestAudioContext, loadZoteroReadAloud, readerWindow, voicesResponse } from './read-aloud/engine/zotero';
 import { flush, VirtualClock } from './core/engine/harness';
@@ -163,6 +165,10 @@ async function start(readers: unknown[], setup: { prefs?: Record<string, unknown
   Object.assign(globalThis, {
     Zotero,
     Components: stub({
+      classes: stub({ '@mozilla.org/security/hash;1': { createInstance: () => {
+        const hash = createHash('sha256');
+        return { SHA256: 4, init() {}, update: (b: Uint8Array) => hash.update(b), finish: () => hash.digest('latin1') };
+      } } }),
       utils: stub({
         ...(setup.registry && { getGlobalForObject: () => ({
           L10nRegistry: { getInstance: () => setup.registry }, L10nFileSource: { createMock: () => ({}) },
@@ -179,7 +185,7 @@ async function start(readers: unknown[], setup: { prefs?: Record<string, unknown
       prefs: stub({ getChildList: (prefix: string) => [...prefs.keys()].filter(key => key.startsWith(prefix)) }),
     }),
     ChromeUtils: anything(),
-    IOUtils: setup.read ? stub({ read: setup.read }) : anything(),
+    IOUtils: setup.read ? stub({ read: setup.read, stat: async () => ({ size: (await setup.read!()).length, lastModified: 1 }) }) : anything(),
     PathUtils: anything(),
     Localization,
     ADDON_DISABLE: 4,
@@ -1340,6 +1346,106 @@ describe('the positions sync across a group library numbered per computer, and t
     'extensions.zotero.zotero-tts.webdav.url': FOLDER,
     'extensions.zotero.zotero-tts.webdav.syncPositions': true,
   };
+
+  it.each(['idle', 'paused', 'missing', 'legacy', 'ambiguous', 'empty', 'selection'])('shares a PDF through the actual Play wiring: %s (#670)', async mode => {
+    vi.useFakeTimers();
+    const files = new Map<string, string>();
+    serve(files);
+    const bytes = readFileSync('test/fixtures/fixture-a.pdf');
+    const shared = 'openreader-positions.json', desktop = 'zotero-openreader-positions.json';
+    const id = 'sha256:6c389f205d9c915929973615340896daf50856b1810c958f820fd891c3eecb67';
+    const item = { id: 5, libraryID: 1, key: KEY, attachmentContentType: 'application/pdf',
+      getFilePathAsync: async () => 'fixture-a.pdf' };
+    const frame = new EventTarget();
+    const source = (i: number) => ({ pageIndex: i ? 2 : 1, rects: [[10, i * 20, 20, i * 20 + 10]] });
+    const segments = ['First.', 'Earlier. Go', 'home. Later.', 'Last.'].map((text, i) => ({
+      text, position: { start: [i, 0, 0], end: [i, 0, text.length] }, sourcePosition: source(i),
+    }));
+    if (mode === 'ambiguous') segments[3].text = 'Go home.';
+    const collection = {
+      segments, _sources: new Map(segments.map(s => [s, { chain: { text: s.text }, rawStart: 0, rawEnd: s.text.length }])),
+      getWordTextSpans: (s: unknown) => s,
+    };
+    const played: number[] = [];
+    const paused = ['paused', 'missing', 'ambiguous'].includes(mode);
+    class Manager {
+      active = false;
+      paused = true;
+      activeSegment: typeof segments[number] | null = null;
+      segments: typeof segments | null = null;
+      setSegments(list: typeof segments, i: number) { this.segments = list; this.move(i); }
+      move(i: number) {
+        this.active = true;
+        this.paused = false;
+        this.activeSegment = segments[i];
+        played.push(i);
+        internal._onReadAloudEngineStateChanged();
+      }
+    }
+    const manager = new Manager();
+    class Internal {
+      _type = 'pdf';
+      _state = { readAloudState: { savedPosition: null as unknown } };
+      _readAloudManager = manager;
+      _readAloudSegments = collection;
+      _sdt = { mapper: { textNodeSpansToSourcePosition: (s: typeof segments[number]) => s.sourcePosition } };
+      _requestReadAloudSegments() {}
+      _onReadAloudEngineStateChanged() {
+        if (manager.activeSegment) this._state.readAloudState.savedPosition = manager.activeSegment.sourcePosition;
+      }
+      getSelectionPosition() { return mode === 'selection' ? source(0) : null; }
+      _findReadAloudStartIndex(_list: unknown, target: any) { return target?.pageIndex === 1 ? 0 : null; }
+      startReadAloudAtPosition(target?: unknown) {
+        const i = this._findReadAloudStartIndex(segments, target ?? this.getSelectionPosition());
+        if (!manager.active) manager.setSegments(segments, i ?? 0);
+        else if (i !== null) manager.move(i);
+      }
+      toggleReadAloudPopup() { manager.active = false; }
+      toggleReadAloudPaused() {
+        manager.paused = !manager.paused;
+        this._onReadAloudEngineStateChanged();
+      }
+    }
+    const internal = new Internal();
+    const reader = readerInstance({ _item: item, _type: 'pdf', _iframeWindow: frame, _internalReader: internal });
+    if (mode === 'legacy') files.set(desktop, serializePositions([{ lib: 1, key: KEY, ts: 50, pos: source(0) }]));
+    const { diagnostics } = await start([reader], { prefs: syncOn, read: async () => bytes, zotero: {
+      Items: stub({ get: () => item, getIDFromLibraryAndKey: () => item.id }),
+      Libraries: stub({ exists: () => true, userLibraryID: 1, getAll: () => [{ libraryID: 1, libraryType: 'user' }] }),
+    } });
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(JSON.parse(diagnostics.positionSync()).shared.documents.documents).toBe(1);
+    expect(files.has(shared)).toBe(false);
+    if (paused) {
+      manager.setSegments(segments, 0);
+      internal.toggleReadAloudPaused();
+      await vi.advanceTimersByTimeAsync(50);
+      expect(JSON.parse(files.get(shared)!).items[0].locator).toBe('pdf:page:1');
+    }
+    const phone = JSON.stringify({ format: 'xujialiu-positions', version: 1, items: [{
+      id, format: 'openreader-pdf-v1', publicationId: null, locator: 'pdf:1:2:987',
+      anchor: { exact: mode === 'missing' || mode === 'empty' ? 'Absent.' : 'Go home.', prefix: '', suffix: '' },
+      stamp: { at: Date.now() + 10000, device: 'Phone' },
+    }] });
+    if (mode !== 'legacy') files.set(shared, phone);
+    frame.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), {
+      key: ' ', code: 'Space', shiftKey: true, ctrlKey: false, altKey: false, metaKey: false,
+    }));
+    await vi.advanceTimersByTimeAsync(50);
+    if (mode === 'empty') { expect(played).toEqual([]); return; }
+    expect(played).toEqual(mode === 'paused' ? [0, 1] : mode === 'idle' ? [1] : [0]);
+    expect(manager.paused).toBe(false);
+    internal.toggleReadAloudPaused();
+    await vi.advanceTimersByTimeAsync(50);
+    if (!['legacy', 'selection'].includes(mode)) expect(files.get(shared)).toBe(phone);
+    manager.move(3);
+    internal.toggleReadAloudPaused();
+    await vi.advanceTimersByTimeAsync(50);
+    const written = JSON.parse(files.get(shared)!).items[0];
+    expect(written).toMatchObject({ id, format: 'openreader-pdf-v1', locator: 'pdf:page:2',
+      anchor: { exact: segments[3].text } });
+    expect(written.stamp.at).toEqual(JSON.parse(files.get(desktop)!).items[0].ts);
+  });
 
   it.each(['desktop', 'empty', 'shared'])('starts once on Shift+Space after a %s pull (#295, #485)', async mode => {
     vi.useFakeTimers();

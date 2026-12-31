@@ -5,6 +5,8 @@ import type { EpubNoteChoices, NoteChoices } from './epub-footnotes';
 import type { FootnoteOmissions } from '../core/text-cleaning';
 import { compact, filterSegments, type FilterCounts, type FilteredList } from './segment-filter';
 import { finishSteps } from './startup-work';
+import { pdfStartIndex } from './pdf-position-reader';
+import type { SharedItem } from './xujialiu-positions-file';
 import {
   fromReader, measurements, smallDocument, startPreparation,
   type Preparation, type Prepared, type StartupDeps, type StartupOptions,
@@ -13,6 +15,14 @@ import {
 interface NativeReader {
   _type?: string;
   _readAloudManager?: any;
+}
+
+interface PdfStart {
+  item: SharedItem;
+  current(): boolean;
+  missed(): void;
+  hold(segment: any): void;
+  fallback: boolean;
 }
 
 export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupDeps> & {
@@ -33,6 +43,9 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupD
   let cache = new WeakMap<object, Prepared>();
   const waive = <T>(value: T): T => deps.waiveXrays ? deps.waiveXrays(value) : value;
   const filters = new WeakMap<object, FilteredList>();
+  const pdfTargets = new WeakMap<object, PdfStart>();
+  const collections = new WeakMap<object, any>();
+  const cancelled = new WeakSet<object>();
   const counts = new WeakMap<object, FilterCounts>();
   const readers = new WeakMap<object, any>();
   const attached = new WeakMap<object, NativeReader>();
@@ -66,6 +79,7 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupD
     if (!managerProto || !readerProto) return false;
     patches.shadow(managerProto, 'setSegments', original => function (this: unknown, list: any, start: number | null, end: number | null) {
       const segments = waive(list);
+      if (cancelled.delete(segments)) return;
       const filter = filters.get(segments);
       if (filter && !filter.published) {
         finishSteps(compact(segments, filter));
@@ -77,8 +91,48 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupD
       return Reflect.apply(original, this, [list, start, end]);
     });
     patches.shadow(readerProto, '_findReadAloudStartIndex', original => function (this: unknown, list: any, position: unknown) {
-      const filter = filters.get(waive(list));
+      const segments = waive(list);
+      const filter = filters.get(segments);
       const source = filter?.published ? filter.original : list;
+      const target = waive(position);
+      const pdf = pdfTargets.get(target as object);
+      if (pdf) {
+        pdfTargets.delete(target as object);
+        const self = waive(this) as any;
+        const manager = self._readAloudManager;
+        const jumping = !!manager.segments;
+        const current = pdf.current();
+        let match: number | null = null;
+        if (current) {
+          try {
+            const collection = collections.get(segments) ?? self._readAloudSegments;
+            match = pdfStartIndex(pdf.item, collection, self._sdt?.mapper, filter);
+          } catch (error) { deps.error(error); }
+          if (match === null) pdf.missed();
+        }
+        if (match !== null) {
+          const found = waive(source)[match];
+          pdf.hold(found);
+          if (jumping && manager.activeSegment === found) return null;
+          return filter?.published ? filter.before[match] : match;
+        }
+        if (jumping) {
+          if (manager.activeSegment) pdf.hold(manager.activeSegment);
+          return null;
+        }
+        if (current && pdf.fallback) {
+          const local = Reflect.apply(original, this, [source, position]);
+          if (Number.isInteger(local) && waive(source)[local] && (!filter || filter.before[local + 1] > filter.before[local])) {
+            pdf.hold(waive(source)[local]);
+            return filter?.published ? filter.before[local] : local;
+          }
+        }
+        // A null native start defaults to sentence zero. Cancel instead.
+        // The batched request checks manager.active before publication.
+        if (!states.get(self)?.checkingPosition) cancelled.add(segments);
+        self.toggleReadAloudPopup(false);
+        return null;
+      }
       let mapped: number | undefined;
       if (filter?.pdfStarts && position) {
         const target = waive(position) as any;
@@ -226,6 +280,7 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupD
               && !deps.isDead?.(tab._iframeWindow) && waive(tab._internalReader) === self,
             options: () => options(self, navigation),
             apply: prepared => {
+              collections.set(prepared.collection.segments, prepared.collection);
               counts.set(self, prepared.counts);
               if (prepared.filter) filters.set(prepared.collection.segments, prepared.filter);
             },
@@ -253,6 +308,13 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupD
 
   return {
     attach,
+    markPdfTarget(reader: any, target: object, start: PdfStart): boolean {
+      const internal = waive(reader?._internalReader);
+      const proto = internal && ownerOf(internal, '_findReadAloudStartIndex');
+      if (!proto || !patches.has(proto, '_findReadAloudStartIndex')) return false;
+      pdfTargets.set(waive(target), start);
+      return true;
+    },
     cancelPending,
     detach(reader: { _internalReader?: NativeReader }) {
       // On uninit the reader can already have lost its iframe and manager.

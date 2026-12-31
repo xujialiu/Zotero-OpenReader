@@ -94,7 +94,16 @@ click **Enable**.
 - **Reading positions.** Turn on **Sync reading positions between computers**.
   Stop on one computer and press **Shift+Space** on the other. The
   [OpenReader app](https://github.com/xujialiu/OpenReader) on iPhone can
-  use the same folder.
+  use the same folder for EPUBs and PDFs. For a PDF, import the same
+  original file on both devices. A new export, even with the same title,
+  can count as a different document.
+- **Continuing a PDF.** Update both apps. Read on and pause to share a new
+  position. Older desktop positions stay available on your computers.
+  The folder receives the sentence and a little surrounding text, so
+  keep it private. The other device starts at the beginning of its own
+  sentence and may repeat a few words. If it cannot tell which passage
+  you meant, it tells you and keeps your local place. Select the passage
+  yourself to choose a different start.
 - **Settings.** Enable **Sync settings between computers** only if you want
   changes on one computer to reach the others. Settings can include API keys.
 - **Local backup.** Under **Backup**, use **Backup settings…** and

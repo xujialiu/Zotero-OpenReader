@@ -2,7 +2,7 @@
 
 ## The Positions File shared with OpenReader (issue #126; 1.13.2)
 
-**Items 19 and 20 use only simulated files. Item 21 keeps WebDAV off.**
+**Items 19, 20 and 22 use simulated files. Item 21 keeps WebDAV off.**
 For items 1–18, use the test WebDAV folder (`MEMORY/testing.md`),
 never the owner's own, under the same switch as the plugin's own positions
 file (`Sync reading positions between computers`): every crafted item and
@@ -134,8 +134,8 @@ the first Read Aloud. Diagnostics: `Zotero.ZoteroTTS.diagnostics.positionSync()`
 
 12. **Play with sync off is immediate.** Switch off, pause, press play:
     playback continues at once from the paused sentence, and the log has
-    no `shared position sync (resume)` line after the press; the same with
-    the switch on for a PDF (no Document Id, nothing to pull for).
+    no `shared position sync (resume)` line after the press. With the switch
+    on, PDF resume now pulls first (item 22).
 
 ### 13
 
@@ -276,7 +276,7 @@ locally saved shared Position through identification. The installed
 observation is the actual Play action with the WebDAV folder off.
 Starting during identification must land on the saved shared sentence.
 
-## Simulate an incoming Position inside Zotero (19 and 20 only)
+## Simulate an incoming Position inside Zotero (19, 20 and 22)
 
 Run each item separately from [baseline 0](../baseline.md) in an empty
 READY profile. Skip the server setup and server scripts above. Mute,
@@ -407,3 +407,33 @@ tombstones against baseline. Restore hooks and preferences and finish
 [cleanup 7](../cleanup.md). The completion orders of overlapping file
 reads, held captures and same-edition duplicates are local in
 `test/read-aloud/position-editions.test.ts`.
+
+### 22 — A PDF Position across the reader compartment (#670)
+
+Use an empty disposable profile with [baseline 0](../baseline.md), a
+muted synthetic voice, and the in-memory file simulation above. Keep
+all external requests blocked. This checks the installed reader's source
+mapping, Position callbacks and Play. The real WebDAV service is outside
+the case.
+
+1. Import and open an unmodified copy of `test/fixtures/fixture-a.pdf`.
+   After identification, the desktop database has one Document Id,
+   `sha256:6c389f205d9c915929973615340896daf50856b1810c958f820fd891c3eecb67`.
+   Browsing alone saves no quotation.
+2. Start Reading, pause on a mapped sentence and drain both simulated
+   files. Expect a native point and a shared `openreader-pdf-v1` item
+   with equal timestamps, `pdf:page:P` for the first character's
+   zero-based page and the active sentence and its surrounding text.
+   Check against the live source and the database. Keep two more
+   unique sentences and their indices for incoming Play checks.
+3. Simulate a newer phone item with a different sentence, a
+   `pdf:1:P:99999` Locator and the fixture Id. Resume while paused.
+   Check the first active Segment, playing index and unchanged shared
+   item through immediate pause. Close the Player and repeat with the
+   third sentence and `pdf:sdt:P:99999` through idle Shift+Space.
+   The phone numbers must never become desktop indices.
+4. Close the fixture and restore the hook, files, preferences, user
+   flags and tables. Check [3.26](playback.md) and
+   [cleanup 7](../cleanup.md). The host tests cover ambiguity, failure,
+   selections and unmodified legacy points in `test/index.test.ts` and
+   `test/read-aloud/pdf-position.test.ts`.

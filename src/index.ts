@@ -91,6 +91,9 @@ import { createSharedTransport, type SharedTransport } from './read-aloud/xujial
 import { locatorPath, SHARED_POSITIONS_FILENAME, SHARED_POSITIONS_FILENAMES, type SharedItem } from './read-aloud/xujialiu-positions-file';
 import { blockAtRef, captureShared, offsetInBlock, resolveSharedItem, sdtPositionAt, snapshotBlocks, walkSnapshot, type BlockSnapshot, type SharedCapture } from './read-aloud/sdt-anchor';
 import { documentIdOf } from './core/document-id/identity';
+import { pdfDocumentId, PDF_POSITION_FORMAT } from './core/document-id/pdf';
+import { capturePdfPosition } from './read-aloud/pdf-position';
+import { pdfSegment } from './read-aloud/pdf-position-reader';
 import { bytesAsArchive } from './core/document-id/zip';
 import { migrateGlobalSpeed, readMemory, SPEED_MIGRATED_PREF, SPEED_PERCENT_PREF } from './read-aloud/read-aloud-memory';
 import { readReadAloudVoices, resolveVoiceLang } from './core/read-aloud-speed';
@@ -1174,24 +1177,23 @@ function watchReader(reader: any): void {
   // tabs at startup coalesces into one request (position-transport.ts)
   positionTransport?.poke('reader-open');
   settingsSyncTransport?.poke('reader-open');
-  // The Positions File's side of the open: the EPUB named, then its sync,
-  // then a row from before 1.13.2 gets its item from the SDT
+  // Name the attachment before offering the Positions File to the reader.
   void nameThenSyncOnOpen(reader).catch((e) => Zotero.logError(e));
 }
 
 /**
- * An open EPUB is named before the Positions File is synced for it (issue
+ * An open EPUB or PDF is named before the Positions File is synced for it (issue
  * #129): the transport adopts an item only for a document this machine has
  * named, and before 1.14.2 nothing named a book until a sentence of it was
  * read here, so a phone's place for a book never read on this computer was
  * never taken — and the first sentence read here then overwrote it. The id
  * is rechecked on open because an attachment may now hold a new edition.
- * A PDF has nothing to name and is synced at once. The debug line is what a live run greps for.
+ * A desktop PDF point gives no quotation. Never turn one into a shared item.
  */
 async function nameThenSyncOnOpen(reader: any): Promise<void> {
   const positions = documentPositions;
   const attachment = readerAttachment(reader);
-  if (positions && attachment?.epub) {
+  if (positions && attachment?.format) {
     const known = positions.documentIdOf(attachment.lib, attachment.key);
     const id = await positions.name(attachment.lib, attachment.key, true, reader);
     if (documentPositions !== positions || !positions.isCurrentReader(reader, attachment.lib, attachment.key)) return;
@@ -1199,7 +1201,7 @@ async function nameThenSyncOnOpen(reader: any): Promise<void> {
     sharedTransport?.poke('reader-open');
     // An attachment-keyed desktop row saved for the previous edition cannot
     // supply the first shared Position of the replacement.
-    if (id && (!known || known === id)) await deriveSharedFromNative(reader);
+    if (attachment.format === 'epub' && id && (!known || known === id)) await deriveSharedFromNative(reader);
   } else {
     sharedTransport?.poke('reader-open');
   }
@@ -1578,7 +1580,7 @@ function startReadAloudShortcuts(pluginID: string): void {
       const entry = attachment ? positionSync.entryOf(attachment.lib, attachment.key) : null;
       const shared = attachment ? (documentPositions?.itemFor(attachment.lib, attachment.key) ?? null) : null;
       // The first desktop or phone Position may have arrived since this tab opened.
-      const checking = attachment?.epub && documentPositions?.checking(attachment.lib, attachment.key);
+      const checking = attachment?.format && documentPositions?.checking(attachment.lib, attachment.key);
       if (!entry && !shared && !checking && !canPullPosition(attachment)) return false;
       const start = readingStart;
       const token = start?.token(reader) ?? null;
@@ -1761,11 +1763,14 @@ function documentVoiceKey(reader: any): string | null {
   return library?.libraryType === 'group' && library.groupID ? `group-${library.groupID}/${item.key}` : null;
 }
 
-/** The attachment behind a reader as `{ lib, key }`, and whether it is an EPUB. */
-function readerAttachment(reader: any): { lib: number; key: string; epub: boolean } | null {
+type ReaderAttachment = { lib: number; key: string; format: 'epub' | typeof PDF_POSITION_FORMAT | null };
+
+function readerAttachment(reader: any): ReaderAttachment | null {
   const item = reader?.itemID ? Zotero.Items.get(reader.itemID) : null;
   if (!item || typeof item.libraryID !== 'number' || !item.key) return null;
-  return { lib: item.libraryID, key: item.key, epub: item.attachmentContentType === EPUB_CONTENT_TYPE };
+  const format = item.attachmentContentType === EPUB_CONTENT_TYPE ? 'epub'
+    : item.attachmentContentType === 'application/pdf' ? PDF_POSITION_FORMAT : null;
+  return { lib: item.libraryID, key: item.key, format };
 }
 
 /** A reader-compartment array of integers, copied element by element: a reader array's own methods are not ours to call (MEMORY/code.md), and the copy has to outlive the tab. */
@@ -1784,13 +1789,17 @@ function copyIntegers(value: any): number[] | null {
  * The shared half of the sentence the sampler just recorded (spec 6.4, 6.5):
  * the active segment's text and SDT position, and the block the position's
  * ref names, read straight out of the loaded SDT structure (sdt-anchor.ts).
- * Reads only, every value copied out. Null for anything but an EPUB reader
- * with an active segment and a loaded SDT — a PDF records its native row and
- * no shared half, as the spec reserves its format.
+ * Return only copied data. PDF geometry and source chains live in the
+ * reader and go away when the window closes.
  */
 function readSharedCapture(reader: any): SharedCapture | null {
   const attachment = readerAttachment(reader);
-  if (!attachment?.epub) return null;
+  if (!attachment?.format) return null;
+  if (attachment.format === PDF_POSITION_FORMAT) {
+    const ir = waived(reader._internalReader);
+    const segment = pdfSegment(ir?._readAloudSegments, ir?._sdt?.mapper, ir?._readAloudManager?.activeSegment);
+    return segment && capturePdfPosition(segment);
+  }
   const dead = (value: unknown) => Components.utils.isDeadWrapper(value);
   const segment = liveReaderValue(reader, dead, '_internalReader', '_readAloudManager', 'activeSegment');
   const structure = liveReaderValue(reader, dead, '_internalReader', '_sdt', 'structure');
@@ -1803,21 +1812,37 @@ function readSharedCapture(reader: any): SharedCapture | null {
   return block ? captureShared(block, { text, start, end }) : null;
 }
 
-/**
- * The Document Id of an EPUB attachment, from its file (spec 6.3): the copied
- * identity rule, over the whole file read in one `IOUtils.read`. Whole rather
- * than the two ranges the rule digests, because the copied core is
- * synchronous and IOUtils is not; on a desktop a 34 MB read is tens of
- * milliseconds and transient, and the debug line records what it cost (not
- * measured before the live run). Null for anything that is not an EPUB with
- * a file; a file the rule refuses throws, and the caller logs it.
- */
+/** Hash in bounded reads. A replacement during identification must not
+ * give the reader a digest assembled from two editions. */
+async function* originalPdf(path: string) {
+  const { size, lastModified } = await IOUtils.stat(path);
+  if (!Number.isSafeInteger(size) || size <= 0) throw new Error('OpenReader: invalid PDF size');
+  for (let offset = 0; offset < size;) {
+    const maxBytes = Math.min(size - offset, 256 * 1024);
+    const part: Uint8Array = await IOUtils.read(path, { offset, maxBytes });
+    if (part.byteLength !== maxBytes) throw new Error('OpenReader: incomplete PDF read');
+    yield part;
+    offset += maxBytes;
+  }
+  const after = await IOUtils.stat(path);
+  if (size !== after.size || lastModified !== after.lastModified) throw new Error('OpenReader: PDF changed while reading');
+}
+
 async function identifyAttachment(lib: number, key: string): Promise<string | null> {
   const id = Zotero.Items.getIDFromLibraryAndKey(lib, key);
   const item = id ? Zotero.Items.get(id) : null;
-  if (!item || item.attachmentContentType !== EPUB_CONTENT_TYPE) return null;
+  if (!item || ![EPUB_CONTENT_TYPE, 'application/pdf'].includes(item.attachmentContentType)
+    || typeof item.getFilePathAsync !== 'function') return null;
   const path = await item.getFilePathAsync();
   if (!path) return null;
+  if (item.attachmentContentType === 'application/pdf') {
+    const digest = Components.classes['@mozilla.org/security/hash;1'].createInstance(Components.interfaces.nsICryptoHash);
+    digest.init(digest.SHA256);
+    return pdfDocumentId(originalPdf(path), {
+      update: part => digest.update(part, part.byteLength),
+      hex: () => Array.from(digest.finish(false) as string, ch => ch.charCodeAt(0).toString(16).padStart(2, '0')).join(''),
+    });
+  }
   const started = Date.now();
   const bytes: Uint8Array = await IOUtils.read(path);
   const documentId = documentIdOf(bytesAsArchive(bytes));
@@ -1837,9 +1862,8 @@ function syncAfterPause(): void {
   sharedTransport?.poke('pause');
 }
 
-/** A desktop Position is possible for any attachment, a phone Position for an EPUB. */
-function canPullPosition(attachment: { epub: boolean } | null): boolean {
-  return !!attachment && (!!positionTransport || (attachment.epub && !!sharedTransport && !!documentPositions)) && webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions');
+function canPullPosition(attachment: ReaderAttachment | null): boolean {
+  return !!attachment && (!!positionTransport || (!!attachment.format && !!sharedTransport && !!documentPositions)) && webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions');
 }
 
 /**
@@ -1850,12 +1874,12 @@ function canPullPosition(attachment: { epub: boolean } | null): boolean {
  * named there is nothing to pull for; the plugin's own file comes down
  * regardless, as it did. One budget for all of it.
  */
-async function pullBeforeResume(attachment: { lib: number; key: string; epub: boolean } | null): Promise<void> {
+async function pullBeforeResume(attachment: ReaderAttachment | null): Promise<void> {
   const pulls: Promise<void>[] = [];
   if (positionTransport) pulls.push(positionTransport.flush('resume'));
   const positions = documentPositions;
   const shared = sharedTransport;
-  if (shared && positions && attachment?.epub) {
+  if (shared && positions && attachment?.format) {
     pulls.push(
       positions.name(attachment.lib, attachment.key).then(async (id) => {
         if (id) await shared.flush('resume');
@@ -1905,8 +1929,39 @@ function deliverReadingStart(reader: any, ...args: [] | [unknown]): void {
  * never as the locator itself. False when the sentence is not in this copy
  * or two places tie, which the caller says and falls back on.
  */
-async function resumeFromShared(reader: any, item: SharedItem, current: () => boolean): Promise<boolean> {
+async function resumeFromShared(reader: any, item: SharedItem, current: () => boolean, entry: PositionEntry | null): Promise<boolean> {
   const internal = reader?._internalReader;
+  if (item.format === PDF_POSITION_FORMAT) {
+    const attachment = readerAttachment(reader);
+    const positions = documentPositions;
+    if (!internal || !attachment || !positions || !current()) return false;
+    // Carry an opaque one-shot request through native activation. Only
+    // the actual Segment list knows which quotation survived filtering.
+    const fallback = entry ? resumeTarget(entry.pos) : {};
+    const win = reader._iframeWindow;
+    const target = win ? Components.utils.cloneInto(fallback, win) : fallback;
+    const missed = () => {
+      const doc = toastDoc(reader);
+      if (doc) showToast(doc, t('ztts-pdf-position-unresolved'));
+    };
+    if (!segmentPreparation?.markPdfTarget(reader, target as object, {
+      item, fallback: !!entry, missed,
+      // The target identity is consumed once. Activation itself can
+      // replace the Play reservation, so recheck the edition and item.
+      current: () => positions === documentPositions && positions.isCurrentReader(reader, attachment.lib, attachment.key)
+        && positions.itemFor(attachment.lib, attachment.key) === item,
+      hold: segment => positionSync?.holdPdf(reader, segment.sourcePosition),
+    })) {
+      missed();
+      const active = readAloudManager(reader)?.activeSegment;
+      if (active) positionSync?.holdPdf(reader, active.sourcePosition);
+      else readingStart?.cancel(reader);
+      return true;
+    }
+    if (entry) selectionStart?.markStoredTarget(target);
+    deliverReadingStart(reader, target);
+    return true;
+  }
   if (!internal || typeof internal._loadSDT !== 'function') return false;
   const sdt = await internal._loadSDT();
   const structure = sdt?.structure;
@@ -1933,20 +1988,20 @@ async function resumeFromShared(reader: any, item: SharedItem, current: () => bo
  * started; this machine's own row otherwise, exactly as before; a phone's
  * item that cannot be found here falls back to the row and says so once.
  */
-async function resumeAfterPull(reader: any, attachment: { lib: number; key: string; epub: boolean } | null, sync: PositionSync, current: () => boolean): Promise<void> {
+async function resumeAfterPull(reader: any, attachment: ReaderAttachment | null, sync: PositionSync, current: () => boolean): Promise<void> {
   await pullBeforeResume(attachment);
   if (!current()) return;
   // A linked EPUB may have been replaced in another window during the pull.
-  if (attachment?.epub && documentPositions && !documentPositions.isCurrentReader(reader, attachment.lib, attachment.key)) {
+  if (attachment?.format && documentPositions && !documentPositions.isCurrentReader(reader, attachment.lib, attachment.key)) {
     deliverReadingStart(reader);
     return;
   }
   const entry = attachment ? sync.entryOf(attachment.lib, attachment.key) : null;
   const shared = attachment ? (documentPositions?.itemFor(attachment.lib, attachment.key) ?? null) : null;
-  if (shared && shared.stamp.at > (entry?.ts ?? Number.NEGATIVE_INFINITY)) {
+  if (shared && shared.format === attachment?.format && shared.stamp.at > (entry?.ts ?? Number.NEGATIVE_INFINITY)) {
     let resumed = false;
     try {
-      resumed = await resumeFromShared(reader, shared, current);
+      resumed = await resumeFromShared(reader, shared, current, entry);
     } catch (e) {
       Zotero.logError(e);
     }
@@ -1991,8 +2046,8 @@ function startAtNativePosition(reader: any, entry: PositionEntry): void {
  * paused), or the item cannot be found (a toast says so), or nothing newer
  * exists, the original un-pause runs and play continues from where it was.
  *
- * Immediate, no pull: sync off, or a PDF, for which the pull can bring
- * nothing. An EPUB is named on the way when the open's naming has not
+ * Immediate, no pull: sync off, or a snapshot. A document is named
+ * on the way when the open's naming has not
  * landed (issue #129); one this session cannot name gets the plugin's own
  * file pulled, bounded, and then the original un-pause. `true` here means
  * the guard returns to Zotero at once and the promise settles the press,
@@ -2004,7 +2059,7 @@ function pullBeforePlay(reader: any, control: { resume(): void; release(): void 
   if (!sync || !positions || !sharedTransport) return false;
   if (!webdavSwitchOn(loadSettings(prefs).webdav, 'syncPositions')) return false;
   const attachment = readerAttachment(reader);
-  if (!attachment?.epub) return false;
+  if (!attachment?.format) return false;
   if (reader?._internalReader?.getSelectionPosition?.()) return false;
   sync.sample();
   const start = readingStart;
@@ -2018,10 +2073,10 @@ function pullBeforePlay(reader: any, control: { resume(): void; release(): void 
       if (!positions.isCurrentReader(reader, attachment.lib, attachment.key)) return;
       const entry = sync.entryOf(attachment.lib, attachment.key);
       const shared = positions.itemFor(attachment.lib, attachment.key);
-      if (shared && shared.stamp.at > (entry?.ts ?? Number.NEGATIVE_INFINITY)) {
+      if (shared && shared.format === attachment.format && shared.stamp.at > (entry?.ts ?? Number.NEGATIVE_INFINITY)) {
         let resolved = false;
         try {
-          resolved = await resumeFromShared(reader, shared, current);
+          resolved = await resumeFromShared(reader, shared, current, entry);
         } catch (e) {
           Zotero.logError(e);
         }
@@ -2069,7 +2124,7 @@ async function deriveSharedFromNative(reader: any): Promise<void> {
   const attachment = readerAttachment(reader);
   const sync = positionSync;
   const positions = documentPositions;
-  if (!attachment?.epub || !sync || !positions) return;
+  if (attachment?.format !== 'epub' || !sync || !positions) return;
   const documentId = positions.documentIdOf(attachment.lib, attachment.key);
   if (!documentId) return;
   const entry = sync.entryOf(attachment.lib, attachment.key);

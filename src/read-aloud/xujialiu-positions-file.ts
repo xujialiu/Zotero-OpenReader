@@ -1,3 +1,4 @@
+import { PDF_POSITION_FORMAT, pdfLocator } from '../core/document-id/pdf';
 import { validPositionTime } from './read-aloud-position';
 
 /**
@@ -35,7 +36,7 @@ export const SHARED_POSITIONS_FORMAT = 'xujialiu-positions';
 export const SHARED_POSITIONS_VERSION = 1;
 
 /** The formats this build can adopt an item for. `pdf` and `snapshot` are reserved by the spec and carried through. */
-export const IMPLEMENTED_FORMATS: readonly string[] = ['epub'];
+export const IMPLEMENTED_FORMATS: readonly string[] = ['epub', PDF_POSITION_FORMAT];
 
 /** A Document Id: `sha256:` and 64 lowercase hex digits (spec 6.3). */
 export const DOCUMENT_ID_PATTERN = /^sha256:[0-9a-f]{64}$/;
@@ -143,6 +144,7 @@ export function usableItem(id: string, fields: SharedFields): SharedItem | null 
   if (typeof fields.format !== 'string' || !IMPLEMENTED_FORMATS.includes(fields.format)) return null;
   if (fields.publicationId !== null && typeof fields.publicationId !== 'string') return null;
   if (typeof fields.locator !== 'string' || !fields.locator) return null;
+  if (fields.format === PDF_POSITION_FORMAT && (!pdfLocator(fields.locator) || fields.publicationId !== null)) return null;
   if (!isRecord(fields.anchor) || typeof fields.anchor.exact !== 'string' || !fields.anchor.exact) return null;
   if (typeof fields.anchor.prefix !== 'string' || typeof fields.anchor.suffix !== 'string') return null;
   if (!validStamp(fields.stamp)) return null;

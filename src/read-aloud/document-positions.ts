@@ -1,3 +1,4 @@
+import { pdfLocator, PDF_POSITION_FORMAT } from '../core/document-id/pdf';
 import type { DocumentRow } from './position-store';
 import { nextPositionTime, validPositionTime, type PositionEntry } from './read-aloud-position';
 import type { SharedCapture } from './sdt-anchor';
@@ -5,7 +6,7 @@ import { locatorPath, type SharedItem } from './xujialiu-positions-file';
 
 /**
  * This machine's side of the Positions File (docs/spec/SYNC-FORMAT.md,
- * section 6): which Document Id each EPUB attachment has, and the one shared
+ * section 6): which Document Id each EPUB or PDF attachment has, and the one shared
  * item held per document — written here when the sampler records a sentence
  * or a native row newer than the item is derived when its reader opens, or
  * adopted from the file when a phone read further.
@@ -23,7 +24,7 @@ import { locatorPath, type SharedItem } from './xujialiu-positions-file';
  * first sentence of an attachment this session may still arrive before its
  * id does; the latest capture per attachment waits for the id and is written
  * then, and every later capture of an attachment whose id is known is
- * written at once. An attachment `identify` could not name — not an EPUB, a
+ * written at once. An attachment `identify` could not name — an unsupported format, a
  * file that is not a ZIP, a missing file — is not asked about again this
  * session until its reader opens again.
  *
@@ -42,7 +43,7 @@ import { locatorPath, type SharedItem } from './xujialiu-positions-file';
  */
 
 export interface DocumentPositionsDeps {
-  /** The Document Id of an attachment, from its file; null when it is not an EPUB or cannot be named. Reads the file, so it is async. */
+  /** The Document Id of an attachment, from its file; null when it is unsupported or cannot be named. Reads the file, so it is async. */
   identify(lib: number, key: string): Promise<string | null>;
   nativeStamp?(lib: number, key: string): number | undefined;
   saveDocument(row: DocumentRow): void;
@@ -272,7 +273,7 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     if (!capture) return true; // The reader supplied only a desktop selector.
     const item: SharedItem = {
       id,
-      format: 'epub',
+      format: capture.format ?? 'epub',
       publicationId: null,
       locator: capture.locator,
       anchor: capture.anchor,
@@ -300,7 +301,11 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
     isCurrentReader: (reader, lib, key) => {
       const opened = reader && typeof reader === 'object' ? readers.get(reader) : undefined;
       if (!opened) return true;
-      const current = checks.get(keyOf(lib, key));
+      const k = keyOf(lib, key);
+      const current = checks.get(k);
+      // With no identified edition at all, keep sampling native-only
+      // readers. An idle duplicate must not suppress the speaking one.
+      if (opened.id === null && current?.id === null && !priorBindings.has(k)) return true;
       return current === opened || (!!opened.id && opened.id === current?.id);
     },
     deferCapture: (reader, entry, capture, confirm) => {
@@ -331,6 +336,13 @@ export function createDocumentPositions(deps: DocumentPositionsDeps): DocumentPo
       const fresh = current?.stamp.at === ts;
       if (old === fresh) return 'unknown';
       const paired = old ? previous : current;
+      if (paired?.format === PDF_POSITION_FORMAT) {
+        // Only desktops publish a paired native point. A Block locator
+        // from a phone cannot establish the edition of a desktop row.
+        const loc = pdfLocator(paired.locator);
+        if (!loc || loc.blockStart || loc.page !== (pos as { pageIndex?: unknown })?.pageIndex) return 'unknown';
+        return old ? 'retired' : 'current';
+      }
       const value = (pos as { value?: unknown })?.value;
       const path = typeof value === 'string' && locatorPath(value);
       const block = paired && locatorPath(paired.locator);

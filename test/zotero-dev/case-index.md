@@ -146,7 +146,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [The Positions File shared with OpenReader](cases/document-positions.md)
   — 1–18 (issues #126, #129, #138, #139, #207, #296),
   19 (update while paused, #486), 20 (late desktop Position, #487),
-  21 (two open editions, #598)
+  21 (two open editions, #598), 22 (PDF capture and resume, #670)
 - [A phone's position resolves to its quotation, not a similar or earlier copy](cases/shared-anchor-integrity.md) — 1–9 (issues #234 and #283)
 - [A position written under another computer's library number is taken here](cases/position-library-numbers.md) — 1–3 (issue #187)
 - [Settings backup](cases/settings-backup.md) — 3.21, 6.6–6.9, 6.21, 6.30–6.31

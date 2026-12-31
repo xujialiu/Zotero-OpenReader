@@ -174,7 +174,11 @@ function foldTokenPunctuation(text: string): string {
  * `* * *` is an Utterance and is not Speakable — can only ever match by
  * characters, because there is nothing for the aligner to pair.
  */
-export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | null {
+export function matchAnchor(anchor: TextAnchor, text: string, options?: {
+  approximate?: boolean;
+  /** Restrict hits before ranking, e.g. to a PDF page within a continued sentence. */
+  accept?(start: number, end: number): boolean;
+}): AnchorMatch | null {
   if (!anchor.exact || !text) return null;
   const tokenText = foldTokenPunctuation(text);
   const tokens = tokenize(tokenText);
@@ -182,22 +186,23 @@ export function matchAnchor(anchor: TextAnchor, text: string): AnchorMatch | nul
   let agreement: AnchorAgreement = 'exact';
   const characters = characterSpans(text, anchor.exact);
   // A substring inside another word/number is not an exact quotation (#282).
-  let spans = characters.filter(span => quotationEdgesAgree(anchor, text, span) && tokenEdgesAgree(anchor, text, tokens, span));
+  const eligible = (span: Span) => !options?.accept || options.accept(span.start, span.end);
+  let spans = characters.filter(span => eligible(span) && quotationEdgesAgree(anchor, text, span) && tokenEdgesAgree(anchor, text, tokens, span));
 
   if (!spans.length) {
     agreement = 'aligned';
     const quote = foldTokenPunctuation(anchor.exact);
     const keys = tokenize(quote).map((token) => token.key);
     if (!keys.length) return null;
-    spans = runSpans(tokens, keys).filter((span) => quotationEdgesAgree(anchor, text, span));
+    spans = runSpans(tokens, keys).filter((span) => eligible(span) && quotationEdgesAgree(anchor, text, span));
     if (!spans.length) {
       // Token-exact matching may still find a valid reflowed quotation elsewhere,
       // but an approximate match must not rescue a rejected character substring.
-      if (characters.length) return null;
+      if (characters.length || options?.approximate === false) return null;
       // A bare, whole-Block heading needs all its words: dropping its number
       // would turn "Volume One Chapter 1" into "Volume One Chapter 10".
       if (!anchor.prefix && !anchor.suffix && WORD_END.test(anchor.exact)) return null;
-      spans = alignedSpans(quote, tokenText, tokens, keys);
+      spans = alignedSpans(quote, tokenText, tokens, keys).filter(eligible);
     }
     spans = spans.filter((span) => quotationEdgesAgree(anchor, text, span));
   }

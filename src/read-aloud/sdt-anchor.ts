@@ -170,6 +170,8 @@ export interface SegmentLike {
 
 /** The shared half of a captured position: the locator and the anchor. The stamp is the caller's. */
 export interface SharedCapture {
+  /** Existing EPUB captures predate the PDF dialect. */
+  format?: 'epub' | 'openreader-pdf-v1';
   locator: string;
   anchor: SharedAnchor;
 }

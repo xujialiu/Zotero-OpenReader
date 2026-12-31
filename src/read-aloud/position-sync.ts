@@ -116,6 +116,8 @@ export interface PositionSync {
   stop(): void;
   /** One pass over the open readers. */
   sample(): void;
+  /** Resume is not a new reading until the listener leaves this Segment. */
+  holdPdf(reader: object, sourcePosition: unknown): void;
   /**
    * One last read of a closing reader, called from the `reader.uninit`
    * wrap while the state is still whole. Reads even a deactivated session
@@ -190,6 +192,7 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     lastSeen?: string;
   }
   const readers = new Map<object, ReaderState>();
+  const resumed = new WeakMap<object, string>();
   // Both close hooks may run, even after the reader left the list. Freeze
   // the handle without keeping a closed window alive; a reopen is a new one.
   const closed = new WeakSet<object>();
@@ -294,6 +297,11 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
     // Observe even a losing duplicate so its unchanged sentence cannot
     // take over later, after the speaking reader pauses or closes.
     state.lastSeen = text;
+    const held = resumed.get(reader);
+    if (held !== undefined) {
+      if (held === text) return seen;
+      resumed.delete(reader);
+    }
     if (!changed && !beganSpeaking) return seen;
     // Merely discovering a paused duplicate is not new reading. Its first
     // observation can seed an empty store, never replace an existing entry.
@@ -504,6 +512,9 @@ export function createPositionSync(deps: PositionSyncDeps): PositionSync {
 
   return {
     start, stop, sample, captureClose, lookup, entryOf, list, adopt, remove,
+    holdPdf(reader, sourcePosition) {
+      if (sourcePosition) resumed.set(reader, JSON.stringify(sourcePosition));
+    },
     incoming(reader) {
       const a = currentAttachment(reader);
       const entry = a && entryOf(a.lib, a.key);

@@ -12,7 +12,7 @@ content-derived identity of a document; a **Reading Position** is a
 **Device Name** that wrote it; the **Positions File** is `openreader-positions.json`.
 One term is this document's own: a document is **Named** on a device once
 that device has computed its Document Id — OpenReader names a document when
-it is added to its Library, the plugin names an EPUB attachment when its
+it is added to its Library, the plugin names an EPUB or PDF attachment when its
 reader opens — and a device adopts items only for the documents it has named.
 
 ## 1. Who writes what
@@ -199,7 +199,7 @@ order). One item per `id`.
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `id` | string | The Document Id: `sha256:` and 64 lowercase hex digits (section 6.3). The merge key. |
-| `format` | string | The document format the locator is written for. `epub` is the only value defined. `pdf` and `snapshot` are reserved: no writer emits them until this document defines their id rule and locator dialect. A reader carries an unknown format through (section 2.5). |
+| `format` | string | The document format the locator is written for. `epub` and `openreader-pdf-v1` (6.10) are shared. The bare strings `pdf` and `snapshot` remain reserved. A reader carries an unknown format through (section 2.5). |
 | `publicationId` | string or null | Reserved for the document's own declared identifier (an EPUB's `dc:identifier`). Both writers write `null` in this version. Never a key; never used to match. |
 | `locator` | string | Where the position points, in the format's own dialect (section 6.4). Never trusted alone. |
 | `anchor` | object | The Text Anchor: `exact`, `prefix`, `suffix`, in that order, all strings (section 6.5). |
@@ -210,8 +210,9 @@ implements and every field validates: `id` matches the pattern,
 `publicationId` is a string or `null`, `locator` is a non-empty string,
 `anchor.exact` is a non-empty string, `anchor.prefix` and `anchor.suffix` are
 strings, `stamp.at` is a finite integer and `stamp.device` a non-empty string.
-Anything else is carried through and never adopted. Nothing more is checked:
-a locator outside the grammar of 6.4 is usable, because a reader verifies
+PDF items also require the checks in 6.10. Anything else is carried through
+and never adopted. An EPUB locator outside the grammar of 6.4 is usable,
+because a reader verifies
 every locator by its anchor (6.5).
 
 ### 6.3 The Document Id, for `epub`
@@ -281,7 +282,7 @@ of the locator, and the anchor decides.
   put a whole chapter one paragraph off on the OpenReader side. The anchor is
   what covers the second case.
 
-### 6.5 The text anchor
+### 6.5 The EPUB text anchor
 
 `exact` is the sentence speech stopped on, as the writer's own segmenter
 delimited it, in Unicode **NFC**. Zotero's segment text is also
@@ -359,7 +360,7 @@ on a timer while reading.
 
 The plugin adopts an item for an attachment it has named when the item's
 stamp is newer than the item it already holds for that document, and keeps it
-beside its native row. It names an EPUB attachment when its reader opens, and
+beside its native row. It names an EPUB or PDF when its reader opens, and
 once more before a resume when the open's naming has not landed, so a book
 read on a phone alone resumes at the phone's place on a computer that never
 read it (plugin 1.14.2, issue #129; before that only a sentence read there, a
@@ -369,7 +370,7 @@ native row is decided **at resume** (Shift+Space, or the player's play on a
 paused session), by comparing the item's stamp with the row's own time; the
 native position is built only then, in the open document, by resolving the
 anchor (section 6.5); a resolution that fails falls back to the machine's own
-last native position and says so. A native row newer than the item the plugin
+last native position and says so. An EPUB row newer than the item the plugin
 holds for its document — one from before this file existed, one brought from
 another computer through the desktop file, one whose last sentences
 gave the plugin no item to write — gets its item when the document is next
@@ -380,6 +381,54 @@ adopts an item for a Library entry when the item's stamp
 is newer than the entry's position stamp or the entry has no position; while
 the book is open and paused the highlight moves to the adopted sentence; while
 playing nothing moves.
+
+### 6.10 PDF Positions
+
+Both products use the existing six fields with `format` equal to
+`openreader-pdf-v1` and `publicationId` equal to null. The Document Id is
+`sha256:` followed by 64 lowercase hex digits. Digest the UTF-8 bytes of
+`openreader-pdf-v1`, a single LF byte, then every byte of the original
+PDF in order with SHA-256. No filename, library metadata, extracted text
+or rendered page contributes. A changed export has a different Id.
+
+For the 2,541 original bytes in `test/fixtures/fixture-a.pdf`, the Id is
+`sha256:6c389f205d9c915929973615340896daf50856b1810c958f820fd891c3eecb67`.
+
+| Locator | Writer | Meaning |
+| --- | --- | --- |
+| `pdf:page:P` | Either | Physical page of the quotation's first character |
+| `pdf:1:P:start` | OpenReader | Opening page and PDFKit source offset of the Block |
+| `pdf:sdt:P:block` | OpenReader | Opening page and OpenReader layout Block index |
+
+All numbers are zero-based unsigned decimal safe integers in canonical
+form. Zero is `0`. Other numbers begin with a nonzero digit. Pages count
+from the beginning of the file, including covers. Printed labels and the
+last page browsed have no role. Both readers accept all three forms.
+Unknown Locators are carried through under 2.5. Older builds can carry
+an item without being able to resume it.
+
+The Text Anchor quotes the complete source sentence or reading unit in
+NFC, with up to 32 UTF-16 code units immediately before and after it.
+Drop a half surrogate at an outer cut. A quotation can continue across
+a page or a local sentence boundary. Compare characters or all the
+consecutive words, checking token boundaries. The approximate EPUB
+alignment in 6.5 is unavailable for PDFs.
+
+Verify the physical page and rank all matching occurrences by context.
+An OpenReader Block can continue onto a later page, so its opening
+page can precede the quotation. Require evidence of that continuation.
+The last number in a Block Locator has no meaning as a Zotero offset.
+A tie, an omitted passage or incomplete text leaves the Position
+unresolved. Report the miss and preserve the local place. Never guess
+a different occurrence or advance to the next paragraph.
+
+On Play, begin at the start of the local Segment or Utterance containing
+the first matched character. A few words may repeat. The comparison and
+Stamp rules in 6.6–6.9 still apply. An unchanged resume or fallback
+does not stamp a new shared Position. While playing, a download alone
+does not move the listener. A desktop PDF point remains usable under
+section 5. Opening a PDF never exports a quotation from an old point.
+Only an actual reading can supply a new shared PDF Position.
 
 ## 7. Change log
 
@@ -421,3 +470,5 @@ playing nothing moves.
 - **2026-12-02** — Zotero-OpenReader #263 completes the filename transition
   on the desktop with a final merge per folder. Both wire formats and the
   desktop import format stay in use.
+- **2026-12-31** — section 6.10 defines cross-product PDF Positions
+  (#670, xujialiu/OpenReader#1126). Both file versions stay at 1.
