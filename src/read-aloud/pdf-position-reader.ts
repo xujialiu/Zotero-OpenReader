@@ -19,6 +19,7 @@ export function pdfSegment(collection: any, mapper: any, segment: any): PdfSegme
   const end = rawStart + raw.trimEnd().length;
   return {
     text,
+    source: { chain, start, end },
     before: chain.text.slice(Math.max(0, start - 64), start),
     after: chain.text.slice(end, end + 64),
     get openingPage() {

@@ -10,6 +10,8 @@ export interface PdfSegment {
   text: string;
   before: string;
   after: string;
+  /** Trimmed offsets within the native source chain, used only during lookup. */
+  source?: { chain: object; start: number; end: number };
   pageAt(offset: number): number | null;
   readonly openingPage?: number;
   omitted?(start: number, end: number): boolean;
@@ -50,15 +52,24 @@ export function resolvePdfPosition(item: Pick<SharedCapture, 'anchor' | 'locator
     // A hit beginning at the last word can still need all remaining
     // words. Keep the full final Segment to check token boundaries.
     let needed = words - 1;
-    while (needed > 0) {
+    while (needed >= 0) {
+      const last = spans[spans.length - 1].segment;
+      if (needed === 0 && !/^\S/u.test(last.after)) break;
       const next = read(index + spans.length);
       if (!next?.text) break;
-      const last = spans[spans.length - 1].segment;
-      // Native chunks of a long word can have no intervening space.
-      if (!last.after.startsWith(next.text) || !next.before.endsWith(last.text)) text += ' ';
+      // A cut can fall inside the final word (#672). The context excerpts
+      // are shorter than a piece, so only the source ranges prove adjacency.
+      const touching = last.source && next.source &&
+        last.source.chain === next.source.chain && last.source.end === next.source.start;
+      if (needed === 0 && !touching) break;
+      if (!touching) text += ' ';
       spans.push({ at: text.length, segment: next });
       text += next.text;
-      needed -= tokenize(next.text).length;
+      // Only count words that begin in the new piece.
+      const lead = touching ? last.text : '';
+      for (const token of tokenize(lead + next.text)) {
+        if (token.start >= lead.length) needed--;
+      }
     }
     const endOfText = text.length;
     text += spans[spans.length - 1].segment.after;
