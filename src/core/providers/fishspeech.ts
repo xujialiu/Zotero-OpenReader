@@ -57,14 +57,19 @@ export function createFishSpeechProvider(cfg: FishSpeechConfig, deps: { fetch: t
       // The server answers MessagePack unless asked for JSON
       const response = await call('/v1/references/list', { headers: { Accept: 'application/json' }, signal: options?.signal });
       if (!response.ok) throw statusError(what, response.status);
-      let body: { reference_ids?: unknown };
+      let body: { success?: unknown; reference_ids?: unknown };
       try {
-        body = (await response.json()) as { reference_ids?: unknown };
+        body = await response.json();
       } catch (e) {
         throw new SynthesisError('decode-failed', `${what}: the reply is not JSON — ${notFishSpeech} (${e})`);
       }
-      if (!Array.isArray(body?.reference_ids)) throw new SynthesisError('decode-failed', `${what}: the reply lists no reference_ids — ${notFishSpeech}`);
-      return body.reference_ids.filter((id): id is string => typeof id === 'string' && id !== '').map((id) => ({ id, label: id, locale: MULTILINGUAL }));
+      if (body?.success === false) throw new SynthesisError('unknown', `${what}: the server reported a failure`);
+      const ids = body?.reference_ids;
+      if (!Array.isArray(ids)) throw new SynthesisError('decode-failed', `${what}: the reply lists no reference_ids — ${notFishSpeech}`);
+      const voices = ids.filter((id): id is string => typeof id === 'string' && !!id.trim())
+        .map((id) => ({ id, label: id, locale: MULTILINGUAL }));
+      if (ids.length && !voices.length) throw new SynthesisError('decode-failed', `${what}: no usable reference IDs`);
+      return voices;
     },
     async checkConnection(signal?: AbortSignal): Promise<void> {
       const response = await call('/v1/health', { signal });

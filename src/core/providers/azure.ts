@@ -81,12 +81,18 @@ export function createAzureProvider(cfg: AzureConfig, deps: AzureDeps): TTSProvi
         throw new SynthesisError('unknown', `Azure voices returned ${response.status}`);
       }
 
-      const list = (await response.json()) as AzureVoice[];
-      return list.map((v) => ({
-        id: v.ShortName,
-        label: v.LocalName ?? v.ShortName,
-        locale: isMultilingualAzureVoice(v) ? MULTILINGUAL : v.Locale,
-      }));
+      const list: unknown = await response.json();
+      if (!Array.isArray(list)) throw new SynthesisError('decode-failed', 'Azure returned no voices array');
+      const voices: VoiceInfo[] = [];
+      for (const v of list) {
+        if (typeof v?.ShortName !== 'string' || !v.ShortName.trim()) continue;
+        const locale = isMultilingualAzureVoice(v) ? MULTILINGUAL : v.Locale;
+        if (typeof locale !== 'string' || !locale.trim()) continue;
+        const label = typeof v.LocalName === 'string' && v.LocalName.trim() ? v.LocalName : v.ShortName;
+        voices.push({ id: v.ShortName, label, locale });
+      }
+      if (list.length && !voices.length) throw new SynthesisError('decode-failed', 'Azure returned no usable voices');
+      return voices;
     },
 
     /**
