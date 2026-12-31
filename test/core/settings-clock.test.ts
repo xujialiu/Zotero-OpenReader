@@ -96,6 +96,45 @@ function machine(server: ReturnType<typeof file>, initial: Record<string, unknow
   };
 }
 
+describe('interrupted Provider writes during restore (#671)', () => {
+  beforeEach(() => { vi.spyOn(Date, 'now').mockReturnValue(now); });
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it.each(['throw', 'ignore', 'sync state'])('keeps the previous switches and sync history after %s', async failure => {
+    const server = file(item(enabled, true, now - 100), item('openrouter.apiKey', 'fixture', now - 100));
+    const m = machine(server);
+    m.host.rejectKey = true;
+    await m.flush();
+    const before = readSyncState(m.prefs);
+    expect(before.held.openrouter).toBeDefined();
+    const key = 'compatible.enabled';
+    const backup = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings: {
+      [enabled]: true, 'openrouter.apiKey': 'changed', 'system.enabled': true,
+      [key]: true, 'compatible.baseURL': 'https://restored.invalid', 'compatible.model': 'tts-1',
+    } }));
+    const write = m.prefs.set;
+    m.prefs.set = (name, value) => {
+      if (failure === 'sync state' ? name === SYNC_STATE_PREF : name === P + 'compatible.model') {
+        if (failure === 'ignore') return;
+        throw Error('refused');
+      }
+      write(name, value);
+    };
+    expect(() => applyBackup(m.prefs, backup)).toThrow();
+    m.prefs.set = write;
+    expect(m.get(enabled)).toBe(false);
+    expect(m.get('openrouter.apiKey')).toBe('fixture');
+    expect(m.get('system.enabled')).toBe(false);
+    expect(m.get(key)).toBe(false);
+    expect(m.get('compatible.baseURL')).toBe('');
+    expect(readSyncState(m.prefs)).toEqual(before);
+    m.restart();
+    await m.flush();
+    expect(server.puts).toBe(0);
+    expect(m.requests).toHaveLength(1);
+  });
+});
+
 describe('settings clocks across restart and other computers (#453)', () => {
   beforeEach(() => { vi.spyOn(Date, 'now').mockReturnValue(now); });
   afterEach(() => { vi.restoreAllMocks(); });
@@ -1294,6 +1333,30 @@ describe('a large Document replacements preference (#453)', () => {
     m.restart();
     return m;
   }
+
+  it('keeps a failed restore from publishing an unchecked Compatible Enable after restart (#671)', async () => {
+    const key = 'compatible.enabled';
+    const setup = { [key]: false, 'compatible.baseURL': 'https://fixture.invalid',
+      'compatible.model': 'gpt-4o-mini-tts', 'compatible.voices': 'alloy' };
+    const server = file();
+    const a = machine(server, setup, { [key]: now - 100 }, 'a');
+    await a.flush();
+    const b = capped(server, 'b');
+    await b.flush();
+    const before = server.text;
+    const rows = [...fullList(0), { ...row, text: 'overflow' }];
+    const backup = parseBackup(JSON.stringify({ format: BACKUP_FORMAT, settings: {
+      ...setup, [key]: true, [rowsKey]: JSON.stringify({ rows, ts: now }),
+    } }));
+    expect(() => applyBackup(b.prefs, backup)).toThrow('preference full');
+    b.restart();
+    await b.flush();
+    await a.flush();
+    expect(a.requests).toEqual([]);
+    expect(server.text).toBe(before);
+    expect(b.get(key)).toBe(false);
+    expect(a.get(key)).toBe(false);
+  });
 
   it('removes overflow evidence after replacing a full list with a short one', async () => {
     const server = file(), a = capped(server, 'a');

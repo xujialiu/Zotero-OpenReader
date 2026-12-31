@@ -219,6 +219,27 @@ describe('Upload settings now', () => {
 });
 
 describe('Restore settings from server', () => {
+  it('keeps the checked account when a server restore fails before verification (#671)', async () => {
+    const url = PREF_PREFIX + 'compatible.baseURL', enabled = PREF_PREFIX + 'compatible.enabled';
+    const verify = vi.fn(async () => '');
+    const t = setup({ prefs: { [url]: 'https://original.example', [enabled]: true }, verify });
+    t.client.download.mockResolvedValue(JSON.stringify({ format: BACKUP_FORMAT, settings: {
+      'compatible.baseURL': 'https://other.example', 'compatible.enabled': true,
+      'webdav.enabled': true, 'readAloud.volume': 75,
+    } }));
+    const write = t.prefs.set;
+    t.prefs.set = (key, value) => {
+      if (key === PREF_PREFIX + 'readAloud.volume') throw Error('Write refused');
+      write(key, value);
+    };
+    await t.el(WEBDAV_IDS.download).fire('command');
+    expect(t.message()).toContain('Restore failed');
+    expect(verify).not.toHaveBeenCalled();
+    expect(t.prefs.get(PREF_PREFIX + 'webdav.enabled')).toBe(false);
+    expect(t.prefs.get(enabled)).toBe(true);
+    expect(t.prefs.get(url)).toBe('https://original.example');
+  });
+
   it('offers a queried backup and downloads it with the configured folder query once (#451)', async () => {
     const select = vi.fn(() => 0);
     const t = setup({ url: FOLDER + '?tenant=study', select, confirm: false });

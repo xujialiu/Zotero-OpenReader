@@ -1103,3 +1103,4 @@ then) and is in the git history before that day.
 - A PDF point and a shared quotation (issue #670)
 - Which occurrence survives a PDF omission (issue #670)
 - Check PDF playback after activation (issue #670)
+- How a failed restore can publish an unchecked Enable (issue #671)

@@ -126,6 +126,28 @@ describe('Backup settings', () => {
 });
 
 describe('Restore settings', () => {
+  it('keeps a failed file restore from enabling an unchecked Provider (#671)', async () => {
+    const enabled = PREF_PREFIX + 'openrouter.enabled';
+    const verify = vi.fn(async () => '');
+    const t = setup({ prefs: { [enabled]: false }, verify, file: JSON.stringify({
+      format: BACKUP_FORMAT, settings: { 'openrouter.enabled': true, 'readAloud.volume': 75 },
+    }) });
+    const write = t.prefs.set;
+    t.prefs.set = (key, value) => {
+      if (key === PREF_PREFIX + 'readAloud.volume') throw Error('Write refused');
+      write(key, value);
+    };
+    await t.el('ztts-restore').fire('command');
+    expect(t.message()).toContain('Restore failed');
+    expect(verify).not.toHaveBeenCalled();
+    expect(t.prefs.get(enabled)).toBe(false);
+
+    t.prefs.set = write;
+    await t.el('ztts-restore').fire('command');
+    expect(verify).toHaveBeenCalledOnce();
+    expect(t.prefs.get(enabled)).toBe(true);
+  });
+
   const volumeFile = (volume: number) => JSON.stringify({ format: BACKUP_FORMAT, settings: { 'readAloud.volume': volume } });
 
   it.each(['second.json', null])('keeps a late verification from replacing a newer restore result (%s, #600)', async second => {

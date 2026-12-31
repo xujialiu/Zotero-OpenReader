@@ -2,12 +2,12 @@ import { writeDocumentPreference } from './document-preference';
 import { miMoChoiceGuard } from './mimo-migration';
 import { convertCompatibleBackup, type MigrationReport } from './compatible-migration';
 import { compatibleKeys, compatibleSetup, validSetup, writeCompatible } from './compatible-settings';
-import { importedSetting, readSyncState, stampEdit, SYNCABLE_KEYS, writeSyncState } from './settings-sync';
-import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, localDocumentValue, documentEditTime, type FlatSettings } from './settings-values';
+import { importedSetting, readSyncState, sectionOf, stampEdit, SYNCABLE_KEYS, SYNC_STATE_PREF, writeSyncState } from './settings-sync';
+import { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, localDocumentValue, documentEditTime, type FlatSettings, type SettingValue } from './settings-values';
 import { documentReplacementSettings, isDocumentReplacementsKey } from './document-replacements';
 import { documentVoiceSettings, isDocumentVoiceKey, parseDocumentVoice } from './document-voices';
 import { parseDocumentReplacements, serializeDocumentReplacements } from './replacements';
-import { fishModelOfFreeOnly, loadSettings, PREF_PREFIX, settleShortcutConflicts, WEBDAV_ENABLED_PREF, type PrefsBackend, type SwitchId } from './settings';
+import { fishModelOfFreeOnly, loadSettings, PREF_PREFIX, settleShortcutConflicts, SWITCH_IDS, WEBDAV_ENABLED_PREF, type PrefsBackend, type SwitchId } from './settings';
 import { WEBDAV_MAX_REPLY_BYTES } from './webdav';
 
 export { coerceSetting, FISH_FREE_ONLY_KEY, flattenSettings, type FlatSettings, type SettingValue } from './settings-values';
@@ -140,6 +140,68 @@ export function parseBackup(text: string): ParsedBackup {
 // an unchanged preference write, and a later error can skip verification (#634).
 export let webDAVRestoreRevision = 0;
 
+const providerSections = new Set<string>(SWITCH_IDS);
+
+function stampRestored(prefs: PrefsBackend, keys: string[], restoredAt: number): void {
+  if (!keys.length) return;
+  const state = readSyncState(prefs);
+  for (const key of keys) stampEdit(state, [key], restoredAt);
+  writeSyncState(prefs, state);
+}
+
+// Only a completed restore reaches the pane's Provider checks (#21). Commit
+// the Provider sections last so a refused document or other setting cannot
+// leave an unchecked account active here or publish it to a peer (#671).
+function restoreProviders(prefs: PrefsBackend, settings: FlatSettings, restoredAt: number): number {
+  const keys = Object.keys(settings).filter(key => !compatibleKeys.includes(key));
+  const hasCompatible = compatibleKeys.some(key => key in settings);
+  if (!keys.length && !hasCompatible) return 0;
+
+  const undo: Array<() => void> = [];
+  function remember(name: string): void {
+    const previous = prefs.get(name);
+    const clear = previous === undefined || prefs.has?.(name) === false;
+    undo.push(() => {
+      if (prefs.get(name) === previous) return;
+      if (clear && prefs.clear) prefs.clear(name);
+      else prefs.set(name, previous);
+      if (prefs.get(name) !== previous) throw new BackupError('Could not roll back ' + name);
+    });
+  }
+  function write(key: string, value: SettingValue): void {
+    const name = PREF_PREFIX + key;
+    prefs.set(name, value);
+    if (prefs.get(name) !== value) throw new BackupError('Could not save ' + key);
+  }
+
+  // Observers run inside set(), including on rollback. Restore the prior
+  // stamps, holds and pending checks after the last preference is back.
+  remember(SYNC_STATE_PREF);
+  try {
+    for (const key of keys) {
+      remember(PREF_PREFIX + key);
+      write(key, settings[key]);
+    }
+    if (hasCompatible) {
+      const previous = loadSettings(prefs).compatible;
+      // Use the account writer in both directions so credentials and address
+      // stay together even if the final sync state write fails.
+      undo.push(() => writeCompatible(previous, loadSettings(prefs).compatible, write));
+      writeCompatible(compatibleSetup(settings), previous, write);
+      keys.push(...compatibleKeys);
+    }
+    stampRestored(prefs, keys.filter(key => SYNCABLE_KEYS.includes(key)), restoredAt);
+    return keys.length;
+  } catch (error) {
+    let failed = false;
+    for (const restore of undo.reverse()) {
+      try { restore(); } catch { failed = true; }
+    }
+    if (failed) throw new BackupError('Could not restore the previous Provider settings after a write failed.');
+    throw error;
+  }
+}
+
 /**
  * Writes the parsed settings to the prefs and returns how many. The WebDAV
  * folder's switch is the exception (issue #175): a restore writes it off,
@@ -151,12 +213,8 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
   let applied = 0;
   const pulses = new Set<string>();
   const ordinary: string[] = [];
+  const providers: FlatSettings = {};
   try {
-    if (compatibleKeys.some(key => key in parsed.settings)) {
-      writeCompatible(compatibleSetup(parsed.settings), loadSettings(prefs).compatible, (key, value) => prefs.set(PREF_PREFIX + key, value));
-      ordinary.push(...compatibleKeys);
-      applied += compatibleKeys.length;
-    }
     const entries = Object.entries(parsed.settings);
     // Switch observers run inside the pref write. A legacy backup can put the
     // inferred folder switch last, after the sync switches have fired (#448).
@@ -172,7 +230,11 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
       prefs.set(WEBDAV_ENABLED_PREF, false);
     }
     for (const [key, value] of entries) {
-      if (compatibleKeys.includes(key) || key === 'webdav.enabled') continue;
+      if (key === 'webdav.enabled') continue;
+      if (providerSections.has(sectionOf(key))) {
+        providers[key] = value;
+        continue;
+      }
       const full = PREF_PREFIX + key;
       let restored = value;
       const voice = isDocumentVoiceKey(key);
@@ -199,15 +261,11 @@ export function applyBackup(prefs: PrefsBackend, parsed: ParsedBackup, restoredA
   } finally {
     // Unchanged prefs send no observer notification. Stamp every successful
     // ordinary restore, including a partial restore if a later write fails.
-    if (ordinary.length) {
-      const state = readSyncState(prefs);
-      for (const key of ordinary) stampEdit(state, [key], restoredAt);
-      writeSyncState(prefs, state);
-    }
+    stampRestored(prefs, ordinary, restoredAt);
   }
   for (const key of pulses) {
     const pulse = PREF_PREFIX + key;
     prefs.set(pulse, String(Number(prefs.get(pulse) || 0) + 1));
   }
-  return applied;
+  return applied + restoreProviders(prefs, providers, restoredAt);
 }
