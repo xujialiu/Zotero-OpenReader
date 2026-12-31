@@ -632,6 +632,39 @@ describe('closing the connection', () => {
   });
 });
 
+describe('WebDAV download byte counts (#678)', () => {
+  const contradictory: Record<string, string>[] = [
+    { 'Content-Range': 'bytes 0-2/3' },
+    { 'Content-Range': 'bytes 0-0/1' },
+    { 'Content-Length': '3' },
+    { 'Content-Length': '1' },
+    { 'Content-Range': 'bytes 0-2/3', 'Content-Encoding': 'identity' },
+    { 'Content-Range': 'bytes 0-1/2', 'Content-Length': '3', 'Content-Encoding': 'gzip' },
+  ];
+  it.each(contradictory)('rejects a contradictory byte count even for valid JSON, case %#', async headers => {
+    const dav = client(async () => new Response('{}', { headers }));
+    await expect(dav.download('f')).rejects.toMatchObject({ kind: 'http', status: 200 });
+  });
+
+  it('checks the full stream before decoding a character split between chunks', async () => {
+    const bytes = new TextEncoder().encode('字😀');
+    const download = (size: number) => client(async () => new Response(new ReadableStream({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 2));
+        controller.enqueue(bytes.subarray(2));
+        controller.close();
+      },
+    }), { headers: { 'Content-Range': `bytes 0-${size - 1}/${size}` } })).download('f');
+    await expect(download(bytes.length)).resolves.toBe('字😀');
+    await expect(download(bytes.length + 1)).rejects.toMatchObject({ kind: 'http' });
+  });
+
+  it.each(['gzip', 'deflate', 'br'])('accepts a body already decoded by fetch from %s', async encoding => {
+    const headers = { 'Content-Encoding': encoding, 'Content-Length': '30', 'Content-Range': 'bytes 0-29/30' };
+    await expect(client(async () => new Response('字', { headers })).download('f')).resolves.toBe('字');
+  });
+});
+
 describe('WebDAV file responses (#674)', () => {
   function redirected(path: string, response: Response) {
     return Object.defineProperties(response, {

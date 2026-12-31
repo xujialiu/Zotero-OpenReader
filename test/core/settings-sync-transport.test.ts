@@ -489,6 +489,28 @@ describe('createSettingsSyncTransport', () => {
     expect(h.writes).toEqual([]);
   });
 
+  it('leaves shared settings untouched when a complete range arrives one byte short (#678)', async () => {
+    const original = file(item({ key: 'readAloud.speedPercent', value: 125 }));
+    let server = original;
+    const size = new TextEncoder().encode(server).length;
+    const h = harness({ values: { 'readAloud.volume': 25 }, over: {
+      client: isCurrent => createWebDAVClient({ url: 'https://fixture.invalid/', username: '', password: '' }, {
+        isCurrent,
+        fetch: async (_, init) => {
+          if (init!.method === 'PUT') {
+            server = String(init!.body);
+            return new Response(null, { status: 204 });
+          }
+          return new Response(server.slice(0, -1), { headers: { 'Content-Range': `bytes 0-${size - 1}/${size}` } });
+        },
+      }),
+    } });
+    await h.transport.flush('startup');
+    expect(server).toBe(original);
+    expect(h.transport.stats().lastOutcome).toBe('error');
+    expect(h.writes).toEqual([]);
+  });
+
   it('expires the sync client before MKCOL on a late 409 (#406)', async () => {
     let release!: (reply: Response) => void;
     const methods: string[] = [];

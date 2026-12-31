@@ -224,14 +224,26 @@ function unexpectedRedirect(response: Response): WebDAVError {
   return new WebDAVError('http', 'The WebDAV request was redirected to a different resource. Check the folder address and login details.', response.status);
 }
 
-/** File reads request the whole resource. The range describes encoded
- * bytes, so compare its endpoints with its total, not the decoded text. */
-function completeRange(range: string | null): boolean {
-  if (range === null) return true;
-  const bytes = /^bytes\s+0+-(\d+)\/(\d+)$/i.exec(range.trim());
-  if (!bytes) return false;
-  const total = Number(bytes[2]);
-  return Number.isSafeInteger(total) && Number(bytes[1]) === total - 1;
+function incompleteDownload(response: Response): WebDAVError {
+  return new WebDAVError('http', 'The server did not return the complete file.', response.status);
+}
+
+/** The headers count encoded bytes. After fetch decompresses a reply,
+ * only the headers can still be compared to each other (#678). */
+function downloadSize(response: Response): number | undefined {
+  const length = response.headers.get('Content-Length');
+  let size = length === null ? undefined : Number(length);
+  const range = response.headers.get('Content-Range');
+  if (range !== null) {
+    const bytes = /^bytes\s+0+-(\d+)\/(\d+)$/i.exec(range.trim());
+    if (!bytes) throw incompleteDownload(response);
+    const total = Number(bytes[2]);
+    if (!Number.isSafeInteger(total) || Number(bytes[1]) !== total - 1) throw incompleteDownload(response);
+    if (size !== undefined && size !== total) throw incompleteDownload(response);
+    size = total;
+  }
+  const encoding = response.headers.get('Content-Encoding')?.trim().toLowerCase();
+  return !encoding || encoding === 'identity' ? size : undefined;
 }
 
 function expectedFile(text: string, format?: string): boolean {
@@ -326,11 +338,21 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
    * into text once, at the end, so a character split between two chunks
    * needs no care.
    */
-  async function readText({ response, abort }: Reply): Promise<string> {
+  async function readText({ response, abort }: Reply, expectedSize?: number): Promise<string> {
     const stalled = () => new WebDAVError('network', `The reply from ${url} stalled: nothing arrived for ${Math.round(timeoutMs / 1000)} s.`);
     const tooLarge = () => new WebDAVError('http', `The reply from ${url} is larger than ${WEBDAV_MAX_REPLY_BYTES / 1024 / 1024} MB.`);
+    const checkSize = (size: number) => {
+      if (expectedSize !== undefined && size !== expectedSize) {
+        abort();
+        throw incompleteDownload(response);
+      }
+    };
     const body = response.body;
-    if (!body) return withTimeout(response.text(), timeoutMs, stalled, abort);
+    if (!body) {
+      const text = await withTimeout(response.text(), timeoutMs, stalled, abort);
+      if (expectedSize !== undefined) checkSize(new TextEncoder().encode(text).length);
+      return text;
+    }
     if (Number(response.headers.get('content-length')) > WEBDAV_MAX_REPLY_BYTES) {
       abort();
       body.cancel().catch(() => {});
@@ -354,6 +376,7 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
       if (e instanceof WebDAVError) throw e;
       throw new WebDAVError('network', `The reply from ${url} broke off: ${e instanceof Error ? e.message : String(e)}`);
     }
+    checkSize(size);
     return new TextDecoder().decode(joinBytes(parts, size));
   }
 
@@ -406,13 +429,16 @@ export function createWebDAVClient(cfg: WebDAVConfig, deps: WebDAVDeps): WebDAVC
       const { response } = reply;
       if (response.status === 404) throw new WebDAVError('not-found', `No backup on the server yet (${target} not found).`, 404);
       // An incomplete read must never enter the damaged-file repair path.
-      if (response.status !== 200 || !completeRange(response.headers.get('Content-Range'))) {
+      let size: number | undefined;
+      try {
+        if (response.status !== 200) throw failed('Download', response);
+        size = downloadSize(response);
+      } catch (error) {
         reply.abort();
         response.body?.cancel().catch(() => {});
-        if (response.status !== 200) throw failed('Download', response);
-        throw new WebDAVError('http', 'The server did not return the complete file.', response.status);
+        throw error;
       }
-      const text = await readText(reply);
+      const text = await readText(reply, size);
       if (reply.differentName && !expectedFile(text, expectedFormat)) throw unexpectedRedirect(response);
       return text;
     },

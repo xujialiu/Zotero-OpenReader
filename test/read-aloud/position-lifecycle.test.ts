@@ -205,7 +205,7 @@ describe.each([true, false])('WebDAV Position file migration (shared = %s, #674,
 
   const reads = [
     'HTML 404', 'HTML 200', 'redirect 404', 'redirect 200', 'JSON error', 'wrong format',
-    'range', '206', '202', '204', '207',
+    'range', 'short body', 'empty body', 'extra byte', '206', '202', '204', '207',
   ];
   const writes = [
     'HTML 404', 'HTML 200', 'redirect 404', 'redirect 409', 'redirect 200', 'redirect 201', 'redirect 204', '202', '207',
@@ -239,6 +239,11 @@ describe.each([true, false])('WebDAV Position file migration (shared = %s, #674,
           if (reply === 'range') return new Response(text.slice(0, -1), {
             headers: { 'Content-Range': `bytes 0-${text.length - 2}/${text.length}` },
           });
+          if (reply === 'short body' || reply === 'empty body' || reply === 'extra byte') {
+            const size = new TextEncoder().encode(text).length;
+            const body = reply === 'empty body' ? null : reply === 'short body' ? text.slice(0, -1) : text + '!';
+            return new Response(body, { headers: { 'Content-Range': `bytes 0-${size - 1}/${size}` } });
+          }
           return new Response(reply === '206' ? text.slice(0, -1) : null, { status: Number(reply) });
         }
         if (method === 'GET') return new Response(text);
