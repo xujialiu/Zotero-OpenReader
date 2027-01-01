@@ -17,6 +17,10 @@ function sample(label = '1', targetText = 'ARIA endnote.') {
     { type: 'paragraph', anchor: { selectorMap: '/6/4!/4/4' }, content: [{ text: targetText }] },
     { type: 'paragraph', content: [{ text: 'Math x² and [1].' }] },
   ];
+  return mappedSample(content);
+}
+
+function mappedSample<T extends { type: string; content: unknown[] }>(content: T[]) {
   const sources = new WeakMap<object, any>();
   const segments = content.map((top, index) => {
     const nested = top.type === 'note';
@@ -146,7 +150,7 @@ describe('EPUB footnotes (#267)', () => {
 });
 
 
-function navigation(f: ReturnType<typeof sample>, book?: Parameters<typeof epubNotePaths>[0],
+function navigation(f: ReturnType<typeof mappedSample>, book?: Parameters<typeof epubNotePaths>[0],
   choices = { markers: !!book, notes: true, citations: false }) {
   class Manager {
     active = true;
@@ -174,6 +178,73 @@ function navigation(f: ReturnType<typeof sample>, book?: Parameters<typeof epubN
   patch.attach({ _internalReader: reader });
   return { reader, patch };
 }
+
+describe('HTMLBook footnotes with return links (#692)', () => {
+  const marker = '<sup><a data-type="noteref" id="r" href="ch1.xhtml#n">5</a></sup>';
+  const note = '<p data-type="footnote" id="n"><sup><a href="ch1.xhtml#r">5</a></sup> Detail.</p>';
+  function book(entry = note, link = marker) {
+    const section = chapter('<p>Keep 5:' + link + '</p><div data-type="footnotes">' + entry + '</div>');
+    return { spine: { spineItems: [section], get: () => undefined }, path: { relative: (p: string) => p } };
+  }
+
+  it.each([false, true])('keeps the two footnote choices independent with citations=%s', citations => {
+    for (const markers of [true, false]) for (const notes of [false, true]) {
+      // The worker keeps the superscript in a separate node without native refs.
+      const f = mappedSample([
+        { type: 'paragraph', anchor: { selectorMap: base }, content: [
+          { text: 'Keep 5:', anchor: { selectorMap: '/1' } },
+          { text: '5', anchor: { selectorMap: '/2/2/1' } },
+        ] },
+        { type: 'paragraph', anchor: { selectorMap: '/6/2!/4/4/2' }, content: [
+          { text: '5', anchor: { selectorMap: '/2/2/1' } },
+          { text: ' Detail.', anchor: { selectorMap: '/3' } },
+        ] },
+      ]);
+      const { reader, patch } = navigation(f, book(), { markers, notes, citations });
+      reader._materializeSourcePositions(f.segments);
+      reader._readAloudManager.setSegments(f.segments, 0);
+      const list = reader._readAloudManager.segments!;
+      const input = snapshotSpeechSegment(list[0]);
+      expect(input.text).toBe('Keep 5:5');
+      expect(prepareSegmentSpeech(input, [], {}).text).toBe(markers ? 'Keep 5:' : 'Keep 5:5');
+      expect(prepareSegmentSpeech(input, [{ from: 7, to: 8, text: 'note five', row: 0 }], {}).text)
+        .toBe('Keep 5:note five');
+      expect(list.slice(1).map(s => prepareSegmentSpeech(snapshotSpeechSegment(s), [], {}).text))
+        .toEqual(notes ? [] : ['5 Detail.']);
+      patch.dispose();
+    }
+  });
+
+  it('keeps a reciprocal bibliography link under the citation switch', () => {
+    const paths = epubNotePaths(book('<h5>References</h5>' + note));
+    expect([...paths.citations]).toEqual([base + '/2/2']);
+    expect(paths.notes.size + paths.markers.size).toBe(0);
+  });
+
+  it.each(['ch1.xhtml#r', '#r'])('resolves the return link %s from the note chapter', href => {
+    const main = chapter('<p>' + marker.replace('ch1.xhtml', 'notes.xhtml') + '</p>');
+    const other = chapter(note.replace('ch1.xhtml#r', href) + '<p id="r">Other text.</p>', '/notes.xhtml', '/6/4');
+    const spineItems = [main, other];
+    const paths = epubNotePaths({
+      spine: { spineItems, get: path => spineItems.find(item => item.canonical === path) },
+      path: { relative: p => p },
+    });
+    expect([...paths.markers]).toEqual(href === '#r' ? [] : [base + '/2/2']);
+    expect([...paths.notes]).toEqual(href === '#r' ? [] : ['/6/4!/4/2']);
+  });
+
+  it.each([
+    [note.replace('ch1.xhtml#r', '#missing'), marker],
+    [note.replace('ch1.xhtml#r', 'https://example.org/ch1.xhtml#r'), marker],
+    [note.replace('>5<', '>6<'), marker],
+    [note.replace('data-type="footnote"', ''), marker],
+    [note, marker.replace('data-type="noteref"', '')],
+    [note, marker.replace('ch1.xhtml#n', '#missing')],
+  ])('requires a matching pair of local links (%#)', (entry, link) => {
+    const paths = epubNotePaths(book(entry, link));
+    expect(paths.notes.size + paths.markers.size + paths.citations.size).toBe(0);
+  });
+});
 
 describe('Skip EPUB citation markers (#536)', () => {
   const references = '<div data-type="footnotes">\n<h5>References</h5>' +

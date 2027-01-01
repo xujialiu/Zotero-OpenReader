@@ -1128,3 +1128,4 @@ then) and is in the git history before that day.
 - A missing word can put the first time on the last number (issue #689)
 - Zotero can hang while querying output latency during an AirPods switch
 - Which latency the Engine can use on macOS (issue #691)
+- An EPUB note list without a heading (issue #692)

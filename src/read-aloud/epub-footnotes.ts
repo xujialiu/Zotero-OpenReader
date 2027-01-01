@@ -46,7 +46,7 @@ interface Book {
 }
 
 /** Resolve the file and fragment together. A duplicate ID in another chapter cannot satisfy a broken link. */
-function noteTarget(book: Book, section: Section, href: string): Element | null {
+function noteTarget(book: Book, section: Section, href: string) {
   // Check the same prefix the URL parser sees, even for a padded scheme or authority.
   href = href.replace(/[\t\n\r]/g, '').replace(/^[\x00-\x20]+/, '');
   if (!href.includes('#') || /^(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(href)) return null;
@@ -55,8 +55,19 @@ function noteTarget(book: Book, section: Section, href: string): Element | null 
     const url = new URL(href, base);
     if (url.origin !== base.origin) return null;
     const dest = url.pathname === base.pathname ? section : book.spine.get(book.path.relative(decodeURI(url.pathname)));
-    return dest?.document?.getElementById(decodeURIComponent(url.hash.slice(1))) ?? null;
+    if (!dest?.document) return null;
+    const element = dest.document.getElementById(decodeURIComponent(url.hash.slice(1)));
+    return element && { element, section: dest };
   } catch { return null; }
+}
+
+// Outside a bibliography, HTMLBook note paragraphs link their label back to
+// the marker. Resolve the return trip relative to the note's own chapter.
+function hasNoteBacklink(book: Book, section: Section, target: Element, marker: Element, label: string): boolean {
+  if (target.localName !== 'p' || target.getAttribute('data-type') !== 'footnote') return false;
+  const back = target.getElementsByTagName('a')[0];
+  return back?.textContent?.trim() === label
+    && noteTarget(book, section, back.getAttribute('href') ?? '')?.element === marker;
 }
 
 // Publishers also put the destination ID on a backlink or empty anchor at the
@@ -103,9 +114,11 @@ export function* epubNotePathsSteps(book: Book | undefined) {
       const label = (el.textContent ?? '').trim();
       // An ordinary link can have a marker for its label. Leave linked prose audible.
       if (!explicit && !isMarkerLabel(label)) continue;
-      const target = noteTarget(book, section, el.getAttribute('href') ?? '');
-      if (!target) continue;
-      if (biblio || (!explicit && el.getAttribute('data-type') === 'noteref' && inReferenceList(target))) {
+      const dest = noteTarget(book, section, el.getAttribute('href') ?? '');
+      if (!dest) continue;
+      const target = dest.element;
+      const htmlBook = !explicit && el.getAttribute('data-type') === 'noteref';
+      if (biblio || (htmlBook && inReferenceList(target))) {
         if (/^(?:\p{Nd}+|\[\p{Nd}+\])$/u.test(label)) {
           const path = pathOf(el);
           if (path) paths.citations.add(path);
@@ -116,6 +129,8 @@ export function* epubNotePathsSteps(book: Book | undefined) {
       if (explicit) {
         const body = referencedNote(target);
         if (body) noteElements.add(body);
+      } else if (htmlBook && hasNoteBacklink(book, dest.section, target, el, label)) {
+        noteElements.add(target);
       }
     }
   }
