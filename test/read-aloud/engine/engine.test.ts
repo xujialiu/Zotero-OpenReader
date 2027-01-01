@@ -235,6 +235,41 @@ describe('the Engine behind Zotero 10.0.7’s manager', () => {
     expect(t.manager.activeTimestamp).toBe(null);
   });
 
+  it.each(['moving', 'stalled'])('handles a device switch with a %s clock without querying the device delay (#691)', async clock => {
+    const t = await setup({ attachFirst: true });
+    // A native getter blocked the entire app. Record every access instead of blocking the runner.
+    const query = vi.fn(() => 0);
+    t.window.AudioContext = class extends FakeAudioContext {
+      constructor() {
+        super();
+        Object.defineProperty(this, 'outputLatency', { get: query });
+      }
+      getOutputTimestamp = query;
+    };
+    t.open();
+    await t.clock.advance(200);
+    const stalled = clock === 'stalled';
+    if (stalled) Object.defineProperty(t.context(), 'currentTime', { value: t.context().currentTime });
+    t.window.navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+    await t.clock.advance(51); // The next word is due before the 400 ms recovery check.
+    expect(t.manager.activeTimestamp).toEqual(WORDS[stalled ? 0 : 1]);
+    expect(t.engine.inspect(t.reader).audio?.latency).toBe(0);
+    await t.clock.advance(450 + (stalled ? 400 : 0));
+    expect(t.manager.activeSegment).toBe(t.segments[1]);
+    expect(FakeAudioContext.made).toHaveLength(stalled ? 2 : 1);
+    if (stalled) expect(t.context().sources[0].offset).toBeCloseTo(0.2);
+    t.manager.pause();
+    t.window.navigator.mediaDevices.dispatchEvent(new Event('devicechange'));
+    t.manager.play();
+    await t.clock.advance(410);
+    expect(t.manager.paused).toBe(false);
+    t.manager.deactivate();
+    await t.clock.advance(0);
+    expect(t.context().state).toBe('closed');
+    expect(t.errors).toEqual([]);
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it('keeps the manager’s state in step: buffering, the active segment, the end of the document', async () => {
     const t = await setup();
     t.engine.attach(t.reader);

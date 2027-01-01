@@ -1127,3 +1127,4 @@ then) and is in the git history before that day.
 - A Windows speech helper has a handle before it is ready (issue #688)
 - A missing word can put the first time on the last number (issue #689)
 - Zotero can hang while querying output latency during an AirPods switch
+- Which latency the Engine can use on macOS (issue #691)

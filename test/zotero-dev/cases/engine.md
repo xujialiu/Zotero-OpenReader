@@ -128,11 +128,12 @@ credit left, item 21's out-of-credits path runs instead of the sentences.
 **High-speed word boundaries (#144, item 9).** In a foreground PDF and
 EPUB fixture, use a configured voice with real word timings at 2×, 2.5×
 and 3×. Capture `ActiveWordChange` indices and the manager's word at each
-animation frame separately, along with audio time and output latency.
+animation frame separately, along with audio time and the delay the
+Engine compensates for (item 22).
 Expected: `wordClock.ticks` grows, and a run that encounters an early
 boundary has `shortWaits > 0` (waits below the old 15 ms floor).
-`backoffs` counts repeated audio-clock reads; these must not move the
-word ahead of the sound. Compare the timestamp each emitted index names
+`backoffs` counts repeated audio-clock reads. The word must stay put
+while that clock is stalled. Compare the timestamp each emitted index names
 with the latency-adjusted audio position. Record omissions in each
 measurement separately; neither event nor frame coverage guarantees
 physical presentation, and arbitrary stalls are not expected to produce
@@ -288,11 +289,17 @@ isolation rules, and close only the fixtures opened for this run.
 
 ### 22
 
-22. **The word follows the sound** (a departure). With `audio.latency`
-    above zero (a Bluetooth output, when there is one), the first word of
-    a sentence lights `latency` seconds after its source starts, and a
-    stalled output holds the word. By eye: the word no longer leads the
-    voice on wireless headphones.
+22. **The word follows the audio clock.** Check that the playback clock
+    advances and that each word follows its timestamp plus `audio.latency`.
+    A stalled clock holds the word. On macOS the reported compensation
+    includes only the base delay (zero in the current Gecko builds).
+    Bluetooth audio can lag behind the Highlight. On other platforms
+    the compensation still includes the reported device delay.
+
+    For the physical check on macOS (#691), listen through AirPods and
+    put them in their case during Reading. Confirm Zotero still responds
+    to input and the Player can resume or stop. Record any audible delay.
+    A simulated device change cannot establish this result.
 
 ### 23
 

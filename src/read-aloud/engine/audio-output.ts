@@ -39,6 +39,7 @@ export interface DecodedClip extends EngineClip {
 }
 
 export interface AudioOutputDeps {
+  useOutputLatency: boolean;
   /** The reader window, whose AudioContext this is; null once the tab is gone. */
   window(): any;
   /** `Components.utils.cloneInto(value, window)`: bytes and samples into the reader window. */
@@ -219,7 +220,9 @@ export function createAudioOutput(deps: AudioOutputDeps): AudioOutput {
 
     latency(): number {
       if (!context) return 0;
-      const output = Number(context.outputLatency);
+      // Even before devicechange arrives, this getter can block the main thread
+      // with the audio graph locked. getOutputTimestamp uses it too (Mozilla 2085695).
+      const output = deps.useOutputLatency ? Number(context.outputLatency) : 0;
       const base = Number(context.baseLatency);
       return (Number.isFinite(output) && output > 0 ? output : 0) + (Number.isFinite(base) && base > 0 ? base : 0);
     },

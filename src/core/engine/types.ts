@@ -115,7 +115,7 @@ export interface EngineAudio<Clip extends EngineClip = EngineClip> {
   start(clip: Clip, offset: number, rate: number, onEnded: () => void): { source: PlayingSource; startedAt: number };
   /** The context's clock, in seconds. */
   now(): number;
-  /** Seconds between the context's clock and the sound reaching the listener. */
+  /** Seconds of delay we can safely compensate for between the context clock and audible sound. */
   latency(): number;
   /** Whether the output runs: a suspended context plays nothing. */
   running(): boolean;

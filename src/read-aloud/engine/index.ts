@@ -86,6 +86,8 @@ export interface SegmentAudioSource {
 }
 
 export interface EngineDeps {
+  /** Opt in only on hosts where the Engine may query the output device (#691). */
+  useOutputLatency?: boolean;
   followSkip?(reader: unknown): void;
   /** Whether an unfinished start still matches the saved Document voice on update. */
   canAdoptStart?(reader: unknown, id: string, language: string): boolean;
@@ -267,6 +269,7 @@ export function createEngine(deps: EngineDeps): Engine {
   function createTab(reader: any, manager: any, window: any): Tab {
     let session: EngineSession<DecodedClip> | null = null;
     const audio = createAudioOutput({
+      useOutputLatency: deps.useOutputLatency === true,
       window: () => (alive(window) ? window : null),
       toWindow: (value, target) => deps.cloneInto(value, target),
       toLocal: deps.toLocal,

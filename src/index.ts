@@ -2962,6 +2962,8 @@ function startEngine(): void {
     Zotero.logError(e);
   }
   engine = createEngine({
+    // A CoreAudio device switch can deadlock Gecko's synchronous latency query (#691).
+    useOutputLatency: Zotero.isMac === false,
     canAdoptStart: (reader, id, language) => {
       const choice = readAloudMemory?.choice(reader);
       return !!choice && matchesVoiceChoice(choice, id, language);

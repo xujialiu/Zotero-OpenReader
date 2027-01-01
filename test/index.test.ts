@@ -1638,6 +1638,24 @@ function readerSetup() {
   };
 }
 
+it.each([true, false])('uses the device delay only off macOS, including in diagnostics (isMac=%s, #691)', async isMac => {
+  const tab = retainedReader();
+  const setup = readerSetup();
+  const { diagnostics } = await start([tab.reader], { ...setup, zotero: { ...setup.zotero, isMac } });
+  tab.internal.startReadAloudAtPosition();
+  await flush();
+  tab.deliver();
+  await flush();
+  const context = TestAudioContext.made.at(-1)!;
+  const query = vi.fn(() => 0.18);
+  context.baseLatency = 0.01;
+  Object.defineProperty(context, 'outputLatency', { get: query });
+  const { audio } = JSON.parse(diagnostics.engine()).readers[0];
+  expect(audio.latency).toBeCloseTo(isMac ? 0.01 : 0.19);
+  expect(query).toHaveBeenCalledTimes(isMac ? 0 : 1);
+  tab.internal.toggleReadAloudPopup(false);
+});
+
 it.each([
   ['same', 12], ['same', Number.MAX_SAFE_INTEGER], ['other', 12], ['other', Number.MAX_SAFE_INTEGER],
   ['displaced', 12], ['displaced', 2 ** 53], ['official', 12],
