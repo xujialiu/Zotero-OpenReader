@@ -16,6 +16,8 @@ export interface EpubDocumentDeps {
   timeoutMs?: number;
 }
 
+interface Correction { pack: Pack; characters: number }
+
 interface Task {
   cancelled: boolean;
   worker?: ReturnType<EpubDocumentDeps['createWorker']>;
@@ -23,18 +25,18 @@ interface Task {
 
 export function createEpubDocuments(deps: EpubDocumentDeps) {
   // A null entry means that this version of the file needs no repair.
-  const cache = new Map<string, Pack | null>();
-  const pending = new Map<string, Promise<Pack | null>>();
+  const cache = new Map<string, Correction | null>();
+  const pending = new Map<string, Promise<Correction | null>>();
   const cancel = new Set<() => void>();
   let cacheBytes = 0;
   let disposed = false;
 
-  function remember(key: string, pack: Pack | null) {
-    cache.set(key, pack);
-    cacheBytes += pack?.bytes.byteLength ?? 0;
+  function remember(key: string, result: Correction | null) {
+    cache.set(key, result);
+    cacheBytes += result?.pack.bytes.byteLength ?? 0;
     while (cache.size > 8 || cacheBytes > 16 * 1024 * 1024) {
       const oldest = cache.keys().next().value!;
-      cacheBytes -= cache.get(oldest)?.bytes.byteLength ?? 0;
+      cacheBytes -= cache.get(oldest)?.pack.bytes.byteLength ?? 0;
       cache.delete(oldest);
     }
   }
@@ -61,9 +63,10 @@ export function createEpubDocuments(deps: EpubDocumentDeps) {
     if (task.cancelled) return null;
     if (!pack.ok) throw new Error('OpenReader: EPUB analysis failed');
     const checked = await deps.metadata(pack);
-    if (checked.processor.type !== 'epub' || checked.source.hash !== hash
-      || !(checked.characterCount && checked.characterCount > (metadata.characterCount ?? 0))) return null;
-    return pack;
+    if (checked.processor.type !== 'epub' || checked.source.hash !== hash || !checked.characterCount) {
+      throw new Error('OpenReader: incompatible EPUB analysis');
+    }
+    return { pack, characters: checked.characterCount };
   }
 
   function start(id: number, key: string, metadata: Metadata, options: unknown) {
@@ -79,26 +82,30 @@ export function createEpubDocuments(deps: EpubDocumentDeps) {
     cancel.add(stop);
     const job = withTimeout(Promise.race([convert(id, metadata, options, task), stopped]),
       deps.timeoutMs ?? 30_000, () => new Error('OpenReader: EPUB analysis timed out'), stop)
-      .then(pack => {
-        if (!task.cancelled && !disposed) remember(key, pack);
-        return pack;
+      .then(result => {
+        if (!task.cancelled && !disposed) remember(key, result);
+        return result;
       }).finally(() => { cancel.delete(stop); pending.delete(key); });
     pending.set(key, job);
     return job;
   }
 
-  async function prepare(id: number, native: Pack, options?: unknown): Promise<Pack> {
-    const metadata = await deps.metadata(native);
-    if (disposed || metadata.processor.type !== 'epub' || metadata.processor.version !== 2) return native;
+  async function refresh(id: number, metadata: Metadata, options?: unknown) {
+    if (disposed || metadata.processor.type !== 'epub' || metadata.processor.version !== 2) return null;
     const hash = metadata.source.hash;
     const key = id + ':' + hash;
     const result = cache.has(key) ? cache.get(key) : await (pending.get(key) ?? start(id, key, metadata, options));
+    // A corrected open tab and an uncorrected native pack can share a hash.
+    // Compare against each caller's own analysis, never the first caller's.
+    if (disposed || !result || result.characters === metadata.characterCount) return null;
+    if (result.characters < (metadata.characterCount ?? 0)) throw new Error('OpenReader: incomplete EPUB analysis');
     // Zotero hands ownership to the caller, which may transfer the bytes.
-    return !disposed && result ? { ...result, bytes: result.bytes.slice(0) } : native;
+    return { ...result.pack, bytes: result.pack.bytes.slice(0) };
   }
   return {
+    refresh,
     async prepare(id: number, native: Pack, options?: unknown) {
-      try { return await prepare(id, native, options); }
+      try { return await refresh(id, await deps.metadata(native), options) ?? native; }
       catch (error) {
         if (!disposed) deps.error(error);
         return native;

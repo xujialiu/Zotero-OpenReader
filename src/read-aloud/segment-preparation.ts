@@ -5,6 +5,7 @@ import type { EpubNoteChoices, NoteChoices } from './epub-footnotes';
 import type { FootnoteOmissions } from '../core/text-cleaning';
 import { compact, filterSegments, type FilterCounts, type FilteredList } from './segment-filter';
 import { finishSteps } from './startup-work';
+import { recoverEpubPosition, type EpubResume } from './epub-position-recovery';
 import { pdfStartIndex } from './pdf-position-reader';
 import type { SharedItem } from './xujialiu-positions-file';
 import {
@@ -43,6 +44,7 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupD
   let cache = new WeakMap<object, Prepared>();
   const waive = <T>(value: T): T => deps.waiveXrays ? deps.waiveXrays(value) : value;
   const filters = new WeakMap<object, FilteredList>();
+  const epubTargets = new WeakMap<object, { reader: NativeReader; evidence: EpubResume | string }>();
   const pdfTargets = new WeakMap<object, PdfStart>();
   const collections = new WeakMap<object, any>();
   const cancelled = new WeakSet<object>();
@@ -95,6 +97,35 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupD
       const filter = filters.get(segments);
       const source = filter?.published ? filter.original : list;
       const target = waive(position);
+      const epub = epubTargets.get(target as object);
+      if (epub && epub.reader === waive(this)) {
+        epubTargets.delete(target as object);
+        const self = waive(this) as any;
+        const evidence = epub.evidence;
+        const resume = typeof evidence === 'string' ? null : evidence;
+        let index: number | null = null;
+        try {
+          if (!resume || resume.current()) {
+            index = Reflect.apply(original, this, [source, position]);
+            if (index === null) index = recoverEpubPosition(self, waive(source), target, evidence);
+          }
+        } catch (e) { deps.error(e); }
+        if (index !== null && Number.isInteger(index) && index >= 0 && index < source.length) {
+          const next = filter?.published ? filter.before[index] : index;
+          if (next === list.length) { filter?.finish(); return null; }
+          return next;
+        }
+        // The upgrade caller owns the staged manager. A failed active Jump
+        // already stays put. A null initial start would silently play zero.
+        if (resume) {
+          if (!self._readAloudManager.segments) {
+            if (!states.get(self)?.checkingPosition) cancelled.add(segments);
+            self.toggleReadAloudPopup(false);
+          }
+          resume.missed();
+        }
+        return null;
+      }
       const pdf = pdfTargets.get(target as object);
       if (pdf) {
         pdfTargets.delete(target as object);
@@ -298,6 +329,16 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupD
     } catch (error) { deps.error(error); return false; }
   }
 
+  function markEpub(reader: any, target: object, evidence: EpubResume | string): boolean {
+    const ir = attached.get(reader);
+    const proto = ir && ownerOf(ir, '_findReadAloudStartIndex');
+    const manager = ir && ownerOf(waive(ir._readAloudManager), 'setSegments');
+    if (quiescing || ir?._type !== 'epub' || !target || typeof target !== 'object'
+      || !patches.has(proto, '_findReadAloudStartIndex') || !patches.has(manager, 'setSegments')) return false;
+    epubTargets.set(waive(target), { reader: ir, evidence });
+    return true;
+  }
+
   function cancelPending() {
     quiescing = true;
     for (const state of pending) {
@@ -308,6 +349,12 @@ export function createSegmentPreparation(deps: ProtoPatchDeps & Partial<StartupD
 
   return {
     attach,
+    markEpubTarget(reader: any, target: object, text: string): boolean {
+      return !!text && markEpub(reader, target, text);
+    },
+    markEpubResume(reader: any, target: object, start: EpubResume): boolean {
+      return markEpub(reader, target, start);
+    },
     markPdfTarget(reader: any, target: object, start: PdfStart): boolean {
       const internal = waive(reader?._internalReader);
       const proto = internal && ownerOf(internal, '_findReadAloudStartIndex');

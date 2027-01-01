@@ -54,6 +54,7 @@ import {
   type SyncState,
 } from './core/settings-sync';
 import { installHijack, nativeInterfaceOf } from './read-aloud';
+import { createEpubUpgrade } from './read-aloud/epub-upgrade';
 import { createEpubDocuments } from './read-aloud/epub-document';
 import { installHtmlDocuments, type GetDocumentPack } from './read-aloud/html-document';
 import { createPlayerStop, isPlayerOpen } from './read-aloud/player-stop';
@@ -141,6 +142,8 @@ export interface StartupParams {
 }
 
 let uninstallHijack: (() => void) | null = null;
+const epubResumes = new WeakMap<object, (reader: any) => boolean>();
+let epubUpgrade: ReturnType<typeof createEpubUpgrade> | null = null;
 let epubDocuments: ReturnType<typeof createEpubDocuments> | null = null;
 let htmlDocuments: ReturnType<typeof installHtmlDocuments> | null = null;
 const htmlDocumentFailures = new Set<number>();
@@ -984,9 +987,31 @@ function startDocumentCompatibility(): void {
     },
   });
   eachReader(clearEmptyHtmlAnalysis);
+  epubUpgrade = createEpubUpgrade({
+    refresh: epub.refresh, waive: waived,
+    token: reader => readingStart?.token(reader) ?? null,
+    markResume: (reader, target) => {
+      const mark = epubResumes.get(waived(target));
+      if (mark && !mark(reader)) throw Error('OpenReader: EPUB resume unavailable');
+    },
+    isDead: isDeadWrapper,
+    exportFunction: (fn, target) => Components.utils.exportFunction(fn, target),
+    clone: (value, target) => Components.utils.cloneInto(value, target),
+    attach: reader => segmentPreparation?.attach(reader) ?? false,
+    detach: reader => segmentPreparation?.detach(reader),
+    mark: (reader, selector, text) => segmentPreparation?.markEpubTarget(reader, selector, text) ?? false,
+    error: error => Zotero.logError(error),
+    failed: reader => {
+      const doc = toastDoc(reader);
+      if (doc) showToast(doc, t('ztts-epub-upgrade-failed'), undefined, ANNOUNCEMENT_TOAST_MS);
+    },
+  });
+  eachReader(reader => epubUpgrade?.attach(reader));
 }
 
 function stopDocumentCompatibility(): void {
+  epubUpgrade?.dispose();
+  epubUpgrade = null;
   epubDocuments?.dispose();
   epubDocuments = null;
   htmlDocuments?.dispose();
@@ -1355,7 +1380,7 @@ function hookTabClose(reader: any): void {
       tabCloseHooks.delete(tab);
       try { voicePick?.detach(reader); voiceNotices?.clear(reader); } catch (error) { Zotero.logError(error); }
       try { engine?.detach(reader); liveVoiceList?.detach(reader); } catch (error) { Zotero.logError(error); }
-      try { segmentPreparation?.detach(reader); } catch (error) { Zotero.logError(error); }
+      try { epubUpgrade?.detach(reader); segmentPreparation?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { skippedLines?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { readingStart?.detach(reader); followResumeGuard?.detach(reader); } catch (error) { Zotero.logError(error); }
       trace(`tab.onClose fired ${String(tabID)}`);
@@ -1444,7 +1469,7 @@ function hookPositionCapture(reader: any): void {
       stopPositionListener(reader);
       try { voicePick?.detach(reader); voiceNotices?.clear(reader); } catch (error) { Zotero.logError(error); }
       try { engine?.detach(reader); liveVoiceList?.detach(reader); } catch (error) { Zotero.logError(error); }
-      try { segmentPreparation?.detach(reader); } catch (error) { Zotero.logError(error); }
+      try { epubUpgrade?.detach(reader); segmentPreparation?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { skippedLines?.detach(reader); } catch (error) { Zotero.logError(error); }
       try { readingStart?.detach(reader); followResumeGuard?.detach(reader); } catch (error) { Zotero.logError(error); }
       trace(`reader.uninit fired item ${String(reader?.itemID)}`);
@@ -2055,6 +2080,34 @@ function startAtNativePosition(reader: any, entry: PositionEntry): void {
   const win = reader?._iframeWindow;
   const stored = win ? Components.utils.cloneInto(target, win) : target;
   selectionStart?.markStoredTarget(stored);
+  const attachment = reader?._internalReader?._type === 'epub' ? readerAttachment(reader) : null;
+  if (attachment?.format === 'epub') {
+    const positions = documentPositions, sync = positionSync;
+    const { lib, key } = attachment;
+    const current = () => positions === documentPositions && sync === positionSync
+      && positions?.isCurrentReader(reader, lib, key) === true && sync?.entryOf(lib, key)?.ts === entry.ts;
+    const missed = () => {
+      if (!current()) return;
+      const doc = toastDoc(reader);
+      if (doc) showToast(doc, t('ztts-epub-position-unresolved'), undefined, ANNOUNCEMENT_TOAST_MS);
+    };
+    // An incoming row can also be a Jump on the first Play after an update.
+    // In that case lookup runs on the staged reader and #695 reports failure.
+    const mark = (destination: any) => segmentPreparation?.markEpubResume(destination, stored as object, {
+      current,
+      paired: () => {
+        const item = positions?.itemFor(lib, key);
+        return item?.format === 'epub' && item.stamp.at === entry.ts ? item : null;
+      },
+      missed: destination === reader ? missed : () => {},
+    }) ?? false;
+    if (readAloudManager(reader)?.active) epubResumes.set(waived(stored), mark);
+    if (!mark(reader)) {
+      missed();
+      readingStart?.cancel(reader);
+      return;
+    }
+  }
   deliverReadingStart(reader, stored);
 }
 
@@ -3654,6 +3707,7 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
 async function shutdown(reason?: number): Promise<void> {
   stopping = true;
   // No controller exists yet for the Engine to pause during an update.
+  epubUpgrade?.cancelPending();
   segmentPreparation?.cancelPending();
   // A Disable may overtake startup at any await (#520). Let the current
   // step release its resources before teardown, even if it rejects. A

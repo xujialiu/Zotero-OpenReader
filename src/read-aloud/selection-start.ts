@@ -5,7 +5,7 @@ import { pdfCandidates } from './source-position-index';
 import type { SDTPosition } from './sdt-anchor';
 import { ownerOf } from './system-voices';
 
-function compareRefs(a: unknown, b: unknown): number | null {
+export function compareRefs(a: unknown, b: unknown): number | null {
   if (!Array.isArray(a) || !Array.isArray(b) || !a.length || !b.length) return null;
   for (const ref of [a, b]) {
     for (let i = 0; i < ref.length; i++) {
@@ -138,6 +138,18 @@ export function createSelectionStart(deps: ProtoPatchDeps & {
       if (ir._type === 'epub') {
         watchSelections(ir, true);
         watchSelections(ir._primaryView, false);
+        // A selection arriving during preparation wins before the reader
+        // consumes the pending resume. Do not replay the old target later.
+        const capture = ownerOf(ir, '_captureReadAloudStart');
+        if (capture) patches.shadow(capture, '_captureReadAloudStart', original => function (this: any, ...args: any[]) {
+          const manager = waive(this)._readAloudManager;
+          const pending = waive(manager?.targetPosition);
+          const result = Reflect.apply(original, this, args);
+          if (result && stored.has(pending) && pending !== waive(result) && pending === waive(manager.targetPosition)) {
+            manager.setTargetPosition(null);
+          }
+          return result;
+        });
       }
       patches.shadow(proto, '_findReadAloudStartIndex', original => function (this: any, ...args: any[]) {
         try {

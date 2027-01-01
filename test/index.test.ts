@@ -2860,3 +2860,94 @@ it('keeps a displaced default unassigned after the legacy shortcut changes (#505
   expect(JSON.parse(await diagnostics.stopKey()).shortcut).toBe('');
   expect(prefs.has(keys + 'speedDown')).toBe(false);
 });
+
+// The tab, manager and its pack promise outlive both plugin instances (#695).
+it.each(['prefetched', 'paused', 'bounded', 'Player closed'])('reads restored EPUB descriptions after updating with a %s tab (#695)', async phase => {
+  const tab = retainedReader();
+  const { manager, reader, getAudio, internal } = tab;
+  const host = readerSetup();
+  const hash = '78'.repeat(16);
+  const metadata = (characterCount: number) => ({ processor: { type: 'epub', version: 2 }, source: { hash }, characterCount });
+  const row = (text: string, step: number) => ({ text, sourcePosition: { type: 'FragmentSelector', value: 'epubcfi(/6/2!/4/' + step + '/1:0)' } });
+  const intro = row('Two terms follow.', 4);
+  const old = [row('Earlier.', 2), intro, row('Harbor Beacon', 6)];
+  const fresh = [old[0], row('Inserted.', 3), intro, row('Harbor', 6), row('Shelter.', 8), row('Beacon', 10)];
+  const pack = (count: number) => ({
+    getMetadata: async () => metadata(count),
+    materialize: async () => ({ structure: { metadata: metadata(count), content: count === 1 ? old : fresh }, mapper: { sourceToSDTPosition: () => null } }),
+  });
+  class Epub {
+    [key: string]: any;
+    async getSDTReader(): Promise<ReturnType<typeof pack>> {
+      return this._sdtReaderPromise ??= Promise.resolve(this._getSDTPack()).then(p => pack(new Uint8Array(p.bytes)[0]));
+    }
+    async _loadSDT() {
+      return this._sdt ?? (this._sdtPromise ??= this.getSDTReader().then(async p => this._sdt = await p.materialize()));
+    }
+    _findReadAloudStartIndex(list: any[], target: any) {
+      const i = list.findIndex(s => s.sourcePosition.value === target.value);
+      return i < 0 ? null : i;
+    }
+    _findFirstVisibleSegmentIndex() { return 0; }
+    _captureReadAloudStart() { return this._readAloudManager.consumeTargetPosition(); }
+    async _requestReadAloudSegments() {
+      const sdt = await this._loadSDT();
+      const m = this._readAloudManager;
+      if (!sdt || !m.active) return;
+      const segments = sdt.structure.content.map((s: any) => ({ ...s }));
+      this._readAloudSegments = { segments };
+      const target = this._captureReadAloudStart();
+      m.setSegments(segments, target ? this._findReadAloudStartIndex(segments, target) : 0, null);
+    }
+  }
+  Object.setPrototypeOf(internal, Epub.prototype);
+  const ir = Object.assign(internal, { _type: 'epub', _getSDTPack: () => (globalThis as any).Zotero.SDT.getPack(1) }) as any;
+  const module = { SDT_PACK_VERSION: 1, SDT_SCHEMA_VERSION: '1.2.0',
+    openStructuredDocumentTextPack: async (bytes: ArrayBuffer) => pack(new Uint8Array(bytes)[0]) };
+  const win = { Promise, Array, require: () => module };
+  const setup = { ...host, read: async () => readFileSync('test/fixtures/anchor-integrity/anchor-integrity.epub'), zotero: { ...host.zotero, getMainWindow: () => win,
+    Items: stub({ get: (id: number) => ({ ...host.zotero.Items.get(id), attachmentContentType: 'application/epub+zip', getFilePathAsync: async () => '/fixture.epub' }) }),
+    SDT: { getPack: async () => ({ ok: true, bytes: Uint8Array.of(1).buffer, packVersion: 1, schemaMajorVersion: 1 }) },
+    PDFWorker: { _enqueue: (fn: () => unknown) => fn(), _query: async () => ({ buf: Uint8Array.of(2).buffer }) },
+  } };
+  if (phase !== 'prefetched') {
+    // The old tab prefetches after the first instance's startup walk.
+    await start([reader], setup);
+    ir._sdtReaderPromise = Promise.resolve(pack(1));
+    internal.startReadAloudAtPosition();
+    await flush();
+    manager.pause();
+    internal._captureReadAloudStart();
+    await ir._loadSDT();
+    ir._readAloudSegments = { segments: old };
+    manager.setSegments(old, 1, phase === 'bounded' ? 2 : null);
+    if (phase === 'Player closed') internal.toggleReadAloudPopup(false);
+    await running.shutdown(ADDON_UPGRADE);
+    running = null;
+  } else ir._sdtReaderPromise = Promise.resolve(pack(1));
+  tab.requested.mockImplementation(() => void ir._requestReadAloudSegments());
+  vi.stubGlobal('Worker', class {
+    onmessage!: (e: unknown) => void;
+    postMessage() { this.onmessage({ data: { bytes: Uint8Array.of(42) } }); }
+    terminate() {}
+  });
+  try {
+    const { report, errors } = await start([reader], setup);
+    IOUtils.read = vi.fn(async () => Uint8Array.of(11));
+    Components.classes = { '@mozilla.org/security/hash;1': { createInstance: () => ({ MD5: 2, init() {}, update() {}, finish: () => 'x'.repeat(16) }) } };
+    await flush();
+    expect(report.failed).toEqual([]);
+    expect(manager.paused).toBe(true);
+    expect(getAudio).not.toHaveBeenCalled();
+    if (phase === 'paused' || phase === 'bounded') internal.toggleReadAloudPaused();
+    else ir.startReadAloudAtPosition(intro.sourcePosition);
+    await flush();
+    expect(errors).toEqual([]);
+    expect(manager.segments?.map((s: any) => s.text)).toEqual(fresh.map(s => s.text));
+    expect(getAudio.mock.calls[0]?.[0].text).toBe(intro.text);
+    if (phase === 'bounded') {
+      expect(manager._forwardStopIndex).toBe(3);
+      expect(getAudio).toHaveBeenCalledOnce();
+    } else expect(getAudio.mock.calls.map(([s]) => s.text)).toContain('Shelter.');
+  } finally { internal.toggleReadAloudPopup(false); vi.unstubAllGlobals(); }
+});

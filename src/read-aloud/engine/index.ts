@@ -702,7 +702,9 @@ export function createEngine(deps: EngineDeps): Engine {
     if (!segments || !Number(segments.length)) return;
     const index = activeIndex(manager);
     const start = index >= 0 ? index : typeof manager._backwardStopIndex === 'number' ? manager._backwardStopIndex : 0;
-    manager.setSegments(segments, start, null);
+    // The upgrade resolves both boundaries against the new EPUB (#695).
+    const end = tab.reader._internalReader?._type === 'epub' ? manager._forwardStopIndex : null;
+    manager.setSegments(segments, start, end ?? null);
     tab.stats.adopted++;
     deps.debug?.(`engine: took over a reading at segment ${start}`);
   }
