@@ -1126,3 +1126,4 @@ then) and is in the git history before that day.
 - System speech checks need a WAV data chunk (issue #690)
 - A Windows speech helper has a handle before it is ready (issue #688)
 - A missing word can put the first time on the last number (issue #689)
+- Zotero can hang while querying output latency during an AirPods switch
