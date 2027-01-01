@@ -1131,3 +1131,4 @@ then) and is in the git history before that day.
 - An EPUB note list without a heading (issue #692)
 - A waiting Highlight can scroll a line before speech moves (issue #693)
 - A waiting sentence can become the paused target (issue #693)
+- EPUB description paragraphs vanish before Segmentation (issue #694)
