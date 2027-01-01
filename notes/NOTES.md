@@ -1145,3 +1145,4 @@ then) and is in the git history before that day.
 - The manager's own play method bypassed the upgrade hook in Gecko (issue #695)
 - A synthetic merged Position recovered on trusted Shift+Space (issue #696)
 - Restoring nested Play methods at tab close and shutdown (issue #695)
+- A retained EPUB played the restored list through the embedded Player (issues #695, #696)

@@ -1,4 +1,5 @@
-[Checklist index](../README.md) · [Baseline](../baseline.md) · [Cleanup](../cleanup.md)
+[Checklist index](../README.md) · [Baseline](../baseline.md) ·
+[Script kit](../scripts/epub-upgrade/README.md) · [Cleanup](../cleanup.md)
 
 ## Continue Reading an EPUB across an upgrade (issues #695 and #696)
 
@@ -36,20 +37,24 @@ and reversible observation hooks. Use the approved disposable copies
 only. The original files and native disk packs must keep their hashes
 from the end of initial extraction through the final check.
 
-**Evidence for each start.** Arm observations before the action. Record
-the first audio source start and its Segment, then subsequent starts
-in order. Match the live controller and active Segment to
+**Evidence for each start.** Start sampling with the action. Record
+the first observed playing Segment and subsequent ones in order.
+Sampling cannot exclude events between observations. Match the live
+controller and active Segment to
 `diagnostics.engine()` (voice, position, playing, paused, error, audio
 state and advancing playback time). Separate waiting Highlight and
 Prefetch from audio starts. Record the view destination and compare
 the rendered sentence Highlight with the intended range and visible
-rectangles in the selected, laid-out view. Report null ranges and
-paragraph-only evidence separately. Neither proves sentence Highlight.
+rectangles in the selected, laid-out view. A direct range lookup can
+return null even when the rendered Highlight matches. Check the
+spotlight text and SVG geometry independently. A paragraph anchor
+alone cannot prove the sentence was highlighted.
 Check the settled fixture rows on disk. Read `diagnostics.position()`
 outside timing windows because it calls the Position sampler.
-For every resume, record normal lookup, any recovered target, first
-navigation, first playing index and first new saved Position. An early
-visit to the wrong passage fails even if a later update corrects it.
+For every resume, record the independent lookup of the old selector,
+the recovered target, the first observed navigation, playing index and
+new saved Position. An early visit to the wrong passage fails even if
+a later update corrects it.
 
 The short fixture has 19 old Segments and 34 after repair. The
 introduction moves from 11 to 16. The merged Segment at 12 becomes
@@ -86,9 +91,11 @@ These are zero-based indices with the specified settings.
    copy, play the introduction under the old build and close before
    the list. After installation reopen it and the synthetic prose book
    from item 1 in turn. Confirm each old Position survives through idle
-   reopen. With no selection send one trusted Shift+Space to the focused
-   reader. Require normal lookup and first audio at the introduction,
-   followed by the first term and explanation in the correct chapter.
+   reopen in the plugin store and on disk. A native saved field may
+   still be empty at this point. With no selection send one trusted
+   Shift+Space to the focused reader. Require normal lookup and first
+   audio at the introduction, followed by the first term and explanation
+   in the correct chapter.
    On the long tab from item 2 also Skip back to the introduction,
    confirm active and saved targets agree, close, reopen and repeat.
 4. **Resume the old combined terms.** On another independent long copy,
@@ -113,7 +120,8 @@ These are zero-based indices with the specified settings.
    introduction and close only the Player before installation. The
    first Play afterward in the retained tab must read the same sequence.
 6. **Explicit navigation.** Pause in the repaired list. Skip back one
-   sentence and check the new target stays paused with zero new starts.
+   sentence and check the new target stays paused with a stationary
+   clock and no observed playback.
    Select “Mira handed the chart to the pilot.” and use Shift+Space.
    Require the Jump to play the selection and move Highlight there.
    Close only the Player, reopen it and start again from the introduction.
