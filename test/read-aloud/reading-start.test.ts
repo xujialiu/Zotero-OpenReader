@@ -166,3 +166,42 @@ it.each(['failed', 'missing', 'timeout', 'Language', 'unchanged'])(
       expect(requests).toEqual([next.id]);
     }
   });
+
+// A reader can expose a different wrapper for an exported function (#695).
+// Only the waived identity tells us whether we still own the method.
+it.each(['inherited', 'earlier extension', 'later extension'])('undoes a rewrapped Play without losing the %s method (#695)', mode => {
+  const tab = reader();
+  const ir = tab._internalReader;
+  const manager = ir._readAloudManager;
+  const extension = vi.fn();
+  if (mode === 'earlier extension') {
+    Object.defineProperty(manager, 'play', { value: extension, configurable: true, writable: true });
+  }
+  const before = Object.getOwnPropertyDescriptor(manager, 'play');
+  const native = manager.play;
+  const wrappers = new WeakMap<object, object>();
+  const waive = <T>(value: T): T => (wrappers.get(value as object) as T | undefined) ?? value;
+  ir._readAloudManager = new Proxy(manager, {
+    set(target, key, value) {
+      if (key !== 'play') return Reflect.set(target, key, value);
+      const wrapped = new Proxy(value, {});
+      wrappers.set(wrapped, value);
+      return Reflect.set(target, key, wrapped);
+    },
+  });
+  const guard = createReadingStart({
+    ownsCatalog: () => true, readers: () => [tab], choice: () => choice, catalog: () => null,
+    exportFunction: fn => fn, waiveXrays: waive, error(e) { throw e; }, report() {},
+  });
+  expect(guard.attach(tab)).toBe(true);
+  const installed = manager.play;
+  expect(waive(installed)).not.toBe(installed);
+  if (mode === 'later extension') manager.play = extension;
+  guard.dispose();
+  if (mode === 'later extension') {
+    expect(manager.play).toBe(extension);
+  } else {
+    expect(manager.play).toBe(native);
+    expect(Object.getOwnPropertyDescriptor(manager, 'play')).toEqual(before);
+  }
+});

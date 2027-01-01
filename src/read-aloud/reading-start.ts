@@ -226,7 +226,9 @@ export function createReadingStart(deps: ReadingStartDeps) {
       const hook = deps.exportFunction ? deps.exportFunction(call, target) : call;
       target[name] = hook;
       entry.undo.push(() => {
-        if (deps.isDead?.(target) || target[name] !== hook) return;
+        // Gecko can hand back a different wrapper of the same exported
+        // function. A leftover own Play bypasses the next upgrade (#695).
+        if (deps.isDead?.(target) || waive(target[name]) !== waive(hook)) return;
         if (own) Object.defineProperty(target, name, own);
         else delete target[name];
       });

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createEpubUpgrade } from '../../src/read-aloud/epub-upgrade';
 import { createEpubDocuments } from '../../src/read-aloud/epub-document';
+import { createReadingStart } from '../../src/read-aloud/reading-start';
 import { createSegmentPreparation } from '../../src/read-aloud/segment-preparation';
 import { flush } from '../core/engine/harness';
 
@@ -10,7 +11,7 @@ function gate() {
   return { promise, release };
 }
 
-function setup() {
+function setup(ownPlay?: (list: unknown) => void, type = 'epub') {
   const row = (text: string) => ({ text, sourcePosition: { value: text } });
   const old = ['Top', 'Intro', 'List', 'End'].map(row);
   const fresh = ['Top', 'New', 'Intro', 'Term', 'Definition', 'End'].map(row);
@@ -49,9 +50,17 @@ function setup() {
     }
   }
   const manager = new Manager();
+  if (ownPlay) {
+    const play = manager.play;
+    Object.defineProperty(manager, 'play', {
+      configurable: true, writable: true,
+      value(this: Manager) { ownPlay(this.segments); return play.call(this); },
+    });
+  }
+  const previousPlay = Object.getOwnPropertyDescriptor(manager, 'play');
   const previous = { mapper: {}, structure: { content: old } };
   class Reader {
-    _type = 'epub';
+    _type = type;
     _data = {};
     _sdt: any = previous;
     _sdtPromise: any = Promise.resolve(previous);
@@ -59,6 +68,7 @@ function setup() {
     _readAloudSegments = { segments: old };
     _readAloudManager = manager;
     _lastView = { getSelectionPosition: () => selected, clearSelection };
+    startReadAloudAtPosition() { this._readAloudManager.play(); }
     getSDTReader() { return this._sdtReaderPromise ??= Promise.resolve((this as any)._getSDTPack()); }
     async _loadSDT() {
       if (this._sdt) return this._sdt;
@@ -87,7 +97,7 @@ function setup() {
   upgrade.attach(tab);
   prep.attach(tab);
   function stop() { prep.dispose(); upgrade.dispose(); }
-  return { ir, manager, tab, old, fresh, previous, refresh, speech, ready, error, failed, mark, upgrade, stop,
+  return { ir, manager, tab, old, fresh, previous, previousPlay, refresh, speech, ready, error, failed, mark, upgrade, stop,
     select: (index: number) => { selected = fresh[index].sourcePosition; }, clearSelection };
 }
 
@@ -224,6 +234,70 @@ describe('EPUB in-place update (#695)', () => {
     expect(t.manager.active).toBe(false);
     expect(t.failed).toHaveBeenCalledOnce();
     expect((await t.ir._loadSDT()).structure.content).toBe(t.fresh);
+    t.stop();
+  });
+
+  it.each(['unchanged', 'replaced'])('calls an extension Play once on the new list and respects its %s method at shutdown', async mode => {
+    const extension = vi.fn();
+    const t = setup(extension);
+    const later = vi.fn();
+    t.manager.play();
+    await flush();
+    expect(extension).not.toHaveBeenCalled();
+    t.ready.release();
+    await flush();
+    expect(extension).toHaveBeenCalledOnce();
+    expect(extension.mock.calls[0][0]).toBe(t.fresh);
+    if (mode === 'replaced') t.manager.play = later;
+    t.stop();
+    if (mode === 'replaced') expect(t.manager.play).toBe(later);
+    else expect(Object.getOwnPropertyDescriptor(t.manager, 'play')).toEqual(t.previousPlay);
+  });
+
+  it.each(['close', 'shutdown', 'later extension'])('unwinds nested Play hooks on %s while a refresh is pending', async mode => {
+    const extension = vi.fn(), later = vi.fn();
+    const t = setup(extension);
+    const start = createReadingStart({
+      ownsCatalog: () => true, readers: () => [t.tab], choice: () => null, catalog: () => null,
+      report() {}, error: t.error,
+    });
+    expect(start.attach(t.tab)).toBe(true);
+    t.manager.play();
+    await flush();
+    expect(t.refresh).toHaveBeenCalledOnce();
+    if (mode === 'later extension') t.manager.play = later;
+    // Both paths cancel first. Only shutdown restores the inner hook
+    // after Reading start has finished removing the outer one.
+    if (mode === 'shutdown') t.upgrade.cancelPending();
+    else t.upgrade.detach(t.tab);
+    start.dispose();
+    if (mode === 'shutdown') t.stop();
+    t.ready.release();
+    await flush();
+    expect(t.manager.play).toBe(mode === 'later extension' ? later : t.previousPlay?.value);
+    expect(extension).not.toHaveBeenCalled();
+    expect(later).not.toHaveBeenCalled();
+    expect(t.manager.paused).toBe(true);
+    expect(t.ir._sdt).toBe(t.previous);
+    expect(t.error).not.toHaveBeenCalled();
+    t.stop();
+  });
+
+  it('leaves a later prototype replacement installed', () => {
+    const t = setup();
+    const later = vi.fn();
+    Object.getPrototypeOf(t.manager).play = later;
+    t.stop();
+    expect(t.manager.play).toBe(later);
+  });
+
+  it.each(['pdf', 'snapshot'])('leaves an existing %s Play method untouched', type => {
+    const extension = vi.fn();
+    const t = setup(extension, type);
+    expect(t.manager.play).toBe(t.previousPlay?.value);
+    t.manager.play();
+    expect(extension).toHaveBeenCalledExactlyOnceWith(t.old);
+    expect(t.refresh).not.toHaveBeenCalled();
     t.stop();
   });
 

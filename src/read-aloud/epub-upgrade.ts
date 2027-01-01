@@ -23,7 +23,7 @@ export function createEpubUpgrade(deps: Dependencies) {
   const patches = createProtoPatches(deps);
   const { waive, exportFunction: expose } = deps;
   const wait = (value: unknown) => fromReader(value, waive, expose);
-  const entries = new Map<object, () => void>();
+  const entries = new Map<object, { stop(): void; restorePlay(): boolean }>();
   // The lazy position shutdown pass follows a weak reference to the
   // preparation receiver. Keep it reachable for the lifetime of its list.
   const retained = new WeakMap<object, object>();
@@ -61,7 +61,11 @@ export function createEpubUpgrade(deps: Dependencies) {
       if (preparing) deps.detach(preparing);
       preparing = undefined;
     }
-    entries.set(reader, () => { done = true; cancel(); oldPack = null; });
+    const entry = {
+      stop() { done = true; cancel(); oldPack = null; },
+      restorePlay() { return true; },
+    };
+    entries.set(reader, entry);
 
     // Run Zotero's own pack reader and mapper on a detached receiver. The
     // old _loadSDT can still write _sdt after an await (11.0.1:89761–78).
@@ -241,14 +245,33 @@ export function createEpubUpgrade(deps: Dependencies) {
         if (ticket === generation) cancel();
       });
     }
-    for (const name of ['play', 'jumpTo', 'repositionTo']) {
-      const proto = ownerOf(manager, name);
-      if (proto) patches.shadow(proto, name, original => function (this: unknown, ...args: any[]) {
+    function intercept(name: string, original: AnyFn) {
+      return function (this: unknown, ...args: any[]) {
         if (waive(this) !== manager || !live() || !manager.active || !manager.paused || !manager.segments) {
           return Reflect.apply(original, this, args);
         }
         request(name, waive(args[0]));
-      });
+      };
+    }
+    // Reading start captures manager.play after this step. An earlier
+    // version or another extension can already own it on the instance.
+    const owner = Object.hasOwn(manager, 'play') ? manager : ownerOf(manager, 'play');
+    if (typeof owner?.play === 'function') {
+      const original = owner.play;
+      const hook = expose(intercept('play', original), owner);
+      owner.play = hook;
+      entry.restorePlay = () => {
+        try {
+          if (deps.isDead(owner)) return true;
+          if (waive(owner.play) !== waive(hook)) return false;
+          owner.play = original;
+        } catch (error) { deps.error(error); }
+        return true;
+      };
+    }
+    for (const name of ['jumpTo', 'repositionTo']) {
+      const proto = ownerOf(manager, name);
+      if (proto) patches.shadow(proto, name, original => intercept(name, original));
     }
     for (const name of ['deactivate', 'pause']) {
       const proto = ownerOf(manager, name);
@@ -261,12 +284,23 @@ export function createEpubUpgrade(deps: Dependencies) {
 
   return {
     attach,
-    detach(reader: object) { entries.get(reader)?.(); entries.delete(reader); },
+    detach(reader: object) {
+      const entry = entries.get(reader);
+      if (!entry) return;
+      entries.delete(reader);
+      entry.stop();
+      // Tab close detaches Reading start later in this same turn.
+      if (!entry.restorePlay()) void Promise.resolve().then(entry.restorePlay);
+    },
     cancelPending() {
       disposed = true;
-      for (const stop of entries.values()) stop();
-      entries.clear();
+      for (const entry of entries.values()) entry.stop();
     },
-    dispose() { this.cancelPending(); patches.restoreAll(); },
+    dispose() {
+      if (!disposed) this.cancelPending();
+      for (const entry of entries.values()) entry.restorePlay();
+      entries.clear();
+      patches.restoreAll();
+    },
   };
 }

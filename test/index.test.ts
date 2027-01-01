@@ -2862,10 +2862,16 @@ it('keeps a displaced default unassigned after the legacy shortcut changes (#505
 });
 
 // The tab, manager and its pack promise outlive both plugin instances (#695).
-it.each(['prefetched', 'paused', 'bounded', 'Player closed'])('reads restored EPUB descriptions after updating with a %s tab (#695)', async phase => {
+it.each(['prefetched', 'paused', 'bounded', 'Player closed', 'retained Play', 'extension Play'])('reads restored EPUB descriptions after an in-place update: %s (#695)', async phase => {
   const tab = retainedReader();
   const { manager, reader, getAudio, internal } = tab;
   const host = readerSetup();
+  const nativePlay = manager.play;
+  const extension = vi.fn(function (this: unknown) { return Reflect.apply(nativePlay, this, []); });
+  if (phase === 'extension Play') {
+    Object.defineProperty(manager, 'play', { value: extension, writable: true, configurable: true });
+  }
+  const initialPlay = Object.getOwnPropertyDescriptor(manager, 'play');
   const hash = '78'.repeat(16);
   const metadata = (characterCount: number) => ({ processor: { type: 'epub', version: 2 }, source: { hash }, characterCount });
   const row = (text: string, step: number) => ({ text, sourcePosition: { type: 'FragmentSelector', value: 'epubcfi(/6/2!/4/' + step + '/1:0)' } });
@@ -2922,8 +2928,19 @@ it.each(['prefetched', 'paused', 'bounded', 'Player closed'])('reads restored EP
     ir._readAloudSegments = { segments: old };
     manager.setSegments(old, 1, phase === 'bounded' ? 2 : null);
     if (phase === 'Player closed') internal.toggleReadAloudPopup(false);
+    // A pre-fix bundle compared its exported function directly with the
+    // wrapper read back from the manager. Retain that actual Reading start
+    // closure, including the native Play it captured before the upgrade.
+    if (phase === 'retained Play') {
+      expect(Object.hasOwn(manager, 'play')).toBe(true);
+      expect(manager.play).not.toBe(nativePlay);
+      manager.play = new Proxy(manager.play, {});
+    }
+    const outgoing = manager.play;
     await running.shutdown(ADDON_UPGRADE);
     running = null;
+    if (phase === 'retained Play') expect(manager.play).toBe(outgoing);
+    else expect(Object.getOwnPropertyDescriptor(manager, 'play')).toEqual(initialPlay);
   } else ir._sdtReaderPromise = Promise.resolve(pack(1));
   tab.requested.mockImplementation(() => void ir._requestReadAloudSegments());
   vi.stubGlobal('Worker', class {
@@ -2939,15 +2956,32 @@ it.each(['prefetched', 'paused', 'bounded', 'Player closed'])('reads restored EP
     expect(report.failed).toEqual([]);
     expect(manager.paused).toBe(true);
     expect(getAudio).not.toHaveBeenCalled();
-    if (phase === 'paused' || phase === 'bounded') internal.toggleReadAloudPaused();
-    else ir.startReadAloudAtPosition(intro.sourcePosition);
+    if (phase === 'prefetched' || phase === 'Player closed') ir.startReadAloudAtPosition(intro.sourcePosition);
+    else {
+      const { createPlayerController } = await import('../src/read-aloud/player-controller');
+      const player = createPlayerController({
+        prefs: { get() {}, set() {} }, labels: () => ({}), clone: (_, value) => value, message: key => key,
+        start() { throw Error('Expected an adopted session'); }, close() {},
+        togglePaused: r => r._internalReader.toggleReadAloudPaused(),
+        rememberSpeed() {}, follow() {}, navigate() {}, followMode: () => 'A', manual() {}, anyReading: () => true,
+      });
+      await player.command(reader, 'play');
+    }
     await flush();
     expect(errors).toEqual([]);
-    expect(manager.segments?.map((s: any) => s.text)).toEqual(fresh.map(s => s.text));
+    expect.soft(manager.segments?.map((s: any) => s.text)).toEqual(fresh.map(s => s.text));
     expect(getAudio.mock.calls[0]?.[0].text).toBe(intro.text);
     if (phase === 'bounded') {
       expect(manager._forwardStopIndex).toBe(3);
       expect(getAudio).toHaveBeenCalledOnce();
-    } else expect(getAudio.mock.calls.map(([s]) => s.text)).toContain('Shelter.');
+    } else expect.soft(getAudio.mock.calls.map(([s]) => s.text)).toContain('Shelter.');
+    if (phase === 'extension Play') {
+      expect(extension).toHaveBeenCalledOnce();
+      expect(extension.mock.contexts[0]).toBe(manager);
+      await running.shutdown(ADDON_UPGRADE);
+      running = null;
+      expect(Object.getOwnPropertyDescriptor(manager, 'play')).toEqual(initialPlay);
+      expect(manager.play).toBe(extension);
+    }
   } finally { internal.toggleReadAloudPopup(false); vi.unstubAllGlobals(); }
 });
