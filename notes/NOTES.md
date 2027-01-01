@@ -1141,3 +1141,7 @@ then) and is in the git history before that day.
 - Only the merged Position restarted at zero in the live baseline (issues #695, #696)
 - A new Jump can leave a bounded EPUB selection during an upgrade (issue #695)
 - When an EPUB resume needs the paired text record (issue #696)
+- A live controller can play the old list after an upgrade (issue #695)
+- The manager's own play method bypassed the upgrade hook in Gecko (issue #695)
+- A synthetic merged Position recovered on trusted Shift+Space (issue #696)
+- Restoring nested Play methods at tab close and shutdown (issue #695)
