@@ -615,6 +615,9 @@ export function createEngine(deps: EngineDeps): Engine {
           state.segmentGranularity = 'sentence';
           state.lastSkipGranularity = null;
           state.openReaderWaiting = true;
+          // Match the preceding speech across a gap, without allowing a
+          // waiting Highlight to resume manual Follow (#664, #693).
+          state.openReaderWaitingRun = current.followRun;
         }
         return snapshot;
       });

@@ -107,6 +107,7 @@ export function createPdfFollow(deps: Deps) {
     if (!r.intent.automatic && !r.force) return;
     bindFind(r);
     if (!state?.active || !state.popupOpen || state.annotationPopup) return;
+    if (!r.force && r.progress.deferWaitingScroll(r.reader, state)) { r.pending = true; return; }
     const position = waive(state.activeSegment)?.sourcePosition ?? (r.force ? r.gapPosition : null);
     if (!position) return;
     if (!visible(r)) { r.pending = true; r.reset = true; return; }
@@ -343,7 +344,8 @@ export function createPdfFollow(deps: Deps) {
             r.reason = 'resume'; r.reset = true; r.force = r.intent.automatic;
           }
           if (state?.paused && !r.paused) {
-            cancelFrame(r); r.pending = false; r.force = false;
+            // Preserve the pending waiting placement until the check below.
+            cancelFrame(r); r.force = false;
             const c = containerOf(r.view); c?.scrollTo(c.scrollLeft, c.scrollTop);
           }
           r.active = !!state?.active;

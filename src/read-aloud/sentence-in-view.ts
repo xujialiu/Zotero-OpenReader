@@ -86,7 +86,7 @@ export interface FollowInput {
   wordLine?: Box | null;
   /** The pane's usable vertical edges changed since the last word (#516). */
   resized?: boolean;
-  /** Scroll at every line: the line last placed in this sentence; null for none yet. */
+  /** Scroll at every line: the last line placed in continuous speech, if any. */
   placedLine?: Box | null;
 }
 
@@ -366,8 +366,8 @@ export interface SentenceInViewDeps {
   isDead?(value: unknown): boolean;
   /** What the reader's active word timestamp is (highlight-style.ts): only a real word is followed. Optional: without it no word is. */
   wordTiming?(reader: unknown): WordTiming;
-  /** What the active segment's clip carries (highlight-style.ts): Scroll at every line waits for the first word only of real timings (#157). Optional: none. */
-  segmentTiming?(reader: unknown): WordTiming;
+  /** Timings of the active Segment or a supplied waiting Segment whose audio may already be ready. */
+  segmentTiming?(reader: unknown, segment?: unknown): WordTiming;
   /** Whether the Word switch draws the word: Scroll at every line follows only a highlighted word (#157). Optional: on. */
   wordShown?(): boolean;
   /** The clock of the re-target window. Optional: Date.now. */
@@ -430,11 +430,21 @@ export function lineViewportChanged(entry: LineViewport, height: number, inset: 
  * reading line it was placed by, and for Scroll at every line (#157) the
  * regime it was last placed in and the line placed last.
  */
-interface Entry extends LineViewport {
-  key: string;
-  mode: string;
+export interface LinePlacement extends LineViewport {
+  run?: number | null;
   regime: 'line' | 'sentence' | null;
   placedLine: Box | null;
+}
+
+interface Entry extends LinePlacement {
+  key: string;
+  mode: string;
+}
+
+// Sentence boundaries can fall on the same line while its smooth scroll
+// is still moving. Compare the next word to that line even then (#693).
+export function continuesLine(entry: LinePlacement, run: number | null | undefined): boolean {
+  return entry.regime === 'line' && run != null && entry.run === run;
 }
 
 /**
@@ -443,7 +453,7 @@ interface Entry extends LineViewport {
  * regime, and a turn into the line regime forgets the line placed before.
  */
 export function lineInputs(
-  entry: { regime: 'line' | 'sentence' | null; placedLine: Box | null },
+  entry: LinePlacement,
   words: LineWords,
   wordLine: Box | null,
 ): { words: LineWords; wordLine: Box | null; entered: boolean } {
@@ -571,10 +581,14 @@ export function createSentenceInView(deps: SentenceInViewDeps): SentenceInView {
     // A new reading line re-places the sentence as a new style does
     const changedMode = previous?.mode !== `${mode}@${line}`;
     if (changedMode) delete view[LAST];
-    const entry: Entry = previous && !entered && !changedMode ? previous : { key, mode: `${mode}@${line}`, regime: null, placedLine: null };
+    const state = waive(view._readAloudState);
+    const entry: Entry = previous && !changedMode && (!entered || continuesLine(previous, state?.openReaderRun))
+      ? previous : { key, mode: `${mode}@${line}`, regime: null, placedLine: null };
+    entry.key = key;
+    entry.run = state?.openReaderRun;
     entries.set(view, entry);
     const lines = mode === 'line'
-      ? lineInputs(entry, lineWords({ wordShown: !waive(view._readAloudState)?.openReaderWaiting && (deps.wordShown?.() ?? true), active: deps.wordTiming?.(reader) ?? 'none',
+      ? lineInputs(entry, lineWords({ wordShown: !state?.openReaderWaiting && (deps.wordShown?.() ?? true), active: deps.wordTiming?.(reader) ?? 'none',
         segment: deps.segmentTiming?.(reader) ?? 'none' }), m.wordLine)
       : null;
     // First rect is the reading-order head, even when a column-crossing

@@ -2759,7 +2759,7 @@ function startSentenceInView(): void {
     // Only a real word is followed; the whole-segment stand-in of a wordless voice is not one
     wordTiming: (reader) => highlightStyling?.wordTiming(reader) ?? 'none',
     // Scroll at every line (#157): lines only of a word the Word switch draws, the first awaited only of real timings
-    segmentTiming: (reader) => highlightStyling?.segmentTiming(reader) ?? 'none',
+    segmentTiming: (reader, segment) => highlightStyling?.segmentTiming(reader, segment) ?? 'none',
     wordShown: () => readHighlightLevels(prefs).word,
     // A docked bar lies over the document's edge (#135)
     covered: (frame, box) => pluginPlayer?.covered(frame, box) ?? { top: 0, bottom: 0 },

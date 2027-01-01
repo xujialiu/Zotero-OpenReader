@@ -114,7 +114,16 @@ export function createFollowProgress(deps: Pick<SentenceInViewDeps, 'now' | 'mod
       return false;
     }
   }
-  return { observe, gesture, navigation, scrolling,
+  // A waiting Highlight can arrive even for prefetched speech. Placing
+  // the sentence starts a smooth scroll that the first word may see
+  // before it moves, too early to correct it (#693).
+  function deferWaitingScroll(reader: unknown, state: any): boolean {
+    return !!state.openReaderWaiting && !state.paused && !!last && last.run === state.openReaderWaitingRun
+      && autoScrollMode(deps.mode?.()) === 'line' && (deps.wordShown?.() ?? true)
+      && deps.segmentTiming?.(reader, state.activeSegment) !== 'stand-in';
+  }
+
+  return { observe, deferWaitingScroll, gesture, navigation, scrolling,
     keyDown(key: string) { heldKey = key; },
     keyUp(e: KeyboardEvent) { if (e.key === heldKey) heldKey = undefined; },
     release(e: Event) { held = false; if (e.type === 'blur') heldKey = undefined; },

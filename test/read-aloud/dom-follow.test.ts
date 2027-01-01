@@ -314,6 +314,101 @@ describe('EPUB scroll at every line', () => {
     expect(f.module.inspect(f.reader)).toMatchObject({ mode: 'line', words: 'word', placedLine: [10, 1720, 700, 1740], last: { reason: 'line' } });
     f.module.dispose();
   });
+  it.each([0, 20])('keeps the waiting Highlight without scrolling before a word %i px below the last line (#693)', offset => {
+    const f = lines();
+    try {
+      // At 30%, a 20 px line is already placed at y=294. A smooth
+      // scroll won't change the offset until after the next frame.
+      f.push(f.range('first', 254, 314), f.range('last word', 294, 314));
+      f.deps.wordTiming = () => 'none';
+      f.deps.segmentTiming = () => 'none';
+      f.helper.setState({ ...f.helper.state, activeSegment: null, activeWordSourcePosition: null, openReaderRun: null });
+      const next = f.range('second', 294 + offset, 354 + offset);
+      const waiting = { ...f.helper.state, openReaderWaiting: true, openReaderWaitingRun: 1,
+        activeSegment: { position: next, sourcePosition: next }, highlightGranularity: 'sentence' };
+      f.helper.setState(waiting);
+      f.helper.setState(waiting);
+      expect(f.rendered).toHaveBeenLastCalledWith(waiting);
+      expect(f.win.scrollTo).not.toHaveBeenCalled();
+      f.deps.segmentTiming = () => 'real';
+      f.push(next);
+      expect(f.win.scrollTo).not.toHaveBeenCalled();
+      f.deps.wordTiming = () => 'real';
+      f.push(next, f.range('first word', 294 + offset, 314 + offset));
+      if (offset) expect(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 1020, behavior: 'smooth' });
+      else expect(f.win.scrollTo).not.toHaveBeenCalled();
+      f.push(next, f.range('next line', 314 + offset, 334 + offset));
+      expect(f.top()).toBe(1020 + offset);
+    } finally { f.module.dispose(); }
+  });
+  it('does not restart an unfinished scroll when the next sentence continues on the line (#693)', () => {
+    const f = lines();
+    try {
+      f.push(f.range('first', 260, 320), f.range('last word', 300, 320));
+      expect(f.top()).toBe(1006);
+      const next = f.range('second', 298, 360);
+      f.deps.wordTiming = () => 'none';
+      f.helper.setState({ active: true, popupOpen: true, openReaderWaiting: true, openReaderWaitingRun: 1,
+        activeSegment: { sourcePosition: next }, activeWordSourcePosition: null });
+      f.push(next);
+      f.deps.wordTiming = () => 'real';
+      f.push(next, f.range('taller word', 298, 320));
+      expect(f.win.scrollTo).toHaveBeenCalledOnce();
+    } finally { f.module.dispose(); }
+  });
+  it.each(['first Play', 'Skip or Jump', 'Word off', 'wordless', 'explicit return', 'sentence style'])(
+    'still locates the waiting sentence on %s (#693)', kind => {
+      const f = lines();
+      try {
+        if (kind !== 'first Play') f.push(f.range('first', 254, 314), f.range('last word', 294, 314));
+        if (kind === 'Word off') f.deps.wordShown = () => false;
+        if (kind === 'sentence style') f.mode('sentence');
+        f.deps.wordTiming = () => 'none';
+        f.deps.segmentTiming = () => kind === 'wordless' ? 'stand-in' : 'none';
+        const next = f.range('second', 600, 660);
+        const waiting = { active: true, popupOpen: true, openReaderWaiting: true,
+          openReaderWaitingRun: kind === 'Skip or Jump' ? 2 : 1,
+          activeSegment: { position: next, sourcePosition: next }, activeWordSourcePosition: null };
+        f.helper.setState(waiting);
+        if (kind === 'explicit return') {
+          expect(f.win.scrollTo).not.toHaveBeenCalled();
+          f.module.locate(f.reader);
+        }
+        expect(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 1318, behavior: 'smooth' });
+      } finally { f.module.dispose(); }
+    });
+  it('locates a deferred sentence once if Pause or an error stops speech before the first word (#693)', () => {
+    const f = lines();
+    try {
+      f.push(f.range('first', 254, 314), f.range('last word', 294, 314));
+      f.deps.wordTiming = () => 'none';
+      f.deps.segmentTiming = () => 'none';
+      const waiting = { active: true, popupOpen: true, openReaderWaiting: true, openReaderWaitingRun: 1,
+        activeSegment: { sourcePosition: f.range('second', 1200, 1260) }, activeWordSourcePosition: null };
+      f.helper.setState(waiting);
+      expect(f.win.scrollTo).not.toHaveBeenCalled();
+      f.helper.setState({ ...waiting, paused: true });
+      f.helper.setState({ ...waiting, paused: true });
+      expect(f.win.scrollTo.mock.calls).toEqual([[0, 1000], [{ top: 1918, behavior: 'smooth' }]]);
+    } finally { f.module.dispose(); }
+  });
+  it('falls back once when delayed audio arrives without word timings (#693)', () => {
+    const f = lines();
+    try {
+      f.push(f.range('first', 254, 314), f.range('last word', 294, 314));
+      f.deps.wordTiming = () => 'none';
+      f.deps.segmentTiming = () => 'none';
+      const next = f.range('second', 600, 660);
+      f.helper.setState({ active: true, popupOpen: true, openReaderWaiting: true, openReaderWaitingRun: 1,
+        activeSegment: { position: next, sourcePosition: next }, activeWordSourcePosition: null });
+      expect(f.win.scrollTo).not.toHaveBeenCalled();
+      f.deps.segmentTiming = () => 'stand-in';
+      f.push(next);
+      f.deps.wordTiming = () => 'stand-in';
+      f.push(next, next);
+      expect(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 1318, behavior: 'smooth' });
+    } finally { f.module.dispose(); }
+  });
   it('waits for the first word of a timed sentence, and places a wordless one as at every sentence', () => {
     const f = lines(); const key = f.range('s', 700, 760);
     f.deps.wordTiming = () => 'none';

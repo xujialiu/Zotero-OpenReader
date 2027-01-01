@@ -8,14 +8,14 @@
  * on a forgotten state (`setPositionLocked`, 53430-53433).
  */
 import { autoScrollMode, readingLine } from '../core/settings';
-import { followTarget, lineInputs, lineViewportChanged, lineWords, sameLine, RETARGET_MS, type Box, type LineViewport, type LineWords, type SentenceInViewDeps } from './sentence-in-view';
+import { continuesLine, followTarget, lineInputs, lineViewportChanged, lineWords, sameLine, RETARGET_MS, type Box, type LinePlacement, type LineWords, type SentenceInViewDeps } from './sentence-in-view';
 import { createFollowProgress, visibleText, type SpokenText } from './follow-progress';
 import { createFollowIntents, type FollowIntent } from './follow-intent';
 
 /** Which DOM view a record follows, for the diagnostics. */
 type DOMViewKind = 'epub' | 'snapshot' | 'reading-mode';
 
-interface Owned extends LineViewport {
+interface Owned extends LinePlacement {
   kind: DOMViewKind;
   intent: FollowIntent;
   progress: ReturnType<typeof createFollowProgress>;
@@ -23,8 +23,7 @@ interface Owned extends LineViewport {
   active: boolean; paused: boolean; force: boolean;
   key: string | null; mode: string; line: number; pending: boolean; reason: string;
   last: { at: number; top?: number; left?: number; reason: string } | null;
-  /** Scroll at every line (#157): the regime the sentence was last placed in, the line placed last, and what it had to follow. */
-  regime: 'line' | 'sentence' | null; placedLine: Box | null; words: LineWords | null;
+  words: LineWords | null;
   /** Last word placed in an element scroller; its viewport coordinates move during scrolling. */
   placedWordSelector?: any;
   gapSelector?: any;
@@ -216,6 +215,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     const waitingTarget = state.openReaderWaiting && (r.pending || waive(r.helper.state)?.activeSegment !== state.activeSegment);
     if (state.paused && !r.force && !waitingTarget) return;
     if (!r.intent.automatic && !r.force) return;
+    if (!r.force && r.progress.deferWaitingScroll(r.reader, state)) { r.pending = true; return; }
     if (!visible(r)) { r.pending = true; return; }
     let selector = r.force && !state.activeSegment && r.gapSelector
       ? r.gapSelector : r.helper._resolveSegmentSelector(state);
@@ -237,7 +237,8 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     const changedMode = r.mode !== mode || (r.view.flowMode !== 'paginated' && r.line !== line);
     const reset = r.pending || changedMode || r.force;
     if (reset) r.last = null;
-    if (entered || changedMode) { r.regime = null; r.placedLine = null; }
+    const continuing = r.key !== null && continuesLine(r, state.openReaderRun);
+    if (changedMode || (entered && !continuing)) { r.regime = null; r.placedLine = null; }
     const win = r.view.iframeWindow;
     const doc = r.view.iframeDocument;
     const root = doc.scrollingElement ?? doc.documentElement;
@@ -357,7 +358,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
         r.last = { at: now, top: target.top, left: target.left, reason: target.reason };
       }
     }
-    r.key = key; r.mode = mode; r.line = line; r.force = false; r.pending = false;
+    r.key = key; r.run = state.openReaderRun; r.mode = mode; r.line = line; r.force = false; r.pending = false;
   }
 
   const attempt = (r: Owned, state?: any) => { try { run(r, state); } catch (e) { deps.error(e); } };
@@ -498,7 +499,8 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
             r.force = r.intent.automatic; r.last = null; r.reason = 'resume';
           }
           if (state?.paused && !r.paused) {
-            r.pending = false; r.force = false;
+            // A pending waiting Highlight still needs placement on Pause or error.
+            r.force = false;
             const win = r.view.iframeWindow; win.scrollTo(win.scrollX, win.scrollY);
           }
           r.active = !!state?.active; r.paused = !!state?.paused;

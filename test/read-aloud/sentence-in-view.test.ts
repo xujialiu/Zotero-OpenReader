@@ -405,6 +405,44 @@ describe('createSentenceInView', () => {
       expect((f.module.inspect(f.reader) as any).last).toMatchObject({ reason: 'line', words: 'word', placedLine: [100, 3020, 160, 3035] });
       f.module.dispose();
     });
+    it('holds a PDF line through a prefetched waiting sentence and moves once on the next line (#693)', () => {
+      const f = lines();
+      try {
+        f.container.scrollTop = LINE1;
+        const spoken = { active: true, popupOpen: true, openReaderRun: 1 };
+        f.view.setReadAloudState({ ...spoken, activeSegment: { sourcePosition: w(100, 3000) },
+          activeWordSourcePosition: w(100, 3000) });
+        const next = { ...spoken, activeSegment: { sourcePosition: sentence } };
+        f.t.timing = 'none';
+        f.view.setReadAloudState({ ...next, openReaderRun: null, openReaderWaiting: true, openReaderWaitingRun: 1 });
+        f.view.setReadAloudState(next);
+        f.t.timing = 'real';
+        // A slightly raised word on the same line is still the same placement.
+        f.view.setReadAloudState({ ...next, activeWordSourcePosition: w(170, 2998) });
+        expect(f.container.scrollTo).not.toHaveBeenCalled();
+        f.view.setReadAloudState({ ...next, activeWordSourcePosition: w(100, 3020) });
+        expect(f.container.scrollTo).toHaveBeenCalledOnce();
+        expect(f.top()).toBeCloseTo(LINE2);
+      } finally { f.module.dispose(); }
+    });
+    it('finishes a deferred PDF placement if speech stops while the sentence is loading (#693)', () => {
+      const f = lines();
+      try {
+        f.container.scrollTop = LINE1;
+        const active = { active: true, popupOpen: true };
+        f.view.setReadAloudState({ ...active, openReaderRun: 1, activeSegment: { sourcePosition: sentence },
+          activeWordSourcePosition: w(100, 3000) });
+        f.t.timing = f.t.segment = 'none';
+        const waiting = { ...active, openReaderWaiting: true, openReaderWaitingRun: 1,
+          activeSegment: { sourcePosition: w(100, 4200) } };
+        f.view.setReadAloudState(waiting);
+        expect(f.container.scrollTo).not.toHaveBeenCalled();
+        f.view.setReadAloudState({ ...waiting, paused: true });
+        f.view.setReadAloudState({ ...waiting, paused: true });
+        expect(f.top()).toBeCloseTo(3906.3);
+        expect(f.container.scrollTo).toHaveBeenCalledTimes(2); // Stop smooth scrolling, then locate once.
+      } finally { f.module.dispose(); }
+    });
     it('recovers a clipped line after a PDF pane shrinks without chasing same-line words (#516)', () => {
       const f = lines({ line: () => 50 });
       const win = f.view._iframeWindow;

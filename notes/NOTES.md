@@ -1130,3 +1130,4 @@ then) and is in the git history before that day.
 - Which latency the Engine can use on macOS (issue #691)
 - An EPUB note list without a heading (issue #692)
 - A waiting Highlight can scroll a line before speech moves (issue #693)
+- A waiting sentence can become the paused target (issue #693)

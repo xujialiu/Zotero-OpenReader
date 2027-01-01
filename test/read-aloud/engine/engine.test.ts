@@ -1170,6 +1170,35 @@ it('projects a waiting sentence into view snapshots across Pause, Skip and Close
   expect(t.sources()).toHaveLength(0);
 });
 
+it('identifies a wait within continuous speech without counting it as speech (#693)', async () => {
+  const t = await setup();
+  const waiting: any[] = [];
+  class Views {
+    _composeReadAloudStateSnapshot(): any {
+      return { active: t.manager.active, paused: t.manager.paused, popupOpen: t.manager.active,
+        segments: t.manager.segments, activeSegment: t.manager.activeSegment };
+    }
+    _pushReadAloudToViews() {
+      const state = this._composeReadAloudStateSnapshot();
+      if (state.openReaderWaiting) waiting.push(state);
+    }
+  }
+  const views = Object.setPrototypeOf(t.reader._internalReader, Views.prototype) as Views;
+  t.engine.attach(t.reader);
+  t.open();
+  await t.clock.advance(50);
+  const run = views._composeReadAloudStateSnapshot().openReaderRun;
+  expect(run).toBeTypeOf('number');
+  await t.clock.advance(720);
+  expect(waiting.at(-1)).toMatchObject({ activeSegment: t.segments[1], highlightGranularity: 'sentence',
+    openReaderWaitingRun: run, openReaderRun: null });
+  t.manager.skipAhead('sentence');
+  await t.clock.advance(0);
+  expect(waiting.at(-1).activeSegment).toBe(t.segments[2]);
+  expect(waiting.at(-1).openReaderWaitingRun).not.toBe(run);
+  t.manager.deactivate();
+});
+
 it('distinguishes continuous speech from a Skip or Jump in view snapshots (#664)', async () => {
   const t = await setup();
   class Views {

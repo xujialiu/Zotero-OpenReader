@@ -1219,6 +1219,18 @@ describe('word mode with the whole-segment stand-in timestamp', () => {
   });
 
   // Scroll at every line (#157): whether the sentence being read will have a word, before its first
+  it('recognizes a prefetched wordless sentence before the manager starts it (#693)', () => {
+    const pdf = fakePDF('word');
+    const { styling: s } = styling();
+    const next = { text: 'Next.' };
+    Object.assign(pdf.reader._internalReader._readAloudManager, {
+      _activeSegment: null,
+      _controller: { getTimestampsForSegment: (segment: unknown) => segment === next ? [whole] : null },
+    });
+    expect(s.segmentTiming(pdf.reader, next)).toBe('stand-in');
+    expect(s.segmentTiming(pdf.reader)).toBe('none');
+  });
+
   it("segmentTiming() says what the active segment's clip carries: real timings, the stand-in, or none", () => {
     const pdf = fakePDF('word');
     const { styling: s, deps } = styling();

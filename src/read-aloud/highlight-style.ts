@@ -214,12 +214,12 @@ export interface HighlightStyling {
   /** What the reader's active word timestamp is — the reading `demote()` makes, for the highlight key's toast (issue #67). */
   wordTiming(reader: unknown): WordTiming;
   /**
-   * What the active segment's clip carries, read the way wordTiming reads
+   * What the active or waiting segment's clip carries, read the way wordTiming reads
    * the word: real word timings, the whole-segment stand-in, or none — no
    * segment, no clip yet, or a clip without timings. Scroll at every line
    * (#157) reads it before the first word of a sentence is spoken.
    */
-  segmentTiming(reader: unknown): WordTiming;
+  segmentTiming(reader: unknown, waitingSegment?: unknown): WordTiming;
   /** Follow measures an EPUB word before the view draws it. Null means the word could not be verified. */
   epubWordPosition(reader: unknown, helper: unknown, state: unknown): unknown;
   /** Prototypes held, and how many of them a closed tab has not taken with it. */
@@ -342,12 +342,12 @@ export function createHighlightStyling(deps: HighlightStylingDeps): HighlightSty
     return { kind, timestamp };
   };
   const activeWordTimestamp = (reader: any): WordTiming => activeWordInfo(reader).kind;
-  /** The controller's timings for the active segment (reader.js 40381-40385; the Engine's controller answers the same). */
-  const segmentTiming = (reader: any): WordTiming => {
+  /** A waiting segment can have timings before the manager makes it active. */
+  const segmentTiming = (reader: any, waitingSegment?: unknown): WordTiming => {
     try {
       const manager = reader?._internalReader?._readAloudManager;
       const controller = manager?._controller;
-      const segment = manager?._activeSegment;
+      const segment = waitingSegment ?? manager?._activeSegment;
       if (!segment || typeof controller?.getTimestampsForSegment !== 'function') return 'none';
       const timings: any = Reflect.apply(controller.getTimestampsForSegment, controller, [segment]);
       if (!timings?.length) return 'none';
