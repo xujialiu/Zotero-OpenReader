@@ -1133,3 +1133,11 @@ then) and is in the git history before that day.
 - A waiting sentence can become the paused target (issue #693)
 - EPUB description paragraphs vanish before Segmentation (issue #694)
 - A detached EPUB can restore descriptions at the same paths (issue #694)
+
+### [2027-01-02](NOTES_2027-01-02.md)
+
+- An open EPUB can keep the old analysis through an Engine upgrade (issue #695)
+- A saved EPUB range can lose both endpoints after a list splits (issue #696)
+- Only the merged Position restarted at zero in the live baseline (issues #695, #696)
+- A new Jump can leave a bounded EPUB selection during an upgrade (issue #695)
+- When an EPUB resume needs the paired text record (issue #696)
