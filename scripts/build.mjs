@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import AdmZip from 'adm-zip';
@@ -26,6 +26,21 @@ await esbuild.build({
   logLevel: 'warning',
 });
 
+// The EPUB worker includes the ZIP and XML libraries. Carry both licenses
+// in the script so the notices also reach the installed plugin.
+const notices = ['fflate', '@xmldom/xmldom'].map(name =>
+  readFileSync(join(root, 'node_modules', name, 'LICENSE'), 'utf8')).join('\n');
+await esbuild.build({
+  entryPoints: [join(root, 'src', 'workers', 'epub-descriptions-worker.ts')],
+  outfile: join(addonDir, 'content', 'epub-descriptions-worker.js'),
+  banner: { js: '/*!\n' + notices + '\n*/' },
+  bundle: true,
+  format: 'iife',
+  target: 'es2022',
+  platform: 'browser',
+  logLevel: 'warning',
+});
+
 // The replacement passes' worker (ADR 0024, read-aloud/replacement-runner.ts)
 await esbuild.build({
   entryPoints: [join(root, 'src', 'workers', 'replacements-worker.ts')],
@@ -45,7 +60,7 @@ const zip = new AdmZip();
 // Include directory entries as before, with manifest.json at the archive root.
 const runtimeFiles = [
   'manifest.json', 'bootstrap.js', 'prefs.js',
-  'content/zotero-tts.js', 'content/replacements-worker.js',
+  'content/zotero-tts.js', 'content/replacements-worker.js', 'content/epub-descriptions-worker.js',
   'content/player.html', 'content/player.css', 'content/player.js', 'content/player-controls.js',
   'content/preferences.xhtml', 'content/preferences.css',
   'content/replacements.xhtml', 'content/replacements.css', 'content/replacement-row.xhtml',

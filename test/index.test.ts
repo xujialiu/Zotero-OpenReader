@@ -335,6 +335,48 @@ it('starts with current settings and SQLite positions when retired preferences a
   expect(prefs.get(prefix + 'mimo.model')).toBe('current-model');
 });
 
+it('runs EPUB descriptions through Zotero with the original source identity and restores getPack (#694)', async () => {
+  const source = Uint8Array.of(11);
+  const attachment = { attachmentContentType: 'application/epub+zip', isFileAttachment: () => true,
+    getFilePathAsync: async () => '/fixture.epub' };
+  const native = vi.fn(async (_id: number, _opts?: unknown) => ({
+    ok: true, bytes: Uint8Array.of(1).buffer, packVersion: 1, schemaMajorVersion: 1,
+  }));
+  const host = { getPack: native };
+  const worker = {
+    _enqueue: vi.fn(async (fn: () => Promise<unknown>) => fn()),
+    _query: vi.fn(async () => ({ buf: Uint8Array.of(2).buffer })),
+  };
+  const hash = '78'.repeat(16);
+  const module = { SDT_PACK_VERSION: 1, SDT_SCHEMA_VERSION: '1.2.0',
+    openStructuredDocumentTextPack: async (bytes: ArrayBuffer) => ({
+      getMetadata: () => ({ source: { hash }, processor: { type: 'epub', version: 2 }, characterCount: new Uint8Array(bytes)[0] }),
+    }) };
+  const win = { Promise, Array, require: () => module };
+  const { diagnostics } = await start([], { zotero: {
+    SDT: host, Items: { get: () => attachment }, PDFWorker: worker, getMainWindow: () => win,
+  } });
+  IOUtils.read = vi.fn(async () => source.slice());
+  const digest = { MD5: 2, init: vi.fn(), update: vi.fn(), finish: () => 'x'.repeat(16) };
+  Components.classes = { '@mozilla.org/security/hash;1': { createInstance: () => digest } };
+  vi.stubGlobal('Worker', class {
+    onmessage!: (event: unknown) => void;
+    postMessage() { this.onmessage({ data: { bytes: Uint8Array.of(42) } }); }
+    terminate() {}
+  });
+  try {
+    const result = await host.getPack(1, { isPriority: true });
+    expect(new Uint8Array(result.bytes)).toEqual(Uint8Array.of(2));
+    expect(worker._query).toHaveBeenCalledWith('getStructuredDocumentText',
+      { contentType: 'application/epub+zip', sourceHash: hash, buf: Uint8Array.of(42).buffer }, expect.any(Array));
+    expect(worker._enqueue).toHaveBeenCalledWith(expect.any(Function), true);
+    expect(JSON.parse(diagnostics.htmlDocuments())).toEqual([]);
+    await running.shutdown(ADDON_UPGRADE);
+    expect(host.getPack).toBe(native);
+    running = null;
+  } finally { vi.unstubAllGlobals(); }
+});
+
 describe('HTML compatibility startup wiring (#228)', () => {
   it('uses the queued Zotero worker on a copy, preserves the attachment, and restores getPack', async () => {
     const originalHTML = '<html><head><title>Local</title><p>A sentence.</p>';

@@ -26,6 +26,7 @@
     "@xmldom/xmldom": "^0.9.12",
     "adm-zip": "^0.6.1",
     "esbuild": "^0.28.2",
+    "fflate": "^0.8.4",
     "typescript": "^7.0.2",
     "vitest": "^4.1.11"
   }

@@ -22,6 +22,7 @@ describe('build', () => {
     expect(names).toContain('bootstrap.js');
     expect(names).toContain('content/zotero-tts.js');
     expect(names).toContain('content/replacements-worker.js');
+    expect(names).toContain('content/epub-descriptions-worker.js');
   });
 
   it('ships only the runtime files and refuses missing, empty or directory inputs', () => {
@@ -48,7 +49,7 @@ describe('build', () => {
         run();
         const zip = new AdmZip(archive);
         const names = zip.getEntries().filter(e => !e.isDirectory).map(e => e.entryName).sort();
-        expect(names).toEqual([...files, 'content/zotero-tts.js', 'content/replacements-worker.js'].sort());
+        expect(names).toEqual([...files, 'content/zotero-tts.js', 'content/replacements-worker.js', 'content/epub-descriptions-worker.js'].sort());
         for (const name of names) {
           expect(zip.readFile(name)?.equals(readFileSync(join(addon, name))), name).toBe(true);
         }

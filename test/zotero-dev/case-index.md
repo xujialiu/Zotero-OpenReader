@@ -91,6 +91,7 @@ One case, one behavior. Item numbers stay stable across moves; see
 - [Text stored decomposed](cases/decomposed-text.md) — 3.16–3.18
 - [3b. A page's first line put back (issue #87, 1.11.7)](cases/page-first-line.md)
 - [3g. Enclosing brackets (issues #94, #96, #101, #189)](cases/angle-brackets.md)
+- [EPUB description lists (issue #694)](cases/epub-descriptions.md)
 - [EPUB footnote markers and note text (issue #267)](cases/epub-footnotes.md)
 - [Skip EPUB tables (issue #308)](cases/epub-tables.md)
 - [PDF footnote markers and note text (issue #268)](cases/pdf-footnotes.md)

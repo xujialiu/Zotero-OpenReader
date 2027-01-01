@@ -54,6 +54,7 @@ import {
   type SyncState,
 } from './core/settings-sync';
 import { installHijack, nativeInterfaceOf } from './read-aloud';
+import { createEpubDocuments } from './read-aloud/epub-document';
 import { installHtmlDocuments, type GetDocumentPack } from './read-aloud/html-document';
 import { createPlayerStop, isPlayerOpen } from './read-aloud/player-stop';
 import { forgetViewReadAloudState, readAloudViewKind, type ReadAloudViewKind } from './read-aloud/return-to-spoken';
@@ -140,6 +141,7 @@ export interface StartupParams {
 }
 
 let uninstallHijack: (() => void) | null = null;
+let epubDocuments: ReturnType<typeof createEpubDocuments> | null = null;
 let htmlDocuments: ReturnType<typeof installHtmlDocuments> | null = null;
 const htmlDocumentFailures = new Set<number>();
 /** Which open readers carry this instance's override — shared by the push hook and the redelivery walk, so one uninstall clears both (issue #38). */
@@ -882,8 +884,9 @@ function clearEmptyHtmlAnalysis(reader: any): void {
     .then(clear).catch(error => Zotero.logError(error));
 }
 
-function startHtmlDocuments(): void {
+function startDocumentCompatibility(): void {
   htmlDocuments?.dispose();
+  epubDocuments?.dispose();
   const maxSourceBytes = 16 * 1024 * 1024;
   // Use Zotero's bundled pack reader and document worker, not copies of either.
   // Requiring lazily keeps startup independent of whether a main window exists.
@@ -892,6 +895,48 @@ function startHtmlDocuments(): void {
     if (!win || typeof win.require !== 'function') throw new Error('OpenReader: Zotero document modules are unavailable');
     return Reflect.apply(win.require, win, [name]);
   };
+  const sourceHash = (bytes: Uint8Array) => {
+    const digest = Components.classes['@mozilla.org/security/hash;1'].createInstance(Components.interfaces.nsICryptoHash);
+    digest.init(digest.MD5);
+    digest.update(bytes, bytes.byteLength);
+    return Array.from(digest.finish(false) as string, ch => ch.charCodeAt(0).toString(16).padStart(2, '0')).join('');
+  };
+  const packModule = () => chromeRequire('resource://zotero/document-worker/structured-document-text.js');
+  const openPack = (bytes: ArrayBuffer) => {
+    const pako = chromeRequire('pako');
+    return packModule().openStructuredDocumentTextPack(bytes, { inflate: (part: Uint8Array) => pako.inflateRaw(part) });
+  };
+  const extract = async (bytes: Uint8Array, contentType: string, hash: string, options: unknown) => {
+    const worker = Zotero.PDFWorker;
+    if (typeof worker?._enqueue !== 'function' || typeof worker?._query !== 'function') {
+      throw new Error('OpenReader: Zotero document processing is unavailable');
+    }
+    const win = Zotero.getMainWindow();
+    const input = Components.utils.cloneInto({ buf: bytes.buffer, contentType, sourceHash: hash }, win);
+    const priority = !!(options as { isPriority?: boolean } | undefined)?.isPriority;
+    const result: any = await worker._enqueue(() => {
+      const transfers = new win.Array();
+      transfers.push(input.buf);
+      return worker._query('getStructuredDocumentText', input, transfers);
+    }, priority);
+    if (!result?.buf) throw new Error('OpenReader: Zotero returned no Document analysis');
+    const module = packModule();
+    return { ok: true as const, bytes: result.buf, packVersion: module.SDT_PACK_VERSION,
+      schemaMajorVersion: Number(module.SDT_SCHEMA_VERSION.split('.')[0]) };
+  };
+  const epub = epubDocuments = createEpubDocuments({
+    metadata: async pack => (await openPack(pack.bytes)).getMetadata(),
+    read: async itemID => {
+      const path = await Zotero.Items.get(itemID).getFilePathAsync();
+      const limit = 64 * 1024 * 1024;
+      if (!path || (await IOUtils.stat(path)).size > limit) return null;
+      const bytes: Uint8Array = await IOUtils.read(path, { maxBytes: limit + 1 });
+      return bytes.byteLength > limit ? null : { bytes, hash: sourceHash(bytes) };
+    },
+    createWorker: () => new Worker(`resource://${playerResourceName}/epub-descriptions-worker.js`),
+    extract: (bytes, hash, options) => extract(bytes, EPUB_CONTENT_TYPE, hash, options),
+    error: error => Zotero.logError(error),
+  });
   htmlDocuments = installHtmlDocuments({
     host: Zotero.SDT,
     isHTML: isHtmlAttachment,
@@ -901,13 +946,7 @@ function startHtmlDocuments(): void {
       if (!path) throw new Error('OpenReader: the HTML file is missing');
       const bytes: Uint8Array = await IOUtils.read(path, { maxBytes: maxSourceBytes + 1 });
       if (bytes.byteLength > maxSourceBytes) throw new Error('OpenReader: HTML compatibility is limited to 16 MB');
-      const digest = Components.classes['@mozilla.org/security/hash;1'].createInstance(Components.interfaces.nsICryptoHash);
-      digest.init(digest.MD5);
-      digest.update(bytes, bytes.byteLength);
-      const hash = Array.from(digest.finish(false) as string, ch => ch.charCodeAt(0).toString(16).padStart(2, '0')).join('');
-      // Match Zotero's snapshot worker's UTF-8 decoding. Hash the very bytes
-      // decoded, rather than a second file read that could see a newer version.
-      return { text: new TextDecoder().decode(bytes), hash };
+      return { text: new TextDecoder().decode(bytes), hash: sourceHash(bytes) };
     },
     normalize: text => {
       // Detached and inert: no script evaluation, live Reader overlays, source
@@ -916,34 +955,18 @@ function startHtmlDocuments(): void {
       return '<!DOCTYPE html>\n' + doc.documentElement.outerHTML;
     },
     extract: async (html, hash, options) => {
-      const worker = Zotero.PDFWorker;
-      if (typeof worker?._enqueue !== 'function' || typeof worker?._query !== 'function') {
-        throw new Error('OpenReader: Zotero HTML processing is unavailable');
-      }
-      const win = Zotero.getMainWindow();
       const encoded = new TextEncoder().encode(html);
       if (encoded.byteLength > maxSourceBytes) throw new Error('OpenReader: normalized HTML exceeds the 16 MB compatibility limit');
-      const input = Components.utils.cloneInto({ buf: encoded.buffer, contentType: 'text/html', sourceHash: hash }, win);
-      const priority = !!(options as { isPriority?: boolean } | undefined)?.isPriority;
-      const result: any = await worker._enqueue(() => {
-        const transfers = new win.Array();
-        transfers.push(input.buf);
-        return worker._query('getStructuredDocumentText', input, transfers);
-      }, priority);
-      const module = chromeRequire('resource://zotero/document-worker/structured-document-text.js');
-      if (!result?.buf) throw new Error('OpenReader: Zotero returned no HTML analysis');
-      return { ok: true, bytes: result.buf, packVersion: module.SDT_PACK_VERSION, schemaMajorVersion: Number(module.SDT_SCHEMA_VERSION.split('.')[0]) };
+      return extract(encoded, 'text/html', hash, options);
     },
-    blockCount: async pack => {
-      const module = chromeRequire('resource://zotero/document-worker/structured-document-text.js');
-      const pako = chromeRequire('pako');
-      const reader = await module.openStructuredDocumentTextPack(pack.bytes, { inflate: (bytes: Uint8Array) => pako.inflateRaw(bytes) });
-      return reader.getTopLevelBlockCount();
-    },
+    blockCount: async pack => (await openPack(pack.bytes)).getTopLevelBlockCount(),
     exportFunction: fn => Components.utils.exportFunction((itemID: number, options?: unknown) => {
       const win = Zotero.getMainWindow();
       return new win.Promise((resolve: (value: unknown) => void, reject: (error: unknown) => void) => {
-        fn(itemID, options == null ? options : Components.utils.waiveXrays(options))
+        const request = options == null ? options : Components.utils.waiveXrays(options);
+        const isEpub = Zotero.Items.get(itemID)?.attachmentContentType === EPUB_CONTENT_TYPE;
+        fn(itemID, request)
+          .then(pack => isEpub && pack.ok ? epub.prepare(itemID, pack, request) : pack)
           .then(result => resolve(Components.utils.cloneInto(result, win)), reject);
       });
     }, Zotero.SDT) as GetDocumentPack,
@@ -963,7 +986,9 @@ function startHtmlDocuments(): void {
   eachReader(clearEmptyHtmlAnalysis);
 }
 
-function stopHtmlDocuments(): void {
+function stopDocumentCompatibility(): void {
+  epubDocuments?.dispose();
+  epubDocuments = null;
   htmlDocuments?.dispose();
   htmlDocuments = null;
   htmlDocumentFailures.clear();
@@ -3580,7 +3605,7 @@ async function startup({ id, version, rootURI }: StartupParams): Promise<void> {
       }],
       // After the Player: its resource name serves the worker's script (ADR 0024)
       ['replacements', () => startReplacements(rootURI)],
-      ['HTML document compatibility', startHtmlDocuments],
+      ['HTML document compatibility', startDocumentCompatibility],
       ['Read Aloud memory', startReadAloudMemory],
       // Awaited: the database rows must be in memory before the sampler and
       // the resume path run; open-failure is handled inside (in-memory mode)
@@ -3710,7 +3735,7 @@ async function shutdown(reason?: number): Promise<void> {
   stopSentenceInView();
   stopHighlightStyling();
   stopHighlightLevels();
-  stopHtmlDocuments();
+  stopDocumentCompatibility();
   selectionStart?.dispose();
   selectionStart = null;
   stopSpeechBackend();
