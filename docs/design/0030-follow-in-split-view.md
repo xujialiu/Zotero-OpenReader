@@ -43,8 +43,9 @@ stays put when that next sentence starts.
 Starting a new reading session in split view uses the saved default
 follow choice, whether you start with Shift+Space or the Player. With
 the default set to A, both panes follow even if you turned pages before
-pressing Play. With the default set to M, you control both. Pausing and
-continuing the same reading session preserves each pane's choice.
+pressing Play. With the default set to M, both panes start in M.
+Pausing keeps each pane's choice. When playback starts or resumes,
+[each manual pane showing the sentence can follow](0040-follow-when-playback-starts.md).
 
 If you split a document during a reading session, the new pane inherits
 the original pane's choice. When you close the split, the remaining
@@ -52,6 +53,5 @@ pane keeps its choice. For example, if that pane held the figure in P,
 it stays on the figure and the Player shows M.
 
 A fixed reading pane would make the side you chose for the figure
-matter. Here either side can hold it. The trade-off is that once you
-have browsed away in both panes, restoring automatic follow brings
-both back. To keep a figure open again, browse to it in either pane.
+matter. Here either side can hold it. Clicking M or P brings both panes
+back. To keep a figure open again, browse to it in either pane.

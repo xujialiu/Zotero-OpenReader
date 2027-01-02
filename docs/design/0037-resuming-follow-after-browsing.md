@@ -52,16 +52,10 @@ single pane gives you temporary manual follow. That includes dragging
 the scrollbar, turning a page, using the outline or going to a search
 result. A pause between sentences or paragraphs is part of narration.
 
-- **Pausing** keeps temporary manual follow. Pressing Play leaves the
-  page in place. If you were in A and first browse while paused, you
-  get persistent manual follow instead.
-- **Skipping** changes what you hear without moving the page. **Shift+R**
-  shows the reading position once. Neither restores A. The same goes
-  for reading from a selection or picking up another device's position
-  in the same reading session. The next check comes when the voice
-  advances naturally from the new position.
-- **Stop** ends the chance to resume automatically. Starting again in
-  the same single pane keeps M.
+- **Pausing** keeps temporary manual follow. If you were in A and first
+  browse while paused, you get persistent manual follow instead.
+- **Shift+R** shows the reading position once and keeps M.
+- **Stop** ends temporary manual follow and leaves the pane in M.
 - **Opening a split** in temporary manual follow leaves both panes
   manual and ends the chance to resume automatically. Closing the split
   keeps the remaining pane's choice. A reference page stays put.
@@ -71,8 +65,12 @@ result. A pause between sentences or paragraphs is part of narration.
 
 Click A or press Shift+M to choose **persistent manual follow**.
 Starting with Manual-scroll as the default gives you the same choice.
-You can scroll back to the spoken sentence and keep reading along
-without the page moving on its own.
+You can scroll back to the spoken sentence and keep reading along in M
+as the voice moves naturally from sentence to sentence.
+
+Both kinds of M can [return to A when playback starts](0040-follow-when-playback-starts.md).
+This includes continuing after a pause, reading from a selection,
+picking up another device's position and skipping while listening.
 
 In either kind of M, click M, press Shift+M or use Shift+Enter to
 return to the reading position and follow immediately. If reading

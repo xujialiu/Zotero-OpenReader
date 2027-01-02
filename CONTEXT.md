@@ -159,7 +159,8 @@ Automatic follow can resume as the narration advances.
 _Avoid_: pause (the narration continues)
 
 **Persistent manual follow**:
-Manual follow (M) that lasts until the reader chooses automatic follow.
+Manual follow (M) that stays in effect as narration advances naturally,
+even when the spoken text is visible.
 _Avoid_: permanent (the choice belongs to the open document)
 
 **Partial automatic follow**:

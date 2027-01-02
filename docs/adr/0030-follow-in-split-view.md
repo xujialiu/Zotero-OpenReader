@@ -24,8 +24,10 @@ All of the Player layouts and shortcuts use the same pane choices.
 
 The follow default is applied when a new split Reading session starts.
 Browsing before Play can position the two panes for reference. It does
-not supply the follow choice for the new session. Pause and resume keep
-the individual choices. Creating a second pane during a session copies
+not supply the follow choice for the new session. Pause keeps the
+individual choices. [ADR 0040](0040-follow-when-playback-starts.md)
+revises how manual panes resume Follow at speech onset.
+Creating a second pane during a session copies
 the first pane's choice. Removing it preserves the surviving pane's
 choice. These rules extend the [tab-level behavior](../design/0011-manual-follow-stays-manual.md)
 for split documents.

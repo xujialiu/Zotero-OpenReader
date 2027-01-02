@@ -12,7 +12,9 @@ The Player's M answers who controls scrolling now. It cannot also
 answer whether narration may take control again. Two readers can have
 the same sentence in view, one after scrolling to see a heading and
 the other after explicitly choosing M. Only the first may return to A
-automatically. This revises the single meaning of M in
+as narration advances naturally. [ADR 0040](0040-follow-when-playback-starts.md)
+covers both cases when playback starts or resumes.
+This revises the single meaning of M in
 [design 0011](../design/0011-manual-follow-stays-manual.md).
 
 ## Limit the exception to one reading session
