@@ -5,51 +5,51 @@
 | flw-open.js | Import and verify the snapshot parent and SDT when applicable | One listed synthetic voice. For the #529 failure control expect an import error after the parent is saved. | mode, inputs directory for snapshot |
 | _shared/flw-tools.js | Clock and trusted key helpers | Running, moving clock | mode |
 | flw-article.js | 517, native start then paused returns | Inner +306 at fixed 422, clamped endpoints move root once each | — |
+| 697-selection.js | Item 13 after tools, scrolled EPUB, Shift+Space | Segment 20 selection matches speech, running clock, A/start at 50% | issue=526, mode=epub |
+| 697-resume.js | Item 13 after tools, PDF, embedded Play | Segment 10 visible M → A/start, away stays M, running clocks | issue=526, mode=pdf |
+| 697-split.js | After 697-resume, split, Stop/replay and re-split | P/mixed, +70 px corrected to ±1 px twice, page 8 fixed, advancing clocks | issue=526, mode=pdf |
 | flw-advance.js | [#664](https://github.com/xujialiu/Zotero-OpenReader/issues/664#issuecomment-8213414100), item 12, 1×, sentence delay off | Visible → A, away → M until visible advance, explicit M stays, timed line → A | issue=526 for shared setup, trial=visible, away, manual or line (PDF only) |
 | flw-gap.js | Historical #526. For persistent M on #664, insert Shift+M before PageDown. | Retained mark, same stored row, return in 4000 ms, next target distinct, M still | — |
 | _shared/flw-exit.js | After playback, close the Player and restore flow | Inactive, original flow | — |
 | flw-teardown.js | Remove fixture, snapshot parent and keyed rows | Exact tables, idle, `parentGone=true` for a saved parent | — |
 | _shared/flw-idle.js then _shared/positions-gate.js and _shared/flw-audit.js | Stop stub and reinstall same XPI between idle and gate | Prefs exact, memory last, empty DB, no hooks, minimized | — |
+| 697-final.js | After audit before reset, empty disposable only | Clear diagnostic-created machine ID if originally absent, zero differences and rows | — |
 
 - Use [offline setup and cleanup](../auto-scroll/README.md) per format.
-  Run bare filenames in their kit and keep runner state.
-  Use fixture-c.pdf and return-key/return-key.epub for #526 and #664.
+  Keep runner state. For #526, #664 and #697 use fixture-c.pdf and
+  return-key/return-key.epub. Run the named files in their own kit.
+- **#697** · macOS Zotero 11.0.1, 1000 × 600, page width. PDF scripts activate
+  the app. For this disposable profile only, match 2 backups and window
+  state 3 in a scratch baseline. Keep all other checks. Audit before 697-final.
+- [Beta](https://github.com/xujialiu/Zotero-OpenReader/issues/697#issuecomment-8297770673) · 20936c72. Selection and resume PASS, re-split FAIL, replay untested.
+- [#697 PASS](https://github.com/xujialiu/Zotero-OpenReader/issues/697#issuecomment-8298010074) · 2027-01-02, 412f6501, 1.18.8-beta2.
+  Activate and let layout settle first. Audits flagged minimization only.
+  Window, tab and prefs matched after clearing the diagnostic ID manually
+  for EPUB and with 697-final for PDF. Reset and remove the runner.
 - **#664 PASS** · 2026-12-30, 70cb9ea2, 1.18.3-beta3, Zotero 10.0.11.
-  After tools, run the trials, then exit through audit per format.
-  PageDown alone for away, otherwise set start +85 px. Initial PDF layout
-  shifted 1.4 px. Compare clocks within sentences, run IDs across them.
-- For both snapshot runs set issue=517 and mode=snapshot. Use the output
-  of `python3 test/fixtures/reader-regressions/prepare.py` as `inputs`.
-- After normal cleanup, repeat baseline 0 through stage with fresh state,
-  an empty library and a fresh valid HTML copy. Follow the [#529 control](../../cases/player-following.md)
-  for one `flw-open.js` call. Wrap
-  `Zotero.Attachments.importSnapshotFromFile` in memory. Match the saved
-  Harbor crossing document (id/key/lib), exact file, canonical local URI,
-  title, MIME type and charset. Reject that call once with a distinct error.
-  Forward other calls unchanged. Restore and verify identity in `finally`.
-  Require one call, one rejection, that error, one real parent and no
-  fixture, children or readers. Never edit state or remove a child to pass.
-  Run `flw-teardown.js` directly. Verify parent ID gone before idle.
-  Retain state on failure. Remove the copy after audit. Keep erase failures
-  in [VM tests](../../../player-following-cleanup.test.ts).
-- **Limits.** Shift+M restores A. The probe adjusts the right margin.
-  First control FAIL. Zotero copied the empty directory and saved item
-  43 before SDT failed. Erased 43 then parent 42. Empty and prefs exact.
-- **Runs** · 2026-12-27, 1.17.10-beta11, Zotero 10.0.11.
-  [#529] Normal item 10 passed twice. The revised control passed on
-  repeat. Native start and three returns passed. One rejection left only
-  parent 46. Restored method, erased parent, matched 49/49 and 48/48 prefs.
-
-[#529]: https://github.com/xujialiu/Zotero-OpenReader/issues/529#issuecomment-8112054862
-
+  Run trials after tools, exit through audit per format. PageDown for away,
+  otherwise add 85 px. Allow 1.4 px initial PDF drift. Compare clocks
+  within sentences and run IDs across them.
+- For snapshot runs set issue=517 and mode=snapshot. Use the output of
+  `python3 test/fixtures/reader-regressions/prepare.py` as `inputs`.
+- [#529 control](../../cases/player-following.md) · Repeat baseline through stage
+  from empty with fresh state and HTML. For one flw-open, wrap
+  `Zotero.Attachments.importSnapshotFromFile` in memory. Reject the matching
+  Harbor crossing import once with a distinct error. Check parent ID/key/lib,
+  file, canonical URI, title, MIME and charset. Forward other calls unchanged.
+  Restore and verify identity in finally. Require one call, one rejection,
+  that error, one real parent and no child or reader. Never edit state or
+  remove a child to pass. Run flw-teardown directly. Keep state on failure.
+  Verify parent gone before idle. Remove copy after audit. [VM erase tests](../../../player-following-cleanup.test.ts).
+- Shift+M restores A. The probe adjusts the right margin. First control FAIL.
+  SDT failed after import. Erased 43 and parent 42. Empty and prefs exact.
+- [#529](https://github.com/xujialiu/Zotero-OpenReader/issues/529#issuecomment-8112054862) · 2026-12-27, 1.17.10-beta11, Zotero 10.0.11. Item 10 passed twice.
+  Revised control PASS. Erased parent 46 and matched 49/49 and 48/48 prefs.
 - **Run** · 2026-12-27, 1.17.10-beta9, Zotero 10.0.11. All beta9 steps ran.
-  [#517] PASS at both ends. [#526] PASS, motion 43/48 ms after gap start.
+  [#517](https://github.com/xujialiu/Zotero-OpenReader/issues/517#issuecomment-8110821604) PASS at both ends. [#526](https://github.com/xujialiu/Zotero-OpenReader/issues/526#issuecomment-8110822663) PASS, motion 43/48 ms after gap start.
 
-[#517]: https://github.com/xujialiu/Zotero-OpenReader/issues/517#issuecomment-8110821604
-[#526]: https://github.com/xujialiu/Zotero-OpenReader/issues/526#issuecomment-8110822663
 
 # Scripts for Player following (#153, #188, #285)
-
 [Case](../../cases/player-following.md) · [Checklist index](../../README.md) · [Runner](../_shared/README.md)
 
 ## Issue #301 supplemental run (2026-12-04)
