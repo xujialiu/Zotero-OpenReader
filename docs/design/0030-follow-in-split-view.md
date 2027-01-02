@@ -23,9 +23,10 @@ preserves its follow choice. Automatic scrolling also preserves it.
 | **M** | Neither | Both return to the spoken sentence and follow | Locate only in the last pane you used |
 
 Locating once keeps the current letter. Shift+Enter returns both panes
-to the spoken sentence and sets A. Skipping a sentence or paragraph
-moves only the panes that follow. These navigation actions also work
-while paused and leave the audio paused.
+to the spoken sentence and sets A. Skipping while paused moves only
+the panes that follow and leaves the audio paused. Skipping while
+listening also lets a manual pane follow when the voice starts at
+a visible destination.
 
 When a PDF sentence is wider than the pane, centering the sentence can
 still hide the word you hear. With word timings, a pane that follows
@@ -40,11 +41,10 @@ stays put when that next sentence starts.
 
 ## Starting and changing the split
 
-Starting a new reading session in split view uses the saved default
-follow choice, whether you start with Shift+Space or the Player. With
-the default set to A, both panes follow even if you turned pages before
-pressing Play. With the default set to M, both panes start in M.
-Pausing keeps each pane's choice. When playback starts or resumes,
+The saved default applies to panes you leave alone. If you browse to
+a figure before starting a new reading session, that pane starts in M
+even with Auto-scroll as the default. Pausing keeps each pane's choice.
+When playback starts or resumes,
 [each manual pane showing the sentence can follow](0040-follow-when-playback-starts.md).
 
 If you split a document during a reading session, the new pane inherits

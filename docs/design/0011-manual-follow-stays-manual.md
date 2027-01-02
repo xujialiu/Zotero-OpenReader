@@ -5,9 +5,9 @@
 and [starting playback at a visible sentence](0040-follow-when-playback-starts.md).
 The latter also applies when you chose M explicitly.*
 
-For a split document, the two panes can follow independently. Starting a
-new reading session in split view also uses the default follow choice.
-See [Following in split view](0030-follow-in-split-view.md).
+For a split document, the two panes can follow independently. See
+[Following in split view](0030-follow-in-split-view.md) for how browsing
+before Play affects each pane's initial choice.
 
 The default follow choice determines whether a newly opened document starts
 in automatic or manual follow. The player's A/M control changes the current

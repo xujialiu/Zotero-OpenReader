@@ -22,23 +22,23 @@ logical pane. A manual navigation cancels that pane's pending scrolls.
 Switching its rendering surface in Reading Mode keeps its follow choice.
 All of the Player layouts and shortcuts use the same pane choices.
 
-The follow default is applied when a new split Reading session starts.
-Browsing before Play can position the two panes for reference. It does
-not supply the follow choice for the new session. Pause keeps the
-individual choices. [ADR 0040](0040-follow-when-playback-starts.md)
-revises how manual panes resume Follow at speech onset.
-Creating a second pane during a session copies
-the first pane's choice. Removing it preserves the surviving pane's
-choice. These rules extend the [tab-level behavior](../design/0011-manual-follow-stays-manual.md)
+At the start of a split Reading session, preserve manual browsing before
+Play and apply the default to untouched panes. Pause keeps the individual
+choices. [ADR 0040](0040-follow-when-playback-starts.md) revises the
+original reset of both panes and governs Follow at speech onset.
+Creating a second pane during a session copies the first pane's choice.
+Removing it preserves the surviving pane's choice. These rules extend
+the [tab-level behavior](../design/0011-manual-follow-stays-manual.md)
 for split documents.
 
 An explicit one-time locate targets the following panes in A and P. In
 M it targets the most recently browsed or focused pane. A wheel can
 move a pane without giving it keyboard focus. Before any pane interaction
 is observed, use Zotero's last active pane, the target of its native lock (`reader.js:83375–83377,84257–84259`).
-A Skip targets the following panes only. The combined return-and-follow
-action and toggling P or M to A explicitly locate both. A focus change
-alone never transfers follow from one pane to the other.
+A Skip locates the destination in the following panes. Manual panes
+remain eligible for the separate check at speech onset. The combined
+return-and-follow action and toggling P or M to A explicitly locate both.
+A focus change alone never transfers follow from one pane to the other.
 
 ## Placement within a pane (2026-12-26)
 

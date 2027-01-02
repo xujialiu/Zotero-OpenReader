@@ -7,12 +7,32 @@ date: 2027-01-02
 
 *See the [product decision](../design/0040-follow-when-playback-starts.md).*
 
-At the first speech of a new or restarted Reading session, a resume,
-a Jump or a Skip during narration, check the spoken Segment in each
-manual pane. This includes a resume in the middle of the same Segment.
+Check each manual pane once when speech starts in response to Play,
+resume, Jump, Skip during narration or an explicit Retry after failure.
+This includes Play after Stop and resuming in the middle of a Segment.
 Both temporary and persistent manual follow qualify, including M from
 the default follow choice. The reader can start at visible text without
-a second command to restore Follow.
+a second command to restore Follow. A pane already following continues
+to follow even when the target is outside its view.
+
+## Which action prompted speech
+
+A Handoff during narration, a speed change and automatic recovery from
+buffering continue the same reading. Starting another audio source alone
+cannot trigger a check. A Skip or voice choice that leaves playback
+paused waits for the next Play.
+
+An explicit choice of M after the request takes precedence over that
+request, including during preparation. A later request gets its own
+check. If manual navigation is in progress at speech onset, skip the
+check for that pane. Keep its existing kind of manual follow. Completing
+the gesture cannot replay the check.
+
+## Which panes can follow
+
+Preserve manual browsing before Play in a split view. Reapplying the
+default to both panes could move the reference pane to the waiting
+Highlight before speech starts, making the visibility test meaningless.
 
 Use the view at speech onset. A selection can resolve to a different
 Segment and the reader can scroll while the Highlight waits for audio.
@@ -20,8 +40,8 @@ The [waiting Highlight](../../notes/NOTES_2027-01-01.md) shares a
 snapshot across views (Zotero 11.0.1, `resource/reader/reader.js:89638–89668`).
 Measure the actual text fragments in each displayed pane before moving
 it. Any visible portion of the destination sentence qualifies, including
-with *Scroll at every line*. Exclude clipped text and the area covered
-by a docked Player bar.
+with *Scroll at every line*. Exclude clipped text and text hidden by
+the Player.
 
 Enable automatic follow independently for each qualifying pane and
 apply its scroll style immediately. Derive A, P or M as in
