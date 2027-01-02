@@ -53,6 +53,13 @@ apply its scroll style immediately. Derive A, P or M as in
 panes would lose a reference page and could move a fully visible
 sentence even with *Scroll when outside the view*.
 
+In a split PDF, use instant placement for the first target on a
+transition from M at speech onset. In the [split test](../../notes/NOTES_2027-01-02.md),
+a smooth scroll could leave the pane at its old offset. Subsequent
+words see a sentence already on screen and have no reason to place
+it again. Keep the usual placement calculation and subsequent smooth
+scrolling.
+
 Keep [ADR 0037](0037-resuming-follow-after-browsing.md) for natural
 progress. Only temporary manual follow can resume that way, using the
 preceding sentence or line. A destination check at every sentence

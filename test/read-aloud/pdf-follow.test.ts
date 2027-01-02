@@ -562,7 +562,7 @@ it.each(['visible', 'newer', 'manual', 'withdrawn', 'closed'])(
       f.flush();
       if (mode === 'visible' || mode === 'newer') {
         expect(f.follow).toHaveBeenCalledOnce();
-        expect(f.follow.mock.calls[0].slice(4)).toEqual([false, { pageIndex: mode === 'newer' ? 8 : 5 }]);
+        expect(f.follow.mock.calls[0].slice(4)).toEqual([false, { pageIndex: mode === 'newer' ? 8 : 5 }, 'smooth']);
         expect(f.view._readAloudState.paused).toBe(true);
       } else expect(f.follow).not.toHaveBeenCalled();
       expect(f.controller.inspect(f.view).pending).toBe(false);

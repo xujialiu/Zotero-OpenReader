@@ -349,7 +349,10 @@ speech onset.
    spoken sentence visible in the other pane. Start from M. Verify P,
    the reference offset unchanged within 1 CSS px and the following pane
    at the reading line. Stop and start again in that tab. Verify P and
-   the unchanged reference page.
+   the unchanged reference page. Close and recreate the split. Repeat
+   the M to P check with a visible sentence 70 px off the reading line.
+   Require placement within 1 CSS px and the reference page still in
+   place.
 
 Keep delayed input, Retry, Skip, Jump, line timing, clipping and other
 layouts in the local Follow and Engine tests. Judge motion comfort by

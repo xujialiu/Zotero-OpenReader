@@ -27,7 +27,7 @@ interface Deps extends Pick<SentenceInViewDeps, 'now' | 'mode' | 'wordShown' | '
   exportFunction?(fn: AnyFn, target: object): AnyFn;
   waiveXrays?(value: unknown): unknown;
   isDead?(value: unknown): boolean;
-  follow(reader: any, view: any, originalNavigate: AnyFn, reset: boolean, force: boolean, position: unknown): void;
+  follow(reader: any, view: any, originalNavigate: AnyFn, reset: boolean, force: boolean, position: unknown, behavior: ScrollBehavior): void;
   clear?(view: any): void;
   error(error: unknown): void;
   debug?(message: string): void;
@@ -97,7 +97,7 @@ export function createPdfFollow(deps: Deps) {
     r.frame = null;
   }
 
-  function run(r: OwnedView, newWaitingTarget = false): void {
+  function run(r: OwnedView, newWaitingTarget = false, behavior: ScrollBehavior = 'smooth'): void {
     if (deps.enabled?.() === false && !(r.force && r.reason === 'explicit')) return;
     if (disposed || dead(r.view) || !records.has(r.id)) return;
     if (!intents.displayed(r.reader, r.view)) return;
@@ -116,7 +116,7 @@ export function createPdfFollow(deps: Deps) {
     const force = r.force;
     r.force = false;
     r.pending = false;
-    try { deps.follow(r.reader, r.view, r.originalNavigate, reset, force, position); }
+    try { deps.follow(r.reader, r.view, r.originalNavigate, reset, force, position, behavior); }
     catch (e) { deps.error(e); }
   }
 
@@ -362,7 +362,10 @@ export function createPdfFollow(deps: Deps) {
             r.reason = resume; r.reset = true; r.force = false;
             deps.clear?.(r.view);
           }
-          run(r, state?.openReaderWaiting && previous?.activeSegment !== state.activeSegment);
+          // A split PDF can lose the first smooth scroll on resume. Later words
+          // already see a visible sentence and won't repeat its placement (#697).
+          const splitStart = resume === 'start' && r.reader._internalReader?._secondaryView;
+          run(r, state?.openReaderWaiting && previous?.activeSegment !== state.activeSegment, splitStart ? 'instant' : 'smooth');
         }
         return result;
       });

@@ -1147,3 +1147,4 @@ then) and is in the git history before that day.
 - Restoring nested Play methods at tab close and shutdown (issue #695)
 - A retained EPUB played the restored list through the embedded Player (issues #695, #696)
 - Which playback changes reach Follow (issue #697)
+- A split PDF pane can show P without moving (issue #697)

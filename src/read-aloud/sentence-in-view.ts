@@ -506,11 +506,11 @@ export function createSentenceInView(deps: SentenceInViewDeps): SentenceInView {
         [left, top + inset.top, left + container.clientWidth, top + container.clientHeight - inset.bottom], line,
         reason === 'start' ? deps.floatingPanel?.(view._iframe) : undefined);
     },
-    follow(reader, view, originalNavigate, reset, force, position) {
+    follow(reader, view, originalNavigate, reset, force, position, behavior) {
       if (reset) delete view[LAST];
       let container: any = null;
       const options = { ifNeeded: true, visibilityMargin: -(view._iframeWindow.innerHeight ?? 1000) / 4,
-        block: 'center', inline: 'nearest', behavior: 'smooth' };
+        block: 'center', inline: 'nearest', behavior };
       try {
         container = containerOf(view);
         if (follow(reader, view, waive(position), options, force)) return;

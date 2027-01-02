@@ -60,6 +60,8 @@ Suppose both panes are in M. On the left you can see the sentence you
 selected. On the right you are looking at a chart. When the voice starts,
 the left pane follows, the chart stays put and the Player shows **P**.
 If both panes show part of the sentence, both follow and you see **A**.
+In a split PDF, a pane that starts following moves straight to its
+first target. Later sentences scroll as usual.
 
 ## While you keep listening
 

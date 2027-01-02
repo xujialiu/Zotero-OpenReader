@@ -919,3 +919,35 @@ describe('temporary manual follow in a PDF (#664)', () => {
     expect(f.module.inspect(f.reader)).toMatchObject({ following: false, temporary: false });
   });
 });
+
+it('places a newly following split PDF pane even when smooth scroll stalls on re-split (#697)', () => {
+  const a = fakeReader({ scrollTop: 1737.5 }), b = fakeReader({ scrollTop: 4384 });
+  const internal = Object.assign(a.reader._internalReader, { _secondaryView: b.view });
+  const module = createSentenceInView(makeDeps({ mode: () => 'sentence', covered: () => ({ top: 34, bottom: 0 }) }));
+  for (const { container } of [a, b]) {
+    container.clientHeight = 422;
+    container.clientWidth = 500;
+    container.scrollTo.mockImplementation(options => {
+      if (options.cloned?.behavior === 'instant') container.scrollTop = options.cloned.top;
+    });
+  }
+  module.attach(a.reader);
+  module.manual(a.reader);
+  const say = (top: number, paused = false) => {
+    const state = { active: true, popupOpen: true, paused, openReaderRun: paused ? null : 1,
+      activeSegment: { sourcePosition: { pageIndex: 0, rects: [[74, top, 364, top + 32]] } } };
+    for (const view of [internal._primaryView, internal._secondaryView]) view.setReadAloudState(state);
+  };
+  try {
+    say(1879.5, true);
+    for (const f of [a, b]) f.container.scrollTo.mockClear();
+    say(1879.5);
+    say(1879.5);
+    expect(a.container.scrollTop).toBe(1667.5);
+    expect(a.container.scrollTo).toHaveBeenCalledOnce();
+    expect(b.container.scrollTo).not.toHaveBeenCalled();
+    say(1930);
+    expect(a.container.scrollTo).toHaveBeenLastCalledWith({ cloned: { top: 1718, behavior: 'smooth' } });
+    expect(b.container.scrollTop).toBe(4384);
+  } finally { module.dispose(); }
+});
