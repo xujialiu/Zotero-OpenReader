@@ -22,9 +22,9 @@ logical pane. A manual navigation cancels that pane's pending scrolls.
 Switching its rendering surface in Reading Mode keeps its follow choice.
 All of the Player layouts and shortcuts use the same pane choices.
 
-At the start of a split Reading session, preserve manual browsing before
-Play and apply the default to untouched panes. Pause keeps the individual
-choices. [ADR 0040](0040-follow-when-playback-starts.md) revises the
+Read the default when the document opens. Preserve manual browsing
+before Play and each pane's choice through Pause and Stop.
+[ADR 0040](0040-follow-when-playback-starts.md) revises the
 original reset of both panes and governs Follow at speech onset.
 Creating a second pane during a session copies the first pane's choice.
 Removing it preserves the surviving pane's choice. These rules extend

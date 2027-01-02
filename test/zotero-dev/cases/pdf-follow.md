@@ -46,11 +46,11 @@ in [section 3i](manual-follow.md).
    shortcuts as manual page navigation. TIP KeyboardEvent initialization
    dictionaries must be cloned into the PDF window; press/release Shift
    through TIP as well, rather than assuming a dictionary modifier works.
-6. **Resume preserves manual intent (#93).** After manual disengagement,
-   put the current sentence inside the viewport while paused. Direct
-   manager playback and the native playback toggle must leave following
-   false at resume. Repeat with the sentence out of view. Shift+Enter
-   restores following immediately. Shift+R only locates the text once.
+6. **Resume at visible text (#697).** In M, put the current sentence
+   inside the viewport while paused. Direct manager playback and the
+   native playback toggle restore A when speech starts. Repeat out of
+   view and expect M. Shift+Enter restores following immediately.
+   Shift+R only locates the text once. See [item 13](player-following.md).
 7. **Trusted pointer inputs.** Prove events reach the PDF viewer. An
    ordinary click keeps following. Ctrl+wheel changes zoom (1.8→2.2
    measured) but keeps following; ordinary wheel disengages with reason

@@ -30,14 +30,13 @@ beta4 mode matrix applies to its unchanged follow code.
 
 Issue #153 supersedes #100/#107's visibility recovery and resume policy.
 Issue #664 adds temporary manual follow during single-pane narration.
-See [Player following](player-following.md), item 12, for the live checks.
+See [Player following](player-following.md), items 12 and 13, for the live checks.
 Keep the original section numbers for links to historical reports.
 
 ### 3i.1. Default and help
 
 The old keep-following switch is removed. Default scrolling applies to
-new tabs and new split reading sessions. Changing it leaves current
-choices alone.
+newly opened documents. Changing it leaves current choices alone.
 
 ### 3i.2. Partial disappearance and reentry
 
@@ -60,25 +59,27 @@ and Promise identity remain intact; smoothness is a human-only observation.
 
 ### 3i.5. Navigation and pagination
 
-Preserve native navigation and EPUB pagination. Skip in M changes the spoken
-segment without positioning; skip in A locates it. Shift+R locates once and
-preserves A/M; Shift+Enter locates and restores A, including while paused.
+Keep native navigation and EPUB pagination. A paused Skip in M changes
+the Segment and keeps the page still. In A it locates the destination.
+Shift+R locates once and preserves A/M. Shift+Enter locates and restores
+A, including while paused.
 
 ### 3i.6. Persistent disengagement
 
 Choosing M explicitly, starting with default M or browsing out of A
-while paused keeps M until an explicit switch to A. Shift+M and the
+while paused keeps M through natural advances. Shift+M and the
 Player A/M control share the same action. Style changes preserve M.
 
 ### 3i.7. Automatic movement and lifecycle
 
-Automatic scroll callbacks do not disengage. Stop/restart and tab switching
-preserve the letter in one pane. Stop and opening a split clear temporary
-manual follow. Each split pane keeps its choice. Reopening the document
-uses the current default. Verify clean teardown.
+Automatic scroll callbacks do not disengage. Stop and tab switching preserve
+each pane's choice. Stop and opening a split clear temporary manual
+follow. Reopening the document uses the current default. Verify clean
+teardown.
 
 ### 3i.8. Paused stillness and playback resume
 
-Pause cancels pending movement. Resume in M leaves the page alone; resume
-in A retains following. One-time and combined return work while paused
-without starting audio. Verify both actual Player and shortcut paths.
+Pause cancels pending movement. At speech onset a manual pane showing
+the destination starts following. A pane in A keeps following. One-time
+and combined return work while paused without starting audio. Verify
+both actual Player and shortcut paths.

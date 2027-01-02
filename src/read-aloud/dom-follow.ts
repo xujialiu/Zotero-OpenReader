@@ -9,7 +9,7 @@
  */
 import { autoScrollMode, readingLine } from '../core/settings';
 import { continuesLine, followTarget, lineInputs, lineViewportChanged, lineWords, sameLine, RETARGET_MS, type Box, type LinePlacement, type LineWords, type SentenceInViewDeps } from './sentence-in-view';
-import { createFollowProgress, visibleText, type SpokenText } from './follow-progress';
+import { createFollowProgress, visibleText, type ResumeReason, type SpokenText } from './follow-progress';
 import { createFollowIntents, type FollowIntent } from './follow-intent';
 
 /** Which DOM view a record follows, for the diagnostics. */
@@ -145,9 +145,9 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     return null;
   }
 
-  function canResume(r: Owned, previous: SpokenText, current: SpokenText, byLine: boolean) {
+  function canResume(r: Owned, text: SpokenText, reason: ResumeReason, nextLine?: SpokenText) {
     const view = r.view, win = view.iframeWindow, doc = view.iframeDocument;
-    const selector = r.helper._resolveSegmentSelector(previous.state);
+    const selector = r.helper._resolveSegmentSelector(text.state);
     // Only measure mounted text here. Mounting a section would itself move the page.
     const range = selector && view.toDisplayedRange(selector);
     if (!range) return false;
@@ -157,12 +157,12 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
     const page = (box: Box) => view.flowMode === 'paginated' ? Math.floor((box[0] + box[2]) / (2 * pageWidth)) : 0;
     let boxes = rects(range);
     let line: Box | undefined;
-    if (byLine) {
+    if (nextLine) {
       const wordBox = (word: any) => rects(view.toDisplayedRange(r.helper._positionToSelector(word)))[0];
       // Highlight may have corrected the previous EPUB word after the
       // automatic pane originally received its snapshot (#537).
-      line = wordBox(previous.state.activeWordSourcePosition ?? previous.word);
-      const next = wordBox(current.word);
+      line = wordBox(text.state.activeWordSourcePosition ?? text.word);
+      const next = wordBox(nextLine.word);
       if (!line || !next) return false;
       const previousPage = page(line);
       if (previousPage === page(next) && sameLine(line, next)) return false;
@@ -179,7 +179,7 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
       visible[2] = Math.min(visible[2], x + article.clientWidth);
       visible[3] = Math.min(visible[3], y + article.clientHeight);
     }
-    return visibleText(boxes, visible, line);
+    return visibleText(boxes, visible, line, reason === 'start' ? deps.floatingPanel?.(view._iframe) : undefined);
   }
 
   // Reveal an offscreen article, or an edge its own scroll range cannot
@@ -506,12 +506,12 @@ export function createDOMFollow(deps: SentenceInViewDeps & {
           r.active = !!state?.active; r.paused = !!state?.paused;
           if (r.paused && !r.force && !state.openReaderWaiting) r.pending = false;
           if (!r.active || !state.popupOpen) { r.force = false; r.pending = false; }
-          if (intents.displayed(reader, view) && r.progress.observe(reader, r.intent, state,
+          const resume = intents.displayed(reader, view) && r.progress.observe(reader, r.intent, state,
             view.initialized && visible(r) && !state?.annotationPopup,
-            (previous, current, byLine) => canResume(r, previous, current, byLine),
-            kind === 'epub' && deps.epubWordPosition ? () => deps.epubWordPosition!(reader, helper, state) : undefined)) {
-            intents.set(reader, true);
-            r.reason = 'advance'; r.force = false; r.last = null; r.key = null;
+            (...args) => canResume(r, ...args),
+            kind === 'epub' && deps.epubWordPosition ? () => deps.epubWordPosition!(reader, helper, state) : undefined);
+          if (resume) {
+            r.reason = resume; r.force = false; r.last = null; r.key = null;
           }
           // Mount/navigate before native spotlight rendering, as Zotero does.
           attempt(r, state);

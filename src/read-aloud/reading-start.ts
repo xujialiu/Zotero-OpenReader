@@ -52,6 +52,7 @@ interface ReadingStartDeps extends ProtoPatchDeps {
   choice(reader: unknown): VoiceChoice | null;
   catalog(reader: unknown): VoiceCatalogSnapshot | null;
   readers(): readonly unknown[];
+  playbackRequested?(reader: unknown): void;
   cancelResume?(reader: unknown): void;
   resuming?(reader: unknown): boolean;
   report(reader: unknown, problem: StartProblem): void;
@@ -107,6 +108,7 @@ export function createReadingStart(deps: ReadingStartDeps) {
     retire();
     const token = ++sequence;
     latest = { reader, token };
+    deps.playbackRequested?.(reader);
     const entry = entries.get(reader);
     if (entry) delete entry.error;
     for (const other of deps.readers()) if (other !== reader) {

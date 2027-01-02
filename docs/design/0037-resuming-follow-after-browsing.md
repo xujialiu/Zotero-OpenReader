@@ -57,7 +57,7 @@ result. A pause between sentences or paragraphs is part of narration.
 - **Shift+R** shows the reading position once and keeps M.
 - **Stop** ends temporary manual follow and leaves the pane in M.
 - **Opening a split** in temporary manual follow leaves both panes
-  manual and ends the chance to resume automatically. Closing the split
+  manual and ends recovery through natural progress. Closing the split
   keeps the remaining pane's choice. A reference page stays put.
   The usual [split view controls](0030-follow-in-split-view.md) apply.
 

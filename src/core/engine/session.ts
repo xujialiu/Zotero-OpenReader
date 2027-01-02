@@ -114,6 +114,8 @@ export interface SessionDeps<Clip extends EngineClip> {
   prefetch?(): PrefetchSettings;
   /** Refresh only the reader views when the foreground audio target changes. */
   waitingChanged?(): void;
+  /** An active Skip can wait for page inspection before it lands. */
+  beforeSkip?(): void;
   /** A Skip reached its target, including after an asynchronous footnote check. */
   skipped?(): void;
   /** The events Read Aloud's manager listens for. */
@@ -609,6 +611,7 @@ export class EngineSession<Clip extends EngineClip = EngineClip> {
   private skip(direction: number, granularity: string, accelerate: boolean): void {
     const segments = this.segments;
     if (this.ended || !segments) return;
+    if (!this.waitsForPlay) this.deps.beforeSkip?.();
     this.clearTail();
     this.lastSkipGranularity = granularity;
     this.store?.leavePosition();

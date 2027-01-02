@@ -50,9 +50,11 @@ historical values are not fresh PASS results on another build.
    M in both formats. In a playing single pane, check temporary manual
    follow in [Player following](player-following.md), item 12. Click A
    for persistent M. Shift+R locates once and keeps the current choice.
-   Shift+Enter locates and switches to A. Shift+M toggles A/M. Skip in
-   M changes only the spoken position. In A it also locates it. All keep
-   paused audio paused. Delayed automatic scrolling does not enter M.
+   Shift+Enter locates and switches to A. Shift+M toggles A/M. A paused
+   Skip in M changes only the spoken position. In A it also locates it.
+   Check active playback starts in [item 13](player-following.md). All
+   navigation commands keep paused audio paused. Delayed automatic
+   scrolling does not enter M.
 5. **Oversized sentences.** On entry, locate the first reading-order
    rect, including a column-crossing sentence whose whole box begins
    above its first line. Thereafter follow a real word only when clipped.

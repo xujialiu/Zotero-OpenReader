@@ -88,6 +88,7 @@ export interface SegmentAudioSource {
 export interface EngineDeps {
   /** Opt in only on hosts where the Engine may query the output device (#691). */
   useOutputLatency?: boolean;
+  beforeSkip?(reader: unknown): void;
   followSkip?(reader: unknown): void;
   /** Whether an unfinished start still matches the saved Document voice on update. */
   canAdoptStart?(reader: unknown, id: string, language: string): boolean;
@@ -327,6 +328,7 @@ export function createEngine(deps: EngineDeps): Engine {
           catch (e) { deps.error(e); }
         });
       },
+      beforeSkip: () => deps.beforeSkip?.(reader),
       skipped: () => {
         tab.followRun++;
         const controller = tab.controller;

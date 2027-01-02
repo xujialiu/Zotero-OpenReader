@@ -530,6 +530,17 @@ export function createPluginPlayer(deps: {
       } catch { /* a closed tab's document */ }
       return { top: 0, bottom: 0 };
     },
+    floatingPanel(frame: unknown): [number, number, number, number] | undefined {
+      if (layout !== 'B' || !frame) return;
+      const view = frame as Element;
+      const player = view.ownerDocument.getElementById('ztts-player-frame') as HTMLIFrameElement | null;
+      if (!player || player.hidden) return;
+      const panel = player.contentDocument?.querySelector('.player')?.getBoundingClientRect();
+      if (!panel) return;
+      const host = player.getBoundingClientRect(), origin = view.getBoundingClientRect();
+      const x = host.left - origin.left, y = host.top - origin.top;
+      return [x + panel.left, y + panel.top, x + panel.right, y + panel.bottom];
+    },
     setLayout: changeLayout,
     prepareSettingsMenu(doc: Document) {
       if (!live(doc)) return;

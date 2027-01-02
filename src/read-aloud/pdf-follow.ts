@@ -9,7 +9,7 @@
  * Only deliberate input/navigation changes our lock; no timer infers intent.
  */
 import { createProtoPatches, type AnyFn } from './proto-patches';
-import { createFollowProgress, type CheckAdvance } from './follow-progress';
+import { createFollowProgress, type CheckVisibility } from './follow-progress';
 import type { SentenceInViewDeps } from './sentence-in-view';
 import { createFollowIntents, type FollowIntent, type FollowIntents } from './follow-intent';
 
@@ -20,7 +20,7 @@ export function isFollowCall(options: unknown): boolean {
 }
 
 interface Deps extends Pick<SentenceInViewDeps, 'now' | 'mode' | 'wordShown' | 'wordTiming' | 'segmentTiming'> {
-  canResume?(view: any, ...args: Parameters<CheckAdvance>): boolean;
+  canResume?(view: any, ...args: Parameters<CheckVisibility>): boolean;
   enabled?(): boolean;
   intents?: FollowIntents;
   resuming?(reader: any): boolean;
@@ -355,11 +355,11 @@ export function createPdfFollow(deps: Deps) {
             cancelFrame(r);
           }
           if (!state?.active || !state.popupOpen) { r.force = false; r.pending = false; cancelFrame(r); }
-          if (deps.canResume && intents.displayed(r.reader, r.view)
+          const resume = deps.canResume && intents.displayed(r.reader, r.view)
             && r.progress.observe(r.reader, r.intent, state, visible(r) && !state?.annotationPopup,
-              (previous, current, byLine) => deps.canResume!(r.view, previous, current, byLine))) {
-            intents.set(r.reader, true);
-            r.reason = 'advance'; r.reset = true; r.force = false;
+              (...args) => deps.canResume!(r.view, ...args));
+          if (resume) {
+            r.reason = resume; r.reset = true; r.force = false;
             deps.clear?.(r.view);
           }
           run(r, state?.openReaderWaiting && previous?.activeSegment !== state.activeSegment);

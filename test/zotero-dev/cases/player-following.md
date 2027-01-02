@@ -1,4 +1,4 @@
-# Player follow in single and split views (issues #117, #153, #285, #664)
+# Player follow in single and split views (issues #117, #153, #285, #664, #697)
 
 [Checklist index](../README.md) · [Scripts](../scripts/player-following/README.md)
 
@@ -24,20 +24,20 @@ oracles either and must not control the new behavior.
 - Use trusted wheel or PageDown input: M immediately, whether the current
   sentence is visible, clipped or outside. While playing in a single pane
   expect temporary manual follow (item 12). Starting the gesture in A
-  while paused gives persistent M. Focus, changing style, scrolling back
-  and continuing playback alone must leave either M in place.
+  while paused gives persistent M. Focus, style changes and scrolling back
+  leave either M in place. Starting playback uses item 13.
 - Normal playback in A still follows according to the chosen scroll style.
   Automatic scroll notifications, ordinary clicks and zoom do not enter M.
   Retain whole-sentence and real-word geometry coverage from auto-scroll.
 
 ## 2. Explicit manual mode and isolation
 
-- Click A: M. Later sentences, pause/resume and layout/focus changes leave M.
+- Click A: M. Natural advances, pause and layout/focus changes leave M.
   Any outstanding one-time return is canceled by fresh manual input.
 - Select M in one disposable document; another document retains its own
   state. Each pane in a split document has its own choice (section 8).
-- Stop/close the Player and reopen it in the same single-pane tab: retain M.
-  Switching tabs also retains it. Close the document itself and reopen it:
+- Stop and switch tabs. Retain the choice in each open pane until the
+  next playback check. Close the document itself and reopen it:
   use the current default, without a saved per-document A/M override.
 
 ## 3. Explicit recovery and one-time positioning
@@ -49,12 +49,13 @@ From both clicked M and gesture-induced M, verify playing and paused:
 - Shift+R: locate the current sentence once and keep the same kind of M.
   Only temporary manual follow can resume on a later natural advance.
   From A, Shift+R locates once and retains A.
-- Previous/next sentence and paragraph in M change the segment but leave
-  the viewport/page unchanged. In A they locate the new sentence and keep A.
+- Previous/next sentence and paragraph in M change the Segment. Keep the
+  viewport still until speech starts at a visible destination. In A,
+  locate the new sentence and keep A.
 - All positioning/toggle/skip actions keep paused audio paused. Resume
-  through the actual Player and Shift+Space keeps the prior A/M; only A
-  positions on resume. Paginated EPUB locates the sentence's page, subject
-  to document boundaries and oversized-sentence limits.
+  through the actual Player and Shift+Space follows item 13.
+  Paginated EPUB locates the sentence's page, subject to document
+  boundaries and oversized-sentence limits.
 
 ## 4. Cleanup and evidence limits
 
@@ -74,7 +75,7 @@ not verification of #153. Retain the scripts actually run in this case's kit.
 
 - The default radio group selects Auto-scroll on a fresh install. Choose
   Manual-scroll, open new
-  PDF/EPUB tabs and start reading: M, with no automatic jump. Existing tabs
+  PDF/EPUB tabs and check M before playback. Existing tabs
   keep their choices. Choose Auto-scroll again: only later opened tabs
   start in A. Closing/reopening a document uses the new default.
 - Default on/off and the scroll-style controls are independent. Their help
@@ -122,9 +123,9 @@ rows, Auto-scroll for the A rows (snapshot and restore the pref).
    next three sentences `scrollY` does not move, the Player and
    `following` stay M. (Before #188 the page followed every later
    sentence.)
-3. **Stop and play, pause and resume.** In M, stop and play again: no page
-   movement from the first sentence on. Pause with the sentence on screen
-   and resume: still no movement, still M.
+3. **Stop and play, pause and resume.** In M, restart at an offscreen
+   sentence and verify M. Pause, locate once and resume. Expect A at speech
+   onset, using the configured scroll style.
 4. **A manual scroll shows as M.** In A, scroll by wheel: the Player turns
    M at once and `following: false`.
 5. **A follows by the scroll style.** In A, each scroll style places the
@@ -150,16 +151,18 @@ pane before and after each action. Wait for smooth scrolls to settle.
 An unchanged offset proves stillness only when the next target is elsewhere.
 
 1. With the default A, split a PDF, browse a distant page before Play
-   and start a new session with Shift+Space. Expect A and both panes at
-   the spoken sentence. With default M, expect M and neither pane moving.
+   in the second pane and start a new session with Shift+Space. Expect P
+   with the second pane still on its reference page. With default M,
+   only panes showing the spoken sentence start following.
 2. Browse one pane. Expect P and `aria-pressed="mixed"`. Leave a figure
    there and observe a later sentence in the other pane. Browse the same
    pane again, then pause and resume. Expect P and the figure still there.
    Repeat with the other pane as the reference.
-3. In P, Shift+R and a Skip each locate only the following pane. Browse
-   that pane too and expect M. Shift+R then locates only the most recently
-   used pane. Skip in M keeps both offsets. Clicking P or M, Shift+M from
-   P, and Shift+Enter each return both panes to A. A click on A enters M.
+3. While paused in P, Shift+R and a Skip each locate only the following
+   pane. Browse that pane too and expect M. Shift+R then locates only
+   the most recently used pane. A paused Skip in M keeps both offsets.
+   Clicking P or M, Shift+M from P, and Shift+Enter each return both
+   panes to A. A click on A enters M.
 4. Split an active single-pane session in A and M. Expect the new pane
    to inherit the original choice. In P, close the split. Expect the
    surviving pane's own A or M. Changing split orientation retains the
@@ -325,7 +328,34 @@ Keep the timing, clipping, Skip, Jump, split and pause matrix in
 `test/read-aloud/{dom-follow,sentence-in-view,engine/engine}.test.ts`.
 Report motion comfort separately as a human judgment.
 
-### Cleanup after items 10–12
+### 13 — Follow a visible sentence when playback starts (#697)
+
+Use [baseline 0](../baseline.md), the silent local voice and the two
+fixtures from item 12. Keep WebDAV and sync off. Use *Scroll at every
+sentence* with a 50% Reading line. Allow controlled starting offsets.
+Record real clock progress, the Player letter, the Follow diagnostic
+and settled offsets for each pane. A waiting Highlight cannot establish
+speech onset.
+
+1. In a scrolled EPUB, start at a visible selection in M using the Player
+   or Shift+Space. Verify the actual spoken text matches the selection,
+   the Player shows A and Follow reports `reason: start`. Check the
+   sentence moves to the reading line from an interior offset.
+2. In a PDF, pause in explicit M with the sentence visible away from the
+   reading line. Continue with the other playback control. Expect A,
+   `reason: start` and physical movement to the reading line. Repeat
+   with the sentence off screen. Expect M and no movement.
+3. In a split PDF, leave a reference pane on a distant page and the
+   spoken sentence visible in the other pane. Start from M. Verify P,
+   the reference offset unchanged within 1 CSS px and the following pane
+   at the reading line. Stop and start again in that tab. Verify P and
+   the unchanged reference page.
+
+Keep delayed input, Retry, Skip, Jump, line timing, clipping and other
+layouts in the local Follow and Engine tests. Judge motion comfort by
+eye only.
+
+### Cleanup after items 10–13
 
 Close the Player and tab. Erase the fixture and any snapshot parent
 ([3.26](playback.md)). Delete the scratch copy, stop the stub and

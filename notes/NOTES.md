@@ -1146,3 +1146,4 @@ then) and is in the git history before that day.
 - A synthetic merged Position recovered on trusted Shift+Space (issue #696)
 - Restoring nested Play methods at tab close and shutdown (issue #695)
 - A retained EPUB played the restored list through the embedded Player (issues #695, #696)
+- Which playback changes reach Follow (issue #697)

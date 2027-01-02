@@ -205,3 +205,26 @@ it.each(['inherited', 'earlier extension', 'later extension'])('undoes a rewrapp
     expect(Object.getOwnPropertyDescriptor(manager, 'play')).toEqual(before);
   }
 });
+
+it('starts one Follow check before a Position lookup and preserves it through delivery (#697)', () => {
+  const a = reader();
+  const requested = vi.fn();
+  const start = createReadingStart({
+    clock: new VirtualClock(), readers: () => [a], ownsCatalog: () => true, choice: () => choice,
+    catalog: () => null, playbackRequested: requested, error(e) { throw e; }, report() {},
+  });
+  onTestFinished(() => start.dispose());
+  start.prepare(a);
+  expect(requested).toHaveBeenCalledExactlyOnceWith(a);
+  start.continueAt(a, () => a._internalReader.startReadAloudAtPosition());
+  expect(requested).toHaveBeenCalledOnce();
+  const manager = a._internalReader._readAloudManager;
+  manager._active = true;
+  manager._paused = true;
+  a._internalReader.toggleReadAloudPaused();
+  expect(requested).toHaveBeenCalledTimes(2);
+  a._internalReader.toggleReadAloudPaused();
+  expect(requested).toHaveBeenCalledTimes(2);
+  a._internalReader.startReadAloudAtPosition();
+  expect(requested).toHaveBeenCalledTimes(3);
+});

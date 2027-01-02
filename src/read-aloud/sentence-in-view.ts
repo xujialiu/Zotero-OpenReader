@@ -377,6 +377,8 @@ export interface SentenceInViewDeps {
    * given the view's iframe and the viewport's box in the document that holds it. Optional: none.
    */
   covered?(frame: unknown, box: { top: number; bottom: number }): { top: number; bottom: number };
+  /** Floating Player bounds in the view's viewport coordinates. */
+  floatingPanel?(frame: unknown): Box | undefined;
   error(e: unknown): void;
   debug?(message: string): void;
 }
@@ -470,7 +472,7 @@ export function createSentenceInView(deps: SentenceInViewDeps): SentenceInView {
   const controller = createPdfFollow({
     ...deps,
     clear(view) { delete view[LAST]; entries.delete(view); },
-    canResume(view, previous, current, byLine) {
+    canResume(view, text, reason, nextLine) {
       const container = containerOf(view), pages = pagesOf(view);
       if (!container || !pages) return false;
       // Use each real fragment. The union can span blank space between pages or columns.
@@ -492,16 +494,17 @@ export function createSentenceInView(deps: SentenceInViewDeps): SentenceInView {
         return result;
       };
       let line: Box | undefined;
-      if (byLine) {
-        line = boxes(previous.word, true)[0];
-        const next = boxes(current.word, true)[0];
-        if (!line || !next || (previous.word.pageIndex === current.word.pageIndex && sameLine(line, next))) return false;
+      if (nextLine) {
+        line = boxes(text.word, true)[0];
+        const next = boxes(nextLine.word, true)[0];
+        if (!line || !next || (text.word.pageIndex === nextLine.word.pageIndex && sameLine(line, next))) return false;
       }
       const bounds = container.getBoundingClientRect();
       const left = bounds.left + (container.clientLeft || 0), top = bounds.top + (container.clientTop || 0);
       const inset = insetOf(view, top, container.clientHeight);
-      return visibleText(boxes(previous.sentence, false, byLine ? previous.word.pageIndex : undefined),
-        [left, top + inset.top, left + container.clientWidth, top + container.clientHeight - inset.bottom], line);
+      return visibleText(boxes(text.sentence, false, nextLine ? text.word.pageIndex : undefined),
+        [left, top + inset.top, left + container.clientWidth, top + container.clientHeight - inset.bottom], line,
+        reason === 'start' ? deps.floatingPanel?.(view._iframe) : undefined);
     },
     follow(reader, view, originalNavigate, reset, force, position) {
       if (reset) delete view[LAST];

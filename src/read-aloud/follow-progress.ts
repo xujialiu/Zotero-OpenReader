@@ -38,12 +38,17 @@ export interface SpokenText {
   run: number;
 }
 
-export type CheckAdvance = (previous: SpokenText, current: SpokenText, byLine: boolean) => boolean;
+export type ResumeReason = 'start' | 'advance';
+export type CheckVisibility = (text: SpokenText, reason: ResumeReason, nextLine?: SpokenText) => boolean;
 
-export function visibleText(boxes: Box[], view: Box, line?: Box): boolean {
-  return boxes.some(b => (!line || sameLine(b, line))
-    && Math.min(b[2], view[2]) > Math.max(b[0], view[0])
-    && Math.min(b[3], view[3]) > Math.max(b[1], view[1]));
+export function visibleText(boxes: Box[], view: Box, line?: Box, panel?: Box): boolean {
+  return boxes.some(b => {
+    if (line && !sameLine(b, line)) return false;
+    const left = Math.max(b[0], view[0]), top = Math.max(b[1], view[1]);
+    const right = Math.min(b[2], view[2]), bottom = Math.min(b[3], view[3]);
+    return right > left && bottom > top &&
+      (!panel || left < panel[0] || top < panel[1] || right > panel[2] || bottom > panel[3]);
+  });
 }
 
 // Wheel and repeated keys have no reliable end event in every reader.
@@ -78,21 +83,46 @@ export function createFollowProgress(deps: Pick<SentenceInViewDeps, 'now' | 'mod
   }
 
   function observe(reader: any, intent: FollowIntent, state: any, ready: boolean,
-    check: CheckAdvance, correctedWord?: () => unknown): boolean {
+    check: CheckVisibility, correctedWord?: () => unknown): ResumeReason | false {
     if (!state?.active || !state.popupOpen || state.openReaderFinished) {
       last = undefined;
       intent.temporary = false;
-      held = false;
-      heldKey = undefined;
-      quietAt = 0;
+      intent.spokenRun = undefined;
       return false;
     }
-    if (state.paused || state.openReaderWaiting || !state.activeSegment || state.openReaderRun == null) return false;
-    if (!intent.automatic && !intent.temporary) { last = undefined; return false; }
+    if (state.paused) {
+      // Resume and Retry can start on the same Segment in the same run.
+      last = undefined;
+      intent.spokenRun = undefined;
+      return false;
+    }
+    if (state.openReaderWaiting || !state.activeSegment || state.openReaderRun == null) {
+      if (intent.spokenRun == null || (state.openReaderWaiting && state.openReaderWaitingRun !== intent.spokenRun)) {
+        intent.start ??= 'pending';
+      }
+      return false;
+    }
+    // Consume the opportunity even in a hidden pane or during a gesture.
+    // A later word, focus change or scroll end must not replay it.
+    const starting = intent.spokenRun !== state.openReaderRun;
+    const blocked = intent.start === 'blocked';
+    intent.spokenRun = state.openReaderRun;
+    if (starting) intent.start = undefined;
+    if (!starting && !intent.automatic && !intent.temporary) { last = undefined; return false; }
     try {
       const previous = last;
       const current: SpokenText = { state, run: state.openReaderRun,
         sentence: state.activeSegment.sourcePosition ?? state.activeSegment.position, word: state.activeWordSourcePosition };
+      const resume = (reason: ResumeReason, text: SpokenText, nextLine?: SpokenText): ResumeReason | false => {
+        if (!ready || held || heldKey || pending || now() < quietAt || !check(text, reason, nextLine)) return false;
+        intent.automatic = true;
+        intent.temporary = false;
+        return reason;
+      };
+      if (starting) {
+        last = current;
+        return !intent.automatic && !blocked && resume('start', current);
+      }
       if (!intent.temporary) { last = current; return false; }
 
       const words = autoScrollMode(deps.mode?.()) === 'line'
@@ -102,12 +132,12 @@ export function createFollowProgress(deps: Pick<SentenceInViewDeps, 'now' | 'mod
       if (words === 'coming') return false;
       if (words === 'word' && correctedWord) current.word = correctedWord();
       last = current;
-      if (!previous || previous.run !== current.run || !ready || held || heldKey || pending || now() < quietAt) return false;
+      if (!previous || previous.run !== current.run) return false;
       const sameSentence = samePosition(previous.sentence, current.sentence);
       const byLine = words === 'word' && !!previous.word;
       if (sameSentence && (!byLine || samePosition(previous.word, current.word))) return false;
       if (words === 'word' && !current.word) return false;
-      return check(previous, current, byLine);
+      return resume('advance', previous, byLine ? current : undefined);
     } catch (error) {
       last = undefined;
       deps.error(error);

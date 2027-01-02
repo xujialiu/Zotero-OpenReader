@@ -19,7 +19,7 @@ sentence you are about to hear.
 | Read from a selection or continue from another device's position | When you hear the sentence at the new position |
 | Skip a sentence or paragraph while listening | When the voice starts at the destination |
 | Skip or change voices while paused | When you resume playback |
-| Press Retry after playback fails | When the retry starts speaking |
+| Press Retry after playback fails | When the voice starts again |
 
 The rule applies even if you chose M yourself or set Manual-scroll as
 your default. Changing voices or speed while listening and continuing
@@ -42,15 +42,19 @@ Choose M after pressing Play and the page stays where you put it, even
 if the sentence is visible. The next time you ask the voice to start,
 the Player checks again.
 
-If you are still scrolling when the voice starts, you keep control.
-Letting go will not move the page. The usual rules for browsing while
-listening still apply.
+If you scroll a little and stop before the voice starts, a visible
+sentence still brings you back to A. If you are still scrolling when
+the voice starts, you keep control. Letting go will not move the page.
+The usual rules for browsing while listening still apply.
 
 ## Two panes
 
 You can put a chart in one pane before pressing Play. Even with
 Auto-scroll as your default, the pane you moved stays on the chart
 if the spoken sentence is elsewhere. The other pane can follow.
+Stop and start again in the same tab and each pane keeps its choice
+until the voice starts and the Player checks again. Closing the
+document and opening it again uses your default.
 
 Suppose both panes are in M. On the left you can see the sentence you
 selected. On the right you are looking at a chart. When the voice starts,

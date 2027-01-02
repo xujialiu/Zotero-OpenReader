@@ -617,7 +617,7 @@ describe('M on a web snapshot and in Reading Mode (#188)', () => {
     f.module.dispose();
   });
 
-  it('keeps M through Go to reading position, a new session and a Resume with the sentence on screen', () => {
+  it('keeps M through Go to reading position and offscreen starts', () => {
     const f = snapshotFixture(); f.module.attach(f.reader);
     f.push(f.range('a', 1200, 1300)); f.module.manual(f.reader);
     f.win.scrollTo.mockClear(); f.nativeNavigate.mockClear();
@@ -630,7 +630,7 @@ describe('M on a web snapshot and in Reading Mode (#188)', () => {
     f.push(f.range('b', 1400, 1500));
     expect(f.win.scrollTo).not.toHaveBeenCalled();
 
-    // Pause, then Resume with the sentence on screen
+    // Pause, then resume with the sentence still below the view
     f.helper.setState({ ...f.helper.state, paused: true });
     f.helper.setState({ ...f.helper.state, paused: false });
     f.push(f.range('c', 1600, 1700));
@@ -1106,19 +1106,20 @@ describe('temporary manual follow in DOM views (#664)', () => {
     expect(f.module.automatic(f.reader)).toBe(true);
   });
 
-  it('retains the opportunity over Pause, Skip, Jump and return once, without moving on those landings', () => {
+  it('retains temporary M across offscreen resume, Skip and Jump until a visible natural advance', () => {
     const f = fixture();
     let time = 0;
     Object.assign(f.deps, { now: () => time });
     f.module.attach(f.reader);
     const say = (key: string, run: number, paused = false) => f.helper.setState({
       active: true, popupOpen: true, paused, openReaderRun: run,
-      activeSegment: { sourcePosition: f.range(key, 100, 120) },
+      activeSegment: { sourcePosition: f.range(key, 1100, 1120) },
     });
     say('a', 1); f.view._onManualNavigation(); time += 500;
     say('a', 1, true); f.module.locate(f.reader); say('a', 1);
     say('skip', 2); say('jump', 3);
     expect(f.module.inspect(f.reader)).toMatchObject({ following: false, temporary: true });
+    f.range('jump', 100, 120);
     say('next', 3);
     expect(f.module.automatic(f.reader)).toBe(true);
   });
@@ -1203,5 +1204,114 @@ it.each(['stand-in', 'off'])('falls back to sentence advances when word timing i
   f.push('a', f.range('word', 10, 30));
   expect(f.module.automatic(f.reader)).toBe(false);
   f.push(f.range('b', 10, 30));
+  expect(f.module.automatic(f.reader)).toBe(true);
+});
+
+describe('Follow at speech onset (#697)', () => {
+  it.each(['scrolled', 'paginated', 'snapshot'])('checks the displayed sentence once at Play and resume in %s', flow => {
+    const f = flow === 'snapshot' ? snapshotFixture() : fixture(createFollowIntents(() => false));
+    if (flow !== 'snapshot') f.view.flowMode = flow;
+    f.module.attach(f.reader);
+    f.module.manual(f.reader);
+    f.win.scrollTo.mockClear();
+    const key = f.range('a', 1100, 1200);
+    f.helper.setState({ active: true, popupOpen: true, openReaderWaiting: true, openReaderWaitingRun: 1,
+      activeSegment: { sourcePosition: key } });
+    expect(f.module.automatic(f.reader)).toBe(false);
+    f.range(key, 100, 120);
+    f.push(key);
+    expect(f.module.inspect(f.reader)).toMatchObject({ following: true, reason: 'start' });
+    expect(f.win.scrollTo).not.toHaveBeenCalled();
+    expect(f.nativeNavigate).not.toHaveBeenCalled();
+    f.module.manual(f.reader);
+    f.push(key);
+    f.push(f.range('next', 200, 220));
+    expect(f.module.automatic(f.reader)).toBe(false);
+    f.helper.setState({ ...f.helper.state, paused: true });
+    f.push('next');
+    expect(f.module.automatic(f.reader)).toBe(true);
+    f.module.dispose();
+  });
+
+  it('uses the whole sentence to resume line following, then places the spoken line', () => {
+    const f = fixture(createFollowIntents(() => false));
+    f.mode('line'); f.module.attach(f.reader);
+    f.push(f.range('a', 995, 1120), f.range('word', 1100, 1120));
+    expect(f.module.automatic(f.reader)).toBe(true);
+    expect(f.win.scrollTo).toHaveBeenCalledExactlyOnceWith({ top: 1610, behavior: 'smooth' });
+  });
+
+  it.each(['explicit', 'held', 'settled', 'away', 'hidden'])('respects %s input during loading and never replays a missed start', kind => {
+    const f = fixture();
+    let time = 0;
+    Object.assign(f.deps, { now: () => time });
+    f.module.attach(f.reader);
+    const key = f.range('a', 300, 340);
+    f.helper.setState({ active: true, popupOpen: true, openReaderWaiting: true, openReaderWaitingRun: 1,
+      activeSegment: { sourcePosition: key } });
+    if (kind === 'explicit') f.module.manual(f.reader);
+    else f.view._onManualNavigation();
+    if (kind === 'away') f.range(key, -60, -5);
+    if (kind === 'hidden') f.view.iframeDocument.hidden = true;
+    if (kind !== 'held') time += 500;
+    f.push(key);
+    expect(f.module.automatic(f.reader)).toBe(kind === 'settled');
+    time += 500;
+    f.view.iframeDocument.hidden = false;
+    f.range(key, 300, 340);
+    f.module.refresh(); f.push(key);
+    expect(f.module.automatic(f.reader)).toBe(kind === 'settled');
+    f.helper.setState({ ...f.helper.state, paused: true });
+    f.push(key);
+    expect(f.module.automatic(f.reader)).toBe(true);
+  });
+
+  it('keeps the reference pane across Stop and checks each manual pane at its own destination', () => {
+    const intents = createFollowIntents(() => false);
+    const a = fixture(intents), b = fixture();
+    Object.assign(a.reader._internalReader, { _secondaryView: b.view });
+    a.module.attach(a.reader);
+    const say = (run: number) => {
+      for (const f of [b, a]) f.helper.setState({ active: true, popupOpen: true, openReaderRun: run,
+        activeSegment: { sourcePosition: 'sentence' } });
+    };
+    a.range('sentence', 900, 930); b.range('sentence', 1300, 1330);
+    say(1);
+    expect(intents.mode(a.reader)).toBe('P');
+    for (const f of [a, b]) f.helper.setState({ active: false, popupOpen: false });
+    say(2);
+    expect(intents.mode(a.reader)).toBe('P');
+    expect(b.win.scrollTo).not.toHaveBeenCalled();
+    b.range('sentence', 20, 60);
+    say(2);
+    expect(intents.mode(a.reader)).toBe('P');
+    say(3);
+    expect(intents.mode(a.reader)).toBe('A');
+  });
+});
+
+it('honors an explicit M during the initial Position lookup, then allows a new request (#697)', () => {
+  const f = fixture();
+  f.module.attach(f.reader);
+  f.deps.intents.request(f.reader);
+  f.module.manual(f.reader);
+  f.push(f.range('a', 100, 130));
+  expect(f.module.automatic(f.reader)).toBe(false);
+  f.deps.intents.request(f.reader);
+  f.helper.setState({ ...f.helper.state, openReaderRun: 2 });
+  expect(f.module.automatic(f.reader)).toBe(true);
+});
+
+it('excludes just the visible part covered by a floating Player at speech onset (#697)', () => {
+  const f = fixture(createFollowIntents(() => false));
+  Object.assign(f.deps, { floatingPanel: () => [0, 0, 300, 100] });
+  f.module.attach(f.reader);
+  const key = f.range('a', -20, 20);
+  const fragment = { left: 40, width: 100, height: 40, top: -20, right: 140, bottom: 20 };
+  f.view.toDisplayedRange(key).getClientRects = () => [fragment];
+  f.push(key);
+  expect(f.module.automatic(f.reader)).toBe(false);
+  fragment.width = 261; fragment.right = 301;
+  f.helper.setState({ ...f.helper.state, openReaderRun: 2 });
   expect(f.module.automatic(f.reader)).toBe(true);
 });

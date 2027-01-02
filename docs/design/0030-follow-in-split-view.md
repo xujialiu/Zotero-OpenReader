@@ -41,9 +41,9 @@ stays put when that next sentence starts.
 
 ## Starting and changing the split
 
-The saved default applies to panes you leave alone. If you browse to
-a figure before starting a new reading session, that pane starts in M
-even with Auto-scroll as the default. Pausing keeps each pane's choice.
+Your default applies when you open the document. If you browse to a
+figure before pressing Play, that pane starts in M even with Auto-scroll
+as the default. Pausing or stopping keeps each pane's choice in the tab.
 When playback starts or resumes,
 [each manual pane showing the sentence can follow](0040-follow-when-playback-starts.md).
 

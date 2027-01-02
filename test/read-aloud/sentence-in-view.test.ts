@@ -820,6 +820,30 @@ describe('temporary manual follow in a PDF (#664)', () => {
     return { ...f, module, say, browse, settle: () => { time += 500; }, following: () => module.automatic(f.reader) };
   }
 
+  it('resumes a PDF at the same sentence with a visible continuation and honors the reading line (#697)', () => {
+    const f = setup({ mode: () => 'sentence' });
+    const position = { ...sentence(450), nextPageRects: [[10, 1993, 110, 2005]] };
+    f.say(position); f.module.manual(f.reader);
+    f.say(position, { paused: true });
+    f.container.scrollTo.mockClear();
+    f.say(position, { openReaderWaiting: true, openReaderRun: null, openReaderWaitingRun: 1 });
+    expect(f.following()).toBe(false);
+    f.say(position);
+    expect(f.following()).toBe(true);
+    expect(f.container.scrollTo).toHaveBeenCalledOnce();
+  });
+
+  it('requires actual uncovered text at a PDF Skip, even if the destination spans the viewport (#697)', () => {
+    const f = setup({ covered: () => ({ top: 34, bottom: 0 }) });
+    f.say(sentence(1100)); f.module.manual(f.reader);
+    f.say({ pageIndex: 0, rects: [[10, 1010, 500, 1020], [10, 2200, 500, 2220]] }, { openReaderRun: 2 });
+    expect(f.following()).toBe(false);
+    f.say(sentence(1200), { openReaderRun: 2 });
+    expect(f.following()).toBe(false);
+    f.say(sentence(1200), { openReaderRun: 3 });
+    expect(f.following()).toBe(true);
+  });
+
   it('uses the preceding sentence at speech start, across a gap and a waiting Highlight', () => {
     const f = setup();
     f.say(sentence(990)); f.browse();
@@ -891,7 +915,7 @@ describe('temporary manual follow in a PDF (#664)', () => {
       f.say(sentence(1150));
       internal._secondaryView = null;
     }
-    f.say(sentence(1200)); f.browse(); f.settle(); f.say(sentence(1300));
+    f.say(sentence(2200)); f.browse(); f.settle(); f.say(sentence(1300));
     expect(f.module.inspect(f.reader)).toMatchObject({ following: false, temporary: false });
   });
 });

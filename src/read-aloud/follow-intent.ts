@@ -1,4 +1,11 @@
-export interface FollowIntent { automatic: boolean; temporary?: boolean }
+export interface FollowIntent {
+  automatic: boolean;
+  temporary?: boolean;
+  /** Shared by a pane's rendering surfaces. A new surface isn't a new Play. */
+  spokenRun?: number;
+  /** Explicit M blocks only the current request. Browsing leaves it pending. */
+  start?: 'pending' | 'blocked';
+}
 export type FollowMode = 'A' | 'P' | 'M';
 
 interface ReaderFollow {
@@ -25,7 +32,7 @@ export function createFollowIntents(defaultAutomatic = () => true, waive = (valu
       if (tab.lastUsed === tab.secondary) tab.lastUsed = undefined;
       tab.secondaryView = secondary;
       tab.primary.temporary = false;
-      tab.secondary = secondary ? { automatic: tab.primary.automatic } : undefined;
+      tab.secondary = secondary ? { ...tab.primary } : undefined;
     }
     return tab;
   }
@@ -45,15 +52,29 @@ export function createFollowIntents(defaultAutomatic = () => true, waive = (valu
 
   function set(reader: any, automatic: boolean) {
     const { primary, secondary } = state(reader);
-    primary.temporary = false;
-    primary.automatic = automatic;
-    if (secondary) secondary.automatic = automatic;
+    for (const pane of [primary, secondary]) if (pane) {
+      pane.temporary = false;
+      pane.automatic = automatic;
+      if (pane.start) pane.start = automatic ? 'pending' : 'blocked';
+    }
+  }
+
+  /** A choice made after Play wins even during a Position or Voice lookup. */
+  function request(reader: any) {
+    const { primary, secondary } = state(reader);
+    primary.start = 'pending';
+    if (secondary) secondary.start = 'pending';
   }
 
   function session(reader: any, active: boolean) {
     const tab = state(reader);
-    if (active && !tab.active && tab.secondary) set(reader, defaultAutomatic());
-    if (!active) tab.primary.temporary = false;
+    if (!active && tab.active) {
+      for (const pane of [tab.primary, tab.secondary]) if (pane) {
+        pane.temporary = false;
+        pane.spokenRun = undefined;
+        pane.start = undefined;
+      }
+    }
     tab.active = active;
   }
 
@@ -86,6 +107,6 @@ export function createFollowIntents(defaultAutomatic = () => true, waive = (valu
     return waive(view) === waive(internal?._lastView ?? internal?._primarySDTView ?? internal?._primaryView);
   }
 
-  return { get, mode, set, session, displayed, used, browse, locate };
+  return { get, mode, set, request, session, displayed, used, browse, locate };
 }
 export type FollowIntents = ReturnType<typeof createFollowIntents>;

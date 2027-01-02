@@ -2,13 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { createFollowIntents } from '../../src/read-aloud/follow-intent';
 
 describe('split follow choices (#285)', () => {
-  it.each([true, false])('starts from the split default %s, then preserves choices through later pushes', initial => {
+  it.each([true, false])('uses default %s once and keeps the pane choices through Stop', initial => {
     const primary = {}, secondary = {};
     const reader = { _internalReader: { _primaryView: primary, _secondaryView: secondary, _lastView: primary } };
     const intents = createFollowIntents(() => initial);
+    expect(intents.mode(reader)).toBe(initial ? 'A' : 'M');
     intents.set(reader, !initial);
     intents.session(reader, true);
-    expect(intents.mode(reader)).toBe(initial ? 'A' : 'M');
+    expect(intents.mode(reader)).toBe(initial ? 'M' : 'A');
     intents.set(reader, true);
     intents.get(reader, primary).automatic = false;
     intents.session(reader, true);
@@ -19,7 +20,7 @@ describe('split follow choices (#285)', () => {
     expect([primary, secondary].filter(v => intents.locate(reader, v))).toEqual([primary]);
     intents.session(reader, false);
     intents.session(reader, true);
-    expect(intents.mode(reader)).toBe(initial ? 'A' : 'M');
+    expect(intents.mode(reader)).toBe('M');
   });
 
   it('keeps the surviving pane and carries its choice to the new split and its Reading Mode surface', () => {

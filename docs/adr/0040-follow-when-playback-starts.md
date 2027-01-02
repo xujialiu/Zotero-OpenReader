@@ -1,6 +1,7 @@
 ---
 status: accepted
 date: 2027-01-02
+issue: 697
 ---
 
 # Check the destination sentence when playback starts
@@ -26,12 +27,15 @@ An explicit choice of M after the request takes precedence over that
 request, including during preparation. A later request gets its own
 check. If manual navigation is in progress at speech onset, skip the
 check for that pane. Keep its existing kind of manual follow. Completing
-the gesture cannot replay the check.
+the gesture cannot replay the check. A gesture that ended before speech
+leaves the pane eligible. Only an explicit switch to M overrides the
+pending request after scrolling has settled.
 
 ## Which panes can follow
 
-Preserve manual browsing before Play in a split view. Reapplying the
-default to both panes could move the reference pane to the waiting
+Read the default when the document opens. Keep each logical pane's
+choice across Stop, including which pane follows in P. Reapplying
+the default at Play could move a reference pane to the waiting
 Highlight before speech starts, making the visibility test meaningless.
 
 Use the view at speech onset. A selection can resolve to a different

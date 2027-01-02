@@ -3,6 +3,8 @@ import { createReadAloudMemorySync } from '../../../src/read-aloud/memory-sync';
 import { createDocumentVoices, writeDefaultVoice, readDefaultVoice } from '../../../src/core/document-voices';
 import type { PrefsBackend } from '../../../src/core/settings';
 import { createVoicePick } from '../../../src/read-aloud/engine/voice-pick';
+import { createFollowIntents } from '../../../src/read-aloud/follow-intent';
+import { createFollowProgress } from '../../../src/read-aloud/follow-progress';
 import { createEngine } from '../../../src/read-aloud/engine';
 import { createPlayerController } from '../../../src/read-aloud/player-controller';
 import { createPositionSync } from '../../../src/read-aloud/position-sync';
@@ -25,6 +27,7 @@ const WORDS = [
  */
 async function setup(options: {
   attachFirst?: boolean;
+  beforeSkip?: (reader: unknown) => void;
   followSkip?: (reader: unknown) => void;
   published?: (segment: any) => void;
   voices?: Record<string, unknown[]>;
@@ -83,6 +86,7 @@ async function setup(options: {
     volume: () => volume,
     notice: (_reader, kind) => notices.push(kind),
     refused: options.refused,
+    beforeSkip: options.beforeSkip,
     followSkip: options.followSkip,
     pdfChoices: () => ({ markers: true, notes: false }),
     ...(options.prefetch ? { prefetch: () => options.prefetch! } : {}),
@@ -1304,4 +1308,64 @@ it('stops both estimate jobs when the reader window dies before its close hook',
   expect(reads).toBe(0);
   expect(t.errors).toEqual([]);
   t.engine.dispose();
+});
+
+it('registers an active Skip before waiting for the destination and leaves a paused Skip for Play (#697)', async () => {
+  const beforeSkip = vi.fn();
+  const t = await setup({ attachFirst: true, beforeSkip });
+  t.open();
+  await t.clock.advance(50);
+  t.manager.skipAhead('sentence');
+  expect(beforeSkip).toHaveBeenCalledExactlyOnceWith(t.reader);
+  t.manager.pause();
+  t.manager.skipBack('sentence');
+  expect(beforeSkip).toHaveBeenCalledOnce();
+  t.engine.dispose();
+});
+
+it('checks speech on Retry and resume but not speed changes or a Handoff (#697)', async () => {
+  let fail = true;
+  const t = await setup({ fail: () => fail ? 'network' : null });
+  const intents = createFollowIntents(() => false);
+  const pane = intents.get(t.reader);
+  const progress = createFollowProgress({ error: e => t.errors.push(e) });
+  const visible = vi.fn(() => true);
+  class Views {
+    _composeReadAloudStateSnapshot(): any {
+      return { active: t.manager.active, paused: t.manager.paused, popupOpen: t.manager.active,
+        segments: t.manager.segments, activeSegment: t.manager.activeSegment };
+    }
+  }
+  const views = Object.setPrototypeOf(t.reader._internalReader, Views.prototype) as Views;
+  const observe = () => progress.observe(t.reader, pane, views._composeReadAloudStateSnapshot(), true, visible);
+  t.engine.attach(t.reader);
+  const pick = createVoicePick({ engine: t.engine, notice() {}, error: e => t.errors.push(e) });
+  pick.attach(t.reader);
+  try {
+    t.open();
+    await t.clock.advance(50);
+    expect(t.manager.paused).toBe(true);
+    expect(observe()).toBe(false);
+    fail = false;
+    t.manager.retry();
+    await t.clock.advance(50);
+    expect(observe()).toBe('start');
+    intents.set(t.reader, false);
+    t.manager.setSpeed(1.5);
+    await t.clock.advance(50);
+    expect(observe()).toBe(false);
+    t.manager.selectVoice(NOVA);
+    await t.clock.advance(700);
+    expect(t.engine.session(t.reader)?.voice?.id).toBe(NOVA);
+    expect(observe()).toBe(false);
+    t.manager.pause();
+    expect(observe()).toBe(false);
+    t.manager.play();
+    await t.clock.advance(50);
+    expect(observe()).toBe('start');
+    expect(visible).toHaveBeenCalledTimes(2);
+  } finally {
+    pick.dispose();
+    t.engine.dispose();
+  }
 });

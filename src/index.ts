@@ -2841,6 +2841,7 @@ function startSentenceInView(): void {
     wordShown: () => readHighlightLevels(prefs).word,
     // A docked bar lies over the document's edge (#135)
     covered: (frame, box) => pluginPlayer?.covered(frame, box) ?? { top: 0, bottom: 0 },
+    floatingPanel: frame => pluginPlayer?.floatingPanel(frame),
     error: (e) => Zotero.logError(e),
     debug: (message) => Zotero.debug('[zotero-tts] ' + message),
   };
@@ -3046,6 +3047,7 @@ function startEngine(): void {
       const choice = readAloudMemory?.choice(reader);
       return !!choice && matchesVoiceChoice(choice, id, language);
     },
+    beforeSkip: followIntents.request,
     followSkip: reader => {
       if (followIntents.mode(reader) !== 'M') locateReadingPosition(reader, false);
     },
@@ -3145,6 +3147,7 @@ function startLiveVoiceList(): void {
   stopLiveVoiceList();
   readingStart = createReadingStart({
     ownsCatalog,
+    playbackRequested: followIntents.request,
     refuseFailedStart: reader => pluginPlayer?.refuseFailedStart(reader) ?? false,
     needsVoice: reader => voicePick?.needsVoice(reader) ?? false,
     choice: reader => readAloudMemory?.choice(reader) ?? null,
